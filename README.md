@@ -6,6 +6,16 @@
 Gemini로 만든 단일 HTML(Three.js) 게임 `legacy/exo_lens_arcadia_v7.html`을 **Godot 4.7 + WebGL 2**로 다시 만든 리마스터입니다.
 3D 에셋은 **Blender(bpy) 스크립트**로 생성하고, 거점 도시 모델은 **3dassets.dev CC0** 모델을 사용합니다.
 
+| 인트로 (Blender 스틸 애니메이션) | 타이틀 |
+|---|---|
+| ![intro](docs/screenshots/01-intro.jpg) | ![title](docs/screenshots/02-title.jpg) |
+| **파이로-IV 용암 강과 설계자 다리** | **용암동굴 던전** |
+| ![lava river](docs/screenshots/pyro-lava-river.jpg) | ![lava tube](docs/screenshots/pyro-lava-tube.jpg) |
+| **노바 테라 (3dassets CC0 모델)** | **글라시에스-VII 빙하 동굴** |
+| ![nova terra](docs/screenshots/planet-novaterra.jpg) | ![ice cave](docs/screenshots/cave-glacies.jpg) |
+
+(스크린샷은 헤드리스 Chromium의 소프트웨어 WebGL로 찍은 웹 빌드 화면입니다.)
+
 - 설계·기술 문서: [`docs/superpowers/specs/2026-11-27-exolens-godot-remaster-design.md`](docs/superpowers/specs/2026-11-27-exolens-godot-remaster-design.md)
 - 구현 계획: [`docs/superpowers/plans/2026-11-27-exolens-godot-remaster.md`](docs/superpowers/plans/2026-11-27-exolens-godot-remaster.md)
 
