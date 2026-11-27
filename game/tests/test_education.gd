@@ -153,3 +153,29 @@ func test_quiz_retry_pays_nothing() -> void:
 	assert_eq(GameState.answer_quiz(q["id"], true), 0, "still nothing after loading")
 	term.queue_free()
 	GameState.reset()
+
+## Final review: a level picked on the title survives "이어하기", and a level changed in the
+## academy is saved straight away.
+func test_level_choice_persists() -> void:
+	GameState.reset()
+	GameState.edu_level = "middle"
+	GameState.save_game()
+	var t = load("res://scenes/title.tscn").instantiate()
+	t.standalone = true
+	tree.root.add_child(t)
+	await tree.process_frame
+	t.select_level("elementary")
+	t.continue_game()
+	assert_eq(GameState.edu_level, "elementary", "continue keeps the level picked on the title")
+	GameState.load_game()
+	assert_eq(GameState.edu_level, "elementary", "and it is saved")
+	t.queue_free()
+	var term = _terminal("academy")
+	await tree.process_frame
+	var high: Array = term._content.find_children("*", "Button", true, false).filter(func(b): return b.text == "고등")
+	assert_eq(high.size(), 1, "level button in the academy")
+	high[0].pressed.emit()
+	GameState.load_game()
+	assert_eq(GameState.edu_level, "high", "a level changed in the academy is saved at once")
+	term.queue_free()
+	GameState.reset()

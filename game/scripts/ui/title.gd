@@ -302,8 +302,11 @@ func new_game() -> void:
 
 func continue_game() -> void:
 	var q := GameState.quality
+	var lv := GameState.edu_level   # the level picked on this screen wins over the save
 	GameState.load_game()
 	GameState.quality = q
+	GameState.edu_level = lv
+	GameState.save_game()
 	_go(GameState.current_planet)
 
 func _go(planet: String) -> void:

@@ -488,7 +488,7 @@ func _level_row() -> void:
 		b.focus_mode = Control.FOCUS_NONE
 		b.set_pressed_no_signal(GameState.edu_level == lv)
 		var l: String = lv
-		b.pressed.connect(func(): GameState.edu_level = l; _feedback = {}; show_tab(tab))
+		b.pressed.connect(func(): GameState.edu_level = l; GameState.save_game(); _feedback = {}; show_tab(tab))
 		row.add_child(b)
 	_content.add_child(row)
 
