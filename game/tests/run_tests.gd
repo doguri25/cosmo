@@ -57,6 +57,11 @@ func _initialize() -> void:
 				print("FAIL %s::%s" % [f, name])
 				for msg in inst.failures:
 					print("    ", msg)
+	# drop static caches so the engine doesn't report them as leaks at exit
+	ModelLib._parts_cache.clear()
+	ModelLib._font = null
+	Water._noise = null
+	OS.remove_logger(logger)
 	if failed == 0:
 		print("TESTS PASSED %d" % passed)
 		quit(0)
