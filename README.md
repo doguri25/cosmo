@@ -2,10 +2,21 @@
 
 > 사라진 문명 '설계자'는 은하 곳곳에 생명과 봉인 코어를 숨겼다.
 > 첫 신호가 가리킨 곳은 **보레아스 성계**의 다섯 행성 — 그러나 그것은 설계자의 **별길**의 첫 구간일 뿐이다.
+> 보레아스의 관문 너머 **코르비스 성계**에는 블랙홀 곁의 박명 세계, 영원한 노을의 행성, 설계자의 벽화가 잠든 사막이 기다린다.
 > 생물을 조사하고, 위험한 강과 재해를 돌파해, 동굴 속 코어를 모아 별길을 한 구간씩 열어라.
 
 Gemini로 만든 단일 HTML(Three.js) 게임 `legacy/exo_lens_arcadia_v7.html`을 **Godot 4.7 + WebGL 2**로 다시 만든 리마스터입니다.
 3D 에셋은 **Blender(bpy) 스크립트**로 생성하고, 거점 도시 모델은 **3dassets.dev CC0** 모델을 사용합니다.
+
+| **v3 · 아비시아 — 하늘의 블랙홀** | **v3 · 아비시아 — 떠다니는 공허해파리** |
+|---|---|
+| ![blackhole](docs/screenshots/v3-abyssia-blackhole.jpg) | ![void jelly](docs/screenshots/v3-abyssia-void-jelly.jpg) |
+| **v3 · 노바 테라 시장 거리 (고리 가스 행성)** | **v3 · 테르미누스-b 영원한 노을 (조석 고정)** |
+| ![market](docs/screenshots/v3-market.jpg) | ![terminus](docs/screenshots/v3-terminus.jpg) |
+| **v3 · 므네모시네-II 6진법 벽화** | **v3 · 앉은 거상** |
+| ![mural](docs/screenshots/v3-mural.jpg) | ![statue](docs/screenshots/v3-statue.jpg) |
+| **v3 · 루멘-0 떠 있는 수정섬 (0.35G)** | **v3 · 터미널 아카데미 (초·중·고 수준)** |
+| ![lumen](docs/screenshots/v3-lumen.jpg) | ![academy](docs/screenshots/v3-academy.jpg) |
 
 | 타이틀 (v2 UI) | 탐사 HUD |
 |---|---|
@@ -21,10 +32,24 @@ Gemini로 만든 단일 HTML(Three.js) 게임 `legacy/exo_lens_arcadia_v7.html`�
 | **용암동굴 던전** | **노바 테라 (3dassets CC0 모델)** |
 | ![lava tube](docs/screenshots/pyro-lava-tube.jpg) | ![nova terra](docs/screenshots/planet-novaterra.jpg) |
 
-(v2 스크린샷은 Xvfb의 Godot OpenGL 렌더러로, 나머지는 헤드리스 Chromium의 소프트웨어 WebGL로 찍었습니다.)
+(v2·v3 스크린샷은 Xvfb의 Godot OpenGL 렌더러로, 나머지는 헤드리스 Chromium의 소프트웨어 WebGL로 찍었습니다.)
 
-- 설계·기술 문서: [v1 리마스터](docs/superpowers/specs/2026-11-27-exolens-godot-remaster-design.md) · [v2 확장](docs/superpowers/specs/2026-11-27-exolens-v2-design.md)
-- 구현 계획: [v1](docs/superpowers/plans/2026-11-27-exolens-godot-remaster.md) · [v2](docs/superpowers/plans/2026-11-27-exolens-v2.md)
+- 설계·기술 문서: [v1 리마스터](docs/superpowers/specs/2026-11-27-exolens-godot-remaster-design.md) · [v2 확장](docs/superpowers/specs/2026-11-27-exolens-v2-design.md) · [v3 코르비스](docs/superpowers/specs/2026-11-27-exolens-v3-design.md)
+- 구현 계획: [v1](docs/superpowers/plans/2026-11-27-exolens-godot-remaster.md) · [v2](docs/superpowers/plans/2026-11-27-exolens-v2.md) · [v3](docs/superpowers/plans/2026-11-27-exolens-v3.md)
+
+## v3에서 달라진 것
+| | 내용 |
+|---|---|
+| 로켓 슈트 | 상점 장비(520 CR · 180 SP). 공중에서 점프를 **누르고 있으면** 분사, 연료 막대와 **추력 대 중량비(TWR)** 를 HUD에 표시. 추력은 어디서나 같아서 0.35G 루멘에선 높이 날고 1.6G 테르미누스에선 TWR이 1보다 작아 뜨지 못한다 |
+| 시장 | 노바 테라 착륙장 앞에 **노점 12곳·상인 12명**(행성 특산품 + 과학 한마디, '노아'는 상점 열기), 시민 **60명**(낮음 품질 30명, MultiMesh)이 길을 따라 걷고 노점 앞에서 멈추며 플레이어를 비켜 간다. 화물 드론·셔틀·등불 줄·홀로 간판·웅성거림(위치 음향) |
+| 새 행성 | **코르비스 성계** 4곳 — 므네모시네-II(유적, 0.9G) · 아비시아(블랙홀·거신, 1.3G) · 테르미누스-b(조석 고정, 1.6G) · 루멘-0(관문, 떠 있는 섬, 0.35G). 보레아스 관문을 열면 개방 |
+| 날씨 | 착륙할 때마다 맑음 40% · 나머지 날씨 20%씩 **무작위**, 60~150초마다 바뀌고(같은 날씨 연속 없음) 첫 착륙은 맑음. HUD에 **다음 날씨 예보와 남은 시간** |
+| 유적 | 설계자 **벽화 4종**(스캔해서 해독 · SP), 앉은 거상, **6진법 오벨리스크 퍼즐**(학습 수준에 맞춘 3문제), 해 뜨는 방향으로 틈이 난 **돌기둥 관측소**, 수로 아치 |
+| 코스믹 호러 | 아비시아의 **거신**(다리 6개, 걸으면 땅이 흔들림 · 공격하지 않음), 플레이어를 **눈으로 따라보는 꽃**, 맥동하는 살덩이 나무, 하늘에 떠다니는 **공허해파리**, 거대 늑골 화석, 낮게 울리는 초저주파. 피·고어 없음 |
+| 하늘 | 지구 같은 하늘 대신 행성마다 다른 천체: 위상(초승·반달)이 보이는 달, **고리 가스 행성**, 두 번째 태양, 블랙홀과 강착원반, 은하 띠, 4분의 1 하늘을 덮는 거대한 달 |
+| 중력 | 점프 높이·낙하 속도·걸음 보폭·떨어지는 화산탄·눈·먼지 입자가 중력(0.35~1.6G)에 따라 달라지고, HUD에 **몸무게(지구 70 kg 기준)** 표시. 탐사정 옆 **중력 실험기**(10 m 공 낙하로 g = 2h/t² 측정) |
+| 교육 | 타이틀에서 **초등·중등·고등** 수준 선택(저장됨). 과학 노트가 수준별 문장으로 바뀌고, 터미널 **아카데미** 탭에 개념 카드 18장 · 퀴즈 127문제 · 용어 사전 66개 · 실험 기록. 새 위험·생물·행성을 만나면 **렌즈 퀴즈**가 선택 과제로 도착(정답 시 SP, 개념마다 2문제 맞히면 배지) |
+| 남은 PRD | 낮음 품질 3D 해상도 0.75배, 관문 해금 조건 정리, 아이콘 밉맵, 렌즈 알림 아이콘, 웹 폰트 사전 로드, 셸 재시도 정리 등 v2에서 미룬 사소한 문제 |
 
 ## v2에서 달라진 것
 | | 내용 |
@@ -58,6 +83,11 @@ Gemini로 만든 단일 HTML(Three.js) 게임 `legacy/exo_lens_arcadia_v7.html`�
 | 파이로-IV ★★★ | 용암 강 | 유독가스 분기공, 황산 온천, 화산탄, 산성비 | 용암동굴 (고열) |
 | 글라시에스-VII ★★★ | 액체 메탄 강 | 극저온 간헐천, 크레바스, 얇은 얼음, 자기폭풍, 미소운석 | 빙하 동굴 (고드름) |
 | 아키텍트-0 ★★★★ | 플라즈마 강 | 중력 이상, 방사선 폭발, 미소운석 | 중앙 성소 (엔딩) |
+| *코르비스 성계* | | | |
+| 므네모시네-II ★★ (0.9G) | 달 조석강 | 정전기 먼지폭풍, 지반 붕괴, 거대 달의 조석 | 매몰 신전 |
+| 아비시아 ★★★ (1.3G) | 검은 흑수강 | 초저주파 공명, 조석 지진 | 심연 동굴 |
+| 테르미누스-b ★★★ (1.6G) | 융빙수 급류 | 적색왜성 플레어, 경계선 강풍, 융빙수 홍수 | 빙하·현무암 동굴 |
+| 루멘-0 ★★★★ (0.35G) | 푸른 플라즈마 강 | 중력 이상 지대, 펄서 방사선 폭발 | 루멘 성소 (관문) |
 
 ## 세계관 확장하기 (행성·성계 추가)
 이야기와 진행은 `game/data/sectors.gd`(성계)와 `game/data/planets.gd`의 `sector` 필드에서 자동으로 만들어집니다.
@@ -77,6 +107,7 @@ Gemini로 만든 단일 HTML(Three.js) 게임 `legacy/exo_lens_arcadia_v7.html`�
 | 장비 전환 | 1 · 2 · 3 | 하단 장비 바 |
 | 상호작용 (탐사정, 동굴, NPC) | E | 상호 버튼 |
 | 점프 / 질주 | Space / Shift | 점프 버튼 |
+| 로켓 슈트 분사 (장비 구입 후) | 공중에서 Space 누르고 있기 | 점프 버튼 누르고 있기 |
 | 지도 / 터미널 / 손전등 / 보급 | M / Tab / F / R | 우측 상단 버튼 |
 
 ## 실행하기
@@ -88,7 +119,7 @@ tools/build_web.sh
 ```bash
 python3 tools/serve_web.py
 ```
-브라우저에서 `http://localhost:8060` 을 엽니다. 디버그용 URL 파라미터: `?planet=pyro&skip_intro=1`, `&cave=1`, `&quality=low`.
+브라우저에서 `http://localhost:8060` 을 엽니다. 디버그용 URL 파라미터: `?planet=pyro&skip_intro=1`, `&cave=1`, `&quality=low`, `&terminal=academy`(착륙 후 터미널 탭 열기).
 
 `main` 브랜치에 푸시하면 GitHub Actions가 테스트 → 웹 빌드 → GitHub Pages 배포를 합니다
 (저장소 Settings → Pages → Source를 **GitHub Actions**로 한 번 설정해야 합니다). 다른 브랜치는 빌드 결과를 Actions 아티팩트로 올립니다.
@@ -111,6 +142,7 @@ cd web && npm install && npm run build
 | `python3 tools/terrain/make_layout.py` | 행성 배치(강·동굴·재해 구역) → `game/data/world_layout.json` |
 | `python3 tools/terrain/bake_planets.py` | 높이맵·바이옴맵·지도 이미지 베이킹 |
 | `/root/tools/bpyenv/bin/python tools/blender/gen_props.py` 등 | Blender로 소품·생물·동굴 키트 생성 (`gen_creatures.py`, `gen_cave_kit.py`) |
+| `/root/tools/bpyenv/bin/python tools/blender/gen_v3_assets.py [creatures props market citizens murals]` | v3 모델 23종(코스믹 호러 생물·유적·시장·시민)과 벽화 4장 생성 |
 | `/root/tools/bpyenv/bin/python tools/blender/render_intro.py` | 인트로 스틸컷 렌더 (Cycles) |
 | `python3 tools/assets/fetch_3dassets.py` | 3dassets.dev CC0 모델 다운로드 + Blender로 Godot 호환 변환 |
 | `python3 tools/audio/synth.py` | 효과음·환경음·인트로 음악 합성 |
@@ -127,7 +159,7 @@ Blender는 `pip install bpy`(5.3)로 설치한 파이썬 모듈을 헤드리스�
 ```
 game/            Godot 프로젝트
   autoload/      GameState(상태·저장), Events(신호), Story(장 진행), Audio
-  data/          행성·생물·역할·장비·퀘스트·재해·과학 노트, world_layout.json
+  data/          행성·성계·생물·역할·장비·퀘스트·재해·과학 노트·교육(education.gd), world_layout.json
   scripts/       world/ river/ hazards/ cave/ creatures/ player/ ui/
   shaders/       지형·바다·강·하늘·빛기둥·림라이트·후처리 셰이더
   assets/        Blender 모델·아이콘, 베이킹 지형, 인트로 스틸, 효과음, 폰트, CC0 모델
