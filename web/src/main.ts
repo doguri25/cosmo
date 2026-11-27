@@ -13,6 +13,7 @@ declare global {
     GODOT_CONFIG: Record<string, unknown>;
     GODOT_THREADS_ENABLED: boolean;
     __shellBooted?: boolean;
+    __shellGL?: boolean;
     __shell?: { progress: number; state: string };
   }
 }
@@ -29,6 +30,7 @@ window.__shell = { progress: 0, state: "loading" };
 const stops: Array<() => void> = [];
 try {
   stops.push(startNebula($<HTMLCanvasElement>("shell-gl"), () => st.progress, reduceMotion));
+  window.__shellGL = true;
 } catch (e) {
   console.warn("shell nebula disabled:", e);
   $<HTMLCanvasElement>("shell-gl").remove();
@@ -117,4 +119,9 @@ function boot() {
   engine.startGame({ onProgress: setProgress }).then(finish, fail);
 }
 
-boot();
+// anything thrown while starting (a broken engine script, a bad config) ends on the error card
+try {
+  boot();
+} catch (e) {
+  fail(e);
+}

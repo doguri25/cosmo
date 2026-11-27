@@ -35,7 +35,18 @@ func _initialize() -> void:
 			gs.died.emit("유독가스")
 		else:
 			ev.open_terminal.emit(screen.get_slice(":", 1))
-	for i in 40:
+	for i in 30:
+		await process_frame
+	if screen == "hud":
+		# late events so tweens and timers have not faded them by capture time
+		var ev2 = root.get_node("Events")
+		ev2.science_note.emit("acid")
+		ev2.toast.emit("표본 등록 · 용암 도롱뇽")
+		ev2.toast.emit("기상 변화: 산성비")
+		ev2.interact_prompt.emit("E · 탐사정 (보급 · 행성 이동)")
+		await create_timer(0.6).timeout
+		ev2.interact_prompt.emit("E · 탐사정 (보급 · 행성 이동)")
+	for i in 10:
 		await process_frame
 	root.get_texture().get_image().save_png(out)
 	print("saved ", out)

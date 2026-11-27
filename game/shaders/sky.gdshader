@@ -71,17 +71,21 @@ void sky() {
 		float above = smoothstep(-0.02, 0.18, dir.y);
 		float dark = 1.0 - clamp(sun_glow * 1.5, 0.0, 1.0);
 		// nebula: soft fbm cloud gathered around one great circle
-		float band = exp(-pow(dot(dir, normalize(vec3(0.35, 0.55, 0.75))) * 2.6, 2.0));
-		float n = smoothstep(0.42, 0.85, fbm(dir * 3.0 + vec3(0.0, 0.0, anim_time * 0.003)));
-		col += nebula_color * n * band * nebula * above * dark * 0.8;
+		if (nebula > 0.0) {
+			float band = exp(-pow(dot(dir, normalize(vec3(0.35, 0.55, 0.75))) * 2.6, 2.0));
+			float n = smoothstep(0.42, 0.85, fbm(dir * 3.0 + vec3(0.0, 0.0, anim_time * 0.003)));
+			col += nebula_color * n * band * nebula * above * dark * 0.8;
+		}
 		// stars: one candidate per grid cell of the direction, a few twinkle
-		vec3 g = dir * 150.0;
-		vec3 id = floor(g);
-		float h = hash31(id);
-		float star = step(0.9965 - stars * 0.0025, h);
-		float d = length(fract(g) - 0.5);
-		float tw = 0.65 + 0.35 * sin(anim_time * 2.3 + h * 80.0);
-		col += vec3(0.85, 0.9, 1.0) * star * smoothstep(0.3, 0.0, d) * tw * stars * above * dark * 1.6;
+		if (stars > 0.0) {
+			vec3 g = dir * 150.0;
+			vec3 id = floor(g);
+			float h = hash31(id);
+			float star = step(0.9965 - stars * 0.0025, h);
+			float d = length(fract(g) - 0.5);
+			float tw = 0.65 + 0.35 * sin(anim_time * 2.3 + h * 80.0);
+			col += vec3(0.85, 0.9, 1.0) * star * (1.0 - smoothstep(0.0, 0.3, d)) * tw * stars * above * dark * 1.6;
+		}
 		// aurora: curtains above the horizon, sharp lower edge, long upper fade
 		if (aurora > 0.0) {
 			float az = atan(dir.x, dir.z);

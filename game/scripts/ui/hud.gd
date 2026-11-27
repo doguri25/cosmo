@@ -13,6 +13,9 @@ const Compass = preload("res://scripts/ui/compass.gd")
 
 const TOOLS := [["1", "스캐너", "scanner"], ["2", "포획기", "capture"], ["3", "레이저", "laser"]]
 const TOAST_W := 380.0
+const LEFT_W := 372.0          # left column (16 + 340 + 16)
+const RIGHT_W := 282.0         # radar column (16 + 250 + 16)
+const BOTTOM_CLEAR := 190.0    # interact prompt + hotbar live below this line
 
 var world: Node = null
 var root: Control
@@ -50,6 +53,11 @@ var _warn_time := 0.0
 var _glitch := false
 var _note_queue: Array[String] = []
 var _panels: Array = []
+var _left: VBoxContainer
+var _radar: PanelContainer
+var _stripes: Array = []
+var _mode := "wide"            # wide | cramped (short landscape, e.g. 4:3) | portrait
+var _toast_w := TOAST_W
 var _tool_box := {}
 var _active_tool := ""
 
@@ -68,31 +76,98 @@ func _ready() -> void:
 	GameState.died.connect(_on_died)
 	get_viewport().size_changed.connect(func(): apply_layout(get_viewport().get_visible_rect().size))
 	apply_layout(get_viewport().get_visible_rect().size)
-	UIStyle.slide_in(_panels[0], 0.05)
-	UIStyle.slide_in(_panels[1], 0.12)
-	UIStyle.slide_in(_panels[2], 0.08, Vector2(48, 0))
+	UIStyle.slide_in(_left, 0.05)
+	UIStyle.slide_in(_radar, 0.08, Vector2(48, 0))
 	UIStyle.slide_in(hotbar, 0.18, Vector2(0, 40))
 
-## The canvas keeps its short side at 720 logical px (project setting), so phones in portrait
-## get a ~720 px wide canvas. On narrow canvases the compass yields its space (the radar
-## shows heading) and toasts move to the left, away from the touch buttons.
+## The canvas keeps its short side at 720 logical px (project setting): landscape screens are
+## 720 tall, phones in portrait ~720 wide. Three layouts keep every piece clear of the others:
+## - wide: hazard band and science card in the centre column, toasts under the radar;
+## - cramped (landscape too narrow for a centre column wider than 480, e.g. 4:3 tablets):
+##   band and toasts stacked in the slim centre column, the science card above the hotbar;
+## - portrait: band and toasts below the panels, the science card over the top panels.
+static func mode_for(sz: Vector2) -> String:
+	if sz.y > sz.x:
+		return "portrait"
+	return "cramped" if sz.x - LEFT_W - RIGHT_W < 480.0 else "wide"
+
 func apply_layout(sz: Vector2) -> void:
-	var narrow := sz.x < 1000.0
-	compass.visible = not narrow
-	# hazard band: between the side panels on wide screens, below them in portrait
-	warn_band.offset_left = 0.0 if narrow else 372.0
-	warn_band.offset_right = 0.0 if narrow else -282.0
-	warn_band.offset_top = 560.0 if narrow else 70.0
-	if narrow:
-		toast_box.anchor_left = 0.0
-		toast_box.anchor_right = 0.0
-		toast_box.offset_left = 16
-		toast_box.offset_right = 16 + TOAST_W
+	_mode = mode_for(sz)
+	compass.visible = _mode == "wide"
+	var centre_w := sz.x - LEFT_W - RIGHT_W
+	# hazard band
+	warn_band.anchor_left = 0.0
+	warn_band.anchor_right = 1.0
+	warn_band.offset_left = 0.0 if _mode == "portrait" else LEFT_W
+	warn_band.offset_right = 0.0 if _mode == "portrait" else -RIGHT_W
+	for st in _stripes:
+		st.custom_minimum_size.x = 24.0 if _mode == "cramped" else 64.0
+	warn_banner.add_theme_font_size_override("font_size", 20 if _mode == "cramped" else 24)
+	# science card
+	var w := minf(560.0, sz.x - 32.0)
+	if _mode == "portrait":
+		science_card.anchor_top = 0.0
+		science_card.anchor_bottom = 0.0
+		science_card.offset_top = 16.0
+		science_card.offset_bottom = 16.0
+		science_card.grow_vertical = Control.GROW_DIRECTION_END
 	else:
-		toast_box.anchor_left = 1.0
-		toast_box.anchor_right = 1.0
-		toast_box.offset_left = -16 - TOAST_W
-		toast_box.offset_right = -16
+		if _mode == "wide":
+			w = minf(560.0, centre_w - 24.0)
+		science_card.anchor_top = 1.0
+		science_card.anchor_bottom = 1.0
+		science_card.offset_bottom = -BOTTOM_CLEAR
+		science_card.offset_top = -BOTTOM_CLEAR
+		science_card.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	var cx := LEFT_W + centre_w * 0.5 if _mode == "wide" else sz.x * 0.5
+	science_card.anchor_left = 0.0
+	science_card.anchor_right = 0.0
+	science_card.offset_left = cx - w * 0.5
+	science_card.offset_right = cx + w * 0.5
+	note_body.custom_minimum_size.x = w - 34.0
+	# toast column
+	toast_box.anchor_top = 0.0
+	toast_box.anchor_bottom = 1.0
+	match _mode:
+		"wide":
+			_toast_w = TOAST_W
+			toast_box.anchor_left = 1.0
+			toast_box.anchor_right = 1.0
+			toast_box.offset_left = -16.0 - TOAST_W
+			toast_box.offset_right = -16.0
+		"cramped":
+			_toast_w = maxf(160.0, centre_w - 12.0)
+			toast_box.anchor_left = 0.0
+			toast_box.anchor_right = 0.0
+			toast_box.offset_left = LEFT_W
+			toast_box.offset_right = LEFT_W + _toast_w
+		_:
+			_toast_w = minf(TOAST_W, sz.x - 32.0)
+			toast_box.anchor_left = 0.0
+			toast_box.anchor_right = 0.0
+			toast_box.offset_left = 16.0
+			toast_box.offset_right = 16.0 + _toast_w
+	_layout_dynamic()
+
+## Positions that follow panel heights (hazard lines, quest text) — cheap, run every frame.
+func _layout_dynamic() -> void:
+	var h := get_viewport().get_visible_rect().size.y
+	var left_end := _left.position.y + _left.size.y
+	var radar_end := _radar.position.y + _radar.size.y
+	match _mode:
+		"wide":
+			warn_band.offset_top = 70.0
+			toast_box.offset_top = radar_end + 12.0
+			toast_box.offset_bottom = -BOTTOM_CLEAR
+		"cramped":
+			warn_band.offset_top = 16.0
+			toast_box.offset_top = (warn_band.position.y + warn_band.size.y + 12.0) if warn_band.visible else 16.0
+			toast_box.offset_bottom = -(h * 0.5 + 40.0)   # keep the reticle and target readout clear
+		_:
+			var below := maxf(left_end, radar_end) + 16.0
+			warn_band.offset_top = below
+			toast_box.offset_top = (below + warn_band.size.y + 12.0) if warn_band.visible else below
+			toast_box.offset_bottom = -BOTTOM_CLEAR
 
 func bind(w: Node) -> void:
 	world = w
@@ -112,6 +187,13 @@ func _build() -> void:
 	flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(flash)
 
+	_left = VBoxContainer.new()
+	_left.name = "LeftColumn"
+	_left.position = Vector2(16, 16)
+	_left.custom_minimum_size = Vector2(340, 0)
+	_left.add_theme_constant_override("separation", 12)
+	_left.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_left)
 	_build_status()
 	_build_quest()
 	_build_radar()
@@ -124,11 +206,8 @@ func _build_status() -> void:
 	var sp := PanelContainer.new()
 	sp.name = "StatusPanel"
 	sp.add_theme_stylebox_override("panel", UIStyle.panel(0.86))
-	sp.position = Vector2(16, 16)
-	sp.custom_minimum_size = Vector2(340, 0)
 	sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(sp)
-	_panels.append(sp)
+	_left.add_child(sp)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 4)
 	sp.add_child(v)
@@ -173,11 +252,8 @@ func _build_quest() -> void:
 	var qp := PanelContainer.new()
 	qp.name = "QuestPanel"
 	qp.add_theme_stylebox_override("panel", UIStyle.panel(0.78, UIStyle.HIGHLIGHT))
-	qp.position = Vector2(16, 330)
-	qp.custom_minimum_size = Vector2(340, 0)
 	qp.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(qp)
-	_panels.append(qp)
+	_left.add_child(qp)
 	var qv := VBoxContainer.new()
 	qv.add_theme_constant_override("separation", 6)
 	qp.add_child(qv)
@@ -202,7 +278,7 @@ func _build_radar() -> void:
 	rp.offset_top = 16
 	rp.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(rp)
-	_panels.append(rp)
+	_radar = rp
 	var rv := VBoxContainer.new()
 	rv.add_theme_constant_override("separation", 6)
 	rp.add_child(rv)
@@ -271,17 +347,23 @@ func _build_centre() -> void:
 	_on_target("", "", 0.0)
 
 func _build_bottom() -> void:
+	var prompt_row := HBoxContainer.new()
+	prompt_row.name = "PromptRow"
+	prompt_row.anchor_left = 0.0
+	prompt_row.anchor_right = 1.0
+	prompt_row.anchor_top = 1.0
+	prompt_row.anchor_bottom = 1.0
+	prompt_row.offset_top = -182
+	prompt_row.offset_bottom = -138
+	prompt_row.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	prompt_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	prompt_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(prompt_row)
 	interact_label = UIStyle.plate("", UIStyle.HIGHLIGHT, 20)
-	interact_label.anchor_left = 0.5
-	interact_label.anchor_right = 0.5
-	interact_label.anchor_top = 1.0
-	interact_label.anchor_bottom = 1.0
-	interact_label.offset_left = -280
-	interact_label.offset_right = 280
-	interact_label.offset_top = -176
 	interact_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	interact_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	interact_label.visible = false
-	root.add_child(interact_label)
+	prompt_row.add_child(interact_label)
 
 	hotbar = HBoxContainer.new()
 	hotbar.anchor_left = 0.5
@@ -327,10 +409,6 @@ func _build_bottom() -> void:
 
 	toast_box = Control.new()
 	toast_box.name = "Toasts"
-	toast_box.anchor_top = 1.0
-	toast_box.anchor_bottom = 1.0
-	toast_box.offset_top = -470
-	toast_box.offset_bottom = -150
 	toast_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(toast_box)
 
@@ -356,6 +434,7 @@ func _build_warning() -> void:
 	for side in 2:
 		var st := UIStyle.Stripes.new(Color(UIStyle.HIGHLIGHT, 0.85))
 		st.custom_minimum_size = Vector2(64, 0)
+		_stripes.append(st)
 		if side == 0:
 			h.add_child(st)
 		else:
@@ -370,13 +449,6 @@ func _build_cards() -> void:
 	science_card = PanelContainer.new()
 	science_card.name = "ScienceCard"
 	science_card.add_theme_stylebox_override("panel", UIStyle.panel(0.95, UIStyle.HIGHLIGHT))
-	science_card.anchor_left = 0.5
-	science_card.anchor_right = 0.5
-	science_card.anchor_top = 0.5
-	science_card.anchor_bottom = 0.5
-	science_card.offset_left = -280
-	science_card.offset_right = 280
-	science_card.offset_top = 40
 	science_card.visible = false
 	root.add_child(science_card)
 	var sv := VBoxContainer.new()
@@ -391,7 +463,7 @@ func _build_cards() -> void:
 	sv.add_child(note_title)
 	note_body = UIStyle.label("", 18)
 	note_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	note_body.custom_minimum_size = Vector2(500, 0)
+	note_body.custom_minimum_size = Vector2(480, 0)
 	sv.add_child(note_body)
 	var sclose := UIStyle.style_button(Button.new(), UIStyle.HIGHLIGHT)
 	sclose.text = "확인"
@@ -468,16 +540,30 @@ func _process(dt: float) -> void:
 			var on: bool = b.name == cur
 			b.add_theme_stylebox_override("normal", _tool_box[String(b.name)][1 if on else 0])
 			b.modulate = Color.WHITE if on else Color(1, 1, 1, 0.72)
+	_layout_dynamic()
 	_stack_toasts(dt)
 
+## Toasts stack top-down in time order inside their column; only the newest that fit are shown.
 func _stack_toasts(dt: float) -> void:
-	var y := toast_box.size.y
 	var kids := toast_box.get_children()
+	var avail := toast_box.size.y
+	var used := 0.0
+	var first := kids.size()
 	for i in range(kids.size() - 1, -1, -1):
+		var hgt: float = kids[i].size.y + 8.0
+		if used + hgt > avail and i < kids.size() - 1:
+			break
+		used += hgt
+		first = i
+	var y := 0.0
+	for i in kids.size():
 		var t: Control = kids[i]
-		y -= t.size.y + 8.0
-		t.position.y = y if not t.has_meta("placed") else lerpf(t.position.y, y, clampf(dt * 12.0, 0.0, 1.0))
+		t.visible = i >= first
+		if not t.visible:
+			continue
+		t.position.y = lerpf(t.position.y, y, clampf(dt * 12.0, 0.0, 1.0)) if t.has_meta("placed") else y
 		t.set_meta("placed", true)
+		y += t.size.y + 8.0
 
 func _on_toast(text: String) -> void:
 	var pc := PanelContainer.new()
@@ -485,11 +571,11 @@ func _on_toast(text: String) -> void:
 	sb.content_margin_top = 8
 	sb.content_margin_bottom = 8
 	pc.add_theme_stylebox_override("panel", sb)
-	pc.custom_minimum_size = Vector2(TOAST_W, 0)
+	pc.custom_minimum_size = Vector2(_toast_w, 0)
 	pc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var l := UIStyle.label(text, 17)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.custom_minimum_size = Vector2(TOAST_W - 40, 0)
+	l.custom_minimum_size = Vector2(_toast_w - 40, 0)
 	pc.add_child(l)
 	toast_box.add_child(pc)
 	pc.position.x = 90.0

@@ -61,12 +61,12 @@ Gemini로 만든 단일 HTML(Three.js) 게임 `legacy/exo_lens_arcadia_v7.html`�
 
 ## 세계관 확장하기 (행성·성계 추가)
 이야기와 진행은 `game/data/sectors.gd`(성계)와 `game/data/planets.gd`의 `sector` 필드에서 자동으로 만들어집니다.
-1. `planets.gd`에 행성을 추가하고 `"sector": "boreas"`(또는 새 성계 id)를 지정합니다.
+1. `planets.gd`의 `ALL`에 행성을 추가하고 `"sector": "boreas"`(또는 새 성계 id)를 지정한 뒤, `ORDER`(워프·타이틀 목록 순서)에도 넣습니다. 빠뜨리면 `test_planet_order_covers_all_planets`가 알려 줍니다.
 2. `tools/terrain/make_layout.py`의 `PLANETS`에 배치(회전·시드·재해 구역)를 넣고, `python3 tools/terrain/make_layout.py`와 `python3 tools/terrain/bake_planets.py <id>`를 실행합니다.
 3. 생물을 `species.gd`에, 재해를 `hazards.gd`에 추가합니다(선택).
 4. 새 성계는 `sectors.gd`의 `ORDER`/`ALL`에 넣고 `status: "open"`, 관문 행성 `gate`를 지정합니다. `status: "signal"`은 "다음 신호" 예고로만 표시됩니다.
 
-코어 개수, 장(章) 목록, 관문 해금 조건, HUD·터미널 숫자는 코드 수정 없이 따라옵니다(`game/tests/test_sectors.gd`).
+코어 개수, 장(章) 목록, 관문 해금 조건, HUD·터미널 숫자는 코드 수정 없이 따라옵니다(`game/tests/test_sectors.gd`). 무전 대사는 첫 성계에서 대사 풀(`quests.gd`의 `CORE_LINES`)을 순서대로 쓰고, 풀이 끝나거나 다음 성계로 넘어가면 일반 대사(`CORE_GENERIC`)를 씁니다.
 
 ## 조작
 

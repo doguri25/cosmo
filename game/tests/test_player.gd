@@ -50,5 +50,5 @@ func test_hud_builds() -> void:
 	var hud = load("res://scripts/ui/hud.gd").new()
 	tree.root.add_child(hud)
 	await tree.process_frame
-	assert_true(hud.get_node_or_null("Root/StatusPanel") != null, "status panel exists")
+	assert_true(hud.get_node_or_null("Root/LeftColumn/StatusPanel") != null, "status panel exists")
 	hud.queue_free()

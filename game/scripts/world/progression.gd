@@ -19,7 +19,7 @@ static func chapters(planets: Dictionary = {}) -> Array:
 			break
 		var total := Sectors.core_total(sector, ps)
 		for k in range(1, total + 1):
-			var line: Dictionary = Quests.CORE_LINES[(k - 1) % Quests.CORE_LINES.size()]
+			var line := core_line(Sectors.ORDER.find(sector), k)
 			var ord: String = Quests.ORDINALS[k - 1] if k <= Quests.ORDINALS.size() else "%d번째" % k
 			out.append({"id": "%s_core_%d" % [sector, k], "kind": "core", "sector": sector, "k": k, "total": total,
 				"title": "%s 코어" % ord, "speaker": line["speaker"], "transmission": line["line"],
@@ -33,6 +33,12 @@ static func chapters(planets: Dictionary = {}) -> Array:
 	for i in out.size():
 		out[i]["num"] = i + 1
 	return out
+
+## Radio line for the k-th core (1-based) of the sector at sector_index in Sectors.ORDER.
+static func core_line(sector_index: int, k: int) -> Dictionary:
+	if sector_index == 0 and k >= 1 and k <= Quests.CORE_LINES.size():
+		return Quests.CORE_LINES[k - 1]
+	return Quests.CORE_GENERIC
 
 static func chapter_ids() -> Array:
 	return chapters().map(func(c): return c["id"])

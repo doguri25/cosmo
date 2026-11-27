@@ -16,11 +16,36 @@ var _quality_btn: Button
 var _start_btn: Button
 var confirm_pending := false
 var _sections: Array = []
+var _narrow := false
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	Controls.ensure_actions()
+	selected_role = GameState.role_id
+	_build()
+	get_viewport().size_changed.connect(_on_resize)
+	if not standalone:
+		WebHooks.mark("title")
+
+## Single-column (phones in portrait, narrow windows) or two-column layout.
+func is_portrait() -> bool:
+	return _narrow
+
+## Rotating a phone or resizing the window across the breakpoint rebuilds the screen.
+func _on_resize() -> void:
+	if (get_viewport().get_visible_rect().size.x < 1000.0) != _narrow:
+		_build()
+
+func _build() -> void:
+	for c in get_children():
+		remove_child(c)
+		c.queue_free()
+	role_buttons.clear()
+	planet_buttons.clear()
+	_sections.clear()
+	confirm_pending = false
 	var narrow := get_viewport().get_visible_rect().size.x < 1000.0
+	_narrow = narrow
 	var bgc := ColorRect.new()
 	bgc.color = UIStyle.BG
 	bgc.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -141,11 +166,8 @@ func _ready() -> void:
 		_refresh())
 	actions.add_child(_quality_btn)
 	_section(v if narrow else left, UIStyle.para("조작: WASD 이동 · 마우스 시점 · 좌클릭 장비 사용 · E 상호작용 · 1/2/3 장비 · M 지도 · Tab 터미널 · F 손전등", 16, UIStyle.MUTED))
-	selected_role = GameState.role_id
 	_refresh()
 	UIStyle.stagger(_sections, 0.05, 0.07)
-	if not standalone:
-		WebHooks.mark("title")
 
 ## Left-to-right darkening so text stays readable over the key art.
 func _shade(narrow: bool) -> TextureRect:
@@ -184,6 +206,7 @@ func _card_button(min_size: Vector2, col: Color = UIStyle.PRIMARY) -> Button:
 	b.toggle_mode = true
 	b.focus_mode = Control.FOCUS_NONE
 	b.custom_minimum_size = min_size
+	b.set_meta("base_h", min_size.y)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var normal := UIStyle.slant(Color(UIStyle.PANEL, 0.86), Color(col, 0.45), 2, 26.0, 10.0)
 	var hover := UIStyle.slant(Color(UIStyle.PANEL, 0.95), col, 2, 26.0, 10.0)
@@ -225,6 +248,15 @@ func _process(dt: float) -> void:
 	_t += dt
 	_bg.pivot_offset = size * 0.5
 	_bg.scale = Vector2.ONE * (1.05 + sin(_t * 0.05) * 0.04)
+	_fit_cards()
+
+## Card text lives in a free child of the button, so grow each card to its wrapped text.
+func _fit_cards() -> void:
+	for b in role_buttons.values() + planet_buttons.values():
+		var inner: Control = b.get_child(0)
+		var need := maxf(float(b.get_meta("base_h")), inner.get_combined_minimum_size().y + 16.0)
+		if not is_equal_approx(b.custom_minimum_size.y, need):
+			b.custom_minimum_size.y = need
 
 func new_game() -> void:
 	if GameState.has_save() and GameState.visited.size() > 0 and not confirm_pending:

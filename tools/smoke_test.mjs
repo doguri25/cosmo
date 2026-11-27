@@ -12,7 +12,8 @@ const require = createRequire(import.meta.url);
 let chromium;
 try { ({ chromium } = require("playwright")); } catch { ({ chromium } = require(path.join(process.env.NODE_PATH || "", "playwright"))); }
 
-const outDir = process.argv[2] || "smoke-shots";
+const outDir = process.argv.slice(2).find((a) => !a.startsWith("--")) || "smoke-shots";
+const SHELL_ONLY = process.argv.includes("--shell-only");
 fs.mkdirSync(outDir, { recursive: true });
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 const PORT = 8765;
@@ -68,7 +69,7 @@ async function shellChecks(browser) {
     await page.waitForSelector("#shell .title", { timeout: 10000 });
     await page.waitForTimeout(700);
     await page.screenshot({ path: path.join(outDir, "00-shell.png") });
-    const gl = await page.evaluate(() => !!document.getElementById("shell-gl"));
+    const gl = await page.evaluate(() => window.__shellGL === true);
     if (!gl) failures.push("shell: WebGL2 nebula canvas missing");
     await page.waitForFunction(() => window.__shell && window.__shell.state === "ready", null, { timeout: 120000 });
     await page.waitForFunction(() => !document.getElementById("shell"), null, { timeout: 5000 });
@@ -79,27 +80,52 @@ async function shellChecks(browser) {
   }
   if (errors.length) failures.push(`shell: console errors:\n    ${errors.slice(0, 8).join("\n    ")}`);
   await ctx.close();
-  // 2) when the engine script fails to load, the player sees an error card, not a blank page
-  const ctx2 = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-  const p2 = await ctx2.newPage();
-  await p2.route("**/index.js", (r) => r.abort());
-  try {
-    await p2.goto(BASE, { waitUntil: "domcontentloaded" });
-    await p2.waitForSelector("#shell-notice:not([hidden])", { timeout: 20000 });
-    const msg = await p2.textContent("#shell-notice-text");
-    if (!msg || !msg.trim()) throw new Error("error card has no message");
-    await p2.screenshot({ path: path.join(outDir, "00-shell-error-mobile.png") });
-    console.log("ok   00-shell-error (error card shown)");
-  } catch (e) {
-    failures.push(`shell error card: ${e.message.split("\n")[0]}`);
-    console.log("FAIL 00-shell-error");
+  // 2) failures show an error card (never a blank or frozen page) and raise no uncaught errors:
+  //    the engine script is missing, or it throws while starting
+  const cases = [
+    ["missing engine script", (r) => r.abort(), null],
+    ["engine throws on start", (r) => r.fulfill({ contentType: "text/javascript",
+      body: "window.Engine = function () { throw new Error('engine init failed'); }; window.Engine.getMissingFeatures = function () { return []; };" }), "engine init failed"],
+  ];
+  for (const [label, handler, expect] of cases) {
+    const c = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const pg = await c.newPage();
+    const uncaught = [];
+    pg.on("pageerror", (e) => uncaught.push(String(e)));
+    await pg.route("**/index.js", handler);
+    try {
+      await pg.goto(BASE, { waitUntil: "domcontentloaded" });
+      await pg.waitForSelector("#shell-notice:not([hidden])", { timeout: 20000 });
+      const msg = (await pg.textContent("#shell-notice-text")) || "";
+      if (!msg.trim()) throw new Error("error card has no message");
+      if (expect && !msg.includes(expect)) throw new Error(`error card says "${msg}"`);
+      await pg.waitForTimeout(800);
+      if (uncaught.length) throw new Error(`uncaught: ${uncaught[0]}`);
+      if (!expect) await pg.screenshot({ path: path.join(outDir, "00-shell-error-mobile.png") });
+      console.log(`ok   00-shell-error (${label})`);
+    } catch (e) {
+      failures.push(`shell error card (${label}): ${e.message.split("\n")[0]}`);
+      console.log(`FAIL 00-shell-error (${label})`);
+    }
+    await c.close();
   }
-  await ctx2.close();
 }
 
 const browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--autoplay-policy=no-user-gesture-required"] });
 try {
   await shellChecks(browser);
+  if (!SHELL_ONLY) await mainChecks(browser);
+} finally {
+  await browser.close();
+  server.kill();
+}
+if (failures.length) {
+  console.log("\nSMOKE FAILED\n" + failures.join("\n"));
+  process.exit(1);
+}
+console.log("\nSMOKE PASSED");
+
+async function mainChecks(browser) {
   await run(browser, "01-intro", BASE, "intro", "", { settle: 6000 }, async (page) => {
     await page.mouse.click(640, 360);
     await page.keyboard.press("Escape");
@@ -115,12 +141,4 @@ try {
     { context: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } });
   await run(browser, "mobile-title", `${BASE}?skip_intro=1`, "title", "",
     { context: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } });
-} finally {
-  await browser.close();
-  server.kill();
 }
-if (failures.length) {
-  console.log("\nSMOKE FAILED\n" + failures.join("\n"));
-  process.exit(1);
-}
-console.log("\nSMOKE PASSED");

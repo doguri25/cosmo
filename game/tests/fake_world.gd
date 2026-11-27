@@ -50,3 +50,9 @@ func radar_markers(_r: float) -> Array:
 
 func compass_markers() -> Array:
 	return []
+
+## Scan targets (ruins, cores) handed to ExplorerTools; empty unless a test adds some.
+var scan_list: Array = []
+
+func scan_targets() -> Array:
+	return scan_list

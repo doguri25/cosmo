@@ -63,6 +63,10 @@ export function startStars(canvas: HTMLCanvasElement, ringEl: HTMLElement, progr
     const rx = r.left + r.width / 2;
     const ry = r.top + r.height / 2;
     const rad = r.width / 2 - 8;
+    if (rad <= 0) {   // the loader is hidden (error card): stars only
+      raf = requestAnimationFrame(frame);
+      return;
+    }
     if (!reduceMotion) spin += dt * 0.6;
     ctx.lineWidth = 6;
     ctx.strokeStyle = "rgba(56, 224, 248, 0.14)";

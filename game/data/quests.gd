@@ -6,7 +6,8 @@ const READY := {"id": "ch1_ready", "title": "출항 준비", "speaker": "빅터 
 	"transmission": "맨몸으로 나가면 하루도 못 버텨. 정비소에서 장비를 하나라도 갖추고 출항하게.",
 	"desc": "노바 테라 정비소에서 장비 1개를 구입하세요.", "reward_cr": 320, "reward_sp": 190}
 
-## Radio lines for the k-th core of a sector (cycled if a sector has more cores than lines).
+## Radio lines for the k-th core of the first sector (spec §2: pool in order, then CORE_GENERIC;
+## later sectors use CORE_GENERIC because the pool talks about Boreas worlds).
 const CORE_LINES := [
 	{"speaker": "엘레나 국장", "line": "신호가 가리킨 행성 중 아무 곳이나 좋아. 동굴 깊은 곳의 봉인 코어를 가져와 줘. 처음이라면 아에테르-IX를 권하지."},
 	{"speaker": "엘레나 국장", "line": "코어에서 설계자의 기록이 흘러나오고 있어. 생물들의 DNA 속에도 같은 패턴이 있다더군. 다음 코어를 부탁해."},
@@ -14,6 +15,7 @@ const CORE_LINES := [
 	{"speaker": "엘레나 국장", "line": "코어가 서로 반응하기 시작했어. 성계의 코어가 모두 모이면 관문 좌표가 완성돼."},
 	{"speaker": "렌즈(LENS)", "line": "코어 공명이 거의 완성되었습니다. 마지막 코어를 회수하면 관문 항로가 열립니다."},
 ]
+const CORE_GENERIC := {"speaker": "엘레나 국장", "line": "좋아, 다음 봉인 코어다. 이 성계의 남은 행성 중 준비된 곳부터 가 보자고."}
 const GATE_LINE := {"speaker": "설계자의 목소리", "line": "…생명을 기록하고 지켜 낸 이여. 우리의 성소로 오라. 별길의 다음 구간이 너를 기다린다."}
 const SIGNAL_LINE := {"speaker": "렌즈(LENS)", "line": "새로운 신호를 수신 중입니다. 해독이 끝나면 다음 성계로 가는 항로가 열립니다."}
 

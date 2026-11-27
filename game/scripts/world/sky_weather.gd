@@ -16,6 +16,7 @@ var world_env: WorldEnvironment
 var sun: DirectionalLight3D
 var sky_mat: ShaderMaterial
 var fx := {}
+var fx_on := true                   # spec §1: sky effects (stars, nebula, aurora, ring) off at 'low'
 var weather := "clear"
 var visibility_mult := 1.0          # hazards raise this (thicker fog)
 var sun_boost := 1.0                 # flares brighten the sun
@@ -41,6 +42,8 @@ static func sky_fx(p: Dictionary) -> Dictionary:
 
 ## Stars show when the sun is dim and fade under rain clouds and thick fog.
 func star_amount(w: Dictionary) -> float:
+	if not fx_on:
+		return 0.0
 	var s := float(fx["stars"]) + (1.2 - float(w["sun"])) * 0.5
 	s *= 1.0 - float(w["rain"])
 	s *= 1.0 - clampf(float(w["fog_density"]) * 60.0, 0.0, 0.8)
@@ -57,6 +60,10 @@ func setup(p: Dictionary, quality: String) -> void:
 	sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
 	sky.radiance_size = Sky.RADIANCE_SIZE_64
 	fx = sky_fx(p)
+	fx_on = quality != "low"
+	if not fx_on:
+		for k in ["nebula_amt", "aurora_amt", "ring_amt", "stars"]:
+			fx[k] = 0.0
 	sky_mat.set_shader_parameter("nebula_color", Color(fx["nebula"]))
 	sky_mat.set_shader_parameter("nebula", float(fx["nebula_amt"]))
 	sky_mat.set_shader_parameter("aurora_color", Color(fx["aurora"]))
