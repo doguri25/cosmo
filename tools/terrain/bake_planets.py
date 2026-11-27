@@ -350,7 +350,8 @@ def hex_rgb(s):
 
 
 PLAIN_COLOR = {"novaterra": "#4f7d52", "aether": "#2f5a52", "verdant": "#1f5c33", "solaris": "#c48a4c",
-               "pyro": "#3f2420", "glacies": "#a9c4d8", "architect": "#3b2560"}
+               "pyro": "#3f2420", "glacies": "#a9c4d8", "architect": "#3b2560",
+               "mnemosyne": "#a68b62", "abyssia": "#2a1f45", "terminus": "#8a6a52", "lumen": "#2f4f7f"}
 
 
 def save(pid, res):

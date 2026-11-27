@@ -7,7 +7,8 @@ extends RefCounted
 const GRID := 9
 const DIRS: Array[Vector2i] = [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
 
-const THEME_HAZARD := {"aether": "cave_flood", "pyro": "cave_heat", "solaris": "sinkhole", "verdant": "cave_spores"}
+const THEME_HAZARD := {"aether": "cave_flood", "pyro": "cave_heat", "solaris": "sinkhole", "verdant": "cave_spores",
+	"mnemosyne": "temple_collapse", "abyssia": "abyss_spores", "terminus": "terminus_icicles", "lumen": "lumen_radiation"}
 
 static func generate(rng_seed: int, theme: String) -> Dictionary:
 	var rng := RandomNumberGenerator.new()

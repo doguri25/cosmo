@@ -8,6 +8,9 @@ const Hazards = preload("res://data/hazards.gd")
 const Items = preload("res://data/items.gd")
 
 ## weather key a planet switches to while an event is active
+## Zone types that reuse another zone's visuals.
+const ZONE_LOOK := {"gravity_anomaly_lumen": "gravity_anomaly", "ground_collapse": "sinkhole", "temple_collapse": "sinkhole",
+	"abyss_spores": "cave_spores", "lumen_radiation": "gravity_anomaly"}
 const EVENT_WEATHER := {"acid_rain": "rain", "sandstorm": "dust", "spore_fog": "dust", "magnetic_storm": "spore", "lightning": "spore", "radiation_burst": "spore"}
 
 var world: Node = null
@@ -15,6 +18,7 @@ var defs: Array = []
 var zones: Array = []                 # [{type, c: Vector2, r, len, angle}]
 var events := {}                      # id -> HazardEvent
 var _strikes: Array = []              # pending impacts
+var _wind := Vector3.ZERO
 var _strike_timer := {}
 var _zone_inside := {}
 var _glitch := false
@@ -163,12 +167,12 @@ func _on_state(d: Dictionary, s: int) -> void:
 		HazardEvent.ACTIVE:
 			if near:
 				Events.hazard_started.emit(id)
-			if EVENT_WEATHER.has(id) and world.sky:
-				world.sky.set_weather(EVENT_WEATHER[id])
+			if _weather_of(d) != "" and world.sky:
+				world.sky.set_weather(_weather_of(d))
 				world.sky.locked = true
-			if id in ["solar_flare", "radiation_burst"] and world.sky:
+			if d.get("flare", false) and world.sky:
 				world.sky.sun_boost = 2.2
-				Events.screen_flash.emit(Color(1.0, 0.7, 0.3) if id == "solar_flare" else Color(0.8, 0.5, 1.0), 0.5)
+				Events.screen_flash.emit(Color(1.0, 0.7, 0.3) if d["dmg"] == "radiation" and id != "radiation_burst" and id != "pulsar_burst" else Color(0.8, 0.5, 1.0), 0.5)
 			if d["scope"] == "strikes":
 				_strike_timer[id] = 0.5
 			if d.has("impulse_up") and world.player and zone_intensity(id, world.player.global_position) > 0.0:
@@ -181,6 +185,14 @@ func _on_state(d: Dictionary, s: int) -> void:
 				_restore_weather(id)
 
 ## When an event ends, keep whatever weather another still-active event needs.
+## Sky weather an event holds while active ("weather" field; older ids via EVENT_WEATHER).
+func _weather_of(d: Dictionary) -> String:
+	return d.get("weather", EVENT_WEATHER.get(d["id"], ""))
+
+## Wind vector (m/s) blowing on the player this frame (terminator winds).
+func wind_now() -> Vector3:
+	return _wind
+
 func _restore_weather(ended: String) -> void:
 	var sky = world.sky
 	var still_flare := false
@@ -188,13 +200,13 @@ func _restore_weather(ended: String) -> void:
 	for id in events:
 		if id == ended or not events[id].is_active():
 			continue
-		if id in ["solar_flare", "radiation_burst"]:
+		if events[id].def.get("flare", false):
 			still_flare = true
-		if EVENT_WEATHER.has(id):
-			still_weather = EVENT_WEATHER[id]
-	if ended in ["solar_flare", "radiation_burst"] and not still_flare:
+		if _weather_of(events[id].def) != "":
+			still_weather = _weather_of(events[id].def)
+	if events[ended].def.get("flare", false) and not still_flare:
 		sky.sun_boost = 1.0
-	if not EVENT_WEATHER.has(ended):
+	if _weather_of(events[ended].def) == "":
 		return
 	if still_weather != "":
 		sky.set_weather(still_weather)
@@ -258,6 +270,19 @@ func _process(dt: float) -> void:
 		GameState.apply_damage(res["suit"] * dt, res["o2"] * dt, ", ".join(res["causes"]))
 	pl.slow_factor = minf(pl.slow_factor, res["slow"])
 	pl.external_gravity_scale = res["gravity"]
+	# winds push the player outside shelter; quakes and infrasound shake the view
+	_wind = Vector3.ZERO
+	var shake := 0.0
+	for d in defs:
+		if d["kind"] != "event" or not events[d["id"]].is_active():
+			continue
+		if d.has("wind") and not sheltered:
+			var wd: Array = d.get("wind_dir", [1.0, 0.0, 0.0])
+			_wind += Vector3(float(wd[0]), float(wd[1]), float(wd[2])).normalized() * float(d["wind"]) * events[d["id"]].intensity()
+		shake = maxf(shake, float(d.get("shake", 0.0)) * events[d["id"]].intensity())
+	if _wind.length() > 0.0:
+		pl.push(_wind)
+	pl.shake = maxf(pl.shake, shake)
 	_update_sink(pl, res, dt)
 	_update_thin_ice(pl, dt)
 	if world.sky:
@@ -339,7 +364,7 @@ func _build_zone_visuals() -> void:
 	for z in zones:
 		var c: Vector2 = z["c"]
 		var y: float = hf.height_at(c.x, c.y)
-		match z["type"]:
+		match ZONE_LOOK.get(z["type"], z["type"]):
 			"fumarole":
 				var f := ModelLib.instance_tinted("res://assets/models/props/fumarole.glb", Color("#3a302a"), Color("#facc15"))
 				f.position = Vector3(c.x, y - 0.2, c.y)

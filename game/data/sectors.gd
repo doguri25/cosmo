@@ -4,13 +4,15 @@ extends RefCounted
 ## each sector has a gate world that opens once every core world of the sector gave its core.
 ## Add a planet to a sector (planets.gd + layout + bake) and counts/chapters follow automatically.
 
-const ORDER := ["boreas", "corvus"]
+const ORDER := ["boreas", "corvus", "lyra"]
 
 const ALL := {
 	"boreas": {"id": "boreas", "name": "보레아스 성계", "gate": "architect", "hub": "novaterra", "status": "open",
 		"desc": "첫 신호가 가리킨 성계. 다섯 행성에 설계자가 심어 둔 생명과 봉인 코어가 있다."},
-	"corvus": {"id": "corvus", "name": "코르비스 성계", "gate": "", "hub": "", "status": "signal",
-		"desc": "아키텍트-0 성소에서 깨어난 두 번째 신호. 아직 해독 중이다."},
+	"corvus": {"id": "corvus", "name": "코르비스 성계", "gate": "lumen", "hub": "", "status": "open",
+		"desc": "아키텍트-0 성소에서 깨어난 두 번째 신호가 가리킨 성계. 고대 유적, 블랙홀 곁의 세계, 붉은 별에 붙잡힌 행성이 있다."},
+	"lyra": {"id": "lyra", "name": "리라 성계", "gate": "", "hub": "", "status": "signal",
+		"desc": "루멘-0 성소에서 깨어난 세 번째 신호. 아직 해독 중이다."},
 }
 
 static func _planets() -> Dictionary:
@@ -52,3 +54,14 @@ static func is_gate(planet_id: String) -> bool:
 
 static func name_of(sector: String) -> String:
 	return ALL.get(sector, {}).get("name", sector)
+
+## A sector can be visited once the gate of the previous open sector is cleared (spec v3 §2).
+static func is_open(sector: String) -> bool:
+	var i := ORDER.find(sector)
+	if i < 0 or ALL[sector]["status"] != "open":
+		return false
+	for j in range(i - 1, -1, -1):
+		var prev: Dictionary = ALL[ORDER[j]]
+		if prev["status"] == "open" and prev["gate"] != "":
+			return GameState.cores.has(prev["gate"])
+	return true

@@ -6,7 +6,7 @@ import pytest
 
 import bake_planets as bp
 
-WILD = ["aether", "verdant", "solaris", "pyro", "glacies", "architect"]
+WILD = ["aether", "verdant", "solaris", "pyro", "glacies", "architect", "mnemosyne", "abyssia", "terminus", "lumen"]
 
 
 @pytest.fixture(scope="module")

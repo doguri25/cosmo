@@ -19,6 +19,10 @@ const SETS := {
 	"pyro": [["obsidian_pillar", 200, 0.8, 2.2, "land", 1.4], ["rock_a", 300, 0.6, 2.0, "land", 0.0], ["rock_b", 140, 1.0, 3.0, "slope", 2.0], ["crystal_cluster", 70, 0.6, 1.4, "land", 0.0]],
 	"glacies": [["ice_spire", 260, 0.6, 2.0, "land", 1.4], ["rock_c", 200, 0.6, 2.0, "land", 0.0], ["crystal_cluster", 120, 0.6, 1.6, "land", 0.0], ["rock_b", 90, 1.0, 2.6, "slope", 2.0]],
 	"architect": [["crystal_cluster", 260, 0.8, 2.6, "land", 0.0], ["monolith", 40, 0.8, 1.6, "flat", 1.2], ["rock_b", 160, 1.0, 2.8, "slope", 2.0], ["alien_tree_mushroom", 90, 0.8, 1.6, "flat", 0.7]],
+	"mnemosyne": [["rock_b", 200, 1.0, 3.2, "land", 2.0], ["rock_c", 220, 0.8, 2.4, "slope", 1.2], ["cactus_prism", 120, 0.6, 1.3, "flat", 0.4], ["obelisk_glyph", 18, 0.6, 1.0, "flat", 1.0]],
+	"abyssia": [["obsidian_pillar", 160, 0.8, 2.4, "land", 1.4], ["rock_a", 260, 0.6, 2.0, "land", 0.0], ["crystal_cluster", 120, 0.8, 2.0, "land", 0.0], ["alien_tree_mushroom", 140, 0.8, 1.8, "flat", 0.7], ["rib_fossil", 10, 0.7, 1.2, "flat", 3.0]],
+	"terminus": [["rock_b", 220, 1.0, 3.0, "land", 2.0], ["rock_c", 180, 0.8, 2.2, "slope", 1.2], ["ice_spire", 160, 0.6, 1.8, "land", 1.4], ["obsidian_pillar", 80, 0.6, 1.6, "land", 1.2]],
+	"lumen": [["crystal_cluster", 320, 0.8, 2.8, "land", 0.0], ["ice_spire", 160, 0.6, 2.0, "land", 1.4], ["monolith", 30, 0.8, 1.4, "flat", 1.2], ["rock_c", 140, 0.6, 1.8, "slope", 1.0]],
 }
 
 # skin (main) and glow colours of props per planet
@@ -30,6 +34,10 @@ const STYLE := {
 	"pyro": {"rock": "#2e2220", "plant": "#3a2a2a", "glow": "#ff6b2b"},
 	"glacies": {"rock": "#6f8fb0", "plant": "#bcd7ee", "glow": "#7dd3fc"},
 	"architect": {"rock": "#4a3a6a", "plant": "#8b5cf6", "glow": "#c084fc"},
+	"mnemosyne": {"rock": "#9a7b55", "plant": "#c9a86a", "glow": "#fbbf24"},
+	"abyssia": {"rock": "#2a2140", "plant": "#7e22ce", "glow": "#e879f9"},
+	"terminus": {"rock": "#5a3f36", "plant": "#b45309", "glow": "#fb923c"},
+	"lumen": {"rock": "#3730a3", "plant": "#93c5fd", "glow": "#a5f3fc"},
 }
 
 var colliders: Array = []    # [{x, z, r}]

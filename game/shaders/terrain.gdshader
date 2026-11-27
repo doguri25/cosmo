@@ -12,6 +12,11 @@ uniform vec3 col_sand : source_color = vec3(0.76, 0.70, 0.52);
 uniform vec3 col_zone : source_color = vec3(0.9, 0.5, 0.3);
 uniform float water_level = 0.0;
 uniform float world_size = 1536.0;
+// tidally locked worlds (v3): colour the day side / night side along side_dir (toward the sun)
+uniform vec3 day_col : source_color = vec3(0.75, 0.45, 0.25);
+uniform vec3 night_col : source_color = vec3(0.88, 0.92, 0.95);
+uniform vec2 side_dir = vec2(0.0, 1.0);
+uniform float side_strength = 0.0;
 
 varying vec3 wpos;
 varying vec3 wnorm;
@@ -35,6 +40,11 @@ void fragment() {
 	c = mix(col_sand, c, smoothstep(0.6, 2.4, h + (n1 - 0.5) * 1.2));
 	// cliffs
 	c = mix(c, col_rock * (0.8 + n1 * 0.4), smoothstep(0.28, 0.46, slope + (n1 - 0.5) * 0.12));
+	if (side_strength > 0.0) {
+		float side = dot(wpos.xz, normalize(side_dir)) / (world_size * 0.42);
+		c = mix(c, day_col * (0.85 + n1 * 0.3), smoothstep(0.15, 0.9, side) * side_strength);
+		c = mix(c, night_col * (0.9 + n1 * 0.15), smoothstep(0.15, 0.9, -side) * side_strength);
+	}
 	// biome accents
 	if (b > 6.5 && b < 7.5) { c *= vec3(0.72, 0.66, 0.64); }                 // crater
 	if (b > 8.5 && b < 9.5) { c = mix(c, vec3(0.42, 0.44, 0.47), 0.3 + 0.2 * step(0.6, n1)); }  // landing pad / city

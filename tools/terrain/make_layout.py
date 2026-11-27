@@ -34,13 +34,36 @@ TEMPLATE = {
     ],
 }
 
+# v3: Architect ruins (murals, statue, obelisks, stone observatory, aqueduct) in template coordinates
+RUINS_MNEMOSYNE = [
+    {"type": "mural", "c": [-150, -40]}, {"type": "mural", "c": [40, 90]}, {"type": "mural", "c": [210, -170]}, {"type": "mural", "c": [-60, 300]},
+    {"type": "statue", "c": [-250, -60]},
+    {"type": "obelisk", "c": [90, -70]}, {"type": "obelisk", "c": [-120, 90]}, {"type": "obelisk", "c": [260, 60]},
+    {"type": "observatory", "c": [150, 320]},
+    {"type": "aqueduct", "c": [-330, -200]},
+]
+FOSSILS_ABYSSIA = [{"type": "rib_fossil", "c": c} for c in ([-200, -100], [180, 260], [320, -250], [-80, -380])]
+
+
+def floating_islands(seed, n=12):
+    import random
+    rnd = random.Random(seed)
+    out = []
+    for i in range(n):
+        a = i / n * math.tau + rnd.uniform(-0.2, 0.2)
+        r = rnd.uniform(110, 460)
+        out.append({"type": "floating_rock", "c": [round(math.cos(a) * r, 1), round(math.sin(a) * r, 1)],
+                    "h": round(rnd.uniform(16, 46), 1), "s": round(rnd.uniform(0.8, 1.7), 2)})
+    return out
+
+
 PLANETS = {
     "aether": {"rot": 0, "seed": 101, "amp": 26, "water_level": -2.2,
                "zones": [{"type": "crystal_discharge", "c": [380, -380], "r": 90}, {"type": "crystal_discharge", "c": [-80, -450], "r": 60}]},
-    "verdant": {"rot": 72, "seed": 202, "amp": 30, "water_level": -2.1, "zones": []},
+    "verdant": {"rot": 72, "seed": 202, "amp": 30, "water_level": -2.1, "zones": [], "ruins": [{"type": "mural", "c": [-150, -40]}]},
     "solaris": {"rot": 144, "seed": 303, "amp": 22, "water_level": -6.0, "dunes": True,
                 "zones": [{"type": "quicksand", "c": [-180, -160], "r": 40}, {"type": "quicksand", "c": [250, -320], "r": 35},
-                          {"type": "quicksand", "c": [-420, -60], "r": 45}]},
+                          {"type": "quicksand", "c": [-420, -60], "r": 45}], "ruins": [{"type": "mural", "c": [60, -200]}]},
     "pyro": {"rot": 216, "seed": 404, "amp": 34, "water_level": -2.8, "volcano": True,
              "zones": [{"type": "fumarole", "c": [200, -250], "r": 30}, {"type": "fumarole", "c": [-150, -300], "r": 25},
                        {"type": "fumarole", "c": [380, 60], "r": 28}, {"type": "acid_pool", "c": [-250, -120], "r": 35}]},
@@ -53,6 +76,15 @@ PLANETS = {
     "architect": {"rot": 36, "seed": 606, "amp": 28, "water_level": -2.5,
                   "zones": [{"type": "gravity_anomaly", "c": [200, -200], "r": 70}, {"type": "gravity_anomaly", "c": [-250, -150], "r": 60},
                             {"type": "gravity_anomaly", "c": [100, 430], "r": 55}]},
+    # v3 — Corvus sector
+    "mnemosyne": {"rot": 108, "seed": 707, "amp": 30, "water_level": -2.4, "dunes": True, "ruins": RUINS_MNEMOSYNE,
+                  "zones": [{"type": "ground_collapse", "c": [-40, -200], "r": 30}, {"type": "ground_collapse", "c": [-200, 10], "r": 35},
+                            {"type": "ground_collapse", "c": [100, -380], "r": 30}]},
+    "abyssia": {"rot": 180, "seed": 808, "amp": 26, "water_level": -2.6, "zones": [], "horror": FOSSILS_ABYSSIA},
+    "terminus": {"rot": 252, "seed": 909, "amp": 24, "water_level": -3.0, "tidal_lock": True, "zones": []},
+    "lumen": {"rot": 324, "seed": 1010, "amp": 32, "water_level": -2.5, "floating": floating_islands(1010),
+              "zones": [{"type": "gravity_anomaly_lumen", "c": [200, -200], "r": 70}, {"type": "gravity_anomaly_lumen", "c": [-250, -150], "r": 60},
+                        {"type": "gravity_anomaly_lumen", "c": [100, 430], "r": 55}]},
 }
 
 
@@ -93,7 +125,11 @@ def wild(pid, cfg):
         "hazard_zones": zones,
         "dunes": cfg.get("dunes", False),
         "volcano": cfg.get("volcano", False),
+        "tidal_lock": cfg.get("tidal_lock", False),
     }
+    for key in ("ruins", "horror", "floating"):
+        if key in cfg:
+            out[key] = [dict(x, c=rot(x["c"], r)) for x in cfg[key]]
     if out["volcano"]:
         out["craters"][0]["r"] = 110
         out["craters"][0]["depth"] = -40  # negative depth = cone with caldera

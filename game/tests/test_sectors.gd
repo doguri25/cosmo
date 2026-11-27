@@ -25,9 +25,10 @@ func test_sector_counts_follow_data() -> void:
 
 func test_chapter_ids_stable() -> void:
 	var ids: Array = Progression.chapters().map(func(c): return c["id"])
-	assert_eq(ids, ["ch1_ready", "boreas_core_1", "boreas_core_2", "boreas_core_3", "boreas_core_4", "boreas_core_5", "boreas_gate", "corvus_signal"], "chapter ids")
+	assert_eq(ids, ["ch1_ready", "boreas_core_1", "boreas_core_2", "boreas_core_3", "boreas_core_4", "boreas_core_5", "boreas_gate",
+		"corvus_core_1", "corvus_core_2", "corvus_core_3", "corvus_gate", "lyra_signal"], "chapter ids (Boreas ids unchanged for old saves)")
 	var nums: Array = Progression.chapters().map(func(c): return c["num"])
-	assert_eq(nums, [1, 2, 3, 4, 5, 6, 7, 8], "numbering")
+	assert_eq(nums, range(1, 13), "numbering")
 
 func test_load_v2_save_migrates() -> void:
 	GameState.from_dict({"version": 2, "claimed": ["ch1_ready", "ch2_core1", "ch3_core2", "ch7_architect"], "cores": ["aether", "verdant"]})
@@ -42,9 +43,14 @@ func test_after_gate_next_signal() -> void:
 	for id in ["aether", "verdant", "solaris", "pyro", "glacies", "architect"]:
 		GameState.cores[id] = true
 	Progression.check()
-	assert_eq(Progression.current_chapter()["id"], "corvus_signal", "next sector's signal is the open thread")
+	assert_eq(Progression.current_chapter()["id"], "corvus_core_1", "after the Boreas gate the Corvus cores begin")
 	assert_true(Progression.quest_line().contains("코르비스"), "quest line names the next sector")
 	assert_true(Progression.gate_cleared("boreas"), "boreas gate cleared")
+	for id in ["mnemosyne", "abyssia", "terminus", "lumen"]:
+		GameState.cores[id] = true
+	Progression.check()
+	assert_eq(Progression.current_chapter()["id"], "lyra_signal", "after the Corvus gate the next signal is the open thread")
+	assert_true(Progression.quest_line().contains("리라"), "quest line names the next signal")
 
 func test_core_texts_have_no_hardcoded_five() -> void:
 	for path in ["res://scripts/ui/hud.gd", "res://scripts/ui/terminal.gd", "res://scripts/cave/cave_world.gd", "res://scripts/world/travel.gd", "res://data/quests.gd"]:

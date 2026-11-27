@@ -40,6 +40,7 @@ var _bob := 0.0
 var _step := 0.0
 var _bob_y := 0.0
 var camera_sink := 0.0       # hazards lower the eye (quicksand, thin ice dunk)
+var shake := 0.0             # view shake amplitude (m); quakes, infrasound, giants' steps — decays
 var jump_count := 0
 
 func _init() -> void:
@@ -182,4 +183,11 @@ func _physics_process(dt: float) -> void:
 	else:
 		_bob_y = move_toward(_bob_y, 0.0, dt * 0.2)
 	camera.position.y = EYE_HEIGHT + _bob_y - camera_sink
+	if shake > 0.001:
+		camera.h_offset = randf_range(-shake, shake)
+		camera.v_offset = randf_range(-shake, shake)
+		shake = move_toward(shake, 0.0, dt * 0.6)
+	elif camera.h_offset != 0.0 or camera.v_offset != 0.0:
+		camera.h_offset = 0.0
+		camera.v_offset = 0.0
 	touch_jump = false

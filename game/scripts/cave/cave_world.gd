@@ -9,7 +9,8 @@ const HUDScript = preload("res://scripts/ui/hud.gd")
 const TouchScript = preload("res://scripts/player/touch_controls.gd")
 const KIT := "res://assets/models/cave/"
 
-const ROCK := {"aether": "#4f7380", "verdant": "#5f7552", "solaris": "#9a6a48", "pyro": "#7a4434", "glacies": "#8fb5d6", "architect": "#5a4a80"}
+const ROCK := {"aether": "#4f7380", "verdant": "#5f7552", "solaris": "#9a6a48", "pyro": "#7a4434", "glacies": "#8fb5d6", "architect": "#5a4a80",
+	"mnemosyne": "#8a7456", "abyssia": "#2e2445", "terminus": "#5a4a46", "lumen": "#3b3f8a"}
 const CEIL_ROOM := 11.0
 const CEIL_CORRIDOR := 7.0
 

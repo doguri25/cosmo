@@ -13,8 +13,11 @@ static func spawn(parent: Node3D, planet_id: String, hf: HeightField, layout: Di
 		return out
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(layout.get("seed", 1)) * 104729
+	var spawned := {}
 	for i in COUNT:
 		var sp: Dictionary = pool[i % pool.size()]
+		if spawned.get(sp["id"], 0) >= int(sp.get("max", 9999)):
+			continue   # giants are rare
 		var pos = _find_spot(sp, hf, layout, rng)
 		if pos == null:
 			continue
@@ -24,6 +27,7 @@ static func spawn(parent: Node3D, planet_id: String, hf: HeightField, layout: Di
 		parent.add_child(c)
 		c.setup(sp, pos, hf, hf.water_level, i * 1.13)
 		out.append(c)
+		spawned[sp["id"]] = spawned.get(sp["id"], 0) + 1
 	return out
 
 static func _find_spot(sp: Dictionary, hf: HeightField, L: Dictionary, rng: RandomNumberGenerator):
@@ -76,6 +80,6 @@ static func _find_spot(sp: Dictionary, hf: HeightField, L: Dictionary, rng: Rand
 			continue
 		if hf.normal_at(p.x, p.y).y < 0.8:
 			continue
-		var y := h + (5.0 if move == "fly" else 0.0)
+		var y := h + (float(sp.get("hover", 5.0)) if move == "fly" else 0.0)
 		return Vector3(p.x, y, p.y)
 	return null
