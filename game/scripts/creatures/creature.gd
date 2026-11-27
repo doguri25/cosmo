@@ -43,6 +43,7 @@ func setup(sp: Dictionary, pos: Vector3, field, wl: float, phase: float) -> void
 	_model.scale = Vector3.ONE * s
 	add_child(_model)
 	radius = 1.2 * s
+	Lighting.add_rim(_model, col.lightened(0.25), 0.75)
 	_wing_l = _model.find_child("Wing_L", true, false)
 	_wing_r = _model.find_child("Wing_R", true, false)
 	for mi in _model.find_children("*", "MeshInstance3D", true, false):

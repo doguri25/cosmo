@@ -2,15 +2,20 @@ class_name SkyWeather
 extends Node3D
 ## Environment, sun, sky colours, fog and the 4-step weather cycle per planet.
 ## Weather keys: clear, rain, dust, spore (labels differ per planet).
+## The sky is res://shaders/sky.gdshader; per-planet extras (stars, nebula, aurora, ring)
+## come from the planet's optional "sky" entry (sky_fx() fills defaults).
 
 const CYCLE := ["clear", "rain", "clear", "dust", "clear", "spore"]
 const CYCLE_SEC := 95.0
+const SKY_SHADER := preload("res://shaders/sky.gdshader")
+const ANIM_HZ := 15.0               # sky uniforms update rate (each update dirties the radiance map)
 
 var planet: Dictionary
 var env: Environment
 var world_env: WorldEnvironment
 var sun: DirectionalLight3D
-var sky_mat: ProceduralSkyMaterial
+var sky_mat: ShaderMaterial
+var fx := {}
 var weather := "clear"
 var visibility_mult := 1.0          # hazards raise this (thicker fog)
 var sun_boost := 1.0                 # flares brighten the sun
@@ -21,14 +26,44 @@ var _cycle_i := 0
 var _timer := 0.0
 var _fog_base := 0.003
 var _target := {}
+var _top := Color.BLACK
+var _mid := Color.BLACK
+var _hor := Color.BLACK
+var _stars := 0.0
+var _anim := 0.0
+var _anim_acc := 0.0
+
+static func sky_fx(p: Dictionary) -> Dictionary:
+	var d := {"stars": 0.25, "nebula": "#8b5cf6", "nebula_amt": 0.2, "aurora": "#5eead4", "aurora_amt": 0.0,
+		"ring": "#e9d5ff", "ring_amt": 0.0, "sun_size": 1.0}
+	d.merge(p.get("sky", {}), true)
+	return d
+
+## Stars show when the sun is dim and fade under rain clouds and thick fog.
+func star_amount(w: Dictionary) -> float:
+	var s := float(fx["stars"]) + (1.2 - float(w["sun"])) * 0.5
+	s *= 1.0 - float(w["rain"])
+	s *= 1.0 - clampf(float(w["fog_density"]) * 60.0, 0.0, 0.8)
+	return clampf(s, 0.0, 1.0)
 
 func setup(p: Dictionary, quality: String) -> void:
 	planet = p
 	env = Environment.new()
 	env.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
-	sky_mat = ProceduralSkyMaterial.new()
+	sky_mat = ShaderMaterial.new()
+	sky_mat.shader = SKY_SHADER
 	sky.sky_material = sky_mat
+	sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
+	sky.radiance_size = Sky.RADIANCE_SIZE_64
+	fx = sky_fx(p)
+	sky_mat.set_shader_parameter("nebula_color", Color(fx["nebula"]))
+	sky_mat.set_shader_parameter("nebula", float(fx["nebula_amt"]))
+	sky_mat.set_shader_parameter("aurora_color", Color(fx["aurora"]))
+	sky_mat.set_shader_parameter("aurora", float(fx["aurora_amt"]))
+	sky_mat.set_shader_parameter("ring_color", Color(fx["ring"]))
+	sky_mat.set_shader_parameter("ring", float(fx["ring_amt"]))
+	sky_mat.set_shader_parameter("sun_size", float(fx["sun_size"]))
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
@@ -41,7 +76,7 @@ func setup(p: Dictionary, quality: String) -> void:
 	world_env.environment = env
 	add_child(world_env)
 	sun = DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-48, -35, 0)
+	sun.rotation_degrees = Vector3(-36, -35, 0)   # low enough to sit in view (sky disc, lens flare)
 	sun.shadow_enabled = quality == "high"
 	sun.directional_shadow_max_distance = 120.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
@@ -76,6 +111,7 @@ func set_weather(key: String, instant: bool = false) -> void:
 	_fog_base = float(w["fog_density"])
 	if instant:
 		_apply(1.0)
+		_push_sky()
 	var rain := float(w["rain"])
 	particles.emitting = rain > 0.0 or key == "dust"
 	var dm: StandardMaterial3D = (particles.mesh as QuadMesh).material
@@ -98,15 +134,23 @@ func temperature() -> float:
 
 func _apply(t: float) -> void:
 	var w := _target
-	sky_mat.sky_top_color = sky_mat.sky_top_color.lerp(Color(w["sky_top"]), t)
-	sky_mat.sky_horizon_color = sky_mat.sky_horizon_color.lerp(Color(w["sky_bot"]), t)
-	sky_mat.ground_horizon_color = sky_mat.sky_horizon_color
-	sky_mat.ground_bottom_color = Color(w["sky_top"]).darkened(0.5)
+	_top = _top.lerp(Color(w["sky_top"]), t)
+	_mid = _mid.lerp(Color(w.get("sky_mid", w["sky_top"])), t)
+	_hor = _hor.lerp(Color(w["sky_bot"]), t)
+	_stars = lerpf(_stars, star_amount(w), t)
 	sun.light_color = sun.light_color.lerp(Color(w["sun_color"]), t)
 	sun.light_energy = lerpf(sun.light_energy, float(w["sun"]) * sun_boost, t)
 	env.ambient_light_energy = lerpf(env.ambient_light_energy, float(w["ambient"]), t)
 	env.fog_light_color = env.fog_light_color.lerp(Color(w["fog"]), t)
 	env.fog_density = lerpf(env.fog_density, _fog_base * visibility_mult, t)
+
+func _push_sky() -> void:
+	sky_mat.set_shader_parameter("top_color", _top)
+	sky_mat.set_shader_parameter("mid_color", _mid)
+	sky_mat.set_shader_parameter("horizon_color", _hor)
+	sky_mat.set_shader_parameter("ground_color", _top.darkened(0.5))
+	sky_mat.set_shader_parameter("stars", _stars)
+	sky_mat.set_shader_parameter("anim_time", _anim)
 
 func _process(dt: float) -> void:
 	_timer += dt
@@ -116,5 +160,10 @@ func _process(dt: float) -> void:
 		set_weather(CYCLE[_cycle_i])
 		Events.notify("기상 변화: " + label())
 	_apply(clampf(dt * 0.6, 0.0, 1.0))
+	_anim += dt
+	_anim_acc += dt
+	if _anim_acc >= 1.0 / ANIM_HZ:
+		_anim_acc = 0.0
+		_push_sky()
 	if follow and particles.emitting:
 		particles.global_position = follow.global_position + Vector3(0, 14, 0)

@@ -24,6 +24,7 @@ var tools: ExplorerTools
 var hud: CanvasLayer
 var touch: CanvasLayer
 var hazards: HazardDirector
+var lighting: Lighting
 var creatures: Array = []
 var interactables: Array = []
 var ui_open := false
@@ -80,6 +81,10 @@ func build(id: String) -> void:
 			zones.append({"type": hz, "c": [c.x, c.y], "r": 8.0 if layout["cells"][k]["room"] else 7.0})
 	hazards.configure(Hazards.for_cave(id), zones)
 	hazards._build_zone_visuals()
+	lighting = Lighting.new()
+	lighting.name = "Lighting"
+	add_child(lighting)
+	lighting.setup(self, GameState.quality, false)
 	if not headless_fast:
 		hud = HUDScript.new()
 		add_child(hud)
@@ -259,6 +264,9 @@ func _build_core() -> void:
 	l.light_energy = 2.4
 	l.position = _core_pos + Vector3(0, 1.5, 0)
 	add_child(l)
+	var shaft := Lighting.godray(Color("#fde68a"), 16.0, 3.4, 1.3, 0.7, GameState.quality, 120.0, 0.35, 0.05)
+	shaft.position = Vector3(c.x, y + 8.0, c.y)
+	add_child(shaft)
 	var tag := ModelLib.label3d("봉인 코어", 40, Color("#fde68a"))
 	tag.position = _core_pos + Vector3(0, 2.5, 0)
 	add_child(tag)
@@ -267,18 +275,8 @@ func _build_exit() -> void:
 	var c := CaveHeight.cell_center(layout["entrance"])
 	var y := hf.height_at(c.x, c.y)
 	_exit_pos = Vector3(c.x, y, c.y + 5.0)
-	var shaft := MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	cm.top_radius = 2.5
-	cm.bottom_radius = 2.5
-	cm.height = 12.0
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.albedo_color = Color(0.85, 0.95, 1.0, 0.18)
-	cm.material = m
-	shaft.mesh = cm
-	shaft.position = _exit_pos + Vector3(0, 6, 0)
+	var shaft := Lighting.godray(Color("#dbeafe"), 14.0, 3.0, 2.2, 0.55, GameState.quality, 140.0, 0.3, 0.05)
+	shaft.position = _exit_pos + Vector3(0, 7, 0)
 	add_child(shaft)
 	var tag := ModelLib.label3d("지표로 나가기 (E)", 36, Color("#bfe9ff"))
 	tag.position = _exit_pos + Vector3(0, 4, 0)

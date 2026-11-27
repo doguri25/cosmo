@@ -16,6 +16,10 @@ var holding := false
 var target = null
 var _beam: MeshInstance3D
 var _laser_cd := 0.0
+var muzzle_light: OmniLight3D      # laser flash at the emitter, flickers while firing
+var impact_light: OmniLight3D      # glow where the beam lands
+var scan_light: SpotLight3D        # cyan cone while the scanner is held
+var _flicker := 0.0
 
 func _init() -> void:
 	_beam = MeshInstance3D.new()
@@ -32,9 +36,26 @@ func _init() -> void:
 	_beam.mesh = cm
 	_beam.visible = false
 	_beam.top_level = true
+	muzzle_light = OmniLight3D.new()
+	muzzle_light.light_color = Color("#F43F5E")
+	muzzle_light.omni_range = 7.0
+	impact_light = OmniLight3D.new()
+	impact_light.light_color = Color("#FB7185")
+	impact_light.omni_range = 6.0
+	scan_light = SpotLight3D.new()
+	scan_light.light_color = Color("#38E0F8")
+	scan_light.spot_range = 30.0
+	scan_light.spot_angle = 16.0
+	scan_light.light_energy = 1.6
+	for l in [muzzle_light, impact_light, scan_light]:
+		l.top_level = true
+		l.visible = false
+		l.shadow_enabled = false
 
 func attach_beam(parent: Node) -> void:
 	parent.add_child(_beam)
+	for l in [muzzle_light, impact_light, scan_light]:
+		parent.add_child(l)
 
 func select(tool_id: String) -> void:
 	if RANGE.has(tool_id):
@@ -130,6 +151,7 @@ func _process(dt: float) -> void:
 	else:
 		Events.target_info.emit("", "", 0.0)
 	_beam.visible = holding and active == "laser"
+	_update_lights(cam, dt)
 	Audio.scanning(holding and active == "scanner" and target is Creature and not GameState.discovered.has(target.species["id"]))
 	_laser_cd -= dt
 	if _beam.visible and _laser_cd <= 0.0:
@@ -145,6 +167,22 @@ func _process(dt: float) -> void:
 		_beam.rotate_object_local(Vector3.RIGHT, PI / 2)
 		if world.has_method("on_laser"):
 			world.on_laser(to)
+
+func _update_lights(cam: Camera3D, dt: float) -> void:
+	var firing := _beam.visible
+	muzzle_light.visible = firing
+	impact_light.visible = firing and target is Creature
+	scan_light.visible = holding and active == "scanner"
+	if firing:
+		_flicker += dt * 40.0
+		var from := cam.global_position + cam.global_transform.basis * Vector3(0.25, -0.2, -0.6)
+		muzzle_light.global_position = from
+		muzzle_light.light_energy = 2.6 + sin(_flicker) * 0.9
+		if impact_light.visible:
+			impact_light.global_position = (target as Creature).aim_point()
+			impact_light.light_energy = 2.0 + cos(_flicker * 1.3) * 0.6
+	if scan_light.visible:
+		scan_light.global_transform = cam.global_transform
 
 func _find_target():
 	var cam: Camera3D = world.player.camera

@@ -19,6 +19,7 @@ var layout: Dictionary
 var hf: HeightField
 var terrain: TerrainChunks
 var sky: SkyWeather
+var lighting: Lighting
 var props: PropsScatter
 var player: Player
 var tools: ExplorerTools
@@ -123,6 +124,11 @@ func load_planet(id: String) -> void:
 	tools.attach_beam(self)
 
 	_run_hooks("build")
+
+	lighting = Lighting.new()
+	lighting.name = "Lighting"
+	add_child(lighting)
+	lighting.setup(self, quality, true)
 
 	if not headless_fast:
 		hud = HUDScript.new()
@@ -237,6 +243,9 @@ func _build_pod() -> void:
 	light.light_energy = 1.6
 	light.position = _pod_pos + Vector3(0, 7.5, 0)
 	add_child(light)
+	var beam := Lighting.godray(Color("#38e0f8"), 160.0, 0.8, 2.2, 0.9, GameState.quality, 900.0, 0.85, 0.04)
+	beam.position = _pod_pos + Vector3(0, 84.0, 0)
+	add_child(beam)
 	var beacon: Node3D = load("res://assets/thirdparty/beacon.glb").instantiate()
 	beacon.position = _pod_pos + Vector3(7, hf.height_at(l.x + 7, l.y + 3) - _pod_pos.y, 3)
 	add_child(beacon)
@@ -292,6 +301,9 @@ func _build_cave_mouth() -> void:
 	light.light_energy = 2.2
 	light.position = Vector3(0, 6, 5)
 	root.add_child(light)
+	var column := Lighting.godray(Color(style["glow"]), 46.0, 6.5, 9.5, 0.55, GameState.quality, 600.0, 0.7, 0.05)
+	column.position = Vector3(0, 23.0, 2.5)
+	root.add_child(column)
 	var tag := ModelLib.label3d("%s · 입구" % planet["cave_name"], 44, Color(style["glow"]).lightened(0.3))
 	tag.position = Vector3(0, 21, 2)
 	tag.visibility_range_end = 220.0
