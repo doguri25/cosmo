@@ -7,18 +7,34 @@
 Gemini로 만든 단일 HTML(Three.js) 게임 `legacy/exo_lens_arcadia_v7.html`을 **Godot 4.7 + WebGL 2**로 다시 만든 리마스터입니다.
 3D 에셋은 **Blender(bpy) 스크립트**로 생성하고, 거점 도시 모델은 **3dassets.dev CC0** 모델을 사용합니다.
 
-| 인트로 (Blender 스틸 애니메이션) | 타이틀 |
+| 타이틀 (v2 UI) | 탐사 HUD |
 |---|---|
-| ![intro](docs/screenshots/01-intro.jpg) | ![title](docs/screenshots/02-title.jpg) |
-| **파이로-IV 용암 강과 설계자 다리** | **용암동굴 던전** |
-| ![lava river](docs/screenshots/pyro-lava-river.jpg) | ![lava tube](docs/screenshots/pyro-lava-tube.jpg) |
-| **노바 테라 (3dassets CC0 모델)** | **글라시에스-VII 빙하 동굴** |
-| ![nova terra](docs/screenshots/planet-novaterra.jpg) | ![ice cave](docs/screenshots/cave-glacies.jpg) |
+| ![title](docs/screenshots/v2-title.jpg) | ![hud](docs/screenshots/v2-hud.jpg) |
+| **상점 — Blender 아이콘 카드** | **임무 — 장(章) 배너** |
+| ![shop](docs/screenshots/v2-shop.jpg) | ![mission](docs/screenshots/v2-mission.jpg) |
+| **글라시에스-VII 오로라 하늘** | **솔라리스-V 렌즈 플레어** |
+| ![aurora](docs/screenshots/v2-aurora.jpg) | ![flare](docs/screenshots/v2-lens-flare.jpg) |
+| **아키텍트-0 고리 · 탐사정 빛기둥** | **동굴 코어 제단의 빛기둥** |
+| ![ring](docs/screenshots/v2-architect-ring.jpg) | ![core](docs/screenshots/v2-cave-core-light.jpg) |
+| **인트로 (Blender 스틸 애니메이션)** | **파이로-IV 용암 강과 설계자 다리** |
+| ![intro](docs/screenshots/01-intro.jpg) | ![lava river](docs/screenshots/pyro-lava-river.jpg) |
+| **용암동굴 던전** | **노바 테라 (3dassets CC0 모델)** |
+| ![lava tube](docs/screenshots/pyro-lava-tube.jpg) | ![nova terra](docs/screenshots/planet-novaterra.jpg) |
 
-(스크린샷은 헤드리스 Chromium의 소프트웨어 WebGL로 찍은 웹 빌드 화면입니다.)
+(v2 스크린샷은 Xvfb의 Godot OpenGL 렌더러로, 나머지는 헤드리스 Chromium의 소프트웨어 WebGL로 찍었습니다.)
 
-- 설계·기술 문서: [`docs/superpowers/specs/2026-11-27-exolens-godot-remaster-design.md`](docs/superpowers/specs/2026-11-27-exolens-godot-remaster-design.md)
-- 구현 계획: [`docs/superpowers/plans/2026-11-27-exolens-godot-remaster.md`](docs/superpowers/plans/2026-11-27-exolens-godot-remaster.md)
+- 설계·기술 문서: [v1 리마스터](docs/superpowers/specs/2026-11-27-exolens-godot-remaster-design.md) · [v2 확장](docs/superpowers/specs/2026-11-27-exolens-v2-design.md)
+- 구현 계획: [v1](docs/superpowers/plans/2026-11-27-exolens-godot-remaster.md) · [v2](docs/superpowers/plans/2026-11-27-exolens-v2.md)
+
+## v2에서 달라진 것
+| | 내용 |
+|---|---|
+| 세계관 | "다섯 행성"에서 끝나지 않는 **설계자의 별길**: 성계(`sectors.gd`) 단위로 코어를 모으면 관문이 열리고, 다음 성계의 신호가 이어진다. 장(章)·코어 수·HUD 숫자는 데이터에서 자동 계산 |
+| 광원 | 하늘 셰이더(태양 원반·후광·별·성운·오로라·고리), 빛기둥(탐사정 유도등·동굴 입구·코어 제단·동굴 출구), 생물 림라이트, 발광 맥동, 화면 후처리(비네트·색수차·보정·피격 테두리), 렌즈 플레어, 레이저·스캐너 동적 광원. '낮음' 품질은 후처리·플레어·먼지를 끔 |
+| 아이템 이미지 | 상점 장비 14종 + 장비 3종을 Blender(Cycles)로 모델링·렌더한 256×256 아이콘 — 상점 카드와 장비 바에 표시 |
+| UI/UX | ui-ux-pro-max 스킬로 고른 각진 사이버 스타일(기울인 판·모서리 깎은 패널), 게이밍 팔레트(로즈 포인트), Russo One + Chakra Petch + Pretendard Black. 큰 글자(최소 16px)·큰 터치 대상(48px 이상)·대비 4.5:1 이상을 테스트로 보장, 순차 슬라이드 인 |
+| 웹 로딩 | **Vite**로 만든 단일 HTML 셸: WebGL2 **GLSL** 성운 + **Canvas2D** 별 비행·원형 진행 링, 실패 시 오류 카드와 다시 시도 버튼 |
+| 기타 | 남은 사소한 문제 11건(동굴 부활 문구, 고고학자·AI 레이더 효과, 저장 마이그레이션 v3, 시야 차단 등) |
 
 ## 무엇이 달라졌나
 
@@ -80,6 +96,12 @@ python3 tools/serve_web.py
 ### Godot 에디터
 Godot 4.7.2로 `game/project.godot`을 엽니다.
 
+### 웹 로딩 셸 (Vite)
+`web/`을 고친 뒤에만 다시 빌드합니다. 결과물 `game/web_shell.html`은 커밋되어 있어 Godot 내보내기·CI에는 Node가 필요 없습니다.
+```bash
+cd web && npm install && npm run build
+```
+
 ## 개발 도구
 
 | 명령 | 내용 |
@@ -92,8 +114,12 @@ Godot 4.7.2로 `game/project.godot`을 엽니다.
 | `/root/tools/bpyenv/bin/python tools/blender/render_intro.py` | 인트로 스틸컷 렌더 (Cycles) |
 | `python3 tools/assets/fetch_3dassets.py` | 3dassets.dev CC0 모델 다운로드 + Blender로 Godot 호환 변환 |
 | `python3 tools/audio/synth.py` | 효과음·환경음·인트로 음악 합성 |
+| `/root/tools/bpyenv/bin/python tools/blender/render_icons.py` | 아이템·장비 아이콘 렌더 (Cycles, 256×256 투명 PNG) |
+| `python tools/font/subset_font.py <pretendard_dir> game/assets/fonts` | 게임 글자에 맞춰 Pretendard SemiBold/Black 서브셋 (fontTools) |
+| `python tools/font/subset_shell_font.py <pretendard_dir>` | 웹 로딩 셸용 Pretendard 서브셋 (woff2) |
 | `node tools/smoke_test.mjs <dir>` | 웹 빌드 스모크 테스트 (Playwright, 스크린샷) |
 | `xvfb-run -a tools/godot.sh --path game --rendering-driver opengl3 -s res://tools/shot.gd -- <planet> out.png` | 행성 스크린샷 |
+| `xvfb-run -a tools/godot.sh --path game --rendering-driver opengl3 -s res://tools/ui_shot.gd -- <title\|hud\|terminal:shop\|death> out.png` | UI 스크린샷 (세로 화면은 `--resolution 720x1558`) |
 
 Blender는 `pip install bpy`(5.3)로 설치한 파이썬 모듈을 헤드리스로 씁니다.
 
@@ -103,15 +129,18 @@ game/            Godot 프로젝트
   autoload/      GameState(상태·저장), Events(신호), Story(장 진행), Audio
   data/          행성·생물·역할·장비·퀘스트·재해·과학 노트, world_layout.json
   scripts/       world/ river/ hazards/ cave/ creatures/ player/ ui/
-  shaders/       지형·바다·강 셰이더
-  assets/        Blender 모델, 베이킹 지형, 인트로 스틸, 효과음, 폰트, CC0 모델
+  shaders/       지형·바다·강·하늘·빛기둥·림라이트·후처리 셰이더
+  assets/        Blender 모델·아이콘, 베이킹 지형, 인트로 스틸, 효과음, 폰트, CC0 모델
+  web_shell.html Vite로 빌드한 웹 로딩 셸 (Godot custom HTML shell)
   tests/         헤드리스 테스트
-tools/           Blender·지형·오디오·에셋·빌드 스크립트
+web/             웹 로딩 셸 소스 (Vite + WebGL2 GLSL + Canvas2D)
+tools/           Blender·지형·오디오·에셋·폰트·빌드 스크립트
 legacy/          원작 HTML (참고용)
 docs/            설계·계획 문서
 ```
 
 ## 라이선스·출처
 - 폰트: [Pretendard](https://github.com/orioncactus/pretendard) — SIL Open Font License 1.1 (`game/assets/fonts/Pretendard-LICENSE.txt`)
+- 폰트: Russo One, Chakra Petch ([Fontsource](https://fontsource.org) 배포본) — SIL Open Font License 1.1 (`game/assets/fonts/OFL-RussoOne-ChakraPetch.txt`)
 - 3D 모델: 3dassets.dev — CC0 1.0 (`game/assets/thirdparty/LICENSES.md`)
-- 그 밖의 모델·지형·인트로 이미지·사운드는 이 저장소의 스크립트로 생성했습니다.
+- 그 밖의 모델·아이콘·지형·인트로 이미지·사운드는 이 저장소의 스크립트로 생성했습니다. UI는 특정 게임의 에셋을 쓰지 않은 오리지널 디자인입니다.

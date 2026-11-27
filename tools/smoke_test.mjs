@@ -1,7 +1,8 @@
 // Web smoke test for the exported game (build/web).
 // Usage: node tools/smoke_test.mjs <screenshot_dir>
 // Serves build/web, opens it in headless Chromium (WebGL 2 via SwiftShader), and checks:
-// intro -> title, every planet, one cave, and a phone-sized viewport. Fails on console errors.
+// loader shell (Vite + WebGL2 + Canvas2D) -> intro -> title, every planet, one cave, a phone-sized
+// viewport, and the shell's error card when the engine script cannot load. Fails on console errors.
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import fs from "node:fs";
@@ -55,8 +56,50 @@ async function run(browser, name, url, scene, detail, opts = {}, after) {
   await ctx.close();
 }
 
+async function shellChecks(browser) {
+  // 1) the loader shows, reports progress, then removes itself once the engine runs
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on("console", (m) => { if (m.type() === "error" && !BENIGN.some((r) => r.test(m.text()))) errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push(String(e)));
+  try {
+    await page.goto(BASE, { waitUntil: "domcontentloaded" });
+    await page.waitForSelector("#shell .title", { timeout: 10000 });
+    await page.waitForTimeout(700);
+    await page.screenshot({ path: path.join(outDir, "00-shell.png") });
+    const gl = await page.evaluate(() => !!document.getElementById("shell-gl"));
+    if (!gl) failures.push("shell: WebGL2 nebula canvas missing");
+    await page.waitForFunction(() => window.__shell && window.__shell.state === "ready", null, { timeout: 120000 });
+    await page.waitForFunction(() => !document.getElementById("shell"), null, { timeout: 5000 });
+    console.log("ok   00-shell (loader shown, then removed)");
+  } catch (e) {
+    failures.push(`shell: ${e.message.split("\n")[0]}`);
+    console.log("FAIL 00-shell");
+  }
+  if (errors.length) failures.push(`shell: console errors:\n    ${errors.slice(0, 8).join("\n    ")}`);
+  await ctx.close();
+  // 2) when the engine script fails to load, the player sees an error card, not a blank page
+  const ctx2 = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const p2 = await ctx2.newPage();
+  await p2.route("**/index.js", (r) => r.abort());
+  try {
+    await p2.goto(BASE, { waitUntil: "domcontentloaded" });
+    await p2.waitForSelector("#shell-notice:not([hidden])", { timeout: 20000 });
+    const msg = await p2.textContent("#shell-notice-text");
+    if (!msg || !msg.trim()) throw new Error("error card has no message");
+    await p2.screenshot({ path: path.join(outDir, "00-shell-error-mobile.png") });
+    console.log("ok   00-shell-error (error card shown)");
+  } catch (e) {
+    failures.push(`shell error card: ${e.message.split("\n")[0]}`);
+    console.log("FAIL 00-shell-error");
+  }
+  await ctx2.close();
+}
+
 const browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--autoplay-policy=no-user-gesture-required"] });
 try {
+  await shellChecks(browser);
   await run(browser, "01-intro", BASE, "intro", "", { settle: 6000 }, async (page) => {
     await page.mouse.click(640, 360);
     await page.keyboard.press("Escape");
@@ -69,6 +112,8 @@ try {
   }
   await run(browser, "cave-glacies", `${BASE}?planet=glacies&cave=1&skip_intro=1`, "cave", "glacies");
   await run(browser, "mobile-aether", `${BASE}?planet=aether&skip_intro=1&quality=low`, "world", "aether",
+    { context: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } });
+  await run(browser, "mobile-title", `${BASE}?skip_intro=1`, "title", "",
     { context: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } });
 } finally {
   await browser.close();
