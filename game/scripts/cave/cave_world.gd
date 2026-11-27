@@ -92,6 +92,7 @@ func build(id: String) -> void:
 		Audio.ambience(planet_id)
 		Events.say("%s 진입. 손전등을 켰습니다. 낮은 곳엔 이산화탄소가 고일 수 있으니 산소를 주시하세요." % planet["cave_name"])
 		GameState.died.connect(func(_c): player.controls_enabled = false)
+		WebHooks.mark("cave", id)
 
 # ------------------------------------------------------------------ building
 func _build_env() -> void:

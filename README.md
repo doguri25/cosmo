@@ -1,0 +1,97 @@
+# EXO-LENS ARCADIA — 설계자의 다섯 행성
+
+> 사라진 고대 문명 '설계자'가 다섯 행성에 생명과 열쇠를 숨겼다.
+> 생물을 조사하고, 위험한 강과 재해를 돌파해, 동굴 속 **봉인 코어 5개**를 모아 설계자의 고향으로 가라.
+
+Gemini로 만든 단일 HTML(Three.js) 게임 `legacy/exo_lens_arcadia_v7.html`을 **Godot 4.7 + WebGL 2**로 다시 만든 리마스터입니다.
+3D 에셋은 **Blender(bpy) 스크립트**로 생성하고, 거점 도시 모델은 **3dassets.dev CC0** 모델을 사용합니다.
+
+- 설계·기술 문서: [`docs/superpowers/specs/2026-11-27-exolens-godot-remaster-design.md`](docs/superpowers/specs/2026-11-27-exolens-godot-remaster-design.md)
+- 구현 계획: [`docs/superpowers/plans/2026-11-27-exolens-godot-remaster.md`](docs/superpowers/plans/2026-11-27-exolens-godot-remaster.md)
+
+## 무엇이 달라졌나
+
+| | 원작 (v7) | 리마스터 |
+|---|---|---|
+| 엔진 | Three.js r128, HTML 한 파일 | Godot 4.7.2 (GDScript) → 웹(WebGL 2) 내보내기 |
+| 세계관 | 고유명사 다수(셀레니안, 헬리오스, 제네시스 프로토콜…) | 한 줄 요약 + 등장인물 3명(렌즈 AI, 엘레나 국장, 빅터 정비장) |
+| 인트로 | 2D 캔버스 텍스트 | Blender Cycles로 렌더한 스틸컷 6장 + 줌·패닝·패럴랙스 애니메이션 |
+| 지형 | 760 m 한 장 | 행성당 1,536 m (약 4배), 오프라인 베이킹 높이맵 + 경계 산맥 |
+| 위험 | 산소·선체 | **행성마다 위험한 강 + 과학 재해 2~4종 + 동굴 던전**, 처음 만나면 '과학 노트' |
+| 에셋 | 코드로 만든 기본 도형 | Blender로 생성한 생물 10종 원형·소품 16종·동굴 키트 + CC0 모델 11종 |
+
+## 행성
+
+| 행성 | 위험한 강 | 재해 | 동굴 |
+|---|---|---|---|
+| 노바 테라 | – | – (거점: 상점·분석소·임무) | – |
+| 아에테르-IX ★ | 조석 역류강 | 수정 압전 방전, 조석 해일 | 수정 해식동굴 (침수) |
+| 베르단트-III ★★ | 흑수 늪강 (무산소) | 낙뢰·산불, 포자 안개 | 석회암 동굴 (CO₂, 포자) |
+| 솔라리스-V ★★ | 와디 돌발홍수 | 항성 플레어, 유사, 모래폭풍 | 사암 신전 (싱크홀) |
+| 파이로-IV ★★★ | 용암 강 | 유독가스 분기공, 황산 온천, 화산탄, 산성비 | 용암동굴 (고열) |
+| 글라시에스-VII ★★★ | 액체 메탄 강 | 극저온 간헐천, 크레바스, 얇은 얼음, 자기폭풍, 미소운석 | 빙하 동굴 (고드름) |
+| 아키텍트-0 ★★★★ | 플라즈마 강 | 중력 이상, 방사선 폭발, 미소운석 | 중앙 성소 (엔딩) |
+
+## 조작
+
+| 동작 | 키보드·마우스 | 모바일 |
+|---|---|---|
+| 이동 / 시점 | WASD / 마우스 (화면 클릭 시 잠금) | 왼쪽 조이스틱 / 오른쪽 드래그 |
+| 장비 사용 (스캔·포획·레이저) | 좌클릭 누르기 | 사용 버튼 |
+| 장비 전환 | 1 · 2 · 3 | 하단 장비 바 |
+| 상호작용 (탐사정, 동굴, NPC) | E | 상호 버튼 |
+| 점프 / 질주 | Space / Shift | 점프 버튼 |
+| 지도 / 터미널 / 손전등 / 보급 | M / Tab / F / R | 우측 상단 버튼 |
+
+## 실행하기
+
+### 웹 빌드 (권장)
+```bash
+tools/build_web.sh
+```
+```bash
+python3 tools/serve_web.py
+```
+브라우저에서 `http://localhost:8060` 을 엽니다. 디버그용 URL 파라미터: `?planet=pyro&skip_intro=1`, `&cave=1`, `&quality=low`.
+
+`main` 브랜치에 푸시하면 GitHub Actions가 테스트 → 웹 빌드 → GitHub Pages 배포를 합니다
+(저장소 Settings → Pages → Source를 **GitHub Actions**로 한 번 설정해야 합니다). 다른 브랜치는 빌드 결과를 Actions 아티팩트로 올립니다.
+
+### Godot 에디터
+Godot 4.7.2로 `game/project.godot`을 엽니다.
+
+## 개발 도구
+
+| 명령 | 내용 |
+|---|---|
+| `tools/godot.sh --headless --path game -s res://tests/run_tests.gd` | Godot 로직 테스트 (엔진 오류도 실패로 처리) |
+| `python3 -m pytest tools/terrain` | 지형 베이커 테스트 |
+| `python3 tools/terrain/make_layout.py` | 행성 배치(강·동굴·재해 구역) → `game/data/world_layout.json` |
+| `python3 tools/terrain/bake_planets.py` | 높이맵·바이옴맵·지도 이미지 베이킹 |
+| `/root/tools/bpyenv/bin/python tools/blender/gen_props.py` 등 | Blender로 소품·생물·동굴 키트 생성 (`gen_creatures.py`, `gen_cave_kit.py`) |
+| `/root/tools/bpyenv/bin/python tools/blender/render_intro.py` | 인트로 스틸컷 렌더 (Cycles) |
+| `python3 tools/assets/fetch_3dassets.py` | 3dassets.dev CC0 모델 다운로드 + Blender로 Godot 호환 변환 |
+| `python3 tools/audio/synth.py` | 효과음·환경음·인트로 음악 합성 |
+| `node tools/smoke_test.mjs <dir>` | 웹 빌드 스모크 테스트 (Playwright, 스크린샷) |
+| `xvfb-run -a tools/godot.sh --path game --rendering-driver opengl3 -s res://tools/shot.gd -- <planet> out.png` | 행성 스크린샷 |
+
+Blender는 `pip install bpy`(5.3)로 설치한 파이썬 모듈을 헤드리스로 씁니다.
+
+## 폴더 구조
+```
+game/            Godot 프로젝트
+  autoload/      GameState(상태·저장), Events(신호), Story(장 진행), Audio
+  data/          행성·생물·역할·장비·퀘스트·재해·과학 노트, world_layout.json
+  scripts/       world/ river/ hazards/ cave/ creatures/ player/ ui/
+  shaders/       지형·바다·강 셰이더
+  assets/        Blender 모델, 베이킹 지형, 인트로 스틸, 효과음, 폰트, CC0 모델
+  tests/         헤드리스 테스트
+tools/           Blender·지형·오디오·에셋·빌드 스크립트
+legacy/          원작 HTML (참고용)
+docs/            설계·계획 문서
+```
+
+## 라이선스·출처
+- 폰트: [Pretendard](https://github.com/orioncactus/pretendard) — SIL Open Font License 1.1 (`game/assets/fonts/Pretendard-LICENSE.txt`)
+- 3D 모델: 3dassets.dev — CC0 1.0 (`game/assets/thirdparty/LICENSES.md`)
+- 그 밖의 모델·지형·인트로 이미지·사운드는 이 저장소의 스크립트로 생성했습니다.

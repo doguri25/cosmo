@@ -1,0 +1,78 @@
+name: Web build
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+env:
+  GODOT_VERSION: "4.7.2"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Godot
+        id: cache-godot
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/godot
+            ~/.local/share/godot/export_templates
+          key: godot-${{ env.GODOT_VERSION }}-web
+
+      - name: Install Godot + web templates
+        if: steps.cache-godot.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/godot && cd ~/godot
+          curl -sSLo godot.zip https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip
+          unzip -q godot.zip && rm godot.zip
+          curl -sSLo templates.tpz https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz
+          T=~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          mkdir -p $T && unzip -q -j templates.tpz 'templates/web*' 'templates/version.txt' -d $T && rm templates.tpz
+
+      - name: Import project
+        env:
+          GODOT_BIN: /home/runner/godot/Godot_v${{ env.GODOT_VERSION }}-stable_linux.x86_64
+        run: tools/godot.sh --headless --path game --import || true
+
+      - name: Run tests
+        env:
+          GODOT_BIN: /home/runner/godot/Godot_v${{ env.GODOT_VERSION }}-stable_linux.x86_64
+        run: |
+          tools/godot.sh --headless --path game -s res://tests/run_tests.gd | tee test.log
+          grep -q "TESTS PASSED" test.log
+
+      - name: Export web build
+        env:
+          GODOT_BIN: /home/runner/godot/Godot_v${{ env.GODOT_VERSION }}-stable_linux.x86_64
+        run: tools/build_web.sh
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: exolens-web
+          path: build/web
+
+      - name: Upload Pages artifact
+        if: github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/web
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

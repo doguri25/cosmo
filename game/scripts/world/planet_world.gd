@@ -139,6 +139,7 @@ func load_planet(id: String) -> void:
 		Events.planet_loaded.emit(id)
 		GameState.died.connect(func(_c): player.controls_enabled = false)
 	GameState.save_game()
+	WebHooks.mark("world", id)
 	ready_to_play.emit()
 
 ## Systems implemented in other files register by name; each gets setup(world).

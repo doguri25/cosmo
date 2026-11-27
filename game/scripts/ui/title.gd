@@ -109,6 +109,8 @@ func _ready() -> void:
 	v.add_child(UIStyle.label("조작: WASD 이동 · 마우스 시점 · 좌클릭 장비 사용 · E 상호작용 · 1/2/3 장비 · M 지도 · Tab 터미널 · F 손전등", 12, UIStyle.MUTED))
 	selected_role = GameState.role_id
 	_refresh()
+	if not standalone:
+		WebHooks.mark("title")
 
 func select_role(id: String) -> void:
 	selected_role = id

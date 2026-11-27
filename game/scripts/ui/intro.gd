@@ -103,6 +103,7 @@ func _ready() -> void:
 	add_child(_fade)
 	if not standalone:
 		Audio.music_intro()
+		WebHooks.mark("intro")
 	_next()
 
 func _layer() -> TextureRect:

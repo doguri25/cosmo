@@ -23,7 +23,7 @@ const DEFS := [
 		"warn_sec": 12.0, "active_sec": 18.0, "period_sec": 150.0, "note_id": "solar_flare", "warn_text": "항성 플레어 경보 — 동굴·바위 그늘·탐사정으로 대피", "fx": "flare"},
 	{"id": "flash_flood", "name": "와디 돌발홍수", "planet": "solaris", "kind": "event", "scope": "river", "dmg": "push", "suit": 0.0, "o2": 0.0,
 		"warn_sec": 15.0, "active_sec": 22.0, "period_sec": 130.0, "note_id": "river_flashflood", "warn_text": "상류 뇌우 감지 — 마른 강바닥에서 즉시 벗어나세요", "fx": "surge"},
-	{"id": "quicksand", "name": "유사(流沙)", "planet": "solaris", "kind": "zone", "dmg": "none", "suit": 0.0, "o2": 0.0, "sink": 1.2, "slow": 0.35,
+	{"id": "quicksand", "name": "유사", "planet": "solaris", "kind": "zone", "dmg": "none", "suit": 0.0, "o2": 0.0, "sink": 1.2, "slow": 0.35,
 		"note_id": "quicksand", "warn_text": "지반 액상화 — 점프로 빠져나오세요", "fx": "sand"},
 	{"id": "sandstorm", "name": "모래폭풍", "planet": "solaris", "kind": "event", "scope": "global", "dmg": "none", "suit": 0.0, "o2": 0.0, "visibility": 4.0,
 		"warn_sec": 8.0, "active_sec": 40.0, "period_sec": 210.0, "note_id": "sandstorm", "warn_text": "모래폭풍 접근 — 웨이포인트를 확인하세요", "fx": "dust"},
