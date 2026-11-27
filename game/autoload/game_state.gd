@@ -1,4 +1,6 @@
 extends Node
+
+const Education = preload("res://data/education.gd")
 ## Global game state (autoload "GameState"). Pure data + rules; no scene access.
 
 signal changed
@@ -29,6 +31,12 @@ var claimed := {}         # chapter_id -> true (reward paid)
 var journal: Array = []   # [{title, body, planet}]
 var seen_notes := {}      # science note id -> true
 var experiments := {}     # planet_id -> {"t": fall time s, "g": measured m/s²} (gravity lab)
+var edu_level := "middle" # elementary | middle | high (spec v3 §10)
+var quiz_done := {}       # quiz id -> true (answered correctly, reward paid)
+var quiz_correct := {}    # concept id -> correct answers (badges)
+var pending_quiz: Array = []   # lens quizzes waiting in the academy
+const QUIZ_SP := 15
+const PENDING_MAX := 5
 var current_planet := "novaterra"
 var quality := "high"
 var intro_seen := false
@@ -40,7 +48,27 @@ func reset() -> void:
 	discovered = {}; captured = []; analyzed_count = 0; cores = {}; visited = {}
 	owned = {}; claimed = {}; journal = []; seen_notes = {}; current_planet = "novaterra"
 	experiments = {}
+	edu_level = "middle"; quiz_done = {}; quiz_correct = {}; pending_quiz = []
 	intro_seen = false; dead = false
+
+## Records an answer; returns the SP paid (only the first correct answer to a question pays).
+func answer_quiz(qid: String, correct: bool) -> int:
+	pending_quiz.erase(qid)
+	if not correct or quiz_done.has(qid):
+		return 0
+	quiz_done[qid] = true
+	var c: String = Education.question(qid).get("concept", "")
+	if c != "":
+		quiz_correct[c] = int(quiz_correct.get(c, 0)) + 1
+	return add_rewards(0, QUIZ_SP).y
+
+## Queues an optional lens quiz for an event ("hazard:<id>", "planet:<id>", "species_first").
+func queue_quiz(key: String) -> void:
+	for qid in Education.hooked(key, edu_level):
+		if not quiz_done.has(qid) and not pending_quiz.has(qid) and pending_quiz.size() < PENDING_MAX:
+			pending_quiz.append(qid)
+			Events.notify("렌즈 퀴즈 도착 · 터미널 > 아카데미에서 풀어 보세요 (선택)")
+			return
 
 func role() -> Dictionary:
 	return Roles.get_role(role_id)
@@ -103,6 +131,7 @@ func to_dict() -> Dictionary:
 		"cores": cores.keys(), "visited": visited.keys(), "owned": owned.keys(), "claimed": claimed.keys(),
 		"journal": journal, "seen_notes": seen_notes.keys(), "current_planet": current_planet,
 		"quality": quality, "intro_seen": intro_seen, "experiments": experiments,
+		"edu_level": edu_level, "quiz_done": quiz_done.keys(), "quiz_correct": quiz_correct, "pending_quiz": pending_quiz,
 	}
 
 func from_dict(d: Dictionary) -> void:
@@ -142,6 +171,20 @@ func from_dict(d: Dictionary) -> void:
 	if q is String and q in ["high", "low"]:
 		quality = q
 	intro_seen = d.get("intro_seen") == true
+	var lv = d.get("edu_level")
+	if lv is String and lv in ["elementary", "middle", "high"]:
+		edu_level = lv
+	quiz_done = _id_set(d.get("quiz_done"), func(id): return not Education.question(id).is_empty())
+	var qc = d.get("quiz_correct")
+	if qc is Dictionary:
+		for k in qc:
+			if k is String and not Education.concept(k).is_empty():
+				quiz_correct[k] = maxi(0, int(qc[k]))
+	var pq = d.get("pending_quiz")
+	if pq is Array:
+		for id in pq:
+			if id is String and not Education.question(id).is_empty() and pending_quiz.size() < PENDING_MAX:
+				pending_quiz.append(id)
 	var ex = d.get("experiments")
 	if ex is Dictionary:
 		for k in ex:

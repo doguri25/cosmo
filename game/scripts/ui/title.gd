@@ -10,6 +10,7 @@ var selected_role := "researcher"
 var selected_planet := "novaterra"
 var role_buttons := {}
 var planet_buttons := {}
+var level_buttons := {}
 var _bg: TextureRect
 var _t := 0.0
 var _quality_btn: Button
@@ -42,6 +43,7 @@ func _build() -> void:
 		c.queue_free()
 	role_buttons.clear()
 	planet_buttons.clear()
+	level_buttons.clear()
 	_sections.clear()
 	confirm_pending = false
 	var narrow := get_viewport().get_visible_rect().size.x < 1000.0
@@ -126,8 +128,8 @@ func _build() -> void:
 	pr.add_theme_constant_override("v_separation", 10)
 	_section(v, pr)
 	for id in Planets.ORDER:
-		if Sectors.is_gate(id):
-			continue
+		if Sectors.is_gate(id) or Sectors.of_planet(id) != Sectors.ORDER[0]:
+			continue   # new games start in the first sector
 		var p: Dictionary = Planets.ALL[id]
 		var b := _card_button(Vector2(180 if not narrow else 196, 84), UIStyle.VIOLET)
 		var inner: VBoxContainer = b.get_child(0)
@@ -165,6 +167,22 @@ func _build() -> void:
 		GameState.quality = "low" if GameState.quality == "high" else "high"
 		_refresh())
 	actions.add_child(_quality_btn)
+	var lv_row := HFlowContainer.new()
+	lv_row.add_theme_constant_override("h_separation", 8)
+	lv_row.add_theme_constant_override("v_separation", 8)
+	var lk := UIStyle.kicker("학습 수준", UIStyle.GREEN)
+	lk.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	lv_row.add_child(lk)
+	for lv in ["elementary", "middle", "high"]:
+		var b := UIStyle.style_button(Button.new(), UIStyle.GREEN, 17)
+		b.text = {"elementary": "초등", "middle": "중등", "high": "고등"}[lv]
+		b.toggle_mode = true
+		b.focus_mode = Control.FOCUS_NONE
+		var l: String = lv
+		b.pressed.connect(func(): select_level(l))
+		lv_row.add_child(b)
+		level_buttons[lv] = b
+	_section(v if narrow else left, lv_row)
 	_section(v if narrow else left, UIStyle.para("조작: WASD 이동 · 마우스 시점 · 좌클릭 장비 사용 · E 상호작용 · 1/2/3 장비 · M 지도 · Tab 터미널 · F 손전등", 16, UIStyle.MUTED))
 	_refresh()
 	UIStyle.stagger(_sections, 0.05, 0.07)
@@ -232,6 +250,10 @@ func select_role(id: String) -> void:
 	selected_role = id
 	_refresh()
 
+func select_level(id: String) -> void:
+	GameState.edu_level = id
+	_refresh()
+
 func select_planet(id: String) -> void:
 	selected_planet = id
 	_refresh()
@@ -241,6 +263,8 @@ func _refresh() -> void:
 		role_buttons[id].set_pressed_no_signal(id == selected_role)
 	for id in planet_buttons:
 		planet_buttons[id].set_pressed_no_signal(id == selected_planet)
+	for id in level_buttons:
+		level_buttons[id].set_pressed_no_signal(id == GameState.edu_level)
 	if _quality_btn:
 		_quality_btn.text = "그래픽 · %s" % ("높음" if GameState.quality == "high" else "낮음 (모바일)")
 
@@ -266,9 +290,11 @@ func new_game() -> void:
 	confirm_pending = false
 	var seen := GameState.intro_seen
 	var q := GameState.quality
+	var lv := GameState.edu_level
 	GameState.reset()
 	GameState.intro_seen = seen
 	GameState.quality = q
+	GameState.edu_level = lv
 	GameState.role_id = selected_role
 	GameState.current_planet = selected_planet
 	GameState.save_game()

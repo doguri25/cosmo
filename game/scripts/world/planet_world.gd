@@ -8,7 +8,8 @@ const HUDScript = preload("res://scripts/ui/hud.gd")
 const TouchScript = preload("res://scripts/player/touch_controls.gd")
 
 const POD_SHELTER_R := 8.0
-const HOOKS := ["res://scripts/river/river_system.gd", "res://scripts/hazards/hazard_director.gd", "res://scripts/world/novaterra.gd"]
+const HOOKS := ["res://scripts/river/river_system.gd", "res://scripts/hazards/hazard_director.gd", "res://scripts/world/novaterra.gd",
+	"res://scripts/world/ruins.gd"]
 const INTERACT_R := 6.0
 
 @export var auto_load := false
@@ -148,6 +149,8 @@ func load_planet(id: String) -> void:
 			add_child(touch)
 		_hide_loading()
 		Events.say(planet["arrival"] if first_landing else "%s 재착륙. 탐사정 보급 가능." % planet["name"])
+		if first_landing:
+			GameState.queue_quiz("planet:" + id)
 		Events.planet_loaded.emit(id)
 		GameState.died.connect(func(_c): player.controls_enabled = false)
 	GameState.save_game()
@@ -206,6 +209,12 @@ func _terrain_material() -> ShaderMaterial:
 	m.set_shader_parameter("water_level", hf.water_level)
 	m.set_shader_parameter("biome_tex", ImageTexture.create_from_image(hf.biome_image()))
 	m.set_shader_parameter("detail_noise", Water.noise_tex())
+	if g.has("side"):
+		var to_sun := SkyWeather.dir_from(float(planet.get("sky", {}).get("sun_az", 215.0)), 0.0)
+		m.set_shader_parameter("side_strength", float(g["side"]))
+		m.set_shader_parameter("side_dir", Vector2(to_sun.x, to_sun.z))
+		m.set_shader_parameter("day_col", Color(g.get("day", "#c0703f")))
+		m.set_shader_parameter("night_col", Color(g.get("night", "#dfe8ef")))
 	return m
 
 func _add_colliders(list: Array) -> void:

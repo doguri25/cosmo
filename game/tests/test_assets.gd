@@ -34,7 +34,7 @@ func test_models_load_and_fit_budget() -> void:
 	for p in PROPS:
 		_check("res://assets/models/props/%s.glb" % p, 2500)
 	for a in Species.ARCHETYPES:
-		_check("res://assets/models/creatures/creature_%s.glb" % a, 3000)
+		_check("res://assets/models/creatures/creature_%s.glb" % a, 8000 if a == "leviathan" else 3000)   # the 40 m giant gets more
 	for c in CAVE:
 		_check("res://assets/models/cave/%s.glb" % c, 6000)
 	for t in THIRDPARTY:

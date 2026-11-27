@@ -25,6 +25,9 @@ var _target := Vector3.ZERO
 var _attack_cd := 0.0
 var _wing_l: Node3D
 var _wing_r: Node3D
+var head: Node3D = null      # eye flowers / sentinels turn this toward the player
+var _legs: Array = []        # Leg_0..Leg_5 of giant walkers
+var _pulse: Node3D = null    # flesh-tree pods
 var _flash := 0.0
 var leash := 0.0             # >0: never move further than this from home (cave guardians)
 
@@ -46,6 +49,12 @@ func setup(sp: Dictionary, pos: Vector3, field, wl: float, phase: float) -> void
 	Lighting.add_rim(_model, col.lightened(0.25), 0.75)
 	_wing_l = _model.find_child("Wing_L", true, false)
 	_wing_r = _model.find_child("Wing_R", true, false)
+	head = _model.find_child("Head", true, false)
+	_pulse = _model.find_child("Pulse", true, false)
+	for i in 8:
+		var leg := _model.find_child("Leg_%d" % i, true, false)
+		if leg:
+			_legs.append(leg)
 	for mi in _model.find_children("*", "MeshInstance3D", true, false):
 		mi.visibility_range_end = 240.0
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -133,9 +142,28 @@ func _process(dt: float) -> void:
 			_flap(2.2)
 		"ground", "patrol":
 			_walk(dt, dist_p)
+	_animate_parts(dt, dist_p)
 	if _flash > 0.0:
 		_flash -= dt
 		_model.visible = fmod(_flash, 0.06) > 0.03 or _flash <= 0.0
+
+## v3 archetypes: watching heads, swinging giant legs, pulsing pods, giants' tremor.
+func _animate_parts(dt: float, dist_p: float) -> void:
+	if head and player and dist_p < 45.0:
+		var local := global_transform.affine_inverse() * player.global_position - head.position
+		var want := atan2(local.x, local.z)
+		head.rotation.y = lerp_angle(head.rotation.y, want, clampf(dt * 2.5, 0.0, 1.0))
+	if not _legs.is_empty():
+		for i in _legs.size():
+			(_legs[i] as Node3D).rotation.x = sin(_t * 1.4 + i * PI / 3.0) * 0.32
+	if _pulse:
+		_pulse.scale = Vector3.ONE * (1.0 + 0.09 * sin(_t * 2.2 + _phase))
+	var R := float(species.get("tremor", 0.0))
+	if R > 0.0 and player and dist_p < R and is_alive():
+		var k := (1.0 - dist_p / R) * (0.4 + 0.6 * absf(sin(_t * 1.4)))
+		player.shake = maxf(player.shake, 0.14 * k)
+		if dist_p < radius + 3.0:
+			GameState.apply_damage(dt * 2.0, 0.0, species["name"] + "의 발걸음")
 
 func _walk(dt: float, dist_p: float) -> void:
 	var aggressive: bool = species["aggressive"]
@@ -151,6 +179,8 @@ func _walk(dt: float, dist_p: float) -> void:
 			state = "wander"
 	elif position.distance_to(_target) < 1.5 or state == "idle":
 		var r := 18.0 if species["move"] == "patrol" else 7.0
+		if float(species.get("scale", 1.0)) >= 3.0:
+			r = 140.0   # giants roam the plains
 		if leash > 0.0:
 			r = minf(r, leash)
 		var a := randf() * TAU
@@ -159,6 +189,8 @@ func _walk(dt: float, dist_p: float) -> void:
 	var to := _target - position
 	to.y = 0.0
 	var speed := (5.5 if state == "chase" else 1.6) * (1.0 if species["move"] == "patrol" else 0.6)
+	if float(species.get("scale", 1.0)) >= 3.0:
+		speed = 2.2
 	if to.length() > 0.2:
 		var step := to.normalized() * speed * dt
 		var nx := position.x + step.x

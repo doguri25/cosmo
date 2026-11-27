@@ -10,8 +10,10 @@ const Items = preload("res://data/items.gd")
 const Quests = preload("res://data/quests.gd")
 const Hazards = preload("res://data/hazards.gd")
 const ScienceNotes = preload("res://data/science_notes.gd")
+const Education = preload("res://data/education.gd")
 
-const TABS := [["shop", "상점·정비"], ["codex", "도감"], ["mission", "임무·일지"], ["planet", "행성 정보"], ["warp", "워프"]]
+const TABS := [["shop", "상점·정비"], ["codex", "도감"], ["mission", "임무·일지"], ["academy", "아카데미"], ["planet", "행성 정보"], ["warp", "워프"]]
+const ACADEMY_VIEWS := [["concepts", "개념 카드"], ["quiz", "퀴즈"], ["glossary", "용어 사전"], ["lab", "실험 기록"]]
 const CAT_COLOR := {"resist": UIStyle.HIGHLIGHT, "gear": UIStyle.PRIMARY, "pod": UIStyle.VIOLET}
 
 var world: Node = null
@@ -24,6 +26,14 @@ var _badge: Label
 var _tab_buttons := {}
 var _planet_sel := ""
 var _narrow := false
+var academy_view := "concepts"
+var _feedback := {}           # last quiz answer: {q, ok, reward}
+var _puzzle_key := ""
+var _puzzle_qs: Array = []
+var _puzzle_i := 0
+var _puzzle_ok := 0
+var _puzzle_note := ""
+var puzzle_done := false
 
 func _ready() -> void:
 	layer = 20
@@ -115,6 +125,14 @@ func _apply_layout() -> void:
 		b.alignment = HORIZONTAL_ALIGNMENT_CENTER if _narrow else HORIZONTAL_ALIGNMENT_LEFT
 
 func open(t: String = "") -> void:
+	if t.begins_with("puzzle:"):
+		_puzzle_key = t.substr(7)
+		_puzzle_qs = Ruins.puzzle(GameState.edu_level, hash(_puzzle_key))
+		_puzzle_i = 0
+		_puzzle_ok = 0
+		_puzzle_note = ""
+		puzzle_done = false
+		t = "puzzle"
 	if t != "":
 		tab = t
 	visible = true
@@ -150,6 +168,8 @@ func show_tab(t: String) -> void:
 		"planet": _tab_planet()
 		"warp": _tab_warp()
 		"ending": _tab_ending()
+		"academy": _tab_academy()
+		"puzzle": _tab_puzzle()
 	var cards := []
 	for c in _content.get_children():
 		if c is GridContainer:
@@ -340,7 +360,10 @@ func _tab_mission() -> void:
 			continue
 		var got := Sectors.cores_collected(sector)
 		var total := Sectors.core_total(sector)
-		sv.add_child(UIStyle.label("%s · 봉인 코어 %d/%d%s" % [sec["name"], got, total, "  · 관문 개방" if Progression.gate_unlocked(sector) else ""], 20, UIStyle.TEXT, "heavy"))
+		var tag := "  · 관문 개방" if Progression.gate_unlocked(sector) else ""
+		if not Sectors.is_open(sector):
+			tag = "  · 잠김 (이전 관문을 여세요)"
+		sv.add_child(UIStyle.label("%s · 봉인 코어 %d/%d%s" % [sec["name"], got, total, tag], 20, UIStyle.TEXT, "heavy"))
 		var pb := UIStyle.bar(UIStyle.VIOLET, 14.0)
 		pb.max_value = maxf(1.0, float(total))
 		pb.value = got
@@ -406,7 +429,8 @@ func _tab_warp() -> void:
 	var g := _grid()
 	for id in Planets.ORDER:
 		var p: Dictionary = Planets.ALL[id]
-		var locked: bool = Sectors.is_gate(id) and not Progression.gate_unlocked(Sectors.of_planet(id))
+		var sec_open: bool = Sectors.is_open(Sectors.of_planet(id))
+		var locked: bool = not sec_open or (Sectors.is_gate(id) and not Progression.gate_unlocked(Sectors.of_planet(id)))
 		var here: bool = id == GameState.current_planet
 		var v := _card(g, UIStyle.ACCENT if locked else UIStyle.VIOLET, 0.9)
 		v.add_child(UIStyle.kicker(p["short_name"], UIStyle.VIOLET))
@@ -418,7 +442,9 @@ func _tab_warp() -> void:
 			status.append("코어 회수")
 		if GameState.visited.has(id):
 			status.append("방문")
-		if locked:
+		if not sec_open:
+			status.append("잠김 — 이전 성계의 관문을 먼저 여세요")
+		elif locked:
 			status.append("잠김 — 성계 코어 %d개 필요" % Sectors.core_total(Sectors.of_planet(id)))
 		if not status.is_empty():
 			v.add_child(UIStyle.para(" · ".join(status), 16, UIStyle.ACCENT if locked else UIStyle.GREEN))
@@ -447,3 +473,204 @@ func _tab_ending() -> void:
 		if Sectors.ALL[sector]["status"] == "signal":
 			_p("다음 신호 · %s — %s" % [Sectors.name_of(sector), Sectors.ALL[sector]["desc"]], UIStyle.VIOLET)
 	_p("탐사는 계속할 수 있습니다. 남은 생물을 모두 기록해 보세요.", UIStyle.MUTED)
+
+# ------------------------------------------------------------------ academy (spec v3 §10)
+func _level_row() -> void:
+	var row := HFlowContainer.new()
+	row.add_theme_constant_override("h_separation", 8)
+	row.add_theme_constant_override("v_separation", 8)
+	row.add_child(UIStyle.kicker("LEVEL · 학습 수준", UIStyle.MUTED))
+	for lv in Education.LEVELS:
+		var b := UIStyle.style_button(Button.new(), UIStyle.GREEN, 17)
+		b.text = Education.LEVEL_NAMES[lv]
+		b.toggle_mode = true
+		b.focus_mode = Control.FOCUS_NONE
+		b.set_pressed_no_signal(GameState.edu_level == lv)
+		var l: String = lv
+		b.pressed.connect(func(): GameState.edu_level = l; _feedback = {}; show_tab(tab))
+		row.add_child(b)
+	_content.add_child(row)
+
+func _tab_academy() -> void:
+	_level_row()
+	var views := HFlowContainer.new()
+	views.add_theme_constant_override("h_separation", 8)
+	views.add_theme_constant_override("v_separation", 8)
+	for v in ACADEMY_VIEWS:
+		var b := UIStyle.style_button(Button.new(), UIStyle.PRIMARY, 17)
+		b.text = v[1] + (" (%d)" % GameState.pending_quiz.size() if v[0] == "quiz" and not GameState.pending_quiz.is_empty() else "")
+		b.toggle_mode = true
+		b.focus_mode = Control.FOCUS_NONE
+		b.set_pressed_no_signal(academy_view == v[0])
+		var id: String = v[0]
+		b.pressed.connect(func(): academy_view = id; _feedback = {}; show_tab("academy"))
+		views.add_child(b)
+	_content.add_child(views)
+	match academy_view:
+		"concepts": _academy_concepts()
+		"quiz": _academy_quiz()
+		"glossary": _academy_glossary()
+		"lab": _academy_lab()
+
+func _academy_concepts() -> void:
+	var badges := 0
+	for c in Education.CONCEPTS:
+		if int(GameState.quiz_correct.get(c["id"], 0)) >= 2:
+			badges += 1
+	_p("학습 배지 %d / %d · 개념마다 퀴즈를 2문제 맞히면 배지를 받아요." % [badges, Education.CONCEPTS.size()], UIStyle.GREEN, 17)
+	var g := _grid()
+	for c in Education.CONCEPTS:
+		var v := _card(g, UIStyle.GREEN, 0.9)
+		var names := []
+		for pid in c.get("planets", []):
+			names.append(Planets.get_planet(pid)["name"])
+		v.add_child(UIStyle.kicker(" · ".join(names) if not names.is_empty() else "CONCEPT", UIStyle.GREEN))
+		var title := UIStyle.label(c["title"] + ("  ★" if int(GameState.quiz_correct.get(c["id"], 0)) >= 2 else ""), 21, UIStyle.TEXT, "heavy")
+		title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		v.add_child(title)
+		v.add_child(UIStyle.para(c["text"].get(GameState.edu_level, c["text"]["middle"]), 17, UIStyle.TEXT))
+
+## The question on screen: one being reviewed after an answer, a waiting lens quiz, or the next unsolved one.
+func current_quiz() -> Dictionary:
+	if not _feedback.is_empty():
+		return _feedback["q"]
+	for qid in GameState.pending_quiz:
+		var q := Education.question(qid)
+		if not q.is_empty():
+			return q
+	var pool := Education.quiz(GameState.edu_level)
+	for q in pool:
+		if not GameState.quiz_done.has(q["id"]):
+			return q
+	return pool[(GameState.quiz_done.size()) % pool.size()] if not pool.is_empty() else {}
+
+func _academy_quiz() -> void:
+	var q := current_quiz()
+	if q.is_empty():
+		_p("문제가 없습니다.", UIStyle.MUTED)
+		return
+	var pool := Education.quiz(GameState.edu_level)
+	var solved := pool.filter(func(x): return GameState.quiz_done.has(x["id"])).size()
+	var v := _card(_content, UIStyle.HIGHLIGHT, 0.95)
+	var pending: bool = GameState.pending_quiz.has(q["id"])
+	v.add_child(UIStyle.kicker(("LENS QUIZ · 현장 퀴즈" if pending else "QUIZ") + " · 맞힌 문제 %d / %d" % [solved, pool.size()], UIStyle.HIGHLIGHT))
+	var c := Education.concept(q.get("concept", ""))
+	if not c.is_empty():
+		v.add_child(UIStyle.label(c["title"], 17, UIStyle.GREEN))
+	var qt := UIStyle.label(q["q"], 22, UIStyle.TEXT, "heavy")
+	qt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(qt)
+	for i in q["choices"].size():
+		var b := UIStyle.style_button(Button.new(), UIStyle.PRIMARY, 18)
+		b.text = "%d. %s" % [i + 1, q["choices"][i]]
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.focus_mode = Control.FOCUS_NONE
+		b.set_meta("choice", i)
+		var idx: int = i
+		var qid: String = q["id"]
+		b.disabled = not _feedback.is_empty()
+		b.pressed.connect(func(): answer(qid, idx))
+		v.add_child(b)
+	if not _feedback.is_empty():
+		var ok: bool = _feedback["ok"]
+		var msg := ("정답! +%d SP" % _feedback["reward"] if _feedback["reward"] > 0 else "정답!") if ok else "아쉬워요 — 정답은 %d번" % (int(q["answer"]) + 1)
+		v.add_child(UIStyle.label(msg, 20, UIStyle.GREEN if ok else UIStyle.ACCENT, "heavy"))
+		v.add_child(UIStyle.para(q.get("why", ""), 17, UIStyle.TEXT))
+		var nxt := _button("다음 문제", true, func(): _feedback = {}; show_tab("academy"), UIStyle.HIGHLIGHT)
+		nxt.size_flags_horizontal = Control.SIZE_SHRINK_END
+		v.add_child(nxt)
+
+func answer(qid: String, choice: int) -> void:
+	var q := Education.question(qid)
+	var ok := Education.grade(qid, choice)
+	var reward := GameState.answer_quiz(qid, ok)
+	_feedback = {"q": q, "ok": ok, "reward": reward}
+	Audio.play("scan_done" if ok else "hit", -8.0)
+	show_tab("academy")
+
+func _academy_glossary() -> void:
+	var g := _grid()
+	for e in Education.GLOSSARY:
+		var v := _card(g, UIStyle.VIOLET, 0.7)
+		v.add_child(UIStyle.label(e["term"], 19, UIStyle.TEXT, "heavy"))
+		v.add_child(UIStyle.para(e["desc"], 16, UIStyle.MUTED))
+
+func _academy_lab() -> void:
+	_p("탐사정 옆 중력 실험기(10 m 공 낙하)로 행성마다 중력가속도 g를 재 보세요. g = 2h / t²", UIStyle.GREEN, 17)
+	for id in Planets.ORDER:
+		var p: Dictionary = Planets.ALL[id]
+		var e: Dictionary = GameState.experiments.get(id, {})
+		var sub := "측정 g = %.2f m/s² · 낙하 %.2f초 · 지구의 %.2f배" % [e["g"], e["t"], e["g"] / GravityLab.EARTH_G] if not e.is_empty() else "미측정 — 이 행성의 탐사정 옆 실험기에서 측정"
+		_row("%s · 중력 %.2fG" % [p["name"], p["gravity_g"]], sub, "", false, func(): pass, UIStyle.GREEN if not e.is_empty() else UIStyle.MUTED)
+
+# ------------------------------------------------------------------ base-6 obelisk puzzle
+func puzzle_question() -> Dictionary:
+	return _puzzle_qs[_puzzle_i] if _puzzle_i < _puzzle_qs.size() else {}
+
+func _numeral(digits: Array) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	var n := digits.size()
+	for i in n:
+		var d := int(digits[i])
+		var col := VBoxContainer.new()
+		col.add_child(UIStyle.plate("○" if d == 0 else "●".repeat(d), UIStyle.HIGHLIGHT, 22))
+		if GameState.edu_level != "high":
+			col.add_child(UIStyle.label("%d의 자리" % int(pow(6, n - 1 - i)), 16, UIStyle.MUTED))
+		row.add_child(col)
+	return row
+
+func _tab_puzzle() -> void:
+	var v := _card(_content, UIStyle.HIGHLIGHT, 0.95)
+	v.add_child(UIStyle.kicker("ARCHITECT NUMERALS · 6진법", UIStyle.HIGHLIGHT))
+	v.add_child(UIStyle.label("6진법 오벨리스크", 30, UIStyle.TEXT, "heavy"))
+	var help := {"elementary": "설계자는 손가락 여섯 개로 셌어요. ●의 개수가 그 자리의 숫자예요. 오른쪽부터 1, 6, 36의 자리랍니다.",
+		"middle": "자리마다 1, 6, 36, 216배가 됩니다. 각 자리 숫자 × 자리값을 모두 더하면 10진법 값이에요.",
+		"high": "6진수의 값은 각 자리 숫자에 6의 거듭제곱(1, 6, 36, 216, 1296…)을 곱해 모두 더한 것입니다. 문양을 읽어 10진법으로 바꾸세요."}
+	v.add_child(UIStyle.para(help.get(GameState.edu_level, help["middle"]), 17))
+	if puzzle_done:
+		var paid: bool = _puzzle_ok >= 2
+		v.add_child(UIStyle.label("해독 완료 · %d / 3 정답" % _puzzle_ok, 22, UIStyle.GREEN if paid else UIStyle.ACCENT, "heavy"))
+		v.add_child(UIStyle.para(_puzzle_note, 17))
+		if not paid:
+			v.add_child(_button("다시 도전", true, func(): open("puzzle:" + _puzzle_key), UIStyle.HIGHLIGHT))
+		return
+	var q := puzzle_question()
+	v.add_child(UIStyle.label("문양 %d / 3 · %s" % [_puzzle_i + 1, q["ask"]], 19, UIStyle.HIGHLIGHT))
+	v.add_child(_numeral(q["digits"]))
+	if _puzzle_note != "":
+		v.add_child(UIStyle.para(_puzzle_note, 17, UIStyle.MUTED))
+	var choices := HFlowContainer.new()
+	choices.add_theme_constant_override("h_separation", 10)
+	choices.add_theme_constant_override("v_separation", 10)
+	for i in q["choices"].size():
+		var b := _button(str(q["choices"][i]), true, func(): answer_puzzle(i), UIStyle.PRIMARY)
+		b.set_meta("choice", i)
+		choices.add_child(b)
+	v.add_child(choices)
+
+func answer_puzzle(choice: int) -> void:
+	var q := puzzle_question()
+	if q.is_empty():
+		return
+	var ok: bool = int(q["choices"][choice]) == int(q["answer"])
+	if ok:
+		_puzzle_ok += 1
+	var parts := []
+	var n: int = q["digits"].size()
+	for i in n:
+		parts.append("%d×%d" % [q["digits"][i], int(pow(6, n - 1 - i))])
+	_puzzle_note = ("정답! " if ok else "아쉬워요. ") + " + ".join(parts) + " = %d" % q["answer"]
+	_puzzle_i += 1
+	if _puzzle_i >= _puzzle_qs.size():
+		puzzle_done = true
+		if _puzzle_ok >= 2:
+			var key := "poi:" + _puzzle_key
+			if not GameState.seen_notes.has(key):
+				GameState.seen_notes[key] = true
+				var g := GameState.add_rewards(0, 60)
+				GameState.add_journal("오벨리스크 해독", "설계자의 6진법 문양을 읽었다. (+%d SP)" % g.y)
+				_puzzle_note += "\n문양이 빛나며 신전으로 가는 길을 비춘다. +%d SP" % g.y
+	show_tab("puzzle")

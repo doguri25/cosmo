@@ -8,6 +8,7 @@ const Planets = preload("res://data/planets.gd")
 const Species = preload("res://data/species.gd")
 const Items = preload("res://data/items.gd")
 const ScienceNotes = preload("res://data/science_notes.gd")
+const HazardDefs = preload("res://data/hazards.gd")
 const Minimap = preload("res://scripts/ui/minimap.gd")
 const Compass = preload("res://scripts/ui/compass.gd")
 
@@ -55,6 +56,7 @@ var note_token := 0
 var _warn_time := 0.0
 var _glitch := false
 var _note_queue: Array[String] = []
+var _note_id := ""
 var _panels: Array = []
 var _left: VBoxContainer
 var _radar: PanelContainer
@@ -653,9 +655,10 @@ func _on_note(note_id: String) -> void:
 		return
 	var n: Dictionary = ScienceNotes.get_note(note_id)
 	note_title.text = n["title"]
-	note_body.text = n["body"]
+	note_body.text = ScienceNotes.text(note_id, GameState.edu_level)
+	_note_id = note_id
 	science_card.visible = true
-	UIStyle.slide_in(science_card, 0.0, Vector2(0, 30))
+	UIStyle.slide_in(science_card, 0.0, Vector2.ZERO)
 	note_token += 1
 	var token := note_token
 	var tw := create_tween()
@@ -669,6 +672,12 @@ func _auto_close(token: int) -> void:
 
 func _close_note() -> void:
 	science_card.visible = false
+	# an optional quiz about what was just met waits in the academy
+	for h in HazardDefs.DEFS:
+		if h["note_id"] == _note_id:
+			GameState.queue_quiz("hazard:" + h["id"])
+			break
+	_note_id = ""
 	if not _note_queue.is_empty():
 		_on_note(_note_queue.pop_front())
 
@@ -681,7 +690,7 @@ func _on_died(cause: String) -> void:
 	respawn_button.text = ("동굴 입구에서 다시 시작" if in_cave else "탐사정에서 다시 시작") + " (포획 화물 절반 손실)"
 	death_panel.visible = true
 	death_dim.visible = true
-	UIStyle.slide_in(death_panel, 0.0, Vector2(0, 30))
+	UIStyle.slide_in(death_panel, 0.0, Vector2.ZERO)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func _respawn() -> void:

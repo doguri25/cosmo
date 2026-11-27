@@ -96,6 +96,7 @@ func apply_tool_to(tool_id: String, c: Creature, dt: float) -> bool:
 				return false
 			if c.receive_scan(rate("scanner") * dt):
 				GameState.discovered[sid] = true
+				GameState.queue_quiz("species_first")
 				var gain := GameState.add_rewards(int(c.species["value_cr"]) / 4, int(c.species["value_sp"]))
 				GameState.add_journal("생물 등록: " + c.species["name"], c.species["desc"] + " " + c.species["deep_note"])
 				Events.notify("도감 등록: %s (+%d SP)" % [c.species["name"], gain.y])

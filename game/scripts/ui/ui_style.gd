@@ -193,18 +193,23 @@ static func icon(path: String, px: float) -> TextureRect:
 static func slide_in(c: Control, delay: float = 0.0, from: Vector2 = Vector2(-48, 0), dur: float = 0.32) -> void:
 	if not c.is_inside_tree():
 		return
-	# a second call while sliding restarts from the original resting place
+	# a second call while sliding restarts from the original resting place; otherwise the
+	# current position is the resting place (it may have moved: anchors, growing content)
+	var sliding := false
 	if c.has_meta("slide_tween"):
 		var old: Tween = c.get_meta("slide_tween")
-		if old and old.is_valid():
+		if old and old.is_valid() and old.is_running():
 			old.kill()
-	if not c.has_meta("rest_pos"):
+			sliding = true
+	if not sliding or not c.has_meta("rest_pos"):
 		c.set_meta("rest_pos", c.position)
 	c.modulate.a = 0.0
 	var tw := c.create_tween()
 	c.set_meta("slide_tween", tw)
 	tw.tween_interval(delay)
-	if c.get_parent() is Container:
+	if from == Vector2.ZERO:
+		tw.tween_property(c, "modulate:a", 1.0, dur * 0.7)   # fade only (content that resizes itself)
+	elif c.get_parent() is Container:
 		tw.tween_callback(func():
 			c.pivot_offset = c.size * 0.5
 			c.scale = Vector2(0.92, 0.92))
