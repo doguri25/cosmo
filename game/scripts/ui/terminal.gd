@@ -524,7 +524,9 @@ func _academy_concepts() -> void:
 		var names := []
 		for pid in c.get("planets", []):
 			names.append(Planets.get_planet(pid)["name"])
-		v.add_child(UIStyle.kicker(" · ".join(names) if not names.is_empty() else "CONCEPT", UIStyle.GREEN))
+		var k := UIStyle.kicker(" · ".join(names) if not names.is_empty() else "CONCEPT", UIStyle.GREEN)
+		k.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART   # four planet names must not widen the grid
+		v.add_child(k)
 		var title := UIStyle.label(c["title"] + ("  ★" if int(GameState.quiz_correct.get(c["id"], 0)) >= 2 else ""), 21, UIStyle.TEXT, "heavy")
 		title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		v.add_child(title)

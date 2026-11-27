@@ -45,7 +45,7 @@ func test_ui_tokens_contrast() -> void:
 
 func test_touch_targets_min_48() -> void:
 	var roots := [_hud(), _title()]
-	for tab in ["shop", "codex", "mission", "planet", "warp"]:
+	for tab in ["shop", "codex", "mission", "academy", "planet", "warp"]:
 		roots.append(_terminal(tab))
 	await tree.process_frame
 	for r in roots:
@@ -56,7 +56,7 @@ func test_touch_targets_min_48() -> void:
 		r.queue_free()
 
 func test_text_at_least_16() -> void:
-	var roots := [_hud(), _title(), _terminal("shop"), _terminal("mission")]
+	var roots := [_hud(), _title(), _terminal("shop"), _terminal("mission"), _terminal("academy")]
 	await tree.process_frame
 	for r in roots:
 		for c in _controls(r, "Label") + _controls(r, "Button"):
@@ -64,6 +64,25 @@ func test_text_at_least_16() -> void:
 			assert_true(fs >= 16, "'%s' font %d >= 16" % [str(c.get("text")).left(24), fs])
 	for r in roots:
 		r.queue_free()
+
+## Nothing in a tab may force the terminal wider than the screen (v3: academy cards overflowed).
+func test_terminal_tabs_fit_width() -> void:
+	var views := []
+	for t in ["shop", "codex", "mission", "planet", "warp", "puzzle:obelisk_fit_0"]:
+		views.append([t, ""])
+	for v in ["concepts", "quiz", "glossary", "lab"]:
+		views.append(["academy", v])
+	for v in views:
+		var term := _terminal(v[0])
+		if v[1] != "":
+			term.academy_view = v[1]
+			term.show_tab("academy")
+		await tree.process_frame
+		var screen: float = term.get_viewport().get_visible_rect().size.x
+		var need: float = term._frame.get_combined_minimum_size().x + 48.0
+		assert_true(need <= screen, "%s/%s needs %.0f px of %.0f" % [v[0], v[1], need, screen])
+		term.queue_free()
+	await tree.process_frame
 
 func test_shop_cards_show_icons() -> void:
 	var term := _terminal("shop")
