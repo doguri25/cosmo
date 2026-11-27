@@ -8,10 +8,10 @@ func test_chapter_advances_on_purchase_and_cores() -> void:
 	GameState.owned["heat_coat"] = true
 	var claimed := Progression.check()
 	assert_eq(claimed, ["ch1_ready"], "ch1 claimed")
-	assert_eq(Progression.current_chapter()["id"], "ch2_core1", "now ch2")
+	assert_eq(Progression.current_chapter()["id"], "boreas_core_1", "now first core chapter")
 	GameState.cores["pyro"] = true
 	Progression.check()
-	assert_eq(Progression.current_chapter()["id"], "ch3_core2", "any planet's core advances")
+	assert_eq(Progression.current_chapter()["id"], "boreas_core_2", "any planet's core advances")
 	assert_eq(Progression.check(), [], "no double claim")
 
 func test_rewards_paid_once() -> void:
@@ -24,17 +24,17 @@ func test_rewards_paid_once() -> void:
 func test_architect_unlocks_at_five_cores() -> void:
 	for id in ["aether", "verdant", "solaris", "pyro"]:
 		GameState.cores[id] = true
-	assert_false(Progression.architect_unlocked(), "4 cores: locked")
+	assert_false(Progression.gate_unlocked("boreas"), "4 cores: locked")
 	GameState.cores["glacies"] = true
-	assert_true(Progression.architect_unlocked(), "5 cores: open")
+	assert_true(Progression.gate_unlocked("boreas"), "all sector cores: open")
 
 func test_ending_after_architect_core() -> void:
 	GameState.owned["heat_coat"] = true
 	for id in ["aether", "verdant", "solaris", "pyro", "glacies", "architect"]:
 		GameState.cores[id] = true
 	Progression.check()
-	assert_true(Progression.is_finished(), "story finished")
-	assert_true(Progression.quest_line().contains("완수"), "quest line shows completion")
+	assert_true(Progression.gate_cleared("boreas"), "first sector finished")
+	assert_false(Progression.is_finished(), "the story stays open for the next sector")
 
 func test_buy_deducts_with_engineer_discount() -> void:
 	GameState.role_id = "engineer"

@@ -9,14 +9,16 @@ func _ready() -> void:
 
 func _on_changed() -> void:
 	var claimed := Progression.check()
-	for id in claimed:
-		for ch in Quests.CHAPTERS:
-			if ch["id"] == id:
-				Events.notify("제%d장 완료 · %s (+%d CR · +%d SP)" % [ch["num"], ch["title"], ch["reward_cr"], ch["reward_sp"]])
+	var gate_done := false
+	for ch in Progression.chapters():
+		if claimed.has(ch["id"]):
+			Events.notify("제%d장 완료 · %s (+%d CR · +%d SP)" % [ch["num"], ch["title"], ch["reward_cr"], ch["reward_sp"]])
+			if ch["kind"] == "gate":
+				gate_done = true
 	if not claimed.is_empty():
 		var nxt := Progression.current_chapter()
-		if nxt.is_empty():
+		if gate_done:
 			Events.open_terminal.emit("ending")
-		else:
+		elif not nxt.is_empty():
 			Events.say("%s: %s" % [nxt["speaker"], nxt["transmission"]])
 		GameState.save_game()

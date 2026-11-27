@@ -1,20 +1,51 @@
 class_name Progression
 extends RefCounted
-## Story chapters (data/quests.gd). Completion is derived from GameState, rewards are
-## paid once (GameState.claimed). ch1 = own any item; chN = cores >= N-1; ch7 = architect core.
+## Story chapters generated from the sector data (spec v2 §2). Completion is derived from
+## GameState; rewards are paid once (GameState.claimed).
 
 const Quests = preload("res://data/quests.gd")
+const Planets = preload("res://data/planets.gd")
 
-static func is_complete(ch: Dictionary) -> bool:
-	var num: int = ch["num"]
-	if num == 1:
-		return GameState.owned.size() >= 1
-	if num == 7:
-		return GameState.cores.has("architect")
-	return GameState.core_count() >= num - 1
+static func chapters(planets: Dictionary = {}) -> Array:
+	var ps := planets if not planets.is_empty() else Planets.ALL
+	var out := [Quests.READY.duplicate().merged({"kind": "ready"})]
+	for sector in Sectors.ORDER:
+		var sec: Dictionary = Sectors.ALL[sector]
+		var name: String = sec["name"]
+		if sec["status"] == "signal":
+			out.append({"id": "%s_signal" % sector, "kind": "signal", "sector": sector, "title": "다음 신호 · " + name,
+				"speaker": Quests.SIGNAL_LINE["speaker"], "transmission": Quests.SIGNAL_LINE["line"],
+				"desc": "%s — %s" % [name, sec["desc"]], "reward_cr": 0, "reward_sp": 0})
+			break
+		var total := Sectors.core_total(sector, ps)
+		for k in range(1, total + 1):
+			var line: Dictionary = Quests.CORE_LINES[(k - 1) % Quests.CORE_LINES.size()]
+			var ord: String = Quests.ORDINALS[k - 1] if k <= Quests.ORDINALS.size() else "%d번째" % k
+			out.append({"id": "%s_core_%d" % [sector, k], "kind": "core", "sector": sector, "k": k, "total": total,
+				"title": "%s 코어" % ord, "speaker": line["speaker"], "transmission": line["line"],
+				"desc": "%s의 봉인 코어를 %d개 모으세요 (전체 %d개)." % [name, k, total],
+				"reward_cr": 420 + 90 * (k - 1), "reward_sp": 280 + 60 * (k - 1)})
+		var gate: String = sec["gate"]
+		if gate != "":
+			out.append({"id": "%s_gate" % sector, "kind": "gate", "sector": sector, "title": "관문 · " + ps[gate]["name"],
+				"speaker": Quests.GATE_LINE["speaker"], "transmission": Quests.GATE_LINE["line"],
+				"desc": "%s 중앙 성소에서 관문 코어를 회수하세요." % ps[gate]["name"], "reward_cr": 1500, "reward_sp": 1000})
+	for i in out.size():
+		out[i]["num"] = i + 1
+	return out
+
+static func chapter_ids() -> Array:
+	return chapters().map(func(c): return c["id"])
+
+static func is_complete(ch: Dictionary, planets: Dictionary = {}) -> bool:
+	match ch.get("kind", ""):
+		"ready": return GameState.owned.size() >= 1
+		"core": return Sectors.cores_collected(ch["sector"], planets) >= int(ch["k"])
+		"gate": return GameState.cores.has(Sectors.gate_of(ch["sector"]))
+	return false   # a signal is an open thread for the next update
 
 static func current_chapter() -> Dictionary:
-	for ch in Quests.CHAPTERS:
+	for ch in chapters():
 		if not is_complete(ch):
 			return ch
 	return {}
@@ -22,13 +53,18 @@ static func current_chapter() -> Dictionary:
 static func is_finished() -> bool:
 	return current_chapter().is_empty()
 
-static func architect_unlocked() -> bool:
-	return GameState.core_count() >= 5
+static func gate_unlocked(sector: String, planets: Dictionary = {}) -> bool:
+	var total := Sectors.core_total(sector, planets)
+	return total > 0 and Sectors.cores_collected(sector, planets) >= total
+
+static func gate_cleared(sector: String) -> bool:
+	var gate := Sectors.gate_of(sector)
+	return gate != "" and GameState.cores.has(gate)
 
 ## Pays rewards for newly completed chapters. Returns their ids.
 static func check() -> Array:
 	var out := []
-	for ch in Quests.CHAPTERS:
+	for ch in chapters():
 		if is_complete(ch) and not GameState.claimed.has(ch["id"]):
 			GameState.claimed[ch["id"]] = true
 			var g := GameState.add_rewards(int(ch["reward_cr"]), int(ch["reward_sp"]))
@@ -39,9 +75,8 @@ static func check() -> Array:
 static func quest_line() -> String:
 	var ch := current_chapter()
 	if ch.is_empty():
-		return "모든 장 완수 — 설계자의 기록이 열렸습니다"
+		return "모든 기록 해독 완료"
 	var prog := ""
-	var num: int = ch["num"]
-	if num >= 2 and num <= 6:
-		prog = " (코어 %d/%d)" % [GameState.core_count(), num - 1]
-	return "[제%d장] %s%s\n%s" % [num, ch["title"], prog, ch["desc"]]
+	if ch["kind"] == "core":
+		prog = " (코어 %d/%d)" % [Sectors.cores_collected(ch["sector"]), int(ch["total"])]
+	return "[제%d장] %s%s\n%s" % [ch["num"], ch["title"], prog, ch["desc"]]

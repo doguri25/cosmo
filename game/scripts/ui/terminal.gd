@@ -176,7 +176,7 @@ func _tab_shop() -> void:
 				show_tab("shop"))
 
 func _tab_codex() -> void:
-	_h("생물 도감 (%d / 20)" % GameState.discovered.size())
+	_h("생물 도감 (%d / %d)" % [GameState.discovered.size(), Species.ALL.size()])
 	for sp in Species.ALL:
 		var known: bool = GameState.discovered.has(sp["id"])
 		var pl: String = Planets.get_planet(sp["planet"])["name"]
@@ -198,14 +198,19 @@ func _tab_mission() -> void:
 	var ch := Progression.current_chapter()
 	if ch.is_empty():
 		_h("모든 임무 완수")
-		_p(Quests.ENDING)
+		_p(Quests.STARWAY)
 	else:
 		_h("제%d장 · %s" % [ch["num"], ch["title"]])
 		_p("%s: \"%s\"" % [ch["speaker"], ch["transmission"]], UIStyle.CYAN)
 		_p("목표: " + ch["desc"], UIStyle.AMBER)
-	_p("봉인 코어 %d / 5%s" % [GameState.core_count(), " · 아키텍트-0 항로 개방" if Progression.architect_unlocked() else ""], Color.WHITE)
+	for sector in Sectors.ORDER:
+		var sec: Dictionary = Sectors.ALL[sector]
+		if sec["status"] == "signal":
+			_p("%s · 신호 해독 중" % sec["name"], UIStyle.VIOLET)
+			continue
+		_p("%s · 봉인 코어 %d/%d%s" % [sec["name"], Sectors.cores_collected(sector), Sectors.core_total(sector), " · 관문 개방" if Progression.gate_unlocked(sector) else ""], Color.WHITE)
 	_h("이야기 진행")
-	for c in Quests.CHAPTERS:
+	for c in Progression.chapters():
 		var done := Progression.is_complete(c)
 		_p("%s 제%d장 %s — %s" % ["●" if done else "○", c["num"], c["title"], c["desc"]], UIStyle.GREEN if done else UIStyle.MUTED, 12)
 	_h("탐험 일지")
@@ -259,7 +264,7 @@ func _tab_warp() -> void:
 		_p("워프는 탐사정 근처에서만 가능합니다. (동굴 밖, 착륙선 옆으로 가세요)", UIStyle.AMBER)
 	for id in Planets.ORDER:
 		var p: Dictionary = Planets.ALL[id]
-		var locked: bool = id == "architect" and not Progression.architect_unlocked()
+		var locked: bool = Sectors.is_gate(id) and not Progression.gate_unlocked(Sectors.of_planet(id))
 		var stars := "★".repeat(int(p["difficulty"])) if p["difficulty"] > 0 else "거점"
 		var status := []
 		if GameState.cores.has(id):
@@ -267,7 +272,7 @@ func _tab_warp() -> void:
 		if GameState.visited.has(id):
 			status.append("방문")
 		if locked:
-			status.append("잠김 — 코어 5개 필요")
+			status.append("잠김 — 성계 코어 %d개 필요" % Sectors.core_total(Sectors.of_planet(id)))
 		var missing := []
 		for r in p["recommended"]:
 			if not GameState.has_item(r):
@@ -281,7 +286,10 @@ func _tab_warp() -> void:
 				world.request_warp(pid), UIStyle.VIOLET)
 
 func _tab_ending() -> void:
-	_h("에필로그 · 설계자의 기록")
-	_p(Quests.ENDING, Color.WHITE, 15)
-	_p("도감 %d/20 · 코어 %d/5 · 분석 표본 %d · 방문 행성 %d" % [GameState.discovered.size(), GameState.core_count(), GameState.analyzed_count, GameState.visited.size()], UIStyle.CYAN)
+	_h("별길이 열렸다")
+	_p(Quests.STARWAY, Color.WHITE, 15)
+	_p("도감 %d/%d · 회수한 코어 %d · 분석 표본 %d · 방문 행성 %d" % [GameState.discovered.size(), Species.ALL.size(), GameState.cores.size(), GameState.analyzed_count, GameState.visited.size()], UIStyle.CYAN)
+	for sector in Sectors.ORDER:
+		if Sectors.ALL[sector]["status"] == "signal":
+			_p("다음 신호 · %s — %s" % [Sectors.name_of(sector), Sectors.ALL[sector]["desc"]], UIStyle.VIOLET)
 	_p("탐사는 계속할 수 있습니다. 남은 생물을 모두 기록해 보세요.", UIStyle.MUTED)

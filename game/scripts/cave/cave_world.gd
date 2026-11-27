@@ -312,9 +312,19 @@ func collect_core() -> void:
 	Audio.play("core_get")
 	var mult := float(GameState.role()["core_mult"])
 	var g := GameState.add_rewards(int(500 * mult), int(400 * mult))
-	GameState.add_journal("봉인 코어 회수: " + planet["name"], "코어 %d/5. 설계자의 기록 조각이 흘러나온다." % GameState.core_count())
+	var sec := Sectors.of_planet(planet_id)
+	var got := Sectors.cores_collected(sec)
+	var total := Sectors.core_total(sec)
+	GameState.add_journal("봉인 코어 회수: " + planet["name"], "%s 코어 %d/%d. 설계자의 기록 조각이 흘러나온다." % [Sectors.name_of(sec), got, total])
 	Events.notify("봉인 코어 회수! (+%d CR, +%d SP) — 입구로 돌아가세요" % [g.x, g.y])
-	Events.say("코어 공명 확인. %s" % ("다섯 코어가 모였습니다. 아키텍트-0 항로가 열립니다!" if GameState.core_count() >= 5 else "남은 코어: %d개" % (5 - GameState.core_count())))
+	var msg := ""
+	if Sectors.is_gate(planet_id):
+		msg = "관문 코어 회수. 설계자의 별길 지도가 열립니다!"
+	elif got >= total:
+		msg = "성계의 코어가 모두 모였습니다. %s 항로가 열립니다!" % Planets.get_planet(Sectors.gate_of(sec))["name"]
+	else:
+		msg = "남은 코어: %d개" % (total - got)
+	Events.say("코어 공명 확인. " + msg)
 	Events.quest_changed.emit()
 	if _core_node:
 		var core = _core_node.find_child("Core", true, false)

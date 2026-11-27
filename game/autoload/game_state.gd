@@ -10,7 +10,7 @@ const Roles = preload("res://data/roles.gd")
 const Items = preload("res://data/items.gd")
 const Quests = preload("res://data/quests.gd")
 
-const SAVE_VERSION := 2
+const SAVE_VERSION := 3
 const SAVE_PATH := "user://save.json"
 const JOURNAL_MAX := 40
 
@@ -46,10 +46,11 @@ func role() -> Dictionary:
 func has_item(id: String) -> bool:
 	return owned.has(id)
 
+## Cores from core worlds (gates not counted), all sectors.
 func core_count() -> int:
 	var n := 0
 	for k in cores.keys():
-		if k != "architect":
+		if not Sectors.is_gate(k):
 			n += 1
 	return n
 
@@ -116,7 +117,11 @@ func from_dict(d: Dictionary) -> void:
 	owned = _id_set(d.get("owned"), func(id): return not Items.by_id(id).is_empty())
 	cores = _id_set(d.get("cores"), func(id): return Planets.ALL.has(id) and not Planets.ALL[id].get("is_hub", false))
 	visited = _id_set(d.get("visited"), func(id): return Planets.ALL.has(id))
-	claimed = _id_set(d.get("claimed"), func(id): return Quests.CHAPTERS.any(func(c): return c["id"] == id))
+	var claimed_raw = d.get("claimed")
+	if claimed_raw is Array and _int_or(d.get("version"), 1, 1) < 3:
+		claimed_raw = claimed_raw.map(func(id): return Quests.LEGACY_IDS.get(id, id))
+	var valid_ids := Progression.chapter_ids()
+	claimed = _id_set(claimed_raw, func(id): return valid_ids.has(id))
 	seen_notes = _id_set(d.get("seen_notes"), func(id): return id is String)
 	var cap = d.get("captured")
 	if cap is Array:

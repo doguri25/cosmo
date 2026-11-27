@@ -9,10 +9,10 @@ const FADE := 0.9
 const SHOTS := [
 	{"img": 1, "kicker": "A.D. 2094 · 신호", "caption": "2094년. 우주에서 한 줄의 신호가 도착했다.\n— 생명을 지켜 다오.", "zoom": [1.0, 1.12], "pan": [Vector2(0, 0.02), Vector2(0, -0.03)]},
 	{"img": 2, "kicker": "설계자", "caption": "보낸 이는 오래전 사라진 문명.\n우리는 그들을 '설계자'라 부른다.", "zoom": [1.15, 1.0], "pan": [Vector2(0, -0.02), Vector2(0, 0.02)]},
-	{"img": 3, "kicker": "다섯 행성", "caption": "신호는 다섯 행성을 가리켰다.\n그곳엔 설계자가 심어 둔 생명이 살고 있다.", "zoom": [1.0, 1.1], "pan": [Vector2(0.04, 0), Vector2(-0.04, 0)]},
+	{"img": 3, "kicker": "보레아스 성계", "caption": "첫 신호는 보레아스 성계의 다섯 행성을 가리켰다.\n그러나 신호는 그 너머로도 이어진다.", "zoom": [1.0, 1.1], "pan": [Vector2(0.04, 0), Vector2(-0.04, 0)]},
 	{"img": 4, "kicker": "A.D. 2149 · 출항", "caption": "2149년. 거점 도시 노바 테라에서\n탐사선 아르카디아호가 출항한다.", "zoom": [1.05, 1.18], "pan": [Vector2(-0.02, 0.01), Vector2(0.03, -0.01)]},
-	{"img": 5, "kicker": "렌즈 대원", "caption": "각 행성의 동굴 깊은 곳엔 봉인 코어가 잠들어 있다.\n위험한 강과 재해를 넘어 다섯 개를 모아라.", "zoom": [1.0, 1.1], "pan": [Vector2(0.02, 0), Vector2(-0.02, -0.01)]},
-	{"img": 6, "kicker": "EXO-LENS ARCADIA", "caption": "코어가 모이면, 설계자의 고향으로 가는 길이 열린다.", "zoom": [1.12, 1.0], "pan": [Vector2(0, 0), Vector2(0, 0.02)]},
+	{"img": 5, "kicker": "렌즈 대원", "caption": "각 행성의 동굴 깊은 곳엔 봉인 코어가 잠들어 있다.\n위험한 강과 재해를 넘어 코어를 모아라.", "zoom": [1.0, 1.1], "pan": [Vector2(0.02, 0), Vector2(-0.02, -0.01)]},
+	{"img": 6, "kicker": "EXO-LENS ARCADIA", "caption": "코어가 모일 때마다, 설계자의 별길이 한 구간씩 열린다.", "zoom": [1.12, 1.0], "pan": [Vector2(0, 0), Vector2(0, 0.02)]},
 ]
 
 var standalone := false      # tests: don't change scenes

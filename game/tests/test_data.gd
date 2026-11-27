@@ -39,10 +39,9 @@ func test_wild_planets_have_river_cave_and_two_hazards() -> void:
 		assert_true(n >= 2, "two hazards on " + id)
 		assert_true(Planets.ALL[id]["river"]["kind"] != "", "river kind " + id)
 
-func test_quests_seven_chapters_ordered() -> void:
-	assert_eq(Quests.CHAPTERS.size(), 7, "chapter count")
-	assert_eq(Quests.CHAPTERS[0]["id"], "ch1_ready", "first chapter")
-	assert_eq(Quests.CHAPTERS[6]["id"], "ch7_architect", "last chapter")
+func test_every_planet_has_a_sector() -> void:
+	for id in Planets.ALL:
+		assert_true(Sectors.ALL.has(Planets.ALL[id].get("sector", "")), "sector of " + id)
 
 func test_every_hazard_has_science_note() -> void:
 	for h in Hazards.DEFS:

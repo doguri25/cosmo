@@ -7,7 +7,7 @@ const Planets = preload("res://data/planets.gd")
 static func can_go(target: String) -> bool:
 	if not Planets.ALL.has(target):
 		return false
-	if target == "architect" and not Progression.architect_unlocked():
+	if Sectors.is_gate(target) and not Progression.gate_unlocked(Sectors.of_planet(target)):
 		return false
 	return true
 
@@ -18,7 +18,11 @@ static func go(tree: SceneTree, target: String) -> bool:
 	if GameState.dead:
 		return false
 	if not can_go(target):
-		Events.notify("항로가 잠겨 있습니다 — 봉인 코어 5개가 필요합니다." if target == "architect" else "알 수 없는 목적지입니다.")
+		if Planets.ALL.has(target):
+			var sec := Sectors.of_planet(target)
+			Events.notify("항로가 잠겨 있습니다 — %s의 봉인 코어 %d개가 모두 필요합니다." % [Sectors.name_of(sec), Sectors.core_total(sec)])
+		else:
+			Events.notify("알 수 없는 목적지입니다.")
 		return false
 	GameState.save_game()
 	tree.set_meta("warp_target", target)

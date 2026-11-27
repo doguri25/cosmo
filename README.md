@@ -1,7 +1,8 @@
-# EXO-LENS ARCADIA — 설계자의 다섯 행성
+# EXO-LENS ARCADIA — 설계자의 별길
 
-> 사라진 고대 문명 '설계자'가 다섯 행성에 생명과 열쇠를 숨겼다.
-> 생물을 조사하고, 위험한 강과 재해를 돌파해, 동굴 속 **봉인 코어 5개**를 모아 설계자의 고향으로 가라.
+> 사라진 문명 '설계자'는 은하 곳곳에 생명과 봉인 코어를 숨겼다.
+> 첫 신호가 가리킨 곳은 **보레아스 성계**의 다섯 행성 — 그러나 그것은 설계자의 **별길**의 첫 구간일 뿐이다.
+> 생물을 조사하고, 위험한 강과 재해를 돌파해, 동굴 속 코어를 모아 별길을 한 구간씩 열어라.
 
 Gemini로 만든 단일 HTML(Three.js) 게임 `legacy/exo_lens_arcadia_v7.html`을 **Godot 4.7 + WebGL 2**로 다시 만든 리마스터입니다.
 3D 에셋은 **Blender(bpy) 스크립트**로 생성하고, 거점 도시 모델은 **3dassets.dev CC0** 모델을 사용합니다.
@@ -41,6 +42,15 @@ Gemini로 만든 단일 HTML(Three.js) 게임 `legacy/exo_lens_arcadia_v7.html`�
 | 파이로-IV ★★★ | 용암 강 | 유독가스 분기공, 황산 온천, 화산탄, 산성비 | 용암동굴 (고열) |
 | 글라시에스-VII ★★★ | 액체 메탄 강 | 극저온 간헐천, 크레바스, 얇은 얼음, 자기폭풍, 미소운석 | 빙하 동굴 (고드름) |
 | 아키텍트-0 ★★★★ | 플라즈마 강 | 중력 이상, 방사선 폭발, 미소운석 | 중앙 성소 (엔딩) |
+
+## 세계관 확장하기 (행성·성계 추가)
+이야기와 진행은 `game/data/sectors.gd`(성계)와 `game/data/planets.gd`의 `sector` 필드에서 자동으로 만들어집니다.
+1. `planets.gd`에 행성을 추가하고 `"sector": "boreas"`(또는 새 성계 id)를 지정합니다.
+2. `tools/terrain/make_layout.py`의 `PLANETS`에 배치(회전·시드·재해 구역)를 넣고, `python3 tools/terrain/make_layout.py`와 `python3 tools/terrain/bake_planets.py <id>`를 실행합니다.
+3. 생물을 `species.gd`에, 재해를 `hazards.gd`에 추가합니다(선택).
+4. 새 성계는 `sectors.gd`의 `ORDER`/`ALL`에 넣고 `status: "open"`, 관문 행성 `gate`를 지정합니다. `status: "signal"`은 "다음 신호" 예고로만 표시됩니다.
+
+코어 개수, 장(章) 목록, 관문 해금 조건, HUD·터미널 숫자는 코드 수정 없이 따라옵니다(`game/tests/test_sectors.gd`).
 
 ## 조작
 

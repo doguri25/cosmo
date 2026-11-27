@@ -42,10 +42,10 @@ func _ready() -> void:
 	v.add_theme_constant_override("separation", 10)
 	margin.add_child(v)
 	v.add_child(UIStyle.label("EXO-LENS ARCADIA", 14, UIStyle.CYAN))
-	var title := UIStyle.label("설계자의 다섯 행성", 44, Color.WHITE)
+	var title := UIStyle.label("설계자의 별길", 44, Color.WHITE)
 	title.add_theme_font_override("font", ModelLib.korean_font())
 	v.add_child(title)
-	var story := UIStyle.label("사라진 문명 '설계자'가 다섯 행성에 생명과 열쇠를 숨겼다. 생물을 조사하고, 위험한 강과 재해를 돌파해, 동굴 속 봉인 코어 5개를 모아 설계자의 고향으로 가라.", 15, UIStyle.TEXT)
+	var story := UIStyle.label("사라진 문명 '설계자'가 은하 곳곳에 생명과 봉인 코어를 숨겼다. 생물을 조사하고, 위험한 강과 재해를 돌파해, 동굴 속 코어를 모아 설계자의 별길을 한 구간씩 열어라.", 15, UIStyle.TEXT)
 	story.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	story.custom_minimum_size = Vector2(0, 0)
 	story.size_flags_horizontal = Control.SIZE_EXPAND_FILL

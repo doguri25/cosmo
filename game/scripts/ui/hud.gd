@@ -357,7 +357,8 @@ func _process(dt: float) -> void:
 	suit_label.add_theme_color_override("font_color", UIStyle.RED if GameState.suit < 25 else UIStyle.TEXT)
 	var p: Dictionary = Planets.get_planet(GameState.current_planet)
 	planet_label.text = p["short_name"]
-	counters.text = "도감 %d/20 · 코어 %d/5\n%d CR · %d SP · 화물 %d" % [GameState.discovered.size(), GameState.core_count(), GameState.credits, GameState.science, GameState.captured.size()]
+	var sec := Sectors.of_planet(GameState.current_planet)
+	counters.text = "도감 %d/%d · 코어 %d/%d\n%d CR · %d SP · 화물 %d" % [GameState.discovered.size(), Species.ALL.size(), Sectors.cores_collected(sec), Sectors.core_total(sec), GameState.credits, GameState.science, GameState.captured.size()]
 	if world and world.has_method("telemetry_text"):
 		telemetry.text = world.telemetry_text()
 		biome_label.text = world.biome_label()
