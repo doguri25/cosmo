@@ -142,6 +142,30 @@ def v3():
     tt = t(sec)
     roar = lowpass(noise(sec), 8) * 0.9 + lowpass(noise(sec), 60) * 0.6 + np.sin(2 * np.pi * 55 * tt) * 0.25
     save("rocket_loop", roar * (0.9 + 0.1 * np.sin(2 * np.pi * 9 * tt)), loop=True)
+    # Corvus ambiences (20 s loops)
+    sec = 20.0
+    tt = t(sec)
+    wind = lowpass(noise(sec), 40)
+    gust = 0.5 + 0.5 * np.sin(2 * np.pi * tt / sec * 2)
+    chime = np.sin(2 * np.pi * 1318.5 * tt) * np.exp(-((tt % 5.0) * 1.6)) * 0.18
+    save("amb_mnemosyne", wind * (0.5 + 0.5 * gust) + pad([73.4, 110, 146.8], sec, 0.1) * 0.4 + chime, loop=True)
+    throb = 0.55 + 0.45 * np.sin(2 * np.pi * 0.8 * tt) ** 8
+    drone = pad([32.7, 49, 65.4], sec, 0.05) * throb
+    eerie = pad([466.2, 493.9, 698.5], sec, 0.4) * 0.12
+    save("amb_abyssia", drone * 0.9 + eerie + lowpass(noise(sec), 20) * 0.2, loop=True)
+    save("amb_terminus", wind * (0.8 + 0.9 * gust) + lowpass(noise(sec), 120) * 0.6 + pad([41.2, 61.7], sec) * 0.35, loop=True)
+    shimmer = pad([880, 1108.7, 1318.5, 1760], sec, 0.5) * (0.6 + 0.4 * np.sin(2 * np.pi * 0.25 * tt))
+    # market murmur: many band-limited "voices" with their own slow loudness + a few clinks
+    rngm = np.random.default_rng(12)
+    voices = np.zeros(len(tt))
+    for k in range(14):
+        f0 = rngm.uniform(140, 320)
+        v = lowpass(noise(sec), int(rngm.uniform(6, 14))) * np.sin(2 * np.pi * f0 * tt + rngm.uniform(0, 6))
+        voices += v * (0.4 + 0.6 * np.clip(np.sin(2 * np.pi * rngm.uniform(0.15, 0.6) * tt + rngm.uniform(0, 6)), 0, 1))
+    clinks = (rngm.uniform(0, 1, len(tt)) > 0.99985) * 1.0
+    clinks = np.convolve(clinks, np.sin(2 * np.pi * 2400 * np.arange(800) / SR) * np.exp(-np.arange(800) / 120.0), mode="same")
+    save("market_murmur", voices * 0.6 + lowpass(noise(sec), 30) * 0.3 + clinks * 0.3, loop=True)
+    save("amb_lumen", shimmer * 0.35 + pad([110, 164.8], sec) * 0.3 + lowpass(noise(sec), 30) * 0.15, loop=True)
 
 
 if __name__ == "__main__":
