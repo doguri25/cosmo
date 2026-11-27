@@ -150,9 +150,8 @@ func _find_target():
 	var cam: Camera3D = world.player.camera
 	var origin := cam.global_position
 	var fwd := -cam.global_transform.basis.z
-	var best = null
-	var best_score := 1e9
 	var r := range_of(active)
+	var candidates := []   # [along, target]
 	for c in world.creatures:
 		if not c.is_alive() or not c.visible:
 			continue
@@ -164,16 +163,29 @@ func _find_target():
 		if along <= 0.0:
 			continue
 		var perp := (to - fwd * along).length()
-		if perp < c.radius + 0.6 + d * 0.035 and along < best_score:
-			best = c
-			best_score = along
-	if best == null and world.has_method("scan_targets"):
+		if perp < c.radius + 0.6 + d * 0.035:
+			candidates.append([along, c])
+	candidates.sort_custom(func(a, b): return a[0] < b[0])
+	for cand in candidates:
+		if _line_of_sight(origin, cand[1].aim_point()):
+			return cand[1]
+	if world.has_method("scan_targets"):
 		for t in world.scan_targets():
 			var to: Vector3 = t["pos"] - origin
 			var d := to.length()
 			if d > r:
 				continue
 			var along := to.dot(fwd)
-			if along > 0.0 and (to - fwd * along).length() < t.get("radius", 2.0) + d * 0.04:
+			if along > 0.0 and (to - fwd * along).length() < t.get("radius", 2.0) + d * 0.04 and _line_of_sight(origin, t["pos"]):
 				return t
-	return best
+	return null
+
+## True when nothing solid (terrain, walls, rocks) blocks the straight line to the target.
+func _line_of_sight(from: Vector3, to: Vector3) -> bool:
+	var space: PhysicsDirectSpaceState3D = world.player.get_world_3d().direct_space_state
+	var q := PhysicsRayQueryParameters3D.create(from, to)
+	q.exclude = [world.player.get_rid()]
+	var hit: Dictionary = space.intersect_ray(q)
+	if hit.is_empty():
+		return true
+	return from.distance_to(hit["position"]) > from.distance_to(to) - 1.5

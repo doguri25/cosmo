@@ -60,8 +60,6 @@ func test_current_clamped_inside_world() -> void:
 		for i in 3000:
 			var f := r.flow_force(p, 0.0) if r.is_inside(p) else Vector3.ZERO
 			p += Vector3(f.x, 0, f.z) * 0.05
-			p.x = clampf(p.x, -Player.WORLD_LIMIT, Player.WORLD_LIMIT)
-			p.z = clampf(p.z, -Player.WORLD_LIMIT, Player.WORLD_LIMIT)
 			p.y = r.surface_at(p) - 0.5
 		assert_true(absf(p.x) <= 740.0 and absf(p.z) <= 740.0, "%s drift stays in world: %s" % [id, p])
 		r.free()

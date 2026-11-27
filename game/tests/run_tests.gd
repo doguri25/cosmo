@@ -15,6 +15,8 @@ func _initialize() -> void:
 	var failed := 0
 	var logger = load("res://tests/test_logger.gd").new()
 	OS.add_logger(logger)
+	var gs = root.get_node("GameState")
+	gs.save_path = "user://test_runner_save.json"
 	var files := DirAccess.get_files_at("res://tests")
 	files.sort()
 	for f in files:
@@ -57,6 +59,7 @@ func _initialize() -> void:
 				print("FAIL %s::%s" % [f, name])
 				for msg in inst.failures:
 					print("    ", msg)
+	DirAccess.remove_absolute("user://test_runner_save.json")
 	# drop static caches so the engine doesn't report them as leaks at exit
 	ModelLib._parts_cache.clear()
 	ModelLib._font = null

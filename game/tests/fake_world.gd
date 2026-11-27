@@ -10,6 +10,8 @@ var sky = null
 var hazard_status := ""
 var tool := "scanner"
 var ui_open := false
+var cave := false
+var creatures: Array = []
 
 func setup(id: String) -> void:
 	planet_id = id
@@ -29,10 +31,22 @@ func place_player(x: float, z: float) -> void:
 	player.velocity = Vector3.ZERO
 
 func in_cave() -> bool:
-	return false
+	return cave
+
+func add_sky() -> SkyWeather:
+	sky = SkyWeather.new()
+	add_child(sky)
+	sky.setup(planet, "high")
+	return sky
 
 func player_shelter_at(_p: Vector3) -> bool:
 	return false
 
 func current_tool() -> String:
 	return tool
+
+func radar_markers(_r: float) -> Array:
+	return []
+
+func compass_markers() -> Array:
+	return []

@@ -12,13 +12,18 @@ func _ready() -> void:
 	if not GameState.has_save():
 		GameState.quality = "low" if InputMode.is_mobile_device() else "high"
 	var args := read_args()
+	apply_args(args)
+	call_deferred("_route", args)
+
+## Applies URL/command-line options, ignoring unknown values.
+static func apply_args(args: Dictionary) -> void:
+	const Roles = preload("res://data/roles.gd")
 	if args.has("quality") and args["quality"] in ["high", "low"]:
 		GameState.quality = args["quality"]
-	if args.has("role"):
+	if args.has("role") and Roles.ALL.has(args["role"]):
 		GameState.role_id = args["role"]
 	if args.get("skip_intro", "") == "1":
 		GameState.intro_seen = true
-	call_deferred("_route", args)
 
 func _route(args: Dictionary) -> void:
 	var t := get_tree()

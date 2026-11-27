@@ -19,11 +19,13 @@ var _strike_timer := {}
 var _zone_inside := {}
 var _glitch := false
 var _sink := 0.0
+var _last_jumps := 0
 var _still := 0.0
 var _ice_body: StaticBody3D = null
 var ice_breaks := 0
 var _dunk := 0.0
 var crevasse_markers: Array = []
+var _prewarned := {}
 var _geyser_fx := []
 var _crystal_lights := []
 var _t := 0.0
@@ -54,6 +56,13 @@ func setup(w: Node) -> void:
 	name = "HazardDirector"
 	configure(list, w.layout.get("hazard_zones", []))
 	_build_zone_visuals()
+
+## Extra seconds of warning: archaeologists sense hazards 50% earlier, the AI radar adds 5 s.
+static func warning_lead(warn_sec: float) -> float:
+	var lead := warn_sec * maxf(0.0, float(GameState.role().get("detect_mult", 1.0)) - 1.0)
+	if GameState.has_item("exp_radar"):
+		lead += 5.0
+	return lead
 
 func event(id: String) -> HazardEvent:
 	return events.get(id)
@@ -147,7 +156,7 @@ func _on_state(d: Dictionary, s: int) -> void:
 	var near: bool = d["scope"] != "zones" or (world.player != null and _near_zone(id, world.player.global_position, 60.0))
 	match s:
 		HazardEvent.WARNING:
-			if near:
+			if near and not _prewarned.get(id, false):
 				Events.hazard_warning.emit(id, float(d["warn_sec"]), d["warn_text"])
 				Events.say(d["warn_text"])
 				note_once(d["note_id"])
@@ -165,12 +174,33 @@ func _on_state(d: Dictionary, s: int) -> void:
 			if d.has("impulse_up") and world.player and zone_intensity(id, world.player.global_position) > 0.0:
 				world.player.add_impulse(Vector3(0, float(d["impulse_up"]), 0))
 		HazardEvent.COOLDOWN:
+			_prewarned[id] = false
 			if near:
 				Events.hazard_ended.emit(id)
-			if (EVENT_WEATHER.has(id) or id in ["solar_flare", "radiation_burst"]) and world.sky:
-				world.sky.locked = false
-				world.sky.sun_boost = 1.0
-				world.sky.set_weather("clear")
+			if world.sky:
+				_restore_weather(id)
+
+## When an event ends, keep whatever weather another still-active event needs.
+func _restore_weather(ended: String) -> void:
+	var sky = world.sky
+	var still_flare := false
+	var still_weather := ""
+	for id in events:
+		if id == ended or not events[id].is_active():
+			continue
+		if id in ["solar_flare", "radiation_burst"]:
+			still_flare = true
+		if EVENT_WEATHER.has(id):
+			still_weather = EVENT_WEATHER[id]
+	if ended in ["solar_flare", "radiation_burst"] and not still_flare:
+		sky.sun_boost = 1.0
+	if not EVENT_WEATHER.has(ended):
+		return
+	if still_weather != "":
+		sky.set_weather(still_weather)
+	else:
+		sky.locked = false
+		sky.set_weather("clear")
 
 func _near_zone(id: String, pos: Vector3, margin: float) -> bool:
 	for z in zones:
@@ -183,7 +213,17 @@ func _process(dt: float) -> void:
 		return
 	_t += dt
 	for id in events:
-		events[id].tick(dt)
+		var ev: HazardEvent = events[id]
+		ev.tick(dt)
+		# early warning (archaeologist / AI radar)
+		if ev.state == HazardEvent.IDLE and not _prewarned.get(id, false):
+			var lead := warning_lead(float(ev.def["warn_sec"]))
+			if lead > 0.0 and ev.timer <= lead:
+				var d: Dictionary = ev.def
+				if d["scope"] != "zones" or (world.player != null and _near_zone(id, world.player.global_position, 60.0)):
+					_prewarned[id] = true
+					Events.hazard_warning.emit(id, ev.timer + float(d["warn_sec"]), "조기 경보 · " + d["warn_text"])
+					note_once(d["note_id"])
 	var pl: Player = world.player
 	var pos := pl.global_position
 	var feet := pos - Vector3(0, Player.CAPSULE_HALF_HEIGHT, 0)
@@ -258,9 +298,10 @@ func _update_sink(pl: Player, res: Dictionary, dt: float) -> void:
 		_sink = minf(1.3, _sink + dt * float(res["sink"]) * (0.35 if moving else 0.7))
 	else:
 		_sink = maxf(0.0, _sink - dt * 2.0)
-	if Input.is_action_just_pressed("jump") or pl.touch_jump:
+	if pl.jump_count != _last_jumps:
 		_sink = maxf(0.0, _sink - 0.6)
-	pl.camera.position.y = Player.EYE_HEIGHT - _sink
+	_last_jumps = pl.jump_count
+	pl.camera_sink = _sink
 	if _sink > 1.0:
 		GameState.apply_damage(5.0 * dt, 2.0 * dt, "유사")
 
@@ -271,7 +312,7 @@ func _update_thin_ice(pl: Player, dt: float) -> void:
 		return
 	if _dunk > 0.0:
 		_dunk -= dt
-		pl.camera.position.y = Player.EYE_HEIGHT - 1.1 * clampf(_dunk / 1.5, 0.0, 1.0)
+		pl.camera_sink = maxf(pl.camera_sink, 1.1 * clampf(_dunk / 1.5, 0.0, 1.0))
 		return
 	var on_ice := zone_intensity("thin_ice", pl.global_position) > 0.0 and pl.is_on_floor()
 	var still := Vector2(pl.velocity.x, pl.velocity.z).length() < 1.2

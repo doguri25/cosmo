@@ -12,6 +12,8 @@ var planet_buttons := {}
 var _bg: TextureRect
 var _t := 0.0
 var _quality_btn: Button
+var _start_btn: Button
+var confirm_pending := false
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -87,6 +89,7 @@ func _ready() -> void:
 	actions.add_theme_constant_override("h_separation", 8)
 	v.add_child(actions)
 	var start := UIStyle.style_button(Button.new(), UIStyle.GREEN)
+	_start_btn = start
 	start.text = "새 탐사 시작"
 	start.custom_minimum_size = Vector2(200, 46)
 	start.pressed.connect(new_game)
@@ -134,6 +137,11 @@ func _process(dt: float) -> void:
 	_bg.scale = Vector2.ONE * (1.05 + sin(_t * 0.05) * 0.04)
 
 func new_game() -> void:
+	if GameState.has_save() and GameState.visited.size() > 0 and not confirm_pending:
+		confirm_pending = true
+		_start_btn.text = "기존 기록을 덮어씁니다 — 한 번 더 누르면 시작"
+		return
+	confirm_pending = false
 	var seen := GameState.intro_seen
 	var q := GameState.quality
 	GameState.reset()
@@ -145,7 +153,9 @@ func new_game() -> void:
 	_go(selected_planet)
 
 func continue_game() -> void:
+	var q := GameState.quality
 	GameState.load_game()
+	GameState.quality = q
 	_go(GameState.current_planet)
 
 func _go(planet: String) -> void:

@@ -35,6 +35,7 @@ var _pod_pos := Vector3.ZERO
 var _cave_pos := Vector3.ZERO
 var _respawn_queue: Array = []
 var _loading: CanvasLayer
+var first_landing := false
 var _loading_bar: ProgressBar
 var _loading_status: Label
 
@@ -58,6 +59,7 @@ func load_planet(id: String) -> void:
 	planet = Planets.get_planet(id)
 	layout = Layout.get_planet(id)
 	GameState.current_planet = id
+	first_landing = not GameState.visited.has(id)
 	GameState.visited[id] = true
 	if GameState.dead:
 		GameState.respawn()
@@ -137,7 +139,7 @@ func load_planet(id: String) -> void:
 			touch.world = self
 			add_child(touch)
 		_hide_loading()
-		Events.say(planet["arrival"])
+		Events.say(planet["arrival"] if first_landing else "%s 재착륙. 탐사정 보급 가능." % planet["name"])
 		Events.planet_loaded.emit(id)
 		GameState.died.connect(func(_c): player.controls_enabled = false)
 	GameState.save_game()
@@ -297,7 +299,7 @@ func _build_cave_mouth() -> void:
 	_static_box(_cave_pos - fdir * 8.0 + Vector3(0, 10, 0), Vector3(24, 20, 3), face)
 	extra_shelters.append({"pos": _cave_pos, "r": 10.0})
 	interactables.append({"pos": _cave_pos, "r": 9.0, "prompt": "E · %s 진입" % planet["cave_name"], "action": func(): enter_cave()})
-	poi_targets.append({"pos": _cave_pos + Vector3(0, 6, 0), "radius": 8.0, "title": planet["cave_name"], "sub": "설계자 신호원 · 봉인 코어 반응", "on_scan": func(): _scan_poi("cave", "동굴 깊은 곳에서 코어 반응이 감지됩니다. 낮은 통로엔 이산화탄소가 고일 수 있습니다.")})
+	poi_targets.append({"pos": _cave_pos + Vector3(0, 6, 0), "radius": 8.0, "title": planet["cave_name"], "sub": "설계자 신호원 · 봉인 코어 반응", "on_scan": func(): _scan_poi(planet_id + "_cave", "동굴 깊은 곳에서 코어 반응이 감지됩니다. 낮은 통로엔 이산화탄소가 고일 수 있습니다.")})
 
 func _build_pois() -> void:
 	var style: Dictionary = PropsScatter.STYLE.get(planet_id, PropsScatter.STYLE["aether"])
@@ -339,7 +341,7 @@ func _scan_poi(key: String, text: String) -> void:
 		Events.notify("이미 해독한 기록입니다.")
 		return
 	GameState.seen_notes["poi_" + key] = true
-	var g := GameState.add_rewards(40, 60)
+	var g := GameState.add_rewards(40, int(round(60 * float(GameState.role()["core_mult"]))))
 	GameState.add_journal("유적 기록 해독", text)
 	Events.say(text)
 	Events.notify("기록 해독 (+%d SP)" % g.y)

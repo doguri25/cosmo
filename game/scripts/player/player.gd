@@ -33,6 +33,9 @@ var _was_on_floor := true
 var _fall_speed := 0.0
 var _bob := 0.0
 var _step := 0.0
+var _bob_y := 0.0
+var camera_sink := 0.0       # hazards lower the eye (quicksand, thin ice dunk)
+var jump_count := 0
 
 func _init() -> void:
 	name = "Player"
@@ -115,6 +118,7 @@ func _physics_process(dt: float) -> void:
 	velocity.y -= gravity * external_gravity_scale * dt
 	if jump and is_on_floor():
 		velocity.y = jump_vel * (1.25 if GameState.has_item("jet_boots") else 1.0)
+		jump_count += 1
 		Audio.play("jump", -10.0)
 	velocity += _impulse
 	_impulse = Vector3.ZERO
@@ -144,9 +148,12 @@ func _physics_process(dt: float) -> void:
 	var hv := Vector2(velocity.x, velocity.z).length()
 	if on_floor and hv > 0.5:
 		_bob += dt * hv * 1.6
-		camera.position.y = EYE_HEIGHT + sin(_bob) * 0.04
+		_bob_y = sin(_bob) * 0.04
 		_step += dt * hv
 		if _step > 3.2:
 			_step = 0.0
 			Audio.play("step", -14.0)
+	else:
+		_bob_y = move_toward(_bob_y, 0.0, dt * 0.2)
+	camera.position.y = EYE_HEIGHT + _bob_y - camera_sink
 	touch_jump = false

@@ -36,6 +36,8 @@ var hazard_icons: Label
 var note_title: Label
 var note_body: Label
 var death_cause: Label
+var respawn_button: Button
+var note_token := 0
 var _warn_time := 0.0
 var _glitch := false
 var _note_queue: Array[String] = []
@@ -333,10 +335,10 @@ func _build() -> void:
 	dc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	dc.custom_minimum_size = Vector2(400, 0)
 	dv.add_child(dc)
-	var db := UIStyle.style_button(Button.new())
-	db.text = "탐사정에서 다시 시작 (포획 화물 절반 손실)"
-	db.pressed.connect(_respawn)
-	dv.add_child(db)
+	respawn_button = UIStyle.style_button(Button.new())
+	respawn_button.text = "탐사정에서 다시 시작 (포획 화물 절반 손실)"
+	respawn_button.pressed.connect(_respawn)
+	dv.add_child(respawn_button)
 
 func _press_action(act: String) -> void:
 	match act:
@@ -377,13 +379,17 @@ func _on_toast(text: String) -> void:
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.add_theme_stylebox_override("normal", UIStyle.panel(0.8))
 	toast_box.add_child(l)
-	while toast_box.get_child_count() > 5:
-		toast_box.get_child(0).queue_free()
-		toast_box.remove_child(toast_box.get_child(0))
 	var tw := create_tween()
 	tw.tween_interval(3.2)
 	tw.tween_property(l, "modulate:a", 0.0, 0.5)
 	tw.tween_callback(l.queue_free)
+	l.set_meta("tween", tw)
+	while toast_box.get_child_count() > 5:
+		var old: Node = toast_box.get_child(0)
+		if old.has_meta("tween"):
+			(old.get_meta("tween") as Tween).kill()
+		toast_box.remove_child(old)
+		old.queue_free()
 
 func _on_warning(_id: String, seconds: float, text: String) -> void:
 	warn_banner.text = "경보 · %s (%d초)" % [text, int(ceil(seconds))]
@@ -406,9 +412,16 @@ func _on_note(note_id: String) -> void:
 	note_title.text = n["title"]
 	note_body.text = n["body"]
 	science_card.visible = true
+	note_token += 1
+	var token := note_token
 	var tw := create_tween()
 	tw.tween_interval(12.0)
-	tw.tween_callback(func(): if science_card.visible: _close_note())
+	tw.tween_callback(func(): _auto_close(token))
+
+## Closes the note only if it is still the one this timer was started for.
+func _auto_close(token: int) -> void:
+	if token == note_token and science_card.visible:
+		_close_note()
 
 func _close_note() -> void:
 	science_card.visible = false
@@ -420,6 +433,8 @@ func _on_flash(col: Color, strength: float) -> void:
 
 func _on_died(cause: String) -> void:
 	death_cause.text = "원인: %s\n산소 또는 슈트가 바닥났습니다. 재해 경보가 울리면 대피하고, 탐사정에서 보급하세요." % (cause if cause != "" else "알 수 없음")
+	var in_cave: bool = world != null and world.has_method("in_cave") and world.in_cave()
+	respawn_button.text = ("동굴 입구에서 다시 시작" if in_cave else "탐사정에서 다시 시작") + " (포획 화물 절반 손실)"
 	death_panel.visible = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 

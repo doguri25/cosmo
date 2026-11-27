@@ -32,6 +32,7 @@ var current_planet := "novaterra"
 var quality := "high"
 var intro_seen := false
 var dead := false
+var save_path := SAVE_PATH   # tests redirect this
 
 func reset() -> void:
 	role_id = "researcher"; credits = 350; science = 100; oxygen = 100.0; suit = 100.0
@@ -113,7 +114,7 @@ func from_dict(d: Dictionary) -> void:
 	analyzed_count = _int_or(d.get("analyzed_count"), 0, 0)
 	discovered = _id_set(d.get("discovered"), func(id): return not Species.by_id(id).is_empty())
 	owned = _id_set(d.get("owned"), func(id): return not Items.by_id(id).is_empty())
-	cores = _id_set(d.get("cores"), func(id): return Planets.ALL.has(id))
+	cores = _id_set(d.get("cores"), func(id): return Planets.ALL.has(id) and not Planets.ALL[id].get("is_hub", false))
 	visited = _id_set(d.get("visited"), func(id): return Planets.ALL.has(id))
 	claimed = _id_set(d.get("claimed"), func(id): return Quests.CHAPTERS.any(func(c): return c["id"] == id))
 	seen_notes = _id_set(d.get("seen_notes"), func(id): return id is String)
@@ -125,7 +126,7 @@ func from_dict(d: Dictionary) -> void:
 	var j = d.get("journal")
 	if j is Array:
 		for e in j:
-			if e is Dictionary and e.get("title") is String:
+			if e is Dictionary and e.get("title") is String and journal.size() < JOURNAL_MAX:
 				journal.append(e)
 	var cp = d.get("current_planet")
 	if cp is String and Planets.ALL.has(cp):
@@ -155,13 +156,13 @@ func load_from(path: String) -> bool:
 	return true
 
 func save_game() -> bool:
-	return save_to(SAVE_PATH)
+	return save_to(save_path)
 
 func load_game() -> bool:
-	return load_from(SAVE_PATH)
+	return load_from(save_path)
 
 func has_save() -> bool:
-	return FileAccess.file_exists(SAVE_PATH)
+	return FileAccess.file_exists(save_path)
 
 static func _int_or(v, fallback: int, minimum: int) -> int:
 	if v is int or v is float:
