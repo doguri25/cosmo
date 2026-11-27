@@ -1,0 +1,47 @@
+shader_type spatial;
+// Planet terrain: height/slope colour bands + biome map + triplanar-free detail noise.
+// Compatible with the GL Compatibility renderer (WebGL 2).
+
+uniform sampler2D biome_tex : filter_nearest;
+uniform sampler2D detail_noise : filter_linear_mipmap, repeat_enable;
+uniform vec3 col_low : source_color = vec3(0.24, 0.42, 0.28);
+uniform vec3 col_mid : source_color = vec3(0.30, 0.48, 0.32);
+uniform vec3 col_high : source_color = vec3(0.55, 0.58, 0.55);
+uniform vec3 col_rock : source_color = vec3(0.42, 0.42, 0.44);
+uniform vec3 col_sand : source_color = vec3(0.76, 0.70, 0.52);
+uniform vec3 col_zone : source_color = vec3(0.9, 0.5, 0.3);
+uniform float water_level = 0.0;
+uniform float world_size = 1536.0;
+
+varying vec3 wpos;
+varying vec3 wnorm;
+
+void vertex() {
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	wnorm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+}
+
+void fragment() {
+	vec2 uv = wpos.xz / world_size + 0.5;
+	float b = floor(texture(biome_tex, uv).r * 255.0 + 0.5);
+	float n1 = texture(detail_noise, wpos.xz * 0.045).r;
+	float n2 = texture(detail_noise, wpos.xz * 0.006).r;
+	float h = wpos.y - water_level;
+	float slope = 1.0 - wnorm.y;
+
+	vec3 c = mix(col_low, col_mid, smoothstep(2.0, 18.0, h + (n2 - 0.5) * 10.0));
+	c = mix(c, col_high, smoothstep(24.0, 55.0, h + (n2 - 0.5) * 14.0));
+	// shore sand
+	c = mix(col_sand, c, smoothstep(0.6, 2.4, h + (n1 - 0.5) * 1.2));
+	// cliffs
+	c = mix(c, col_rock * (0.8 + n1 * 0.4), smoothstep(0.28, 0.46, slope + (n1 - 0.5) * 0.12));
+	// biome accents
+	if (b > 6.5 && b < 7.5) { c *= vec3(0.72, 0.66, 0.64); }                 // crater
+	if (b > 8.5 && b < 9.5) { c = mix(c, vec3(0.55, 0.57, 0.6), 0.65); }      // landing pad / city
+	if (b > 9.5) { c = mix(c, col_zone, 0.28 + 0.12 * n1); }                   // hazard zone tint
+	if (b > 3.5 && b < 4.5) { c = mix(c, col_sand * 0.7, 0.5); }               // river bed
+
+	ALBEDO = c * (0.82 + n1 * 0.32);
+	ROUGHNESS = 0.92;
+	SPECULAR = 0.2;
+}
