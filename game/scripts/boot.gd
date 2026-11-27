@@ -1,0 +1,52 @@
+extends Node
+## Entry point: loads the save, reads debug/URL parameters, then shows the intro
+## (first run), the title, or jumps straight to a planet.
+## Web: index.html?planet=pyro&skip_intro=1&cave=1&quality=low&role=explorer
+## Desktop: godot --path game -- planet=pyro cave=1
+
+const Planets = preload("res://data/planets.gd")
+
+func _ready() -> void:
+	Controls.ensure_actions()
+	GameState.load_game()
+	if not GameState.has_save():
+		GameState.quality = "low" if DisplayServer.is_touchscreen_available() else "high"
+	var args := read_args()
+	if args.has("quality") and args["quality"] in ["high", "low"]:
+		GameState.quality = args["quality"]
+	if args.has("role"):
+		GameState.role_id = args["role"]
+	if args.get("skip_intro", "") == "1":
+		GameState.intro_seen = true
+	call_deferred("_route", args)
+
+func _route(args: Dictionary) -> void:
+	var t := get_tree()
+	var planet: String = args.get("planet", "")
+	if Planets.ALL.has(planet):
+		GameState.current_planet = planet
+		if args.get("cave", "") == "1" and planet != "novaterra":
+			t.set_meta("cave_planet", planet)
+			t.change_scene_to_file("res://scenes/cave.tscn")
+		else:
+			t.set_meta("next_planet", planet)
+			t.change_scene_to_file("res://scenes/world.tscn")
+	elif args.get("title", "") == "1" or GameState.intro_seen:
+		t.change_scene_to_file("res://scenes/title.tscn")
+	else:
+		t.change_scene_to_file("res://scenes/intro.tscn")
+
+static func read_args() -> Dictionary:
+	var out := {}
+	var parts: PackedStringArray = []
+	if OS.has_feature("web"):
+		var q = JavaScriptBridge.eval("window.location.search", true)
+		if typeof(q) == TYPE_STRING and q.length() > 1:
+			parts = q.substr(1).split("&")
+	else:
+		parts = OS.get_cmdline_user_args()
+	for p in parts:
+		var kv := p.split("=")
+		if kv.size() == 2:
+			out[kv[0].trim_prefix("--")] = kv[1]
+	return out

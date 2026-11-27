@@ -31,6 +31,7 @@ var _push := Vector3.ZERO
 var _was_on_floor := true
 var _fall_speed := 0.0
 var _bob := 0.0
+var _step := 0.0
 
 func _init() -> void:
 	name = "Player"
@@ -108,6 +109,7 @@ func _physics_process(dt: float) -> void:
 	velocity.y -= gravity * external_gravity_scale * dt
 	if jump and is_on_floor():
 		velocity.y = jump_vel * (1.25 if GameState.has_item("jet_boots") else 1.0)
+		Audio.play("jump", -10.0)
 	var base_vel := velocity
 	velocity += _push
 	_fall_speed = maxf(_fall_speed, -velocity.y)
@@ -131,4 +133,8 @@ func _physics_process(dt: float) -> void:
 	if on_floor and hv > 0.5:
 		_bob += dt * hv * 1.6
 		camera.position.y = EYE_HEIGHT + sin(_bob) * 0.04
+		_step += dt * hv
+		if _step > 3.2:
+			_step = 0.0
+			Audio.play("step", -14.0)
 	touch_jump = false

@@ -89,6 +89,7 @@ func build(id: String) -> void:
 			touch = TouchScript.new()
 			touch.world = self
 			add_child(touch)
+		Audio.ambience(planet_id)
 		Events.say("%s 진입. 손전등을 켰습니다. 낮은 곳엔 이산화탄소가 고일 수 있으니 산소를 주시하세요." % planet["cave_name"])
 		GameState.died.connect(func(_c): player.controls_enabled = false)
 
@@ -304,6 +305,7 @@ func collect_core() -> void:
 		Events.notify("이 행성의 코어는 이미 회수했습니다.")
 		return
 	GameState.cores[planet_id] = true
+	Audio.play("core_get")
 	var mult := float(GameState.role()["core_mult"])
 	var g := GameState.add_rewards(int(500 * mult), int(400 * mult))
 	GameState.add_journal("봉인 코어 회수: " + planet["name"], "코어 %d/5. 설계자의 기록 조각이 흘러나온다." % GameState.core_count())

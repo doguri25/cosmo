@@ -15,6 +15,7 @@ var active := "scanner"
 var holding := false
 var target = null
 var _beam: MeshInstance3D
+var _laser_cd := 0.0
 
 func _init() -> void:
 	_beam = MeshInstance3D.new()
@@ -71,6 +72,7 @@ func apply_tool_to(tool_id: String, c: Creature, dt: float) -> bool:
 				var gain := GameState.add_rewards(int(c.species["value_cr"]) / 4, int(c.species["value_sp"]))
 				GameState.add_journal("생물 등록: " + c.species["name"], c.species["desc"] + " " + c.species["deep_note"])
 				Events.notify("도감 등록: %s (+%d SP)" % [c.species["name"], gain.y])
+				Audio.play("scan_done")
 				Events.say(c.species["deep_note"])
 				Events.quest_changed.emit()
 				if world:
@@ -80,6 +82,7 @@ func apply_tool_to(tool_id: String, c: Creature, dt: float) -> bool:
 			if c.receive_capture(rate("capture") * dt):
 				GameState.captured.append(c.species["id"])
 				Events.notify("생포 성공: %s — 노바 테라 분석소에서 분석하세요" % c.species["name"])
+				Audio.play("capture")
 				Events.quest_changed.emit()
 				return true
 		"laser":
@@ -125,6 +128,11 @@ func _process(dt: float) -> void:
 	else:
 		Events.target_info.emit("", "", 0.0)
 	_beam.visible = holding and active == "laser"
+	Audio.scanning(holding and active == "scanner" and target is Creature and not GameState.discovered.has(target.species["id"]))
+	_laser_cd -= dt
+	if _beam.visible and _laser_cd <= 0.0:
+		_laser_cd = 0.22
+		Audio.play("laser", -8.0)
 	if _beam.visible:
 		var from := cam.global_position + cam.global_transform.basis * Vector3(0.25, -0.2, -0.3)
 		var to: Vector3 = target.aim_point() if target is Creature else cam.global_position - cam.global_transform.basis.z * 60.0

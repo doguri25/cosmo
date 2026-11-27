@@ -52,3 +52,12 @@ func test_thirdparty_licenses_listed() -> void:
 	for t in THIRDPARTY:
 		assert_true(txt.contains(t + ".glb"), "license entry " + t)
 	assert_true(txt.contains("CC0"), "CC0 stated")
+
+func test_audio_files_load() -> void:
+	for n in Audio.SFX:
+		var s = load("res://assets/audio/%s.ogg" % n)
+		assert_true(s is AudioStream, "sfx " + n)
+	for id in ["novaterra", "aether", "verdant", "solaris", "pyro", "glacies", "architect"]:
+		var a = load("res://assets/audio/amb_%s.ogg" % id)
+		assert_true(a is AudioStream, "ambience " + id)
+	assert_true(load("res://assets/audio/music_intro.ogg") is AudioStream, "intro music")

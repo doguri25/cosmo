@@ -15,6 +15,7 @@ boot_splash/show_image=false
 GameState="*res://autoload/game_state.gd"
 Events="*res://autoload/events.gd"
 Story="*res://autoload/story.gd"
+Audio="*res://autoload/audio.gd"
 
 [display]
 

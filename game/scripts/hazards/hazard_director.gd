@@ -472,6 +472,8 @@ func _update_fx() -> void:
 	var geyser = events.get("geyser")
 	if geyser:
 		for g in _geyser_fx:
+			if geyser.is_active() and not g.emitting and world.player and g.global_position.distance_to(world.player.global_position) < 60.0:
+				Audio.play("geyser", -6.0)
 			g.emitting = geyser.is_active()
 	var flood = events.get("cave_flood")
 	if flood:
@@ -527,6 +529,8 @@ func _impact(s: Dictionary, ppos: Vector3, sheltered: bool) -> void:
 	bolt.mesh = cm
 	bolt.position = at + Vector3(0, cm.height * 0.5, 0)
 	add_child(bolt)
+	if at.distance_to(ppos) < 60.0:
+		Audio.play("thunder" if d["id"] == "lightning" else "hit", -4.0)
 	var tw := create_tween()
 	tw.tween_property(flash, "light_energy", 0.0, 0.5)
 	tw.parallel().tween_property(bolt, "scale", Vector3(0.1, 1.0, 0.1), 0.4)

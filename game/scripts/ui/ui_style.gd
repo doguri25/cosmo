@@ -42,6 +42,7 @@ static func style_button(b: Button, col: Color = CYAN) -> Button:
 	b.add_theme_stylebox_override("pressed", hover)
 	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	b.add_theme_color_override("font_color", TEXT)
+	b.pressed.connect(func(): Audio.play("ui_click", -12.0))
 	return b
 
 static func label(text: String, size: int = 14, col: Color = TEXT) -> Label:

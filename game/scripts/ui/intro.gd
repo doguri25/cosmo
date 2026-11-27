@@ -1,0 +1,171 @@
+extends Control
+## Opening "still animation" (spec §4.8): six Blender-rendered stills with slow zoom/pan,
+## a parallax foreground layer on some shots, captions, drifting dust, skip button.
+
+signal finished
+
+const SHOT_SEC := 8.0
+const FADE := 0.9
+const SHOTS := [
+	{"img": 1, "kicker": "A.D. 2094 · 신호", "caption": "2094년. 우주에서 한 줄의 신호가 도착했다.\n— 생명을 지켜 다오.", "zoom": [1.0, 1.12], "pan": [Vector2(0, 0.02), Vector2(0, -0.03)]},
+	{"img": 2, "kicker": "설계자", "caption": "보낸 이는 오래전 사라진 문명.\n우리는 그들을 '설계자'라 부른다.", "zoom": [1.15, 1.0], "pan": [Vector2(0, -0.02), Vector2(0, 0.02)]},
+	{"img": 3, "kicker": "다섯 행성", "caption": "신호는 다섯 행성을 가리켰다.\n그곳엔 설계자가 심어 둔 생명이 살고 있다.", "zoom": [1.0, 1.1], "pan": [Vector2(0.04, 0), Vector2(-0.04, 0)]},
+	{"img": 4, "kicker": "A.D. 2149 · 출항", "caption": "2149년. 거점 도시 노바 테라에서\n탐사선 아르카디아호가 출항한다.", "zoom": [1.05, 1.18], "pan": [Vector2(-0.02, 0.01), Vector2(0.03, -0.01)]},
+	{"img": 5, "kicker": "렌즈 대원", "caption": "각 행성의 동굴 깊은 곳엔 봉인 코어가 잠들어 있다.\n위험한 강과 재해를 넘어 다섯 개를 모아라.", "zoom": [1.0, 1.1], "pan": [Vector2(0.02, 0), Vector2(-0.02, -0.01)]},
+	{"img": 6, "kicker": "EXO-LENS ARCADIA", "caption": "코어가 모이면, 설계자의 고향으로 가는 길이 열린다.", "zoom": [1.12, 1.0], "pan": [Vector2(0, 0), Vector2(0, 0.02)]},
+]
+
+var standalone := false      # tests: don't change scenes
+var _i := -1
+var _t := 0.0
+var _bg: TextureRect
+var _fg: TextureRect
+var _kicker: Label
+var _caption: Label
+var _bar: ProgressBar
+var _fade: ColorRect
+var _done := false
+
+func _ready() -> void:
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	var black := ColorRect.new()
+	black.color = Color.BLACK
+	black.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(black)
+	_bg = _layer()
+	_fg = _layer()
+	var dust := CPUParticles2D.new()
+	dust.amount = 70
+	dust.lifetime = 9.0
+	dust.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+	dust.emission_rect_extents = Vector2(900, 500)
+	dust.position = Vector2(640, 360)
+	dust.direction = Vector2(1, -0.3)
+	dust.spread = 30.0
+	dust.gravity = Vector2.ZERO
+	dust.initial_velocity_min = 6.0
+	dust.initial_velocity_max = 18.0
+	dust.scale_amount_min = 1.0
+	dust.scale_amount_max = 2.5
+	dust.color = Color(0.8, 0.9, 1.0, 0.35)
+	add_child(dust)
+	var shade := TextureRect.new()
+	var grad := GradientTexture2D.new()
+	grad.fill_from = Vector2(0, 0)
+	grad.fill_to = Vector2(0, 1)
+	var g := Gradient.new()
+	g.set_color(0, Color(0, 0, 0, 0))
+	g.set_color(1, Color(0, 0, 0, 0.75))
+	grad.gradient = g
+	shade.texture = grad
+	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	shade.stretch_mode = TextureRect.STRETCH_SCALE
+	add_child(shade)
+	var box := VBoxContainer.new()
+	box.anchor_left = 0.5
+	box.anchor_right = 0.5
+	box.anchor_top = 1.0
+	box.anchor_bottom = 1.0
+	box.offset_left = -480
+	box.offset_right = 480
+	box.offset_top = -190
+	box.offset_bottom = -40
+	box.add_theme_constant_override("separation", 8)
+	add_child(box)
+	_kicker = UIStyle.label("", 14, UIStyle.CYAN)
+	_kicker.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(_kicker)
+	_caption = UIStyle.label("", 26, Color.WHITE)
+	_caption.add_theme_font_override("font", ModelLib.korean_font())
+	_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_caption.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
+	_caption.add_theme_constant_override("shadow_offset_y", 2)
+	box.add_child(_caption)
+	_bar = UIStyle.bar(UIStyle.CYAN)
+	_bar.custom_minimum_size = Vector2(0, 3)
+	box.add_child(_bar)
+	var skip_btn := UIStyle.style_button(Button.new())
+	skip_btn.text = "건너뛰기  ▶"
+	skip_btn.anchor_left = 1.0
+	skip_btn.anchor_right = 1.0
+	skip_btn.offset_left = -150
+	skip_btn.offset_right = -20
+	skip_btn.offset_top = 20
+	skip_btn.offset_bottom = 54
+	skip_btn.pressed.connect(skip)
+	add_child(skip_btn)
+	_fade = ColorRect.new()
+	_fade.color = Color.BLACK
+	_fade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_fade)
+	if not standalone:
+		Audio.music_intro()
+	_next()
+
+func _layer() -> TextureRect:
+	var tr := TextureRect.new()
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	tr.set_anchors_preset(Control.PRESET_FULL_RECT)
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(tr)
+	return tr
+
+static func _tex(path: String) -> Texture2D:
+	return load(path) if ResourceLoader.exists(path) else null
+
+func _next() -> void:
+	_i += 1
+	_t = 0.0
+	if _i >= SHOTS.size():
+		_finish()
+		return
+	var s: Dictionary = SHOTS[_i]
+	_bg.texture = _tex("res://assets/intro/shot%d_bg.png" % s["img"])
+	_fg.texture = _tex("res://assets/intro/shot%d_fg.png" % s["img"])
+	_kicker.text = s["kicker"]
+	_caption.text = s["caption"]
+
+func _process(dt: float) -> void:
+	if _done or _i >= SHOTS.size():
+		return
+	_t += dt
+	var s: Dictionary = SHOTS[_i]
+	var f := clampf(_t / SHOT_SEC, 0.0, 1.0)
+	var e := f * f * (3.0 - 2.0 * f)
+	var z := lerpf(s["zoom"][0], s["zoom"][1], e)
+	var pan: Vector2 = s["pan"][0].lerp(s["pan"][1], e)
+	var sz := size
+	_apply(_bg, z, pan, sz)
+	_apply(_fg, z * 1.06, pan * 1.8, sz)    # foreground moves a little more: parallax
+	_fade.color.a = clampf(1.0 - _t / FADE, 0.0, 1.0) + clampf((_t - (SHOT_SEC - FADE)) / FADE, 0.0, 1.0)
+	_caption.modulate.a = clampf((_t - 0.6) / 0.8, 0.0, 1.0) * clampf((SHOT_SEC - 0.4 - _t) / 0.6, 0.0, 1.0)
+	_kicker.modulate.a = _caption.modulate.a
+	_bar.value = ((_i + f) / SHOTS.size()) * 100.0
+	if _t >= SHOT_SEC:
+		_next()
+
+func _apply(tr: TextureRect, z: float, pan: Vector2, sz: Vector2) -> void:
+	tr.pivot_offset = sz * 0.5
+	tr.scale = Vector2.ONE * z
+	tr.position = pan * sz
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("pause") or (event is InputEventKey and event.pressed and event.keycode == KEY_SPACE):
+		skip()
+
+func skip() -> void:
+	_finish()
+
+func _finish() -> void:
+	if _done:
+		return
+	_done = true
+	GameState.intro_seen = true
+	GameState.save_game()
+	finished.emit()
+	if not standalone:
+		get_tree().change_scene_to_file("res://scenes/title.tscn")
