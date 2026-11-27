@@ -161,10 +161,8 @@ func _obelisk(c: Vector2, y: float, face: float, i: int) -> void:
 func _observatory(c: Vector2, y: float) -> void:
 	var sun_az := float(world.planet.get("sky", {}).get("sun_az", 215.0))
 	var gap := deg_to_rad(sun_az)
-	for k in 9:
-		var a := gap + (k + 0.5) / 9.0 * TAU
-		if k == 8:
-			continue   # the open slot faces the sun
+	for k in range(1, 9):   # slot 0 (at the sun's azimuth) stays open
+		var a := gap + k / 9.0 * TAU
 		var p := c + Vector2(sin(a), -cos(a)) * 14.0
 		_prop("observatory_stone", Vector3(p.x, world.hf.height_at(p.x, p.y) - 0.2, p.y), atan2(c.x - p.x, c.y - p.y), 1.0, Vector3(2, 5, 1.2), "")
 	world.poi_targets.append({"pos": Vector3(c.x, y + 2.5, c.y), "radius": 10.0, "title": "별 관측소", "sub": "스캔하여 기록",

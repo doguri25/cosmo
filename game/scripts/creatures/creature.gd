@@ -1,9 +1,12 @@
 class_name Creature
 extends Node3D
+
 ## One alien creature. Movement styles: static, ground, patrol, fly, water.
 ## Tools interact through receive_scan / receive_capture / receive_laser.
 
 signal removed(c: Creature)
+
+const HEAD_TURN_MAX := deg_to_rad(70.0)   # walking creatures turn their head at most this far
 
 const MODEL_DIR := "res://assets/models/creatures/creature_%s.glb"
 
@@ -152,6 +155,8 @@ func _animate_parts(dt: float, dist_p: float) -> void:
 	if head and player and dist_p < 45.0:
 		var local := global_transform.affine_inverse() * player.global_position - head.position
 		var want := atan2(local.x, local.z)
+		if species.get("move", "") != "static":
+			want = clampf(want, -HEAD_TURN_MAX, HEAD_TURN_MAX)   # animals: no owl-like spins; rooted plants may swivel
 		head.rotation.y = lerp_angle(head.rotation.y, want, clampf(dt * 2.5, 0.0, 1.0))
 	if not _legs.is_empty():
 		for i in _legs.size():

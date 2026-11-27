@@ -80,3 +80,55 @@ func test_floating_islands_solid() -> void:
 
 func get_tree_nodes(root: Node, group: String) -> Array:
 	return root.get_tree().get_nodes_in_group(group).filter(func(n): return root.is_ancestor_of(n))
+
+## Final review: the observatory's open slot must face the sun (the lesson says so).
+func test_observatory_gap_faces_sun() -> void:
+	var w = await _world("mnemosyne")
+	var c := Vector2(-350.7, 43.8)   # world_layout.json: mnemosyne observatory
+	var az := []
+	for n in w.find_children("*", "Node3D", true, false):
+		if String(n.scene_file_path).ends_with("observatory_stone.glb"):
+			var d := Vector2(n.global_position.x, n.global_position.z) - c
+			az.append(fposmod(rad_to_deg(atan2(d.x, -d.y)), 360.0))
+	assert_eq(az.size(), 8, "eight standing stones")
+	az.sort()
+	var best := 0.0
+	var mid := 0.0
+	for i in az.size():
+		var a: float = az[i]
+		var b: float = az[(i + 1) % az.size()] + (360.0 if i == az.size() - 1 else 0.0)
+		if b - a > best:
+			best = b - a
+			mid = fposmod((a + b) * 0.5, 360.0)
+	var sun := float(w.planet["sky"]["sun_az"])
+	var off := absf(wrapf(mid - sun, -180.0, 180.0))
+	assert_true(off < 2.0, "the open slot faces the sun (gap centre %.1f°, sun %.1f°)" % [mid, sun])
+	w.queue_free()
+	await tree.process_frame
+
+## Final review: head tracking reached the v2 animals too, whose heads could spin 180°.
+## Walking creatures turn their head at most 70° from the body; rooted plants may swivel.
+func test_walking_creature_head_turn_is_limited() -> void:
+	var found: Creature = null
+	var w = null
+	for pid in ["mnemosyne", "verdant", "glacies"]:
+		w = await _world(pid)
+		for c in w.creatures:
+			if c.head != null and c.species["move"] != "static" and not c.species["aggressive"]:
+				found = c
+				break
+		if found:
+			break
+		w.queue_free()
+		await tree.process_frame
+	assert_true(found != null, "a walking creature with a head")
+	if found:
+		var worst := 0.0
+		for i in 40:
+			var back: Vector3 = -found.global_transform.basis.z.normalized()   # models face +Z
+			w.player.global_position = found.global_position + back * 6.0 + Vector3(0, 1, 0)
+			found._process(0.1)
+			worst = maxf(worst, absf(wrapf(found.head.rotation.y, -PI, PI)))
+		assert_true(worst <= deg_to_rad(70.0) + 0.01, "head turned at most 70° (%.0f°)" % rad_to_deg(worst))
+	w.queue_free()
+	await tree.process_frame
