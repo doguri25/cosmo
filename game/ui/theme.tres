@@ -1,0 +1,14 @@
+[gd_resource type="Theme" load_steps=3 format=3]
+
+[ext_resource type="FontFile" path="res://assets/fonts/Pretendard-Regular.otf" id="1"]
+[ext_resource type="FontFile" path="res://assets/fonts/Pretendard-Bold.otf" id="2"]
+
+[resource]
+default_font = ExtResource("1")
+default_font_size = 16
+HeaderLarge/base_type = &"Label"
+HeaderLarge/font_sizes/font_size = 30
+HeaderLarge/fonts/font = ExtResource("2")
+HeaderMedium/base_type = &"Label"
+HeaderMedium/font_sizes/font_size = 20
+HeaderMedium/fonts/font = ExtResource("2")

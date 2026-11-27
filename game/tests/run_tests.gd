@@ -1,0 +1,46 @@
+extends SceneTree
+## Headless test runner: godot --headless --path game -s res://tests/run_tests.gd [-- filter]
+## Runs every test_*.gd in res://tests, every method starting with "test_".
+
+func _initialize() -> void:
+	var filter := ""
+	var args := OS.get_cmdline_user_args()
+	if args.size() > 0:
+		filter = args[0]
+	var passed := 0
+	var failed := 0
+	var files := DirAccess.get_files_at("res://tests")
+	files.sort()
+	for f in files:
+		if not (f.begins_with("test_") and f.ends_with(".gd")) or f == "test_case.gd":
+			continue
+		if filter != "" and not f.contains(filter):
+			continue
+		var script: GDScript = load("res://tests/" + f)
+		if script == null:
+			print("LOAD FAIL ", f)
+			failed += 1
+			continue
+		for m in script.get_script_method_list():
+			var name: String = m["name"]
+			if not name.begins_with("test_"):
+				continue
+			var inst = script.new()
+			if inst.has_method("before_each"):
+				await inst.before_each(self)
+			await inst.call(name)
+			if inst.has_method("after_each"):
+				await inst.after_each(self)
+			if inst.failures.is_empty():
+				passed += 1
+			else:
+				failed += 1
+				print("FAIL %s::%s" % [f, name])
+				for msg in inst.failures:
+					print("    ", msg)
+	if failed == 0:
+		print("TESTS PASSED %d" % passed)
+		quit(0)
+	else:
+		print("TESTS FAILED %d (passed %d)" % [failed, passed])
+		quit(1)
