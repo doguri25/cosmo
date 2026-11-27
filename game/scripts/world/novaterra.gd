@@ -1,6 +1,7 @@
 extends Node3D
 ## World hook for the hub planet Nova Terra: the colony (3dassets.dev CC0 models) and
-## three NPC stations — Elena's mission board, Victor's workshop and the specimen lab.
+## three NPC stations — Elena's mission board, Victor's workshop and the specimen lab —
+## and the market street with its crowd (v3, market.gd).
 
 const T := "res://assets/thirdparty/"
 
@@ -17,12 +18,15 @@ func setup(w: Node) -> void:
 	_place("colony_overview", Vector3(0, y, -20), 0.0, 1.0)
 	for spec in [["dome_hab", Vector3(-62, 0, 18), 0.6], ["dome_hab", Vector3(60, 0, -55), 2.2], ["cyl_hab", Vector3(-70, 0, -40), 1.2],
 			["cyl_hab", Vector3(72, 0, 20), -0.4], ["radar_dome", Vector3(40, 0, 50), 0.0], ["rover_long", Vector3(-30, 0, 55), 0.9],
-			["rover_long", Vector3(22, 0, 70), -0.6], ["beacon", Vector3(-12, 0, 78), 0.0], ["beacon", Vector3(12, 0, 102), 0.0]]:
+			["rover_long", Vector3(31, 0, 70), -0.6], ["beacon", Vector3(-25, 0, 96), 0.0], ["beacon", Vector3(25, 0, 104), 0.0]]:
 		var p: Vector3 = spec[1]
 		_place(spec[0], Vector3(p.x, hf.height_at(p.x, p.z), p.z), spec[2], 1.0)
 	_npc("astronaut_standing", Vector3(-14, 0, 40), "엘레나 국장 · 임무", "mission", 1.0)
 	_npc("android", Vector3(14, 0, 40), "빅터 정비장 · 정비소", "shop", 1.0)
 	_npc("quadcopter", Vector3(0, 0, 32), "표본 분석소", "shop", 1.6, 2.5)
+	var market := Market.new()
+	add_child(market)
+	market.build(w)
 	var plaza := OmniLight3D.new()
 	plaza.light_color = Color("#bae6fd")
 	plaza.omni_range = 40.0
