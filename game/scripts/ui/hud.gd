@@ -1,12 +1,18 @@
 extends CanvasLayer
-## In-game HUD, built in code. Reads GameState every frame; listens to Events.
-## bind(world) gives it the player/planet for compass, radar and telemetry.
+## In-game HUD, built in code (spec v2 §5): skewed planet banner, thick vitals with big
+## numbers, icon tool cards, a full-width striped hazard band, toasts that slide in from
+## the right. Reads GameState every frame; listens to Events. bind(world) gives it the
+## player/planet for compass, radar and telemetry.
 
 const Planets = preload("res://data/planets.gd")
 const Species = preload("res://data/species.gd")
+const Items = preload("res://data/items.gd")
 const ScienceNotes = preload("res://data/science_notes.gd")
 const Minimap = preload("res://scripts/ui/minimap.gd")
 const Compass = preload("res://scripts/ui/compass.gd")
+
+const TOOLS := [["1", "스캐너", "scanner"], ["2", "포획기", "capture"], ["3", "레이저", "laser"]]
+const TOAST_W := 380.0
 
 var world: Node = null
 var root: Control
@@ -20,17 +26,19 @@ var telemetry: Label
 var quest_label: Label
 var lens_label: Label
 var counters: Label
+var warn_band: PanelContainer
 var warn_banner: Label
 var interact_label: Label
 var target_title: Label
 var target_sub: Label
 var target_bar: ProgressBar
-var toast_box: VBoxContainer
+var toast_box: Control
 var hotbar: HBoxContainer
 var minimap: Control
 var compass: Control
 var science_card: PanelContainer
 var death_panel: PanelContainer
+var death_dim: ColorRect
 var flash: ColorRect
 var hazard_icons: Label
 var note_title: Label
@@ -41,6 +49,9 @@ var note_token := 0
 var _warn_time := 0.0
 var _glitch := false
 var _note_queue: Array[String] = []
+var _panels: Array = []
+var _tool_box := {}
+var _active_tool := ""
 
 func _ready() -> void:
 	layer = 10
@@ -57,6 +68,10 @@ func _ready() -> void:
 	GameState.died.connect(_on_died)
 	get_viewport().size_changed.connect(func(): apply_layout(get_viewport().get_visible_rect().size))
 	apply_layout(get_viewport().get_visible_rect().size)
+	UIStyle.slide_in(_panels[0], 0.05)
+	UIStyle.slide_in(_panels[1], 0.12)
+	UIStyle.slide_in(_panels[2], 0.08, Vector2(48, 0))
+	UIStyle.slide_in(hotbar, 0.18, Vector2(0, 40))
 
 ## The canvas keeps its short side at 720 logical px (project setting), so phones in portrait
 ## get a ~720 px wide canvas. On narrow canvases the compass yields its space (the radar
@@ -64,16 +79,20 @@ func _ready() -> void:
 func apply_layout(sz: Vector2) -> void:
 	var narrow := sz.x < 1000.0
 	compass.visible = not narrow
+	# hazard band: between the side panels on wide screens, below them in portrait
+	warn_band.offset_left = 0.0 if narrow else 372.0
+	warn_band.offset_right = 0.0 if narrow else -282.0
+	warn_band.offset_top = 560.0 if narrow else 70.0
 	if narrow:
 		toast_box.anchor_left = 0.0
 		toast_box.anchor_right = 0.0
-		toast_box.offset_left = 12
-		toast_box.offset_right = 400
+		toast_box.offset_left = 16
+		toast_box.offset_right = 16 + TOAST_W
 	else:
 		toast_box.anchor_left = 1.0
 		toast_box.anchor_right = 1.0
-		toast_box.offset_left = -380
-		toast_box.offset_right = -12
+		toast_box.offset_left = -16 - TOAST_W
+		toast_box.offset_right = -16
 
 func bind(w: Node) -> void:
 	world = w
@@ -93,162 +112,174 @@ func _build() -> void:
 	flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(flash)
 
-	# --- status panel (top-left)
+	_build_status()
+	_build_quest()
+	_build_radar()
+	_build_centre()
+	_build_bottom()
+	_build_warning()
+	_build_cards()
+
+func _build_status() -> void:
 	var sp := PanelContainer.new()
 	sp.name = "StatusPanel"
-	sp.add_theme_stylebox_override("panel", UIStyle.panel())
-	sp.position = Vector2(12, 12)
-	sp.custom_minimum_size = Vector2(270, 0)
+	sp.add_theme_stylebox_override("panel", UIStyle.panel(0.86))
+	sp.position = Vector2(16, 16)
+	sp.custom_minimum_size = Vector2(340, 0)
 	sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(sp)
+	_panels.append(sp)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 4)
 	sp.add_child(v)
 	var head := HBoxContainer.new()
-	planet_label = UIStyle.label("NOVA TERRA", 16, Color.WHITE)
-	planet_label.add_theme_font_override("font", load("res://assets/fonts/Pretendard-Bold.otf"))
-	biome_label = UIStyle.label("", 12, UIStyle.CYAN)
-	biome_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	biome_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	planet_label = UIStyle.plate("NOVA TERRA", UIStyle.PRIMARY, 26, "display")
 	head.add_child(planet_label)
-	head.add_child(biome_label)
 	v.add_child(head)
-	var o2_row := HBoxContainer.new()
-	o2_row.add_child(UIStyle.label("산소", 12, Color("#7dd3fc")))
-	o2_label = UIStyle.label("100%", 12)
-	o2_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	o2_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	o2_row.add_child(o2_label)
-	v.add_child(o2_row)
-	o2_bar = UIStyle.bar(Color("#38bdf8"))
+	biome_label = UIStyle.label("", 16, UIStyle.PRIMARY)
+	v.add_child(biome_label)
+	var o2 := _vital("OXYGEN", "산소", UIStyle.PRIMARY)
+	o2_label = o2[0]
+	o2_bar = o2[1]
+	v.add_child(o2[2])
 	v.add_child(o2_bar)
-	var suit_row := HBoxContainer.new()
-	suit_row.add_child(UIStyle.label("슈트", 12, Color("#c4b5fd")))
-	suit_label = UIStyle.label("100%", 12)
-	suit_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	suit_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	suit_row.add_child(suit_label)
-	v.add_child(suit_row)
-	suit_bar = UIStyle.bar(Color("#a78bfa"))
+	var suit := _vital("SUIT", "슈트", UIStyle.VIOLET)
+	suit_label = suit[0]
+	suit_bar = suit[1]
+	v.add_child(suit[2])
 	v.add_child(suit_bar)
-	telemetry = UIStyle.label("", 11, UIStyle.MUTED)
+	telemetry = UIStyle.label("", 16, UIStyle.MUTED)
 	v.add_child(telemetry)
-	hazard_icons = UIStyle.label("", 12, UIStyle.AMBER)
+	hazard_icons = UIStyle.label("", 16, UIStyle.HIGHLIGHT)
 	v.add_child(hazard_icons)
 
+## Returns [number label, bar, header row].
+func _vital(tag: String, ko: String, col: Color) -> Array:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	var k := UIStyle.kicker(tag, col)
+	k.size_flags_vertical = Control.SIZE_SHRINK_END
+	row.add_child(k)
+	var ko_l := UIStyle.label(ko, 16, UIStyle.MUTED)
+	ko_l.size_flags_vertical = Control.SIZE_SHRINK_END
+	row.add_child(ko_l)
+	var num := UIStyle.label("100%", 28, UIStyle.TEXT, "display")
+	num.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	num.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	row.add_child(num)
+	return [num, UIStyle.bar(col, 14.0), row]
+
+func _build_quest() -> void:
 	var qp := PanelContainer.new()
-	qp.add_theme_stylebox_override("panel", UIStyle.panel(0.6))
-	qp.position = Vector2(12, 228)
-	qp.custom_minimum_size = Vector2(270, 0)
+	qp.name = "QuestPanel"
+	qp.add_theme_stylebox_override("panel", UIStyle.panel(0.78, UIStyle.HIGHLIGHT))
+	qp.position = Vector2(16, 330)
+	qp.custom_minimum_size = Vector2(340, 0)
 	qp.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(qp)
+	_panels.append(qp)
 	var qv := VBoxContainer.new()
+	qv.add_theme_constant_override("separation", 6)
 	qp.add_child(qv)
-	quest_label = UIStyle.label("", 12, UIStyle.AMBER)
+	qv.add_child(UIStyle.kicker("MISSION", UIStyle.HIGHLIGHT))
+	quest_label = UIStyle.label("", 17, UIStyle.HIGHLIGHT)
 	quest_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	quest_label.custom_minimum_size = Vector2(250, 0)
+	quest_label.custom_minimum_size = Vector2(300, 0)
 	qv.add_child(quest_label)
-	lens_label = UIStyle.label("렌즈 · 시스템 정상", 12, UIStyle.CYAN)
+	lens_label = UIStyle.label("렌즈 · 시스템 정상", 16, UIStyle.PRIMARY)
 	lens_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	lens_label.custom_minimum_size = Vector2(250, 0)
+	lens_label.custom_minimum_size = Vector2(300, 0)
 	qv.add_child(lens_label)
 
-	# --- compass (top centre)
-	compass = Compass.new()
-	compass.anchor_left = 0.5
-	compass.anchor_right = 0.5
-	compass.offset_left = -130
-	compass.offset_right = 130
-	compass.offset_top = 12
-	compass.offset_bottom = 46
-	root.add_child(compass)
-
-	warn_banner = UIStyle.label("", 18, Color.WHITE)
-	warn_banner.anchor_left = 0.5
-	warn_banner.anchor_right = 0.5
-	warn_banner.offset_left = -330
-	warn_banner.offset_right = 330
-	warn_banner.offset_top = 56
-	warn_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	warn_banner.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var wsb := StyleBoxFlat.new()
-	wsb.bg_color = Color(0.6, 0.08, 0.12, 0.75)
-	wsb.set_corner_radius_all(6)
-	wsb.content_margin_left = 12
-	wsb.content_margin_right = 12
-	wsb.content_margin_top = 6
-	wsb.content_margin_bottom = 6
-	warn_banner.add_theme_stylebox_override("normal", wsb)
-	warn_banner.visible = false
-	root.add_child(warn_banner)
-
-	# --- radar + counters (top-right)
+func _build_radar() -> void:
 	var rp := PanelContainer.new()
-	rp.add_theme_stylebox_override("panel", UIStyle.panel())
+	rp.name = "RadarPanel"
+	rp.add_theme_stylebox_override("panel", UIStyle.panel(0.86))
 	rp.anchor_left = 1.0
 	rp.anchor_right = 1.0
-	rp.offset_left = -178
-	rp.offset_right = -12
-	rp.offset_top = 12
+	rp.offset_left = -266
+	rp.offset_right = -16
+	rp.offset_top = 16
 	rp.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(rp)
+	_panels.append(rp)
 	var rv := VBoxContainer.new()
+	rv.add_theme_constant_override("separation", 6)
 	rp.add_child(rv)
+	rv.add_child(UIStyle.kicker("RADAR", UIStyle.PRIMARY))
 	minimap = Minimap.new()
-	minimap.custom_minimum_size = Vector2(146, 146)
+	minimap.custom_minimum_size = Vector2(200, 200)
 	rv.add_child(minimap)
-	counters = UIStyle.label("", 12)
+	counters = UIStyle.label("", 16)
 	rv.add_child(counters)
 	var btns := HFlowContainer.new()
-	btns.add_theme_constant_override("h_separation", 4)
-	btns.add_theme_constant_override("v_separation", 4)
+	btns.add_theme_constant_override("h_separation", 6)
+	btns.add_theme_constant_override("v_separation", 6)
 	rv.add_child(btns)
 	for spec in [["지도", "map"], ["터미널", "terminal"], ["손전등", "flashlight"]]:
-		var b := UIStyle.style_button(Button.new())
+		var b := UIStyle.style_button(Button.new(), UIStyle.PRIMARY, 16)
 		b.text = spec[0]
-		b.add_theme_font_size_override("font_size", 12)
+		_tight(b, 12.0)
 		b.focus_mode = Control.FOCUS_NONE
 		var act: String = spec[1]
 		b.pressed.connect(func(): _press_action(act))
 		btns.add_child(b)
 
-	# --- reticle + target readout (centre)
-	var ret := Label.new()
-	ret.text = "+"
-	ret.add_theme_font_size_override("font_size", 22)
-	ret.add_theme_color_override("font_color", Color(0.8, 0.97, 1, 0.85))
+## Narrower side margins for small buttons in tight rows.
+func _tight(b: Button, m: float) -> void:
+	for st in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
+		var sb: StyleBox = b.get_theme_stylebox(st)
+		if sb:
+			sb.content_margin_left = m
+			sb.content_margin_right = m
+
+func _build_centre() -> void:
+	compass = Compass.new()
+	compass.anchor_left = 0.5
+	compass.anchor_right = 0.5
+	compass.offset_left = -170
+	compass.offset_right = 170
+	compass.offset_top = 16
+	compass.offset_bottom = 58
+	root.add_child(compass)
+
+	var ret := Reticle.new()
 	ret.set_anchors_preset(Control.PRESET_CENTER)
-	ret.offset_left = -6
-	ret.offset_top = -16
+	ret.offset_left = -18
+	ret.offset_right = 18
+	ret.offset_top = -18
+	ret.offset_bottom = 18
 	root.add_child(ret)
 	var tv := VBoxContainer.new()
 	tv.set_anchors_preset(Control.PRESET_CENTER)
-	tv.offset_left = 26
-	tv.offset_top = 10
-	tv.custom_minimum_size = Vector2(220, 0)
+	tv.offset_left = 34
+	tv.offset_top = 14
+	tv.custom_minimum_size = Vector2(260, 0)
 	tv.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(tv)
-	target_title = UIStyle.label("", 14, Color("#fef3c7"))
-	target_sub = UIStyle.label("", 11, UIStyle.MUTED)
-	target_bar = UIStyle.bar(UIStyle.GREEN)
-	target_bar.custom_minimum_size = Vector2(180, 6)
+	target_title = UIStyle.label("", 20, UIStyle.HIGHLIGHT, "heavy")
+	target_title.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
+	target_title.add_theme_constant_override("shadow_offset_y", 2)
+	target_sub = UIStyle.label("", 16, UIStyle.TEXT)
+	target_sub.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
+	target_sub.add_theme_constant_override("shadow_offset_y", 2)
+	target_bar = UIStyle.bar(UIStyle.GREEN, 8.0)
+	target_bar.custom_minimum_size = Vector2(220, 8)
 	tv.add_child(target_title)
 	tv.add_child(target_sub)
 	tv.add_child(target_bar)
 	_on_target("", "", 0.0)
 
-	# --- interact prompt + hotbar (bottom)
-	interact_label = UIStyle.label("", 15, Color("#fef3c7"))
+func _build_bottom() -> void:
+	interact_label = UIStyle.plate("", UIStyle.HIGHLIGHT, 20)
 	interact_label.anchor_left = 0.5
 	interact_label.anchor_right = 0.5
 	interact_label.anchor_top = 1.0
 	interact_label.anchor_bottom = 1.0
-	interact_label.offset_left = -260
-	interact_label.offset_right = 260
-	interact_label.offset_top = -120
+	interact_label.offset_left = -280
+	interact_label.offset_right = 280
+	interact_label.offset_top = -176
 	interact_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var isb := UIStyle.panel(0.75)
-	interact_label.add_theme_stylebox_override("normal", isb)
 	interact_label.visible = false
 	root.add_child(interact_label)
 
@@ -257,85 +288,144 @@ func _build() -> void:
 	hotbar.anchor_right = 0.5
 	hotbar.anchor_top = 1.0
 	hotbar.anchor_bottom = 1.0
-	hotbar.offset_left = -200
-	hotbar.offset_right = 200
-	hotbar.offset_top = -60
+	hotbar.offset_left = -230
+	hotbar.offset_right = 230
+	hotbar.offset_top = -124
 	hotbar.offset_bottom = -16
 	hotbar.alignment = BoxContainer.ALIGNMENT_CENTER
-	hotbar.add_theme_constant_override("separation", 6)
+	hotbar.add_theme_constant_override("separation", 10)
 	root.add_child(hotbar)
-	for spec in [["1 스캐너", "scanner"], ["2 포획기", "capture"], ["3 레이저", "laser"]]:
+	for spec in TOOLS:
 		var b := UIStyle.style_button(Button.new())
-		b.text = spec[0]
-		b.name = spec[1]
+		b.name = spec[2]
+		b.custom_minimum_size = Vector2(138, 108)
 		b.focus_mode = Control.FOCUS_NONE
-		var tool_id: String = spec[1]
+		var normal := UIStyle.slant(Color(UIStyle.PANEL, 0.82), Color(UIStyle.PRIMARY, 0.45), 2)
+		var active := UIStyle.slant(Color(UIStyle.PRIMARY, 0.3), UIStyle.PRIMARY, 3)
+		active.shadow_color = Color(UIStyle.PRIMARY, 0.45)
+		active.shadow_size = 12
+		_tool_box[spec[2]] = [normal, active]
+		b.add_theme_stylebox_override("normal", normal)
+		var inner := VBoxContainer.new()
+		inner.set_anchors_preset(Control.PRESET_FULL_RECT)
+		inner.alignment = BoxContainer.ALIGNMENT_CENTER
+		inner.add_theme_constant_override("separation", 0)
+		inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(inner)
+		var ic := UIStyle.icon(Items.icon_path("tool_" + spec[2]), 60.0)
+		ic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		inner.add_child(ic)
+		var row := HBoxContainer.new()
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(UIStyle.label(spec[0], 18, UIStyle.PRIMARY, "display"))
+		row.add_child(UIStyle.label(spec[1], 18, UIStyle.TEXT, "heavy"))
+		inner.add_child(row)
+		var tool_id: String = spec[2]
 		b.pressed.connect(func(): if world and world.has_method("select_tool"): world.select_tool(tool_id))
 		hotbar.add_child(b)
 
-	toast_box = VBoxContainer.new()
-	toast_box.anchor_left = 1.0
-	toast_box.anchor_right = 1.0
+	toast_box = Control.new()
+	toast_box.name = "Toasts"
 	toast_box.anchor_top = 1.0
 	toast_box.anchor_bottom = 1.0
-	toast_box.offset_left = -380
-	toast_box.offset_right = -12
-	toast_box.offset_top = -260
-	toast_box.offset_bottom = -70
-	toast_box.alignment = BoxContainer.ALIGNMENT_END
+	toast_box.offset_top = -470
+	toast_box.offset_bottom = -150
 	toast_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(toast_box)
 
-	# --- science card
+func _build_warning() -> void:
+	warn_band = PanelContainer.new()
+	warn_band.name = "WarningBand"
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(UIStyle.ACCENT.darkened(0.35), 0.88)
+	sb.border_color = UIStyle.ACCENT
+	sb.border_width_top = 2
+	sb.border_width_bottom = 2
+	sb.content_margin_top = 8
+	sb.content_margin_bottom = 8
+	warn_band.add_theme_stylebox_override("panel", sb)
+	warn_band.anchor_left = 0.0
+	warn_band.anchor_right = 1.0
+	warn_band.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	warn_band.visible = false
+	root.add_child(warn_band)
+	var h := HBoxContainer.new()
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	warn_band.add_child(h)
+	for side in 2:
+		var st := UIStyle.Stripes.new(Color(UIStyle.HIGHLIGHT, 0.85))
+		st.custom_minimum_size = Vector2(64, 0)
+		if side == 0:
+			h.add_child(st)
+		else:
+			warn_banner = UIStyle.label("", 24, Color.WHITE, "heavy")
+			warn_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			warn_banner.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			warn_banner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			h.add_child(warn_banner)
+			h.add_child(st)
+
+func _build_cards() -> void:
 	science_card = PanelContainer.new()
-	var scs := UIStyle.panel(0.9)
-	scs.border_color = UIStyle.AMBER
-	science_card.add_theme_stylebox_override("panel", scs)
+	science_card.name = "ScienceCard"
+	science_card.add_theme_stylebox_override("panel", UIStyle.panel(0.95, UIStyle.HIGHLIGHT))
 	science_card.anchor_left = 0.5
 	science_card.anchor_right = 0.5
 	science_card.anchor_top = 0.5
 	science_card.anchor_bottom = 0.5
-	science_card.offset_left = -240
-	science_card.offset_right = 240
-	science_card.offset_top = 60
+	science_card.offset_left = -280
+	science_card.offset_right = 280
+	science_card.offset_top = 40
 	science_card.visible = false
 	root.add_child(science_card)
 	var sv := VBoxContainer.new()
+	sv.add_theme_constant_override("separation", 8)
 	science_card.add_child(sv)
-	var stitle := UIStyle.label("", 16, UIStyle.AMBER)
-	note_title = stitle
-	var sbody := UIStyle.label("", 13)
-	note_body = sbody
-	sbody.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	sbody.custom_minimum_size = Vector2(450, 0)
-	var sclose := UIStyle.style_button(Button.new(), UIStyle.AMBER)
+	var tag := HBoxContainer.new()
+	tag.add_theme_constant_override("separation", 10)
+	tag.add_child(UIStyle.kicker("SCIENCE NOTE", UIStyle.HIGHLIGHT))
+	tag.add_child(UIStyle.label("과학 노트", 16, UIStyle.MUTED))
+	sv.add_child(tag)
+	note_title = UIStyle.label("", 26, UIStyle.HIGHLIGHT, "heavy")
+	sv.add_child(note_title)
+	note_body = UIStyle.label("", 18)
+	note_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note_body.custom_minimum_size = Vector2(500, 0)
+	sv.add_child(note_body)
+	var sclose := UIStyle.style_button(Button.new(), UIStyle.HIGHLIGHT)
 	sclose.text = "확인"
 	sclose.focus_mode = Control.FOCUS_NONE
+	sclose.size_flags_horizontal = Control.SIZE_SHRINK_END
+	sclose.custom_minimum_size = Vector2(140, 52)
 	sclose.pressed.connect(_close_note)
-	sv.add_child(UIStyle.label("과학 노트", 11, UIStyle.MUTED))
-	sv.add_child(stitle)
-	sv.add_child(sbody)
 	sv.add_child(sclose)
 
-	# --- death overlay
+	death_dim = ColorRect.new()
+	death_dim.color = Color(UIStyle.BG, 0.6)
+	death_dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	death_dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	death_dim.visible = false
+	root.add_child(death_dim)
 	death_panel = PanelContainer.new()
-	death_panel.add_theme_stylebox_override("panel", UIStyle.panel(0.92))
+	death_panel.name = "DeathPanel"
+	death_panel.add_theme_stylebox_override("panel", UIStyle.panel(0.96, UIStyle.ACCENT))
 	death_panel.set_anchors_preset(Control.PRESET_CENTER)
-	death_panel.offset_left = -220
-	death_panel.offset_right = 220
-	death_panel.offset_top = -80
+	death_panel.offset_left = -290
+	death_panel.offset_right = 290
+	death_panel.offset_top = -130
 	death_panel.visible = false
 	root.add_child(death_panel)
 	var dv := VBoxContainer.new()
+	dv.add_theme_constant_override("separation", 10)
 	death_panel.add_child(dv)
-	var dl := UIStyle.label("생명 유지 장치 정지", 20, UIStyle.RED)
-	dv.add_child(dl)
-	var dc := UIStyle.label("", 13)
-	death_cause = dc
-	dc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	dc.custom_minimum_size = Vector2(400, 0)
-	dv.add_child(dc)
-	respawn_button = UIStyle.style_button(Button.new())
+	dv.add_child(UIStyle.kicker("SIGNAL LOST", UIStyle.ACCENT))
+	dv.add_child(UIStyle.label("생명 유지 장치 정지", 36, UIStyle.ACCENT, "heavy"))
+	death_cause = UIStyle.label("", 18)
+	death_cause.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	death_cause.custom_minimum_size = Vector2(520, 0)
+	dv.add_child(death_cause)
+	respawn_button = UIStyle.cta_button(Button.new(), UIStyle.ACCENT, 22)
 	respawn_button.text = "탐사정에서 다시 시작 (포획 화물 절반 손실)"
 	respawn_button.pressed.connect(_respawn)
 	dv.add_child(respawn_button)
@@ -353,8 +443,8 @@ func _process(dt: float) -> void:
 	suit_bar.value = GameState.suit
 	o2_label.text = "%d%%" % int(GameState.oxygen)
 	suit_label.text = "%d%%" % int(GameState.suit)
-	o2_label.add_theme_color_override("font_color", UIStyle.RED if GameState.oxygen < 25 else UIStyle.TEXT)
-	suit_label.add_theme_color_override("font_color", UIStyle.RED if GameState.suit < 25 else UIStyle.TEXT)
+	o2_label.add_theme_color_override("font_color", UIStyle.ACCENT if GameState.oxygen < 25 else UIStyle.TEXT)
+	suit_label.add_theme_color_override("font_color", UIStyle.ACCENT if GameState.suit < 25 else UIStyle.TEXT)
 	var p: Dictionary = Planets.get_planet(GameState.current_planet)
 	planet_label.text = p["short_name"]
 	var sec := Sectors.of_planet(GameState.current_planet)
@@ -366,25 +456,52 @@ func _process(dt: float) -> void:
 		quest_label.text = world.quest_text()
 	if _warn_time > 0.0:
 		_warn_time -= dt
-		warn_banner.modulate.a = 0.75 + 0.25 * sin(Time.get_ticks_msec() * 0.012)
+		warn_band.modulate.a = 0.8 + 0.2 * sin(Time.get_ticks_msec() * 0.012)
 		if _warn_time <= 0.0:
-			warn_banner.visible = false
+			warn_band.visible = false
 	if flash.color.a > 0.0:
 		flash.color.a = maxf(0.0, flash.color.a - dt * 1.6)
-	for b in hotbar.get_children():
-		var active: bool = world != null and world.has_method("current_tool") and world.current_tool() == b.name
-		b.modulate = Color(1, 1, 1, 1) if active else Color(1, 1, 1, 0.55)
+	var cur: String = world.current_tool() if world != null and world.has_method("current_tool") else ""
+	if cur != _active_tool:
+		_active_tool = cur
+		for b in hotbar.get_children():
+			var on: bool = b.name == cur
+			b.add_theme_stylebox_override("normal", _tool_box[String(b.name)][1 if on else 0])
+			b.modulate = Color.WHITE if on else Color(1, 1, 1, 0.72)
+	_stack_toasts(dt)
+
+func _stack_toasts(dt: float) -> void:
+	var y := toast_box.size.y
+	var kids := toast_box.get_children()
+	for i in range(kids.size() - 1, -1, -1):
+		var t: Control = kids[i]
+		y -= t.size.y + 8.0
+		t.position.y = y if not t.has_meta("placed") else lerpf(t.position.y, y, clampf(dt * 12.0, 0.0, 1.0))
+		t.set_meta("placed", true)
 
 func _on_toast(text: String) -> void:
-	var l := UIStyle.label(text, 13)
+	var pc := PanelContainer.new()
+	var sb := UIStyle.panel(0.92, UIStyle.PRIMARY)
+	sb.content_margin_top = 8
+	sb.content_margin_bottom = 8
+	pc.add_theme_stylebox_override("panel", sb)
+	pc.custom_minimum_size = Vector2(TOAST_W, 0)
+	pc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var l := UIStyle.label(text, 17)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.add_theme_stylebox_override("normal", UIStyle.panel(0.8))
-	toast_box.add_child(l)
+	l.custom_minimum_size = Vector2(TOAST_W - 40, 0)
+	pc.add_child(l)
+	toast_box.add_child(pc)
+	pc.position.x = 90.0
+	pc.modulate.a = 0.0
 	var tw := create_tween()
-	tw.tween_interval(3.2)
-	tw.tween_property(l, "modulate:a", 0.0, 0.5)
-	tw.tween_callback(l.queue_free)
-	l.set_meta("tween", tw)
+	tw.set_parallel(true)
+	tw.tween_property(pc, "position:x", 0.0, 0.32).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(pc, "modulate:a", 1.0, 0.2)
+	tw.chain().tween_interval(3.4)
+	tw.chain().tween_property(pc, "modulate:a", 0.0, 0.4)
+	tw.chain().tween_callback(pc.queue_free)
+	pc.set_meta("tween", tw)
 	while toast_box.get_child_count() > 5:
 		var old: Node = toast_box.get_child(0)
 		if old.has_meta("tween"):
@@ -393,8 +510,8 @@ func _on_toast(text: String) -> void:
 		old.queue_free()
 
 func _on_warning(_id: String, seconds: float, text: String) -> void:
-	warn_banner.text = "경보 · %s (%d초)" % [text, int(ceil(seconds))]
-	warn_banner.visible = true
+	warn_banner.text = "경보 · %s  (%d초)" % [text, int(ceil(seconds))]
+	warn_band.visible = true
 	_warn_time = maxf(4.0, seconds)
 
 func _on_target(title: String, sub: String, progress: float) -> void:
@@ -413,6 +530,7 @@ func _on_note(note_id: String) -> void:
 	note_title.text = n["title"]
 	note_body.text = n["body"]
 	science_card.visible = true
+	UIStyle.slide_in(science_card, 0.0, Vector2(0, 30))
 	note_token += 1
 	var token := note_token
 	var tw := create_tween()
@@ -437,10 +555,30 @@ func _on_died(cause: String) -> void:
 	var in_cave: bool = world != null and world.has_method("in_cave") and world.in_cave()
 	respawn_button.text = ("동굴 입구에서 다시 시작" if in_cave else "탐사정에서 다시 시작") + " (포획 화물 절반 손실)"
 	death_panel.visible = true
+	death_dim.visible = true
+	UIStyle.slide_in(death_panel, 0.0, Vector2(0, 30))
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func _respawn() -> void:
 	death_panel.visible = false
+	death_dim.visible = false
 	GameState.respawn()
 	if world and world.has_method("respawn_player"):
 		world.respawn_player()
+
+## Corner-bracket reticle with a centre dot.
+class Reticle extends Control:
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var s := size
+		var c := s * 0.5
+		var col := Color(UIStyle.PRIMARY, 0.9)
+		var k := 8.0
+		for corner in [Vector2(0, 0), Vector2(s.x, 0), Vector2(0, s.y), s]:
+			var dx := k if corner.x == 0.0 else -k
+			var dy := k if corner.y == 0.0 else -k
+			draw_line(corner, corner + Vector2(dx, 0), col, 2.0)
+			draw_line(corner, corner + Vector2(0, dy), col, 2.0)
+		draw_circle(c, 2.5, Color(UIStyle.TEXT, 0.95))

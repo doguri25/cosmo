@@ -67,7 +67,7 @@ static func recolor(n: Node, skin: Color, glow: Color) -> void:
 
 static func korean_font() -> Font:
 	if _font == null:
-		_font = load("res://assets/fonts/Pretendard-Bold.otf")
+		_font = load("res://assets/fonts/Pretendard-SemiBold.otf")
 	return _font
 
 static func label3d(text: String, size: int = 48, col: Color = Color.WHITE) -> Label3D:

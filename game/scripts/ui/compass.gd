@@ -19,7 +19,6 @@ func _draw() -> void:
 	var heading := fposmod(-rad_to_deg(world.player.yaw), 360.0)
 	if glitch:
 		heading += randf_range(-40, 40)
-	var font := get_theme_default_font()
 	var span := 120.0
 	for d in range(0, 360, 15):
 		var delta := wrapf(d - heading, -180.0, 180.0)
@@ -28,14 +27,14 @@ func _draw() -> void:
 		var x := w * 0.5 + delta / span * w
 		var labels := {0: "N", 90: "E", 180: "S", 270: "W"}
 		if labels.has(d):
-			draw_string(font, Vector2(x - 5, h * 0.62), labels[d], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, UIStyle.CYAN)
+			draw_string(UIStyle.font("display"), Vector2(x - 7, h * 0.66), labels[d], HORIZONTAL_ALIGNMENT_LEFT, -1, 20, UIStyle.PRIMARY)
 		else:
-			draw_line(Vector2(x, h * 0.25), Vector2(x, h * 0.45), Color(1, 1, 1, 0.35), 1.0)
+			draw_line(Vector2(x, h * 0.22), Vector2(x, h * 0.46), Color(1, 1, 1, 0.4), 2.0)
 	for m in world.compass_markers():
 		var delta := wrapf(m["bearing"] - heading, -180.0, 180.0)
 		if absf(delta) > span * 0.5:
 			continue
 		var x := w * 0.5 + delta / span * w
-		draw_circle(Vector2(x, h * 0.85), 3.5, m["color"])
-	draw_line(Vector2(w * 0.5, 2), Vector2(w * 0.5, 8), Color.WHITE, 2.0)
-	draw_string(font, Vector2(6, h - 4), "%03d°" % int(heading), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, UIStyle.MUTED)
+		draw_circle(Vector2(x, h * 0.84), 4.5, m["color"])
+	draw_colored_polygon(PackedVector2Array([Vector2(w * 0.5 - 6, 0), Vector2(w * 0.5 + 6, 0), Vector2(w * 0.5, 9)]), UIStyle.HIGHLIGHT)
+	draw_string(UIStyle.font("label"), Vector2(10, h * 0.66), "%03d°" % int(heading), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, UIStyle.MUTED)

@@ -63,37 +63,48 @@ func _ready() -> void:
 	shade.stretch_mode = TextureRect.STRETCH_SCALE
 	add_child(shade)
 	var box := VBoxContainer.new()
-	box.anchor_left = 0.5
-	box.anchor_right = 0.5
+	box.anchor_left = 0.0
+	box.anchor_right = 1.0
 	box.anchor_top = 1.0
 	box.anchor_bottom = 1.0
-	box.offset_left = -480
-	box.offset_right = 480
-	box.offset_top = -190
-	box.offset_bottom = -40
-	box.add_theme_constant_override("separation", 8)
+	box.offset_left = 24
+	box.offset_right = -24
+	box.offset_top = -230
+	box.offset_bottom = -36
+	box.alignment = BoxContainer.ALIGNMENT_END
+	box.add_theme_constant_override("separation", 10)
 	add_child(box)
-	_kicker = UIStyle.label("", 14, UIStyle.CYAN)
-	_kicker.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(_kicker)
-	_caption = UIStyle.label("", 26, Color.WHITE)
-	_caption.add_theme_font_override("font", ModelLib.korean_font())
+	var krow := HBoxContainer.new()
+	krow.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_child(krow)
+	_kicker = UIStyle.plate("", UIStyle.PRIMARY, 18, "kicker")
+	krow.add_child(_kicker)
+	_caption = UIStyle.label("", 30, Color.WHITE, "heavy")
 	_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_caption.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
-	_caption.add_theme_constant_override("shadow_offset_y", 2)
+	_caption.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
+	_caption.add_theme_constant_override("shadow_offset_y", 3)
+	var band := StyleBoxFlat.new()
+	band.bg_color = Color(UIStyle.BG, 0.6)
+	band.border_color = Color(UIStyle.PRIMARY, 0.55)
+	band.border_width_top = 2
+	band.border_width_bottom = 2
+	band.content_margin_left = 20
+	band.content_margin_right = 20
+	band.content_margin_top = 12
+	band.content_margin_bottom = 12
+	_caption.add_theme_stylebox_override("normal", band)
 	box.add_child(_caption)
-	_bar = UIStyle.bar(UIStyle.CYAN)
-	_bar.custom_minimum_size = Vector2(0, 3)
+	_bar = UIStyle.bar(UIStyle.PRIMARY, 4.0)
 	box.add_child(_bar)
 	var skip_btn := UIStyle.style_button(Button.new())
 	skip_btn.text = "건너뛰기  ▶"
 	skip_btn.anchor_left = 1.0
 	skip_btn.anchor_right = 1.0
-	skip_btn.offset_left = -150
+	skip_btn.offset_left = -190
 	skip_btn.offset_right = -20
 	skip_btn.offset_top = 20
-	skip_btn.offset_bottom = 54
+	skip_btn.offset_bottom = 72
 	skip_btn.pressed.connect(skip)
 	add_child(skip_btn)
 	_fade = ColorRect.new()

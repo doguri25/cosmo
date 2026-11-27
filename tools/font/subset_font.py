@@ -40,7 +40,7 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     text = "".join(chr(c) for c in range(0x20, 0x7F)) + ksx1001_hangul() + SYMBOLS + game_text_chars()
     unicodes = sorted({ord(c) for c in text if ord(c) >= 0x20})
-    for weight in ("Regular", "Bold"):
+    for weight in ("SemiBold", "Black"):
         opts = subset.Options()
         opts.layout_features = ["*"]
         opts.name_IDs = ["*"]

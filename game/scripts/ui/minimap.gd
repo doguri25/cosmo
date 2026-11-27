@@ -29,7 +29,7 @@ func _draw() -> void:
 	var r := range_m * (2.0 if GameState.has_item("exp_radar") else 1.0)
 	var pp: Vector3 = world.player.global_position
 	if world.has_method("in_cave") and world.in_cave():
-		draw_string(get_theme_default_font(), Vector2(10, sz.y * 0.5), "동굴 내부 · 레이더 제한", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, UIStyle.MUTED)
+		draw_multiline_string(UIStyle.font("body"), Vector2(12, sz.y * 0.45), "동굴 내부\n레이더 제한", HORIZONTAL_ALIGNMENT_LEFT, sz.x - 24, 16, -1, UIStyle.MUTED)
 		return
 	if _tex:
 		var px_per_m := _tex.get_width() / HeightField.SIZE

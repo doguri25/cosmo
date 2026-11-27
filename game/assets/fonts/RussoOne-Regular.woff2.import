@@ -2,13 +2,13 @@
 
 importer="font_data_dynamic"
 type="FontFile"
-uid="uid://c0ry38g3as3c"
-path="res://.godot/imported/Pretendard-Bold.otf-4a691e6e36733770b88ad2bff83a9eb8.fontdata"
+uid="uid://cfxraji1y1o3b"
+path="res://.godot/imported/RussoOne-Regular.woff2-a9696639613a3301581e757e1b84ade8.fontdata"
 
 [deps]
 
-source_file="res://assets/fonts/Pretendard-Bold.otf"
-dest_files=["res://.godot/imported/Pretendard-Bold.otf-4a691e6e36733770b88ad2bff83a9eb8.fontdata"]
+source_file="res://assets/fonts/RussoOne-Regular.woff2"
+dest_files=["res://.godot/imported/RussoOne-Regular.woff2-a9696639613a3301581e757e1b84ade8.fontdata"]
 
 [params]
 

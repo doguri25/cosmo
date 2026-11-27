@@ -22,7 +22,7 @@ func _ready() -> void:
 	_map.draw.connect(_draw_map)
 	_map.gui_input.connect(_on_input)
 	add_child(_map)
-	_info = UIStyle.label("", 13, UIStyle.TEXT)
+	_info = UIStyle.label("", 18, UIStyle.TEXT)
 	_info.position = Vector2(20, 16)
 	add_child(_info)
 	Events.open_map.connect(toggle)
@@ -65,13 +65,13 @@ func _draw_map() -> void:
 	for z in lay.get("hazard_zones", []):
 		var c := _to_screen(z["c"][0], z["c"][1])
 		_map.draw_circle(c, maxf(4.0, float(z["r"]) / HeightField.SIZE * r.size.x), Color(1, 0.5, 0.2, 0.3))
-		_map.draw_string(font, c + Vector2(-20, 4), Hazards.by_id(z["type"]).get("name", z["type"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 0.8, 0.6))
+		_map.draw_string(font, c + Vector2(-20, 4), Hazards.by_id(z["type"]).get("name", z["type"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1, 0.8, 0.6))
 	for c in lay["river"]["crossings"]:
 		_map.draw_circle(_to_screen(c[0], c[1]), 5.0, Color("#5eead4"))
 	if lay["cave"].has("entrance"):
 		var cp := _to_screen(lay["cave"]["entrance"][0], lay["cave"]["entrance"][1])
 		_map.draw_circle(cp, 7.0, Color("#a78bfa"))
-		_map.draw_string(font, cp + Vector2(10, 4), Planets.get_planet(world.planet_id)["cave_name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("#ddd6fe"))
+		_map.draw_string(font, cp + Vector2(10, 4), Planets.get_planet(world.planet_id)["cave_name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("#ddd6fe"))
 	var pod: Vector3 = world.pod_position()
 	_map.draw_circle(_to_screen(pod.x, pod.z), 6.0, Color.WHITE)
 	for c in world.creatures:
