@@ -28,6 +28,7 @@ var owned := {}           # item_id -> true
 var claimed := {}         # chapter_id -> true (reward paid)
 var journal: Array = []   # [{title, body, planet}]
 var seen_notes := {}      # science note id -> true
+var experiments := {}     # planet_id -> {"t": fall time s, "g": measured m/s²} (gravity lab)
 var current_planet := "novaterra"
 var quality := "high"
 var intro_seen := false
@@ -38,6 +39,7 @@ func reset() -> void:
 	role_id = "researcher"; credits = 350; science = 100; oxygen = 100.0; suit = 100.0
 	discovered = {}; captured = []; analyzed_count = 0; cores = {}; visited = {}
 	owned = {}; claimed = {}; journal = []; seen_notes = {}; current_planet = "novaterra"
+	experiments = {}
 	intro_seen = false; dead = false
 
 func role() -> Dictionary:
@@ -100,7 +102,7 @@ func to_dict() -> Dictionary:
 		"discovered": discovered.keys(), "captured": captured, "analyzed_count": analyzed_count,
 		"cores": cores.keys(), "visited": visited.keys(), "owned": owned.keys(), "claimed": claimed.keys(),
 		"journal": journal, "seen_notes": seen_notes.keys(), "current_planet": current_planet,
-		"quality": quality, "intro_seen": intro_seen,
+		"quality": quality, "intro_seen": intro_seen, "experiments": experiments,
 	}
 
 func from_dict(d: Dictionary) -> void:
@@ -140,6 +142,12 @@ func from_dict(d: Dictionary) -> void:
 	if q is String and q in ["high", "low"]:
 		quality = q
 	intro_seen = d.get("intro_seen") == true
+	var ex = d.get("experiments")
+	if ex is Dictionary:
+		for k in ex:
+			var e = ex[k]
+			if k is String and Planets.ALL.has(k) and e is Dictionary and (e.get("g") is float or e.get("g") is int):
+				experiments[k] = {"t": float(e.get("t", 0.0)), "g": float(e["g"])}
 
 func save_to(path: String) -> bool:
 	var f := FileAccess.open(path, FileAccess.WRITE)

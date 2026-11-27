@@ -8,7 +8,7 @@ const ALL := {
 	"novaterra": {
 		"id": "novaterra", "name": "노바 테라", "short_name": "NOVA TERRA", "is_hub": true, "sector": "boreas", "sky": {"stars": 0.15, "nebula": "#8b5cf6", "nebula_amt": 0.18}, "unlocked_by_default": true,
 		"order": 0, "difficulty": 0, "type_label": "거점 도시 · 상점 · 정비소", "designation": "SOL-EX1",
-		"gravity_g": 1.0, "gravity_accel": 22.0, "jump_vel": 9.0, "pressure_atm": 1.0,
+		"gravity_g": 1.0, "pressure_atm": 1.0,
 		"base_radiation": 0.12, "base_magnetic": 52.0, "breathable": true, "o2_drain": 0.0, "o2_status": "깨끗한 도시 공기",
 		"liquid": {"name": "테라 해안", "color": "#0284c7", "emissive": "#0369a1", "kind": "water"},
 		"river": {"kind": "", "name": ""},
@@ -35,7 +35,7 @@ const ALL := {
 	"aether": {
 		"id": "aether", "name": "아에테르-IX", "short_name": "AETHER-IX", "is_hub": false, "sector": "boreas", "sky": {"stars": 0.35, "nebula": "#22d3ee", "nebula_amt": 0.35}, "unlocked_by_default": true,
 		"order": 1, "difficulty": 1, "type_label": "발광 바다 · 수정 협곡", "designation": "KAE-442c",
-		"gravity_g": 0.88, "gravity_accel": 21.0, "jump_vel": 9.2, "pressure_atm": 1.14,
+		"gravity_g": 0.88, "pressure_atm": 1.14,
 		"base_radiation": 0.42, "base_magnetic": 48.5, "breathable": true, "o2_drain": 0.0, "o2_status": "호흡 가능",
 		"liquid": {"name": "발광 외계 바다", "color": "#0e586e", "emissive": "#0a4a60", "kind": "water"},
 		"river": {"kind": "tidal", "name": "조석 역류강"},
@@ -62,7 +62,7 @@ const ALL := {
 	"verdant": {
 		"id": "verdant", "name": "베르단트-III", "short_name": "VERDANT-III", "is_hub": false, "sector": "boreas", "sky": {"stars": 0.1, "nebula": "#34d399", "nebula_amt": 0.15}, "unlocked_by_default": true,
 		"order": 2, "difficulty": 2, "type_label": "거대 정글 (산소 29%)", "designation": "VRD-301a",
-		"gravity_g": 1.05, "gravity_accel": 23.0, "jump_vel": 8.8, "pressure_atm": 1.28,
+		"gravity_g": 1.05, "pressure_atm": 1.28,
 		"base_radiation": 0.25, "base_magnetic": 61.0, "breathable": true, "o2_drain": 0.0, "o2_status": "고산소 밀림",
 		"liquid": {"name": "에메랄드 정글 호수", "color": "#047857", "emissive": "#064e3b", "kind": "water"},
 		"river": {"kind": "blackwater", "name": "흑수 늪강"},
@@ -89,7 +89,7 @@ const ALL := {
 	"solaris": {
 		"id": "solaris", "name": "솔라리스-V", "short_name": "SOLARIS-V", "is_hub": false, "sector": "boreas", "sky": {"stars": 0.2, "nebula": "#f59e0b", "nebula_amt": 0.18, "sun_size": 1.7}, "unlocked_by_default": true,
 		"order": 3, "difficulty": 2, "type_label": "사막 · 적색왜성 (산소 희박)", "designation": "SLR-508d",
-		"gravity_g": 0.92, "gravity_accel": 20.5, "jump_vel": 9.4, "pressure_atm": 0.68,
+		"gravity_g": 0.92, "pressure_atm": 0.68,
 		"base_radiation": 1.45, "base_magnetic": 34.0, "breathable": false, "o2_drain": 0.85, "o2_status": "희박 산소 · 산소통 사용",
 		"liquid": {"name": "오아시스 염호", "color": "#0d9488", "emissive": "#115e59", "kind": "water"},
 		"river": {"kind": "flashflood", "name": "와디 돌발홍수"},
@@ -116,7 +116,7 @@ const ALL := {
 	"pyro": {
 		"id": "pyro", "name": "파이로-IV", "short_name": "PYRO-IV", "is_hub": false, "sector": "boreas", "sky": {"stars": 0.35, "nebula": "#fb7185", "nebula_amt": 0.35, "sun_size": 1.3}, "unlocked_by_default": true,
 		"order": 4, "difficulty": 3, "type_label": "화산 행성 (고중력 · 유독 대기)", "designation": "IGN-209b",
-		"gravity_g": 1.22, "gravity_accel": 27.5, "jump_vel": 8.4, "pressure_atm": 2.35,
+		"gravity_g": 1.22, "pressure_atm": 2.35,
 		"base_radiation": 2.85, "base_magnetic": 74.2, "breathable": false, "o2_drain": 1.55, "o2_status": "유독 대기 · 산소통 소모",
 		"liquid": {"name": "용암 바다", "color": "#ff4500", "emissive": "#d93800", "kind": "lava"},
 		"river": {"kind": "lava", "name": "용암 강"},
@@ -143,7 +143,7 @@ const ALL := {
 	"glacies": {
 		"id": "glacies", "name": "글라시에스-VII", "short_name": "GLACIES-VII", "is_hub": false, "sector": "boreas", "sky": {"stars": 0.6, "nebula": "#60a5fa", "nebula_amt": 0.4, "aurora": "#5eead4", "aurora_amt": 0.9}, "unlocked_by_default": true,
 		"order": 5, "difficulty": 3, "type_label": "빙하 · 액체 메탄 바다 (저중력)", "designation": "CRY-881f",
-		"gravity_g": 0.62, "gravity_accel": 14.8, "jump_vel": 10.8, "pressure_atm": 0.78,
+		"gravity_g": 0.62, "pressure_atm": 0.78,
 		"base_radiation": 1.15, "base_magnetic": 92.4, "breathable": false, "o2_drain": 1.15, "o2_status": "저산소 · 메탄 대기",
 		"liquid": {"name": "액체 메탄 바다", "color": "#1e40af", "emissive": "#0c4a6e", "kind": "methane"},
 		"river": {"kind": "methane", "name": "액체 메탄 강"},
@@ -170,7 +170,7 @@ const ALL := {
 	"architect": {
 		"id": "architect", "name": "아키텍트-0", "short_name": "ARCHITECT-0", "is_hub": false, "sector": "boreas", "sky": {"stars": 0.9, "nebula": "#a78bfa", "nebula_amt": 0.6, "aurora": "#c084fc", "aurora_amt": 0.7, "ring": "#e9d5ff", "ring_amt": 1.0, "sun_size": 0.8}, "unlocked_by_default": false,
 		"order": 6, "difficulty": 4, "type_label": "보레아스 성계의 관문 (성계 코어를 모두 모으면 개방)", "designation": "ARC-000",
-		"gravity_g": 0.75, "gravity_accel": 18.0, "jump_vel": 10.2, "pressure_atm": 1.05,
+		"gravity_g": 0.75, "pressure_atm": 1.05,
 		"base_radiation": 1.65, "base_magnetic": 128.0, "breathable": true, "o2_drain": 0.35, "o2_status": "고대 인공 대기",
 		"liquid": {"name": "양자 발광해", "color": "#6d28d9", "emissive": "#4c1d95", "kind": "water"},
 		"river": {"kind": "plasma", "name": "플라즈마 강"},

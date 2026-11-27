@@ -10,10 +10,13 @@ const CAPSULE_HALF_HEIGHT := 0.9      # half of total height (1.8 m), origin at 
 const EYE_HEIGHT := 0.65              # camera above origin
 const WORLD_LIMIT := 740.0
 const FALL_SAFE_SPEED := 15.0
+const G_UNITS := 22.0                 # game gravity for 1 G (snappier than 9.81 m/s²)
+const JUMP_VEL := 9.0                 # same leg push everywhere: jump height ~ 1/g (spec v3 §6)
 
 var move_speed := 7.0
 var gravity := 22.0
 var jump_vel := 9.0
+var g_rel := 1.0                      # planet gravity in G
 var speed_mult := 1.0                 # role + items
 var slow_factor := 1.0                # hazards set this each frame; reset after use
 var external_gravity_scale := 1.0     # gravity anomalies
@@ -64,8 +67,20 @@ func _init() -> void:
 	Controls.ensure_actions()
 
 func configure(planet: Dictionary) -> void:
-	gravity = float(planet.get("gravity_accel", 22.0))
-	jump_vel = float(planet.get("jump_vel", 9.0))
+	g_rel = float(planet.get("gravity_g", 1.0))
+	gravity = float(planet.get("gravity_accel", gravity_for(g_rel)))
+	jump_vel = float(planet.get("jump_vel", JUMP_VEL))
+
+static func gravity_for(g: float) -> float:
+	return G_UNITS * g
+
+## Apex of a standing jump at g (game metres).
+static func jump_height(g: float) -> float:
+	return JUMP_VEL * JUMP_VEL / (2.0 * gravity_for(g))
+
+## Walking cadence relative to 1 G: legs swing like pendulums, so ~ sqrt(g).
+static func stride_scale(g: float) -> float:
+	return sqrt(clampf(g, 0.05, 9.0))
 
 ## Per-frame velocity offset in m/s (river current, lava lift). Call every frame it applies.
 func push(v: Vector3) -> void:
@@ -112,7 +127,8 @@ func _physics_process(dt: float) -> void:
 		dir = dir.normalized()
 	var spd := move_speed * speed_mult * slow_factor * (1.6 if sprint else 1.0)
 	var target := dir * spd
-	var accel := 12.0 if is_on_floor() else 3.0
+	# low gravity: less grip in the air, so you drift (floaty); heavy worlds: snappier
+	var accel := 12.0 if is_on_floor() else 3.0 * stride_scale(g_rel)
 	velocity.x = lerpf(velocity.x, target.x, clampf(accel * dt, 0, 1))
 	velocity.z = lerpf(velocity.z, target.z, clampf(accel * dt, 0, 1))
 	velocity.y -= gravity * external_gravity_scale * dt
@@ -147,9 +163,10 @@ func _physics_process(dt: float) -> void:
 	# head bob
 	var hv := Vector2(velocity.x, velocity.z).length()
 	if on_floor and hv > 0.5:
-		_bob += dt * hv * 1.6
-		_bob_y = sin(_bob) * 0.04
-		_step += dt * hv
+		var cadence := stride_scale(g_rel * external_gravity_scale)
+		_bob += dt * hv * 1.6 * cadence
+		_bob_y = sin(_bob) * 0.04 / maxf(cadence, 0.5)
+		_step += dt * hv * cadence
 		if _step > 3.2:
 			_step = 0.0
 			Audio.play("step", -14.0)

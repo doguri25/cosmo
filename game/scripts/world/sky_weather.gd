@@ -95,7 +95,7 @@ func setup(p: Dictionary, quality: String) -> void:
 	particles.emission_box_extents = Vector3(28, 2, 28)
 	particles.direction = Vector3(0, -1, 0)
 	particles.spread = 6.0
-	particles.gravity = Vector3(0, -24, 0)
+	particles.gravity = Vector3(0, -24.0 * _g(), 0)
 	particles.initial_velocity_min = 10.0
 	particles.initial_velocity_max = 14.0
 	var drop := QuadMesh.new()
@@ -126,12 +126,15 @@ func set_weather(key: String, instant: bool = false) -> void:
 		dm.albedo_color = Color(planet["weather"]["dust"]["fog"]).lightened(0.3)
 		dm.albedo_color.a = 0.35
 		(particles.mesh as QuadMesh).size = Vector2(0.12, 0.12)
-		particles.gravity = Vector3(9, -2, 4)
+		particles.gravity = Vector3(9, -2.0 * _g(), 4)
 	else:
 		dm.albedo_color = Color(0.8, 0.9, 1.0, 0.45) if planet["liquid"]["kind"] != "methane" else Color(0.9, 0.95, 1.0, 0.7)
 		(particles.mesh as QuadMesh).size = Vector2(0.03, 0.6)
-		particles.gravity = Vector3(0, -24, 0)
+		particles.gravity = Vector3(0, -24.0 * _g(), 0)   # rain falls faster on heavy worlds
 	dm.albedo_color.a *= clampf(maxf(rain, 0.6 if key == "dust" else 0.0), 0.2, 1.0) / 0.7
+
+func _g() -> float:
+	return float(planet.get("gravity_g", 1.0))
 
 func label() -> String:
 	return planet["weather"][weather]["label"]

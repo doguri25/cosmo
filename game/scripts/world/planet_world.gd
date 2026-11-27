@@ -247,6 +247,12 @@ func _build_pod() -> void:
 	var beam := Lighting.godray(Color("#38e0f8"), 160.0, 0.8, 2.2, 0.9, GameState.quality, 900.0, 0.85, 0.04)
 	beam.position = _pod_pos + Vector3(0, 84.0, 0)
 	add_child(beam)
+	var lab_xz := Vector2(l.x - 7.0, l.y + 5.0)
+	var lab := GravityLab.new()
+	lab.name = "GravityLab"
+	add_child(lab)
+	lab.setup(planet, Vector3(lab_xz.x, hf.height_at(lab_xz.x, lab_xz.y), lab_xz.y))
+	interactables.append({"pos": lab.position, "r": 4.0, "prompt": "E · 중력 실험기 (10 m 공 낙하)", "action": func(): lab.start()})
 	var beacon: Node3D = load("res://assets/thirdparty/beacon.glb").instantiate()
 	beacon.position = _pod_pos + Vector3(7, hf.height_at(l.x + 7, l.y + 3) - _pod_pos.y, 3)
 	add_child(beacon)
@@ -509,7 +515,8 @@ func telemetry_text() -> String:
 	var p := player.global_position
 	var temp := sky.temperature()
 	var rad := float(planet["base_radiation"])
-	return "좌표 %d, %d · 고도 %.0fm\n중력 %.2fG · %.1f°C · %.2fμSv · %sμT\n대기 %s" % [p.x, p.z, p.y - hf.water_level, planet["gravity_g"], temp, rad, str(planet["base_magnetic"]), planet["atmosphere"]]
+	var g := float(planet["gravity_g"])
+	return "좌표 %d, %d · 고도 %.0fm\n중력 %.2fG · 몸무게 %d kg 상당 (지구 70 kg)\n%.1f°C · %.2fμSv · %sμT\n대기 %s" % [p.x, p.z, p.y - hf.water_level, g, GravityLab.weight_kg(g), temp, rad, str(planet["base_magnetic"]), planet["atmosphere"]]
 
 const BIOME_NAMES := {0: "평원", 1: "해안", 2: "바다", 3: "호수", 4: "강", 5: "암석 절벽", 6: "고지대", 7: "분화구", 8: "동굴 입구", 9: "착륙지", 10: "위험 지대"}
 

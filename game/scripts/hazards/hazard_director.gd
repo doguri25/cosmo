@@ -245,6 +245,10 @@ func _process(dt: float) -> void:
 		s["t"] -= dt
 		var ring: Node3D = s["marker"]
 		ring.scale = Vector3.ONE * (1.0 + 0.15 * sin(_t * 18.0))
+		if s.has("bomb"):
+			var warn := float(s["def"]["strike_warn"])
+			var te := clampf(warn - s["t"], 0.0, warn)
+			(s["bomb"] as Node3D).position.y = s["pos"].y + float(s["h0"]) * (1.0 - (te / warn) * (te / warn))
 		if s["t"] <= 0.0:
 			_impact(s, pos, sheltered)
 			_strikes.erase(s)
@@ -537,6 +541,10 @@ func _update_fx() -> void:
 		r.position.y += sin(_t * 0.8 + r.get_meta("bob")) * 0.01
 		r.rotation.y += 0.004
 
+## Height a projectile falls from to land after t seconds at gravity g (game units).
+static func drop_height(g: float, t: float) -> float:
+	return 0.5 * g * t * t
+
 func _spawn_strike(d: Dictionary, ppos: Vector3, pl: Player) -> void:
 	var fwd := Vector3(pl.velocity.x, 0, pl.velocity.z) * 1.2
 	var a := randf() * TAU
@@ -555,12 +563,32 @@ func _spawn_strike(d: Dictionary, ppos: Vector3, pl: Player) -> void:
 	ring.mesh = tm
 	ring.position = Vector3(x, y + 0.25, z)
 	add_child(ring)
-	_strikes.append({"def": d, "pos": Vector3(x, y, z), "t": float(d["strike_warn"]), "marker": ring})
+	var s := {"def": d, "pos": Vector3(x, y, z), "t": float(d["strike_warn"]), "marker": ring}
+	if d["id"] != "lightning":
+		# a visible rock/bomb falling under this planet's gravity, landing when the warning ends
+		var bomb := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = maxf(0.4, float(d["strike_radius"]) * 0.22)
+		sm.height = sm.radius * 2.0
+		var bm := StandardMaterial3D.new()
+		bm.albedo_color = Color(0.25, 0.12, 0.08) if d["id"] == "volcanic_bombs" else Color(0.7, 0.75, 0.8)
+		bm.emission_enabled = true
+		bm.emission = Color(1.0, 0.45, 0.15) if d["id"] == "volcanic_bombs" else Color(0.6, 0.8, 1.0)
+		bm.emission_energy_multiplier = 1.5
+		sm.material = bm
+		bomb.mesh = sm
+		add_child(bomb)
+		s["bomb"] = bomb
+		s["h0"] = minf(drop_height(pl.gravity * pl.external_gravity_scale, float(d["strike_warn"])), 160.0)
+		bomb.position = Vector3(x, y + s["h0"], z)
+	_strikes.append(s)
 
 func _impact(s: Dictionary, ppos: Vector3, sheltered: bool) -> void:
 	var d: Dictionary = s["def"]
 	var at: Vector3 = s["pos"]
 	s["marker"].queue_free()
+	if s.has("bomb"):
+		s["bomb"].queue_free()
 	var flash := OmniLight3D.new()
 	flash.light_color = Color(1.0, 0.6, 0.3) if d["id"] == "volcanic_bombs" else Color(0.85, 0.9, 1.0)
 	flash.omni_range = 18.0
