@@ -44,6 +44,8 @@ func build(id: String) -> void:
 	planet_id = id
 	planet = Planets.get_planet(id)
 	GameState.current_planet = id
+	if GameState.dead:
+		GameState.respawn()
 	layout = CaveGenerator.generate(int(Layout.get_planet(id).get("seed", 1)) * 31 + 7, id)
 	hf = CaveHeight.new()
 	hf.build(layout, int(Layout.get_planet(id).get("seed", 1)))
@@ -295,6 +297,7 @@ func _spawn_guardians() -> void:
 		var c := CaveHeight.cell_center(r)
 		var cr := Creature.new()
 		cr.player = player
+		cr.leash = 6.5
 		add_child(cr)
 		cr.setup(pool[i % pool.size()], Vector3(c.x + 3, hf.height_at(c.x + 3, c.y), c.y), hf, hf.water_level, i * 1.7)
 		creatures.append(cr)
@@ -366,7 +369,7 @@ func refresh_creature_labels(species_id: String) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if player == null or GameState.dead:
 		return
-	if event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not ui_open and not DisplayServer.is_touchscreen_available():
+	if event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not ui_open and InputMode.is_real_mouse(event):
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		get_viewport().set_input_as_handled()
 		return

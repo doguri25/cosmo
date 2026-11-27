@@ -75,3 +75,18 @@ def test_probe_matches_float16_grid(baked):
     res = baked["pyro"]
     for p in res["probe"]:
         assert abs(bp.height_at(res["h16"].astype(np.float32), p["x"], p["z"]) - p["h"]) < 1e-4
+
+
+def test_crevasse_has_walkable_exit(baked):
+    """Along the crevasse axis the floor ramps up to the surface at <= 45 degrees."""
+    res = baked["glacies"]
+    for z in bp.layout("glacies")["hazard_zones"]:
+        if z["type"] != "crevasse":
+            continue
+        a = math.radians(z["angle"])
+        dx, dz = math.cos(a), math.sin(a)
+        hs = [sample(res, z["c"][0] + dx * s, z["c"][1] + dz * s) for s in np.arange(0, z["len"] / 2 + 10, 3.0)]
+        slopes = np.abs(np.diff(hs)) / 3.0
+        assert slopes.max() < 1.0, (z["c"], slopes.max())
+        rim = max(sample(res, z["c"][0] - dz * 12, z["c"][1] + dx * 12), sample(res, z["c"][0] + dz * 12, z["c"][1] - dx * 12))
+        assert rim - hs[0] < 13.0

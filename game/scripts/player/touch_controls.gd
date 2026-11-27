@@ -9,10 +9,11 @@ var _origin := Vector2.ZERO
 var _knob := Vector2.ZERO
 var _last_look := Vector2.ZERO
 var _pad: Control
-const RADIUS := 60.0
+const RADIUS := 90.0
 
 func _ready() -> void:
 	layer = 9
+	visible = false   # shown after the first real touch (touch-screen laptops keep mouse play)
 	_pad = Control.new()
 	_pad.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -23,16 +24,17 @@ func _ready() -> void:
 	box.anchor_right = 1.0
 	box.anchor_top = 1.0
 	box.anchor_bottom = 1.0
-	box.offset_left = -96
+	box.offset_left = -136
 	box.offset_right = -14
-	box.offset_top = -250
-	box.offset_bottom = -76
+	box.offset_top = -330
+	box.offset_bottom = -84
 	box.add_theme_constant_override("separation", 8)
 	add_child(box)
 	for spec in [["사용", "use", UIStyle.GREEN], ["상호", "interact", UIStyle.AMBER], ["점프", "jump", UIStyle.CYAN]]:
 		var b := UIStyle.style_button(Button.new(), spec[2])
 		b.text = spec[0]
-		b.custom_minimum_size = Vector2(80, 50)
+		b.custom_minimum_size = Vector2(118, 74)
+		b.add_theme_font_size_override("font_size", 20)
 		b.focus_mode = Control.FOCUS_NONE
 		var act: String = spec[1]
 		b.button_down.connect(func(): _button(act, true))
@@ -56,6 +58,8 @@ func _input(event: InputEvent) -> void:
 	if world == null or world.player == null:
 		return
 	var half := get_viewport().get_visible_rect().size.x * 0.5
+	if event is InputEventScreenTouch and not visible:
+		visible = true
 	if event is InputEventScreenTouch:
 		if event.pressed:
 			if event.position.x < half and _move_id == -1:
@@ -90,4 +94,4 @@ func _draw_pad() -> void:
 		return
 	_pad.draw_circle(_origin, RADIUS, Color(0.22, 0.88, 0.97, 0.12))
 	_pad.draw_arc(_origin, RADIUS, 0, TAU, 40, Color(0.22, 0.88, 0.97, 0.5), 2.0)
-	_pad.draw_circle(_knob, 24, Color(0.22, 0.88, 0.97, 0.45))
+	_pad.draw_circle(_knob, 36, Color(0.22, 0.88, 0.97, 0.45))

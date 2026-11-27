@@ -97,6 +97,8 @@ func apply_tool_to(tool_id: String, c: Creature, dt: float) -> bool:
 func _process(dt: float) -> void:
 	if world == null or world.player == null:
 		return
+	if world.ui_open or GameState.dead:
+		holding = false
 	target = _find_target()
 	var cam: Camera3D = world.player.camera
 	if target is Creature:

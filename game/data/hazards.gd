@@ -19,8 +19,8 @@ const DEFS := [
 	{"id": "spore_fog", "name": "포자 안개", "planet": "verdant", "kind": "event", "scope": "global", "dmg": "gas", "suit": 0.0, "o2": 1.5, "visibility": 3.0,
 		"warn_sec": 8.0, "active_sec": 35.0, "period_sec": 160.0, "note_id": "spore_fog", "warn_text": "포자 구름 확산 중 — 필터가 막힐 수 있습니다", "fx": "fog"},
 	# 솔라리스-V
-	{"id": "solar_flare", "name": "항성 플레어", "planet": "solaris", "kind": "event", "scope": "global", "dmg": "radiation", "suit": 6.0, "o2": 0.0,
-		"warn_sec": 12.0, "active_sec": 18.0, "period_sec": 150.0, "note_id": "solar_flare", "warn_text": "항성 플레어 경보 — 동굴·바위 그늘·탐사정으로 대피", "fx": "flare"},
+	{"id": "solar_flare", "name": "항성 플레어", "planet": "solaris", "kind": "event", "scope": "global", "dmg": "radiation", "suit": 3.5, "o2": 0.0,
+		"warn_sec": 12.0, "active_sec": 18.0, "period_sec": 150.0, "note_id": "solar_flare", "warn_text": "항성 플레어 경보 — 동굴·유적·탐사정으로 대피", "fx": "flare"},
 	{"id": "flash_flood", "name": "와디 돌발홍수", "planet": "solaris", "kind": "event", "scope": "river", "dmg": "push", "suit": 0.0, "o2": 0.0,
 		"warn_sec": 15.0, "active_sec": 22.0, "period_sec": 130.0, "note_id": "river_flashflood", "warn_text": "상류 뇌우 감지 — 마른 강바닥에서 즉시 벗어나세요", "fx": "surge"},
 	{"id": "quicksand", "name": "유사", "planet": "solaris", "kind": "zone", "dmg": "none", "suit": 0.0, "o2": 0.0, "sink": 1.2, "slow": 0.35,
@@ -35,10 +35,10 @@ const DEFS := [
 	{"id": "volcanic_bombs", "name": "화산탄", "planet": "pyro", "kind": "event", "scope": "strikes", "dmg": "heat", "suit": 35.0, "o2": 0.0, "burst": true,
 		"strike_warn": 3.0, "strike_every": 2.5, "strike_radius": 5.0,
 		"warn_sec": 6.0, "active_sec": 25.0, "period_sec": 120.0, "note_id": "volcanic_bombs", "warn_text": "화산 분화 감지 — 붉은 표시에서 벗어나세요", "fx": "bombs"},
-	{"id": "acid_rain", "name": "산성비", "planet": "pyro", "kind": "event", "scope": "global", "dmg": "acid", "suit": 3.5, "o2": 0.0,
-		"warn_sec": 10.0, "active_sec": 30.0, "period_sec": 170.0, "note_id": "acid_rain", "warn_text": "황산 구름 응결 — 지붕 아래로 대피", "fx": "rain"},
+	{"id": "acid_rain", "name": "산성비", "planet": "pyro", "kind": "event", "scope": "global", "dmg": "acid", "suit": 2.2, "o2": 0.0,
+		"warn_sec": 10.0, "active_sec": 30.0, "period_sec": 170.0, "note_id": "acid_rain", "warn_text": "황산 구름 응결 — 유적·동굴 입구·탐사정으로 대피", "fx": "rain"},
 	# 글라시에스-VII
-	{"id": "geyser", "name": "극저온 간헐천", "planet": "glacies", "kind": "event", "scope": "zones", "dmg": "cold", "suit": 8.0, "o2": 0.0, "push_up": 24.0,
+	{"id": "geyser", "name": "극저온 간헐천", "planet": "glacies", "kind": "event", "scope": "zones", "dmg": "cold", "suit": 8.0, "o2": 0.0, "impulse_up": 13.0,
 		"warn_sec": 5.0, "active_sec": 4.0, "period_sec": 24.0, "note_id": "cryo_geyser", "warn_text": "지면 진동 — 간헐천 분출 임박", "fx": "geyser"},
 	{"id": "crevasse", "name": "크레바스", "planet": "glacies", "kind": "zone", "dmg": "none", "suit": 0.0, "o2": 0.0,
 		"note_id": "crevasse", "warn_text": "빙하 틈 감지 — 발밑을 확인하세요", "fx": ""},
@@ -52,7 +52,7 @@ const DEFS := [
 	# 아키텍트-0
 	{"id": "gravity_anomaly", "name": "중력 이상 지대", "planet": "architect", "kind": "zone", "dmg": "none", "suit": 0.0, "o2": 0.0, "gravity_min": 0.35, "gravity_max": 1.9,
 		"note_id": "gravity_anomaly", "warn_text": "국소 중력 변동 — 점프에 주의", "fx": "warp"},
-	{"id": "radiation_burst", "name": "방사선 폭발", "planet": "architect", "kind": "event", "scope": "global", "dmg": "radiation", "suit": 5.0, "o2": 0.0,
+	{"id": "radiation_burst", "name": "방사선 폭발", "planet": "architect", "kind": "event", "scope": "global", "dmg": "radiation", "suit": 4.5, "o2": 0.0,
 		"warn_sec": 10.0, "active_sec": 15.0, "period_sec": 130.0, "note_id": "radiation", "warn_text": "설계자 장치 과부하 — 방사선 증가", "fx": "flare"},
 	{"id": "meteor_architect", "name": "미소운석 낙하", "planet": "architect", "kind": "event", "scope": "strikes", "dmg": "impact", "suit": 22.0, "o2": 0.0, "burst": true,
 		"strike_warn": 2.5, "strike_every": 3.5, "strike_radius": 4.0,

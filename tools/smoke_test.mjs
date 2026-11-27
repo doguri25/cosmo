@@ -15,8 +15,14 @@ const outDir = process.argv[2] || "smoke-shots";
 fs.mkdirSync(outDir, { recursive: true });
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 const PORT = 8765;
-const server = spawn("python3", [path.join(root, "tools/serve_web.py"), String(PORT)], { stdio: "ignore" });
 const BASE = `http://localhost:${PORT}/index.html`;
+// refuse to test whatever else might be listening on the port
+const busy = await fetch(BASE).then(() => true, () => false);
+if (busy) { console.error(`port ${PORT} is already in use — stop that server first`); process.exit(2); }
+const server = spawn("python3", [path.join(root, "tools/serve_web.py"), String(PORT)], { stdio: ["ignore", "pipe", "inherit"] });
+server.on("exit", (code) => { if (code) { console.error(`serve_web.py exited with ${code}`); process.exit(2); } });
+for (let i = 0; i < 50 && !(await fetch(BASE).then((r) => r.ok, () => false)); i++) await new Promise((r) => setTimeout(r, 200));
+if (!(await fetch(BASE).then((r) => r.ok, () => false))) { console.error("web server did not start"); process.exit(2); }
 const PLANETS = ["novaterra", "aether", "verdant", "solaris", "pyro", "glacies", "architect"];
 const BENIGN = [/GPU stall due to ReadPixels/, /AudioContext was not allowed/, /favicon/];
 const failures = [];
@@ -50,7 +56,6 @@ async function run(browser, name, url, scene, detail, opts = {}, after) {
 }
 
 const browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--autoplay-policy=no-user-gesture-required"] });
-await new Promise((r) => setTimeout(r, 800));
 try {
   await run(browser, "01-intro", BASE, "intro", "", { settle: 6000 }, async (page) => {
     await page.mouse.click(640, 360);

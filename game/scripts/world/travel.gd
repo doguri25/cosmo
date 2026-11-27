@@ -15,6 +15,8 @@ static func duration() -> float:
 	return 2.4 if GameState.has_item("warp_mk2") else 4.0
 
 static func go(tree: SceneTree, target: String) -> bool:
+	if GameState.dead:
+		return false
 	if not can_go(target):
 		Events.notify("항로가 잠겨 있습니다 — 봉인 코어 5개가 필요합니다." if target == "architect" else "알 수 없는 목적지입니다.")
 		return false

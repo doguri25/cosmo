@@ -59,6 +59,8 @@ func load_planet(id: String) -> void:
 	layout = Layout.get_planet(id)
 	GameState.current_planet = id
 	GameState.visited[id] = true
+	if GameState.dead:
+		GameState.respawn()
 	var quality: String = GameState.quality
 	if not headless_fast:
 		_show_loading()
@@ -293,6 +295,7 @@ func _build_cave_mouth() -> void:
 	tag.visibility_range_end = 220.0
 	root.add_child(tag)
 	_static_box(_cave_pos - fdir * 8.0 + Vector3(0, 10, 0), Vector3(24, 20, 3), face)
+	extra_shelters.append({"pos": _cave_pos, "r": 10.0})
 	interactables.append({"pos": _cave_pos, "r": 9.0, "prompt": "E · %s 진입" % planet["cave_name"], "action": func(): enter_cave()})
 	poi_targets.append({"pos": _cave_pos + Vector3(0, 6, 0), "radius": 8.0, "title": planet["cave_name"], "sub": "설계자 신호원 · 봉인 코어 반응", "on_scan": func(): _scan_poi("cave", "동굴 깊은 곳에서 코어 반응이 감지됩니다. 낮은 통로엔 이산화탄소가 고일 수 있습니다.")})
 
@@ -325,6 +328,7 @@ func _build_pois() -> void:
 					n.add_child(m)
 		n.position = Vector3(p.x, h - 0.3, p.y)
 		add_child(n)
+		extra_shelters.append({"pos": Vector3(p.x, h, p.y), "r": 9.0})
 		var key := "%s_poi_%d" % [planet_id, i]
 		poi_targets.append({"pos": Vector3(p.x, h + 5, p.y), "radius": 6.0, "title": "설계자 유적", "sub": "스캔하여 기록 해독",
 			"on_scan": func(): _scan_poi(key, "유적의 문양은 생명의 나무처럼 갈라진다. 설계자는 '기록'과 '보존'을 같은 단어로 썼다.")})
@@ -406,7 +410,7 @@ func _nearest_interactable():
 func _unhandled_input(event: InputEvent) -> void:
 	if player == null or GameState.dead:
 		return
-	if event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not ui_open and not DisplayServer.is_touchscreen_available():
+	if event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not ui_open and InputMode.is_real_mouse(event):
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		get_viewport().set_input_as_handled()
 		return
@@ -437,6 +441,8 @@ func _process(dt: float) -> void:
 	var drain := float(planet["o2_drain"])
 	if drain > 0.0 and not player_shelter_at(player.global_position):
 		GameState.apply_damage(0.0, drain * dt, "산소 고갈")
+	# sea / lake liquid (lava sea on Pyro, liquid methane on Glacies, drowning in water)
+	_apply_sea(dt)
 	# pod refill
 	if player.global_position.distance_to(_pod_pos) < POD_SHELTER_R + 2.0:
 		GameState.refill(30.0 * dt, 6.0 * dt)
@@ -447,6 +453,36 @@ func _process(dt: float) -> void:
 		if item["t"] <= 0.0:
 			item["c"].revive()
 			_respawn_queue.erase(item)
+
+var _in_sea := false
+
+func _apply_sea(dt: float) -> void:
+	var feet := player.global_position.y - Player.CAPSULE_HALF_HEIGHT
+	var depth := hf.water_level - feet
+	if world_has_river_here():
+		depth = 0.0
+	var kind: String = planet["liquid"]["kind"]
+	var fx := PlanetLiquid.effects(kind, depth, player.camera.global_position.y < hf.water_level)
+	var inside := depth > 0.2
+	if inside:
+		player.slow_factor = minf(player.slow_factor, 0.6)
+		if fx["suit"] > 0.0 or fx["o2"] > 0.0:
+			GameState.apply_damage(fx["suit"] * dt, fx["o2"] * dt, planet["liquid"]["name"])
+		if fx["lift"] > 0.0:
+			player.push(Vector3(0, fx["lift"], 0))
+		if not _in_sea and kind != "water":
+			Events.notify("%s — 즉시 벗어나세요!" % planet["liquid"]["name"])
+			if fx["note"] != "" and not GameState.seen_notes.has(fx["note"]):
+				GameState.seen_notes[fx["note"]] = true
+				Events.science_note.emit(fx["note"])
+	_in_sea = inside
+
+func world_has_river_here() -> bool:
+	if not has_meta("river"):
+		return false
+	var r: River = get_meta("river")
+	var feet := player.global_position - Vector3(0, Player.CAPSULE_HALF_HEIGHT, 0)
+	return r.is_inside(feet)
 
 func _on_landed_hard(speed: float) -> void:
 	var dmg := (speed - Player.FALL_SAFE_SPEED) * 3.0

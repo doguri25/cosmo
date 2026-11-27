@@ -26,6 +26,7 @@ var _attack_cd := 0.0
 var _wing_l: Node3D
 var _wing_r: Node3D
 var _flash := 0.0
+var leash := 0.0             # >0: never move further than this from home (cave guardians)
 
 func setup(sp: Dictionary, pos: Vector3, field, wl: float, phase: float) -> void:
 	species = sp
@@ -137,14 +138,20 @@ func _process(dt: float) -> void:
 
 func _walk(dt: float, dist_p: float) -> void:
 	var aggressive: bool = species["aggressive"]
-	if aggressive and dist_p < 16.0 and not player.get("in_cave"):
+	if aggressive and dist_p < 16.0:
 		state = "chase"
 	if state == "chase" and player:
 		_target = player.global_position
+		if leash > 0.0:
+			var off := Vector3(_target.x - home.x, 0, _target.z - home.z)
+			if off.length() > leash:
+				_target = home + off.normalized() * leash
 		if dist_p > 34.0:
 			state = "wander"
 	elif position.distance_to(_target) < 1.5 or state == "idle":
 		var r := 18.0 if species["move"] == "patrol" else 7.0
+		if leash > 0.0:
+			r = minf(r, leash)
 		var a := randf() * TAU
 		_target = home + Vector3(cos(a) * r, 0, sin(a) * r)
 		state = "wander"

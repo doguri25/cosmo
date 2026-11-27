@@ -10,7 +10,7 @@ func _ready() -> void:
 	Controls.ensure_actions()
 	GameState.load_game()
 	if not GameState.has_save():
-		GameState.quality = "low" if DisplayServer.is_touchscreen_available() else "high"
+		GameState.quality = "low" if InputMode.is_mobile_device() else "high"
 	var args := read_args()
 	if args.has("quality") and args["quality"] in ["high", "low"]:
 		GameState.quality = args["quality"]

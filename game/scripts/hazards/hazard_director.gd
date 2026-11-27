@@ -20,8 +20,10 @@ var _zone_inside := {}
 var _glitch := false
 var _sink := 0.0
 var _still := 0.0
-var _ice_broken := 0.0
 var _ice_body: StaticBody3D = null
+var ice_breaks := 0
+var _dunk := 0.0
+var crevasse_markers: Array = []
 var _geyser_fx := []
 var _crystal_lights := []
 var _t := 0.0
@@ -89,9 +91,10 @@ func exposure(pos: Vector3, sheltered: bool) -> Dictionary:
 			var k := zone_intensity(id, pos)
 			if k <= 0.0:
 				continue
-			if id == "thin_ice" and _ice_broken <= 0.0:
-				res["slow"] = minf(res["slow"], float(d.get("slow", 1.0)) + 0.3)
-				continue
+			if id == "thin_ice":
+				res["slow"] = minf(res["slow"], float(d.get("slow", 1.0)) + (0.0 if _dunk > 0.0 else 0.3))
+				if _dunk <= 0.0:
+					continue
 			if d.has("gravity_min"):
 				var g := lerpf(float(d["gravity_min"]), float(d["gravity_max"]), 0.5 + 0.5 * sin(_t * 0.7 + pos.x * 0.04 + pos.z * 0.03))
 				res["gravity"] = g
@@ -116,7 +119,6 @@ func exposure(pos: Vector3, sheltered: bool) -> Dictionary:
 				continue
 			if scope == "zones" and zone_intensity(id, pos) <= 0.0:
 				continue
-			res["push_up"] += float(d.get("push_up", 0.0))
 		if d.get("burst", false):
 			continue
 		var r := resist(d["dmg"])
@@ -160,6 +162,8 @@ func _on_state(d: Dictionary, s: int) -> void:
 				Events.screen_flash.emit(Color(1.0, 0.7, 0.3) if id == "solar_flare" else Color(0.8, 0.5, 1.0), 0.5)
 			if d["scope"] == "strikes":
 				_strike_timer[id] = 0.5
+			if d.has("impulse_up") and world.player and zone_intensity(id, world.player.global_position) > 0.0:
+				world.player.add_impulse(Vector3(0, float(d["impulse_up"]), 0))
 		HazardEvent.COOLDOWN:
 			if near:
 				Events.hazard_ended.emit(id)
@@ -210,8 +214,6 @@ func _process(dt: float) -> void:
 		GameState.apply_damage(res["suit"] * dt, res["o2"] * dt, ", ".join(res["causes"]))
 	pl.slow_factor = minf(pl.slow_factor, res["slow"])
 	pl.external_gravity_scale = res["gravity"]
-	if res["push_up"] > 0.0:
-		pl.push(Vector3(0, res["push_up"], 0))
 	_update_sink(pl, res, dt)
 	_update_thin_ice(pl, dt)
 	if world.sky:
@@ -229,6 +231,9 @@ func _process(dt: float) -> void:
 			note_once(d["note_id"])
 		_zone_inside[d["id"]] = inside
 	_update_fx()
+	var scanning: bool = world.has_method("current_tool") and world.current_tool() == "scanner"
+	for mk in crevasse_markers:
+		mk.visible = scanning
 	world.hazard_status = status_text()
 
 func status_text() -> String:
@@ -260,15 +265,13 @@ func _update_sink(pl: Player, res: Dictionary, dt: float) -> void:
 		GameState.apply_damage(5.0 * dt, 2.0 * dt, "유사")
 
 func _update_thin_ice(pl: Player, dt: float) -> void:
+	## Standing still on thin ice cracks it: the player is dunked into the liquid below for a
+	## moment (burst of cold damage, camera dips) and climbs back out — never trapped under it.
 	if _ice_body == null:
 		return
-	if _ice_broken > 0.0:
-		_ice_broken -= dt
-		if _ice_broken <= 0.0:
-			_ice_body.process_mode = Node.PROCESS_MODE_INHERIT
-			for c in _ice_body.get_children():
-				if c is CollisionShape3D:
-					c.disabled = false
+	if _dunk > 0.0:
+		_dunk -= dt
+		pl.camera.position.y = Player.EYE_HEIGHT - 1.1 * clampf(_dunk / 1.5, 0.0, 1.0)
 		return
 	var on_ice := zone_intensity("thin_ice", pl.global_position) > 0.0 and pl.is_on_floor()
 	var still := Vector2(pl.velocity.x, pl.velocity.z).length() < 1.2
@@ -278,12 +281,11 @@ func _update_thin_ice(pl: Player, dt: float) -> void:
 		Events.target_info.emit("얼음 균열", "멈추지 마세요!", _still / float(d["break_after"]))
 	if _still >= float(d["break_after"]):
 		_still = 0.0
-		_ice_broken = 5.0
-		for c in _ice_body.get_children():
-			if c is CollisionShape3D:
-				c.disabled = true
+		_dunk = 1.5
+		ice_breaks += 1
+		GameState.apply_damage(15.0 * resist("cold"), 0.0, "얇은 얼음")
 		Events.screen_flash.emit(Color(0.7, 0.9, 1.0), 0.5)
-		Events.notify("얼음이 깨졌습니다!")
+		Events.notify("얼음이 깨져 메탄에 빠졌습니다! 계속 움직이세요")
 
 # ------------------------------------------------------------------ visuals
 func _build_zone_visuals() -> void:
@@ -360,6 +362,13 @@ func _build_zone_visuals() -> void:
 				_ice_body.position = ice.position
 				add_child(_ice_body)
 			"crevasse":
+				# scanner overlay: a marker that only shows while the scanner is selected
+				var mk := ModelLib.label3d("▼ 크레바스 (깊이 10m)", 40, Color("#fb7185"))
+				mk.position = Vector3(c.x, y + 4.0, c.y)
+				mk.visibility_range_end = 120.0
+				mk.visible = false
+				add_child(mk)
+				crevasse_markers.append(mk)
 				# snow bridges that look solid but have no collision
 				var a := deg_to_rad(float(z["angle"]))
 				for k in [-0.18, 0.22]:

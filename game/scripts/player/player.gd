@@ -27,7 +27,8 @@ var controls_enabled := true
 
 var camera: Camera3D
 var flashlight: SpotLight3D
-var _push := Vector3.ZERO
+var _push := Vector3.ZERO      # per-frame velocity offset (currents, lifts); never retained
+var _impulse := Vector3.ZERO   # one-shot velocity change (geysers, blasts); retained
 var _was_on_floor := true
 var _fall_speed := 0.0
 var _bob := 0.0
@@ -63,8 +64,13 @@ func configure(planet: Dictionary) -> void:
 	gravity = float(planet.get("gravity_accel", 22.0))
 	jump_vel = float(planet.get("jump_vel", 9.0))
 
+## Per-frame velocity offset in m/s (river current, lava lift). Call every frame it applies.
 func push(v: Vector3) -> void:
 	_push += v
+
+## One-shot velocity change (geyser eruption, explosion knock-back).
+func add_impulse(v: Vector3) -> void:
+	_impulse += v
 
 func set_look(yaw_rad: float, pitch_rad: float) -> void:
 	yaw = yaw_rad
@@ -110,13 +116,19 @@ func _physics_process(dt: float) -> void:
 	if jump and is_on_floor():
 		velocity.y = jump_vel * (1.25 if GameState.has_item("jet_boots") else 1.0)
 		Audio.play("jump", -10.0)
+	velocity += _impulse
+	_impulse = Vector3.ZERO
+	velocity.y = maxf(velocity.y, -60.0)
 	var base_vel := velocity
 	velocity += _push
 	_fall_speed = maxf(_fall_speed, -velocity.y)
 	move_and_slide()
-	# keep the push as a one-frame impulse on the horizontal plane, retain vertical physics
-	velocity.x = base_vel.x
-	velocity.z = base_vel.z
+	# the push only lasts this frame: restore the un-pushed velocity, but keep what
+	# collisions did to the vertical speed (landing / hitting a ceiling)
+	var slid_y := velocity.y
+	velocity = base_vel
+	if is_on_floor() or is_on_ceiling():
+		velocity.y = slid_y
 	_push = Vector3.ZERO
 	slow_factor = 1.0
 	var on_floor := is_on_floor()

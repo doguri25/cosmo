@@ -194,7 +194,8 @@ def bake(pid):
         along = rx * dx + rz * dz
         across = np.abs(-rx * dz + rz * dx)
         inside = (np.abs(along) < zdef["len"] / 2)
-        depth = smoothstep(4.0, 1.2, across) * smoothstep(zdef["len"] / 2, zdef["len"] / 2 - 10, np.abs(along)) * 22.0
+        # 10 m deep with 25 m ramps at both ends so a fallen explorer can walk out
+        depth = smoothstep(4.0, 1.2, across) * smoothstep(zdef["len"] / 2, zdef["len"] / 2 - 25, np.abs(along)) * 10.0
         h = np.where(inside, h - depth, h)
 
     # river valley

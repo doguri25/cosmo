@@ -53,6 +53,25 @@ func _ready() -> void:
 	Events.screen_flash.connect(_on_flash)
 	Events.hud_glitch.connect(func(a): _glitch = a; minimap.glitch = a; compass.glitch = a)
 	GameState.died.connect(_on_died)
+	get_viewport().size_changed.connect(func(): apply_layout(get_viewport().get_visible_rect().size))
+	apply_layout(get_viewport().get_visible_rect().size)
+
+## The canvas keeps its short side at 720 logical px (project setting), so phones in portrait
+## get a ~720 px wide canvas. On narrow canvases the compass yields its space (the radar
+## shows heading) and toasts move to the left, away from the touch buttons.
+func apply_layout(sz: Vector2) -> void:
+	var narrow := sz.x < 1000.0
+	compass.visible = not narrow
+	if narrow:
+		toast_box.anchor_left = 0.0
+		toast_box.anchor_right = 0.0
+		toast_box.offset_left = 12
+		toast_box.offset_right = 400
+	else:
+		toast_box.anchor_left = 1.0
+		toast_box.anchor_right = 1.0
+		toast_box.offset_left = -380
+		toast_box.offset_right = -12
 
 func bind(w: Node) -> void:
 	world = w

@@ -51,7 +51,7 @@ func _ready() -> void:
 
 	v.add_child(UIStyle.label("1. 역할 선택", 16, UIStyle.AMBER))
 	var grid := GridContainer.new()
-	grid.columns = 3
+	grid.columns = 3 if get_viewport().get_visible_rect().size.x >= 1000.0 else 2
 	grid.add_theme_constant_override("h_separation", 8)
 	grid.add_theme_constant_override("v_separation", 8)
 	v.add_child(grid)
