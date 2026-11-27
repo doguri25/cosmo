@@ -19,6 +19,6 @@ func _on_changed() -> void:
 		var nxt := Progression.current_chapter()
 		if gate_done:
 			Events.open_terminal.emit("ending")
-		elif not nxt.is_empty():
+		if not nxt.is_empty():
 			Events.say("%s: %s" % [nxt["speaker"], nxt["transmission"]])
 		GameState.save_game()

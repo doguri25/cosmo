@@ -19,7 +19,9 @@ const CORE_GENERIC := {"speaker": "엘레나 국장", "line": "좋아, 다음 �
 const GATE_LINE := {"speaker": "설계자의 목소리", "line": "…생명을 기록하고 지켜 낸 이여. 우리의 성소로 오라. 별길의 다음 구간이 너를 기다린다."}
 const SIGNAL_LINE := {"speaker": "렌즈(LENS)", "line": "새로운 신호를 수신 중입니다. 해독이 끝나면 다음 성계로 가는 항로가 열립니다."}
 
-const STARWAY := "성소의 코어가 빛나자, 설계자의 별길 지도가 펼쳐졌다. 보레아스는 첫 구간일 뿐 — 은하 저편에서 새로운 신호들이 깨어나고 있다. 아르카디아호의 탐사는 이제 시작이다."
+const STARWAY := "성소의 코어가 빛나자, 설계자의 별길 지도가 펼쳐졌다. 열린 별길 너머, 은하 저편에서 새로운 신호가 깨어나고 있다. 아르카디아호의 탐사는 계속된다."
+## Gate screen when the next sector of the Starway is already open (%s: cleared sector, next sector).
+const GATE_OPENED := "성소의 코어가 빛나자, 설계자의 별길 지도가 한 구간 더 펼쳐졌다. %s는 별길의 한 구간일 뿐 — 다음 구간 %s로 가는 항로가 열렸다."
 
 ## Save files before v3 used fixed chapter ids.
 const LEGACY_IDS := {"ch2_core1": "boreas_core_1", "ch3_core2": "boreas_core_2", "ch4_core3": "boreas_core_3",

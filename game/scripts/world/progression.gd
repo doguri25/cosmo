@@ -63,6 +63,33 @@ static func gate_unlocked(sector: String, planets: Dictionary = {}) -> bool:
 	var total := Sectors.core_total(sector, planets)
 	return Sectors.cores_collected(sector, planets) >= total   # a sector with no core worlds is open
 
+## The last sector (in Starway order) whose gate has been cleared, or "".
+static func last_cleared_sector() -> String:
+	var out := ""
+	for s in Sectors.ORDER:
+		if gate_cleared(s):
+			out = s
+	return out
+
+## What clearing `sector`'s gate opens: the next sector of the Starway, already open for warp
+## or still only a signal. Only the last open sector's gate is the ending (final).
+## Used by the gate screen (terminal "ending") and the cave's core message.
+static func gate_report(sector: String) -> Dictionary:
+	var i := Sectors.ORDER.find(sector)
+	var nxt: String = Sectors.ORDER[i + 1] if i >= 0 and i + 1 < Sectors.ORDER.size() else ""
+	var open: bool = nxt != "" and Sectors.ALL[nxt]["status"] == "open"
+	var name := Sectors.name_of(sector)
+	var r := {"sector": sector, "next": nxt, "next_open": open, "final": not open,
+		"next_name": Sectors.name_of(nxt) if nxt != "" else "",
+		"next_desc": Sectors.ALL[nxt]["desc"] if nxt != "" else ""}
+	if open:
+		r["title"] = "관문 개방 · " + name
+		r["text"] = Quests.GATE_OPENED % [name, r["next_name"]]
+	else:
+		r["title"] = "별길이 열렸다"
+		r["text"] = "%s의 관문까지 열었다. " % name + Quests.STARWAY
+	return r
+
 static func gate_cleared(sector: String) -> bool:
 	var gate := Sectors.gate_of(sector)
 	return gate != "" and GameState.cores.has(gate)

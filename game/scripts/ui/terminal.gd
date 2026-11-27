@@ -464,16 +464,20 @@ func _tab_warp() -> void:
 		b.size_flags_vertical = Control.SIZE_EXPAND | Control.SIZE_SHRINK_END
 		v.add_child(b)
 
+## Shown when a gate core is recovered: the newly opened sector, or the ending after the last gate.
 func _tab_ending() -> void:
+	var r := Progression.gate_report(Progression.last_cleared_sector())
 	var v := _card(_content, UIStyle.HIGHLIGHT, 0.95)
-	v.add_child(UIStyle.kicker("STARWAY OPEN", UIStyle.HIGHLIGHT))
-	v.add_child(UIStyle.label("별길이 열렸다", 48, UIStyle.TEXT, "heavy"))
-	v.add_child(UIStyle.para(Quests.STARWAY, 20))
+	v.add_child(UIStyle.kicker("STARWAY OPEN" if r["final"] else "GATE OPEN", UIStyle.HIGHLIGHT))
+	var t := UIStyle.label(r["title"], 48 if r["final"] else 40, UIStyle.TEXT, "heavy")
+	t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(t)
+	v.add_child(UIStyle.para(r["text"], 20))
 	_p("도감 %d/%d · 회수한 코어 %d · 분석 표본 %d · 방문 행성 %d" % [GameState.discovered.size(), Species.ALL.size(), GameState.cores.size(), GameState.analyzed_count, GameState.visited.size()], UIStyle.PRIMARY)
-	for sector in Sectors.ORDER:
-		if Sectors.ALL[sector]["status"] == "signal":
-			_p("다음 신호 · %s — %s" % [Sectors.name_of(sector), Sectors.ALL[sector]["desc"]], UIStyle.VIOLET)
-	_p("탐사는 계속할 수 있습니다. 남은 생물을 모두 기록해 보세요.", UIStyle.MUTED)
+	if r["next"] != "":
+		var label := "새 성계 개방 · %s — %s" if r["next_open"] else "다음 신호 · %s — %s"
+		_p(label % [r["next_name"], r["next_desc"]], UIStyle.GREEN if r["next_open"] else UIStyle.VIOLET)
+	_p("탐사정의 워프에서 새 행성을 고를 수 있습니다." if r["next_open"] else "탐사는 계속할 수 있습니다. 남은 생물을 모두 기록해 보세요.", UIStyle.MUTED)
 
 # ------------------------------------------------------------------ academy (spec v3 §10)
 func _level_row() -> void:

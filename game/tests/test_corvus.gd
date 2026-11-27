@@ -6,6 +6,7 @@ const Species = preload("res://data/species.gd")
 const Hazards = preload("res://data/hazards.gd")
 const ScienceNotes = preload("res://data/science_notes.gd")
 const NEW := ["mnemosyne", "abyssia", "terminus", "lumen"]
+const CaveWorld = preload("res://scripts/cave/cave_world.gd")
 
 func test_corvus_opens_after_boreas_gate() -> void:
 	GameState.reset()
@@ -113,3 +114,53 @@ func test_tidal_lock_terrain() -> void:
 	assert_true(float(m.get_shader_parameter("side_strength")) > 0.0, "day side / night side colouring")
 	w.queue_free()
 	await tree.process_frame
+
+func _clear_sector(sector: String) -> void:
+	for id in Sectors.core_planets(sector):
+		GameState.cores[id] = true
+	GameState.cores[Sectors.gate_of(sector)] = true
+
+func _texts(root: Node) -> String:
+	var all := []
+	for l in root.find_children("*", "Label", true, false):
+		all.append(l.text)
+	return "\n".join(all)
+
+## Final review: clearing the Boreas gate must announce Corvus (now open), not an ending
+## that points to Lyra; only the last open sector's gate is the ending.
+func test_gate_screen_announces_next_sector() -> void:
+	GameState.reset()
+	_clear_sector("boreas")
+	assert_eq(Progression.last_cleared_sector(), "boreas", "Boreas gate cleared")
+	var r: Dictionary = Progression.gate_report("boreas")
+	assert_eq(r["next"], "corvus", "next sector")
+	assert_true(r["next_open"] and not r["final"], "Corvus is open; not the ending")
+	var term = load("res://scripts/ui/terminal.gd").new()
+	tree.root.add_child(term)
+	term.open("ending")
+	await tree.process_frame
+	var shown := _texts(term)
+	assert_true(shown.contains("코르비스 성계"), "the gate screen names Corvus")
+	assert_false(shown.contains("리라"), "and does not point to Lyra yet")
+	assert_false(shown.contains("보레아스는 첫 구간"), "no Boreas-only text")
+	assert_true(CaveWorld.core_message(true, 0, 0, "", "코르비스 성계").contains("코르비스 성계"), "the cave message names the new sector")
+	var said := []
+	var cb := func(t): said.append(t)
+	Events.lens_say.connect(cb)
+	GameState.claimed = {}
+	for ch in Progression.chapters():
+		if ch["id"] != "boreas_gate" and Progression.is_complete(ch):
+			GameState.claimed[ch["id"]] = true
+	Events.quest_changed.emit()
+	Events.lens_say.disconnect(cb)
+	assert_true(said.size() >= 1, "the next chapter's radio line still plays after a gate: %s" % [said])
+	_clear_sector("corvus")
+	r = Progression.gate_report("corvus")
+	assert_eq(r["next"], "lyra", "after Corvus comes the Lyra signal")
+	assert_true(r["final"], "the last open gate is the ending")
+	term.open("ending")
+	await tree.process_frame
+	shown = _texts(term)
+	assert_true(shown.contains("코르비스 성계") and shown.contains("리라"), "the ending names Corvus and the Lyra signal")
+	term.queue_free()
+	GameState.reset()
