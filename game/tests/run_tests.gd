@@ -4,9 +4,13 @@ extends SceneTree
 
 func _initialize() -> void:
 	var filter := ""
+	var method_filter := ""
 	var args := OS.get_cmdline_user_args()
 	if args.size() > 0:
 		filter = args[0]
+		if filter.contains("::"):
+			method_filter = filter.get_slice("::", 1)
+			filter = filter.get_slice("::", 0)
 	var passed := 0
 	var failed := 0
 	var files := DirAccess.get_files_at("res://tests")
@@ -25,7 +29,10 @@ func _initialize() -> void:
 			var name: String = m["name"]
 			if not name.begins_with("test_"):
 				continue
+			if method_filter != "" and name != method_filter:
+				continue
 			var inst = script.new()
+			inst.tree = self
 			if inst.has_method("before_each"):
 				await inst.before_each(self)
 			await inst.call(name)

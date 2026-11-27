@@ -1,0 +1,177 @@
+extends Node
+## Global game state (autoload "GameState"). Pure data + rules; no scene access.
+
+signal changed
+signal died(cause: String)
+
+const Species = preload("res://data/species.gd")
+const Planets = preload("res://data/planets.gd")
+const Roles = preload("res://data/roles.gd")
+const Items = preload("res://data/items.gd")
+const Quests = preload("res://data/quests.gd")
+
+const SAVE_VERSION := 2
+const SAVE_PATH := "user://save.json"
+const JOURNAL_MAX := 40
+
+var role_id := "researcher"
+var credits := 350
+var science := 100
+var oxygen := 100.0
+var suit := 100.0
+var discovered := {}      # species_id -> true
+var captured: Array = []  # species ids waiting for analysis
+var analyzed_count := 0
+var cores := {}           # planet_id -> true
+var visited := {}         # planet_id -> true
+var owned := {}           # item_id -> true
+var claimed := {}         # chapter_id -> true (reward paid)
+var journal: Array = []   # [{title, body, planet}]
+var seen_notes := {}      # science note id -> true
+var current_planet := "novaterra"
+var quality := "high"
+var intro_seen := false
+var dead := false
+
+func reset() -> void:
+	role_id = "researcher"; credits = 350; science = 100; oxygen = 100.0; suit = 100.0
+	discovered = {}; captured = []; analyzed_count = 0; cores = {}; visited = {}
+	owned = {}; claimed = {}; journal = []; seen_notes = {}; current_planet = "novaterra"
+	intro_seen = false; dead = false
+
+func role() -> Dictionary:
+	return Roles.get_role(role_id)
+
+func has_item(id: String) -> bool:
+	return owned.has(id)
+
+func core_count() -> int:
+	var n := 0
+	for k in cores.keys():
+		if k != "architect":
+			n += 1
+	return n
+
+func o2_factor() -> float:
+	return float(role()["o2_mult"]) * (0.6 if has_item("o2_tank_2") else 1.0)
+
+## Applies per-call damage. suit_dmg and o2_drain are raw amounts (already * dt).
+func apply_damage(suit_dmg: float, o2_drain: float, cause: String = "") -> void:
+	if dead:
+		return
+	suit = clampf(suit - suit_dmg * float(role()["suit_mult"]), 0.0, 100.0)
+	oxygen = clampf(oxygen - o2_drain * o2_factor(), 0.0, 100.0)
+	if suit <= 0.0 or oxygen <= 0.0:
+		dead = true
+		died.emit(cause)
+
+func refill(o2: float, suit_amt: float) -> void:
+	oxygen = clampf(oxygen + o2, 0.0, 100.0)
+	suit = clampf(suit + suit_amt, 0.0, 100.0)
+
+func respawn() -> void:
+	dead = false
+	oxygen = 100.0
+	suit = 100.0
+	var keep := captured.size() / 2
+	captured = captured.slice(0, keep)
+	changed.emit()
+
+func add_journal(title: String, body: String) -> void:
+	journal.push_front({"title": title, "body": body, "planet": Planets.get_planet(current_planet)["name"]})
+	if journal.size() > JOURNAL_MAX:
+		journal.resize(JOURNAL_MAX)
+
+func add_rewards(cr: int, sp: int) -> Vector2i:
+	var r := role()
+	var c := int(round(cr * float(r["credit_mult"])))
+	var s := int(round(sp * float(r["sp_mult"])))
+	credits += c
+	science += s
+	changed.emit()
+	return Vector2i(c, s)
+
+# ------------------------------------------------------------------ save / load
+func to_dict() -> Dictionary:
+	return {
+		"version": SAVE_VERSION, "role_id": role_id, "credits": credits, "science": science,
+		"discovered": discovered.keys(), "captured": captured, "analyzed_count": analyzed_count,
+		"cores": cores.keys(), "visited": visited.keys(), "owned": owned.keys(), "claimed": claimed.keys(),
+		"journal": journal, "seen_notes": seen_notes.keys(), "current_planet": current_planet,
+		"quality": quality, "intro_seen": intro_seen,
+	}
+
+func from_dict(d: Dictionary) -> void:
+	reset()
+	if d.is_empty():
+		return
+	var r = d.get("role_id")
+	if r is String and Roles.ALL.has(r):
+		role_id = r
+	credits = _int_or(d.get("credits"), credits, 0)
+	science = _int_or(d.get("science"), science, 0)
+	analyzed_count = _int_or(d.get("analyzed_count"), 0, 0)
+	discovered = _id_set(d.get("discovered"), func(id): return not Species.by_id(id).is_empty())
+	owned = _id_set(d.get("owned"), func(id): return not Items.by_id(id).is_empty())
+	cores = _id_set(d.get("cores"), func(id): return Planets.ALL.has(id))
+	visited = _id_set(d.get("visited"), func(id): return Planets.ALL.has(id))
+	claimed = _id_set(d.get("claimed"), func(id): return Quests.CHAPTERS.any(func(c): return c["id"] == id))
+	seen_notes = _id_set(d.get("seen_notes"), func(id): return id is String)
+	var cap = d.get("captured")
+	if cap is Array:
+		for c in cap:
+			if c is String and not Species.by_id(c).is_empty():
+				captured.append(c)
+	var j = d.get("journal")
+	if j is Array:
+		for e in j:
+			if e is Dictionary and e.get("title") is String:
+				journal.append(e)
+	var cp = d.get("current_planet")
+	if cp is String and Planets.ALL.has(cp):
+		current_planet = cp
+	var q = d.get("quality")
+	if q is String and q in ["high", "low"]:
+		quality = q
+	intro_seen = d.get("intro_seen") == true
+
+func save_to(path: String) -> bool:
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		return false
+	f.store_string(JSON.stringify(to_dict()))
+	f.close()
+	return true
+
+func load_from(path: String) -> bool:
+	if not FileAccess.file_exists(path):
+		reset()
+		return false
+	var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if typeof(parsed) != TYPE_DICTIONARY:
+		reset()
+		return false
+	from_dict(parsed)
+	return true
+
+func save_game() -> bool:
+	return save_to(SAVE_PATH)
+
+func load_game() -> bool:
+	return load_from(SAVE_PATH)
+
+func has_save() -> bool:
+	return FileAccess.file_exists(SAVE_PATH)
+
+static func _int_or(v, fallback: int, minimum: int) -> int:
+	if v is int or v is float:
+		return maxi(int(v), minimum)
+	return fallback
+
+static func _id_set(v, valid: Callable) -> Dictionary:
+	var out := {}
+	if v is Array:
+		for id in v:
+			if id is String and valid.call(id):
+				out[id] = true
+	return out

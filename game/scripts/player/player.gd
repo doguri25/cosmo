@@ -1,0 +1,134 @@
+class_name Player
+extends CharacterBody3D
+## First-person explorer. Keyboard/mouse and touch (TouchControls writes input_move / look).
+## External systems affect the player through push(), slow_factor and external_gravity_scale.
+
+signal landed_hard(speed: float)
+
+const CAPSULE_RADIUS := 0.4
+const CAPSULE_HALF_HEIGHT := 0.9      # half of total height (1.8 m), origin at capsule centre
+const EYE_HEIGHT := 0.65              # camera above origin
+const WORLD_LIMIT := 740.0
+const FALL_SAFE_SPEED := 15.0
+
+var move_speed := 7.0
+var gravity := 22.0
+var jump_vel := 9.0
+var speed_mult := 1.0                 # role + items
+var slow_factor := 1.0                # hazards set this each frame; reset after use
+var external_gravity_scale := 1.0     # gravity anomalies
+var in_cave := false
+var input_move := Vector2.ZERO        # touch joystick (x right, y forward)
+var touch_jump := false
+var mouse_sensitivity := 0.0024
+var yaw := 0.0
+var pitch := 0.0
+var controls_enabled := true
+
+var camera: Camera3D
+var flashlight: SpotLight3D
+var _push := Vector3.ZERO
+var _was_on_floor := true
+var _fall_speed := 0.0
+var _bob := 0.0
+
+func _init() -> void:
+	name = "Player"
+	floor_max_angle = deg_to_rad(52)
+	floor_snap_length = 0.6
+	var col := CollisionShape3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = CAPSULE_RADIUS
+	cap.height = CAPSULE_HALF_HEIGHT * 2.0
+	col.shape = cap
+	add_child(col)
+	camera = Camera3D.new()
+	camera.name = "Camera"
+	camera.position = Vector3(0, EYE_HEIGHT, 0)
+	camera.fov = 74.0
+	camera.near = 0.08
+	camera.far = 1400.0
+	add_child(camera)
+	flashlight = SpotLight3D.new()
+	flashlight.name = "Flashlight"
+	flashlight.spot_range = 45.0
+	flashlight.spot_angle = 28.0
+	flashlight.light_energy = 3.0
+	flashlight.visible = false
+	camera.add_child(flashlight)
+	Controls.ensure_actions()
+
+func configure(planet: Dictionary) -> void:
+	gravity = float(planet.get("gravity_accel", 22.0))
+	jump_vel = float(planet.get("jump_vel", 9.0))
+
+func push(v: Vector3) -> void:
+	_push += v
+
+func set_look(yaw_rad: float, pitch_rad: float) -> void:
+	yaw = yaw_rad
+	pitch = clampf(pitch_rad, -1.45, 1.45)
+	rotation.y = yaw
+	camera.rotation.x = pitch
+
+func add_look(dx: float, dy: float) -> void:
+	set_look(yaw - dx, pitch - dy)
+
+func toggle_flashlight() -> void:
+	flashlight.visible = not flashlight.visible
+
+func forward() -> Vector3:
+	return -camera.global_transform.basis.z
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not controls_enabled:
+		return
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		add_look(event.relative.x * mouse_sensitivity, event.relative.y * mouse_sensitivity)
+
+func _physics_process(dt: float) -> void:
+	var mv := Vector2.ZERO
+	var jump := false
+	var sprint := false
+	if controls_enabled:
+		mv = Input.get_vector("move_left", "move_right", "move_back", "move_forward")
+		if input_move.length() > 0.05:
+			mv = input_move
+		jump = Input.is_action_pressed("jump") or touch_jump
+		sprint = Input.is_action_pressed("sprint")
+	var basis_y := Basis(Vector3.UP, yaw)
+	var dir := (basis_y * Vector3(mv.x, 0, -mv.y))
+	if dir.length() > 1.0:
+		dir = dir.normalized()
+	var spd := move_speed * speed_mult * slow_factor * (1.6 if sprint else 1.0)
+	var target := dir * spd
+	var accel := 12.0 if is_on_floor() else 3.0
+	velocity.x = lerpf(velocity.x, target.x, clampf(accel * dt, 0, 1))
+	velocity.z = lerpf(velocity.z, target.z, clampf(accel * dt, 0, 1))
+	velocity.y -= gravity * external_gravity_scale * dt
+	if jump and is_on_floor():
+		velocity.y = jump_vel * (1.25 if GameState.has_item("jet_boots") else 1.0)
+	var base_vel := velocity
+	velocity += _push
+	_fall_speed = maxf(_fall_speed, -velocity.y)
+	move_and_slide()
+	# keep the push as a one-frame impulse on the horizontal plane, retain vertical physics
+	velocity.x = base_vel.x
+	velocity.z = base_vel.z
+	_push = Vector3.ZERO
+	slow_factor = 1.0
+	var on_floor := is_on_floor()
+	if on_floor and not _was_on_floor and _fall_speed > FALL_SAFE_SPEED:
+		landed_hard.emit(_fall_speed)
+	if on_floor:
+		_fall_speed = 0.0
+	_was_on_floor = on_floor
+	if absf(global_position.x) > WORLD_LIMIT or absf(global_position.z) > WORLD_LIMIT:
+		global_position.x = clampf(global_position.x, -WORLD_LIMIT, WORLD_LIMIT)
+		global_position.z = clampf(global_position.z, -WORLD_LIMIT, WORLD_LIMIT)
+	# head bob
+	var hv := Vector2(velocity.x, velocity.z).length()
+	if on_floor and hv > 0.5:
+		_bob += dt * hv * 1.6
+		camera.position.y = EYE_HEIGHT + sin(_bob) * 0.04
+	touch_jump = false

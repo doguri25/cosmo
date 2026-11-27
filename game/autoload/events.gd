@@ -1,0 +1,24 @@
+extends Node
+## Signal bus (autoload "Events"). UI and world systems talk through here.
+
+signal toast(text: String)
+signal lens_say(text: String)                 # AI companion line in the HUD feed
+signal hazard_warning(id: String, seconds: float, text: String)
+signal hazard_started(id: String)
+signal hazard_ended(id: String)
+signal science_note(note_id: String)
+signal quest_changed
+signal planet_loaded(id: String)
+signal interact_prompt(text: String)          # empty string hides the prompt
+signal target_info(title: String, sub: String, progress: float)  # reticle readout; empty title hides
+signal open_terminal(tab: String)
+signal open_map
+signal screen_flash(color: Color, strength: float)
+signal hud_glitch(active: bool)
+signal visibility_scale(mult: float)          # >1 = thicker fog (storms, spores)
+
+func say(text: String) -> void:
+	lens_say.emit(text)
+
+func notify(text: String) -> void:
+	toast.emit(text)

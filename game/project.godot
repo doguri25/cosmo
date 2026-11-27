@@ -10,6 +10,11 @@ config/features=PackedStringArray("4.7", "GL Compatibility")
 boot_splash/bg_color=Color(0.02, 0.04, 0.08, 1)
 boot_splash/show_image=false
 
+[autoload]
+
+GameState="*res://autoload/game_state.gd"
+Events="*res://autoload/events.gd"
+
 [display]
 
 window/size/viewport_width=1280

@@ -2,6 +2,7 @@ extends RefCounted
 ## Base class for headless tests. Failures are collected, not thrown.
 
 var failures: Array[String] = []
+var tree: SceneTree
 
 func assert_true(cond: bool, msg: String = "") -> void:
 	if not cond:
