@@ -1,0 +1,77 @@
+"""Tests for the offline terrain baker. Run: python3 -m pytest tools/terrain -q"""
+import math
+
+import numpy as np
+import pytest
+
+import bake_planets as bp
+
+WILD = ["aether", "verdant", "solaris", "pyro", "glacies", "architect"]
+
+
+@pytest.fixture(scope="module")
+def baked():
+    return {pid: bp.bake(pid) for pid in ["novaterra"] + WILD}
+
+
+def sample(res, x, z):
+    return bp.height_at(res["h"], x, z)
+
+
+def test_deterministic():
+    a = bp.bake("aether")
+    b = bp.bake("aether")
+    assert np.array_equal(a["h"], b["h"])
+    assert np.array_equal(a["biome"], b["biome"])
+
+
+@pytest.mark.parametrize("pid", ["novaterra"] + WILD)
+def test_landing_flat(baked, pid):
+    lx, lz = bp.layout(pid)["landing"]
+    hs = [sample(baked[pid], lx + r * math.cos(a), lz + r * math.sin(a))
+          for r in (0, 5, 10, 15, 20) for a in np.linspace(0, 2 * math.pi, 12, endpoint=False)]
+    assert np.std(hs) < 0.5
+
+
+@pytest.mark.parametrize("pid", WILD)
+def test_river_carved(baked, pid):
+    res = baked[pid]
+    line = res["river_line"]
+    w = bp.layout(pid)["river"]["width"]
+    checked = 0
+    for i in range(len(line) // 10, int(len(line) * 0.8), 7):
+        x, z, surface = line[i]
+        x2, z2, _ = line[i + 1]
+        tx, tz = x2 - x, z2 - z
+        n = math.hypot(tx, tz) or 1.0
+        nx, nz = -tz / n, tx / n
+        centre = sample(res, x, z)
+        bank_l = sample(res, x + nx * w * 1.5, z + nz * w * 1.5)
+        bank_r = sample(res, x - nx * w * 1.5, z - nz * w * 1.5)
+        assert centre <= max(bank_l, bank_r) - 2.5, (pid, i, centre, bank_l, bank_r)
+        assert centre < surface, (pid, i, centre, surface)
+        checked += 1
+    assert checked >= 5
+
+
+@pytest.mark.parametrize("pid", WILD)
+def test_cave_entrance_flat(baked, pid):
+    cx, cz = bp.layout(pid)["cave"]["entrance"]
+    hs = [sample(baked[pid], cx + r * math.cos(a), cz + r * math.sin(a))
+          for r in (0, 4, 8, 12) for a in np.linspace(0, 2 * math.pi, 8, endpoint=False)]
+    assert np.std(hs) < 0.6
+    assert min(hs) > bp.layout(pid)["water_level"] + 0.5
+
+
+@pytest.mark.parametrize("pid", ["novaterra"] + WILD)
+def test_border_mountains(baked, pid):
+    res = baked[pid]
+    centre = np.mean([sample(res, x, z) for x in (-100, 0, 100) for z in (-100, 0, 100)])
+    for x, z in [(740, 0), (-740, 0), (0, 740), (0, -740), (740, 740)]:
+        assert sample(res, x, z) > centre + 20
+
+
+def test_probe_matches_float16_grid(baked):
+    res = baked["pyro"]
+    for p in res["probe"]:
+        assert abs(bp.height_at(res["h16"].astype(np.float32), p["x"], p["z"]) - p["h"]) < 1e-4

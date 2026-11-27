@@ -1,0 +1,375 @@
+"""Offline terrain baker (spec §4.4).
+
+Reads game/data/world_layout.json and writes, per planet, into game/assets/terrain/:
+  <id>_h.bin     513x513 float16 little-endian heights, row = z, col = x
+  <id>_biome.bin 513x513 uint8 biome ids (see BIOME)
+  <id>_map.png   colour map with hillshade, for the in-game world map
+  <id>_meta.json river centreline [[x, z, surface_h], ...] + probe points
+World coords: x, z in [-768, 768], grid spacing 3 m, origin at centre.
+
+Usage: python3 tools/terrain/bake_planets.py [planet_id ...]
+"""
+import json
+import math
+import pathlib
+import struct
+import sys
+import zlib
+
+import numpy as np
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+LAYOUT = ROOT / "game" / "data" / "world_layout.json"
+OUT = ROOT / "game" / "assets" / "terrain"
+N = 513
+SIZE = 1536.0
+HALF = SIZE / 2
+STEP = SIZE / (N - 1)
+
+BIOME = {"plain": 0, "beach": 1, "ocean": 2, "lake": 3, "river": 4, "rock": 5, "high": 6,
+         "crater": 7, "cave": 8, "landing": 9, "zone": 10}
+RIVER_BANK_ABOVE = 0.6   # bank height above water level at the mouth
+RIVER_SURFACE_BELOW_BANK = 0.9
+
+_layout_cache = None
+
+
+def layout(pid):
+    global _layout_cache
+    if _layout_cache is None:
+        _layout_cache = json.loads(LAYOUT.read_text(encoding="utf-8"))
+    return _layout_cache["planets"][pid]
+
+
+# ---------------------------------------------------------------- noise
+def _value_noise(x, z, seed):
+    xi = np.floor(x).astype(np.int64)
+    zi = np.floor(z).astype(np.int64)
+    xf = x - xi
+    zf = z - zi
+
+    def h(ix, iz):
+        v = (ix * 374761393 + iz * 668265263 + seed * 1442695041) & 0xFFFFFFFF
+        v = ((v ^ (v >> 13)) * 1274126177) & 0xFFFFFFFF
+        return ((v ^ (v >> 16)) & 0xFFFF) / 65535.0
+
+    u = xf * xf * (3 - 2 * xf)
+    w = zf * zf * (3 - 2 * zf)
+    a = h(xi, zi)
+    b = h(xi + 1, zi)
+    c = h(xi, zi + 1)
+    d = h(xi + 1, zi + 1)
+    return a + (b - a) * u + (c - a) * w + (a - b - c + d) * u * w
+
+
+def fbm(x, z, seed, octaves=5):
+    total = np.zeros_like(x)
+    amp, freq, norm = 0.5, 1.0, 0.0
+    for o in range(octaves):
+        total += amp * _value_noise(x * freq, z * freq, seed + o * 31)
+        norm += amp
+        amp *= 0.5
+        freq *= 2.03
+    return total / norm
+
+
+def smoothstep(e0, e1, x):
+    t = np.clip((x - e0) / (e1 - e0), 0.0, 1.0)
+    return t * t * (3 - 2 * t)
+
+
+# ---------------------------------------------------------------- river geometry
+def catmull_rom(points, spacing=3.0):
+    pts = [np.array(p, dtype=np.float64) for p in points]
+    pts = [pts[0] * 2 - pts[1]] + pts + [pts[-1] * 2 - pts[-2]]
+    out = []
+    for i in range(1, len(pts) - 2):
+        p0, p1, p2, p3 = pts[i - 1], pts[i], pts[i + 1], pts[i + 2]
+        seg = np.linalg.norm(p2 - p1)
+        steps = max(2, int(seg / spacing))
+        for s in range(steps):
+            t = s / steps
+            t2, t3 = t * t, t * t * t
+            out.append(0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3))
+    out.append(pts[-2])
+    return np.array(out)
+
+
+def polyline_distance(px, pz, line):
+    """Distance from each grid point to the polyline, plus the parameter t (0..1) of the closest point."""
+    best = np.full(px.shape, np.inf)
+    best_t = np.zeros(px.shape)
+    seg_len = np.linalg.norm(np.diff(line, axis=0), axis=1)
+    cum = np.concatenate([[0], np.cumsum(seg_len)])
+    total = cum[-1]
+    for i in range(len(line) - 1):
+        ax, az = line[i]
+        bx, bz = line[i + 1]
+        dx, dz = bx - ax, bz - az
+        l2 = dx * dx + dz * dz or 1.0
+        u = np.clip(((px - ax) * dx + (pz - az) * dz) / l2, 0, 1)
+        qx, qz = ax + u * dx, az + u * dz
+        d = np.hypot(px - qx, pz - qz)
+        m = d < best
+        best = np.where(m, d, best)
+        best_t = np.where(m, (cum[i] + u * seg_len[i]) / total, best_t)
+    return best, best_t
+
+
+def river_bank_profile(h, line, wl):
+    """Bank height along the centreline: follows the natural ground 1.5 m below it,
+    smoothed, and never rises downstream (cumulative minimum), ending at the sea."""
+    nat = np.array([bilinear(h, x, z) for x, z in line])
+    k = 15
+    pad = np.pad(nat, (k, k), mode="edge")
+    smooth = np.convolve(pad, np.ones(2 * k + 1) / (2 * k + 1), mode="same")[k:-k]
+    prof = np.minimum.accumulate(smooth - 1.5)
+    floor = wl + RIVER_BANK_ABOVE
+    prof = np.maximum(prof, floor)
+    prof[-1] = floor
+    return prof
+
+
+# ---------------------------------------------------------------- bake
+def grid():
+    coords = np.linspace(-HALF, HALF, N)
+    X, Z = np.meshgrid(coords, coords)  # rows = z, cols = x
+    return X, Z
+
+
+def bake(pid):
+    L = layout(pid)
+    seed = int(L["seed"])
+    amp = float(L["amp"])
+    wl = float(L["water_level"])
+    X, Z = grid()
+    rng = np.random.default_rng(seed)
+
+    # base terrain
+    h = (fbm(X * 0.0042, Z * 0.0042, seed) - 0.5) * amp * 2.0
+    h += (fbm(X * 0.018, Z * 0.018, seed + 7, 3) - 0.5) * amp * 0.22
+    ridge = 1.0 - np.abs(fbm(X * 0.006, Z * 0.006, seed + 11, 4) * 2 - 1)
+    h += ridge ** 3 * amp * 0.55
+    if L.get("dunes"):
+        h += np.sin(X * 0.035 + fbm(X * 0.01, Z * 0.01, seed + 3) * 6) * np.cos(Z * 0.021) * 3.2
+    h += 4.0  # keep most land above water
+
+    for p in L.get("peaks", []):
+        d = np.hypot(X - p["c"][0], Z - p["c"][1])
+        h += p["h"] * np.exp(-(d / p["r"]) ** 2 * 2.2)
+
+    biome = np.zeros((N, N), dtype=np.uint8)
+
+    for c in L.get("craters", []):
+        d = np.hypot(X - c["c"][0], Z - c["c"][1])
+        r = c["r"]
+        if c["depth"] < 0:  # volcano cone with caldera
+            cone = np.clip(1 - d / (r * 2.4), 0, 1) ** 1.6 * (-c["depth"]) * 1.4
+            pit = smoothstep(r * 0.55, 0, d) * (-c["depth"]) * 0.9
+            h += cone - pit
+        else:
+            rim = np.exp(-((d - r) / (r * 0.18)) ** 2) * c["depth"] * 0.6
+            pit = smoothstep(r, 0, d) * c["depth"]
+            h += rim - pit
+        biome[d < r * 1.1] = BIOME["crater"]
+
+    # ocean and lake basins
+    oc = L["ocean"]
+    d_oc = np.hypot(X - oc["c"][0], Z - oc["c"][1])
+    s = smoothstep(oc["r"], oc["r"] * 0.55, d_oc)
+    h = h * (1 - s) + (wl - 11.0) * s
+    ocean_mask = smoothstep(oc["r"] * 1.05, oc["r"] * 0.85, d_oc)
+    lk = L["lake"]
+    d_lk = np.hypot(X - lk["c"][0], Z - lk["c"][1])
+    s = smoothstep(lk["r"], lk["r"] * 0.45, d_lk)
+    h = h * (1 - s) + (wl - 4.5) * s
+
+    # crevasse trenches (carved after basins so they cut through)
+    for zdef in L.get("hazard_zones", []):
+        if zdef["type"] != "crevasse":
+            continue
+        a = math.radians(zdef["angle"])
+        dx, dz = math.cos(a), math.sin(a)
+        rx, rz = X - zdef["c"][0], Z - zdef["c"][1]
+        along = rx * dx + rz * dz
+        across = np.abs(-rx * dz + rz * dx)
+        inside = (np.abs(along) < zdef["len"] / 2)
+        depth = smoothstep(4.0, 1.2, across) * smoothstep(zdef["len"] / 2, zdef["len"] / 2 - 10, np.abs(along)) * 22.0
+        h = np.where(inside, h - depth, h)
+
+    # river valley
+    river_line = []
+    R = L["river"]
+    if R["points"]:
+        line = catmull_rom(R["points"], spacing=3.0)
+        dist, t = polyline_distance(X, Z, line)
+        w = float(R["width"])
+        depth = float(R["depth"])
+        bank_line = river_bank_profile(h, line, wl)
+        seg_len = np.linalg.norm(np.diff(line, axis=0), axis=1)
+        cum = np.concatenate([[0], np.cumsum(seg_len)]) / max(1e-6, np.sum(seg_len))
+        bank = np.interp(t, cum, bank_line)
+        bed = bank - depth
+        core, valley = w * 0.5, w * 3.0
+        sv = smoothstep(core, valley, dist)
+        lifted = np.maximum(h, bank + 3.0 * smoothstep(core, core + w, dist))
+        lifted = lifted * (1 - ocean_mask) + h * ocean_mask
+        carved = bed + (lifted - bed) * sv
+        in_valley = dist < valley
+        river_h = np.where(in_valley, np.where(h < bed, h, carved), h)
+        # fords at stepping-stone crossings: shallow bed
+        for cx, cz, kind in R["crossings"]:
+            if kind == "stones":
+                dc = np.hypot(X - cx, Z - cz)
+                ford = smoothstep(12, 5, dc) * (dist < core + 2)
+                river_h = river_h * (1 - ford) + (bank - RIVER_SURFACE_BELOW_BANK - 0.35) * ford
+        h = river_h
+        biome[dist < core + 1.0] = BIOME["river"]
+        # centreline with water surface height, every ~6 m
+        for i in range(0, len(line), 2):
+            surf = bank_line[i] - RIVER_SURFACE_BELOW_BANK
+            river_line.append([round(float(line[i][0]), 2), round(float(line[i][1]), 2), round(float(surf), 3)])
+
+    # cave entrance: hill behind, flat apron in front
+    cave = L.get("cave", {})
+    if cave.get("entrance"):
+        cx, cz = cave["entrance"]
+        fa = math.radians(cave["facing_deg"])
+        fx, fz = math.sin(fa), math.cos(fa)
+        hx, hz = cx - fx * 55, cz - fz * 55
+        d_hill = np.hypot(X - hx, Z - hz)
+        base = float(bilinear(h, cx, cz))
+        base = max(base, wl + 3.0)
+        h += np.exp(-(d_hill / 52.0) ** 2 * 1.6) * 34.0
+        d_c = np.hypot(X - cx, Z - cz)
+        s = smoothstep(34, 18, d_c)
+        h = h * (1 - s) + base * s
+        biome[d_c < 18] = BIOME["cave"]
+
+    # landing site / city flatten
+    lx, lz = L["landing"]
+    flat_r = 45.0
+    city = L.get("city")
+    pts = [(lx, lz, flat_r, flat_r * 2.0)]
+    if city:
+        pts.append((city["c"][0], city["c"][1], city["r"], city["r"] * 1.5))
+    for (fx_, fz_, r0, r1) in pts:
+        d = np.hypot(X - fx_, Z - fz_)
+        s = smoothstep(r1, r0, d)
+        target = max(wl + 3.0, 1.4)
+        h = h * (1 - s) + target * s
+        biome[d < r0] = BIOME["landing"]
+
+    # border mountains (square, so corners are walled too)
+    edge = np.maximum(np.abs(X), np.abs(Z))
+    h += np.clip((edge - 640) / 128.0, 0, None) ** 2 * 90.0 + (edge > 640) * fbm(X * 0.02, Z * 0.02, seed + 99, 3) * 12
+
+    # light thermal smoothing
+    for _ in range(2):
+        h[1:-1, 1:-1] = h[1:-1, 1:-1] * 0.6 + 0.1 * (h[:-2, 1:-1] + h[2:, 1:-1] + h[1:-1, :-2] + h[1:-1, 2:])
+
+    # biomes from height / slope
+    gz, gx = np.gradient(h, STEP)
+    slope = np.hypot(gx, gz)
+    free = biome == 0
+    biome[free & (h < wl - 0.3) & (d_oc < oc["r"] * 1.05)] = BIOME["ocean"]
+    biome[free & (h < wl - 0.3) & (d_lk < lk["r"] * 1.05)] = BIOME["lake"]
+    free = biome == 0
+    biome[free & (h < wl + 1.6)] = BIOME["beach"]
+    biome[free & (h > wl + 22)] = BIOME["high"]
+    biome[(biome == 0) | (biome == BIOME["high"])] = np.where(slope[(biome == 0) | (biome == BIOME["high"])] > 0.75, BIOME["rock"], biome[(biome == 0) | (biome == BIOME["high"])])
+    for zdef in L.get("hazard_zones", []):
+        d = np.hypot(X - zdef["c"][0], Z - zdef["c"][1])
+        biome[(d < zdef["r"]) & (biome != BIOME["river"])] = BIOME["zone"]
+
+    h = h.astype(np.float32)
+    h16 = h.astype(np.float16)
+    probe = []
+    hq = h16.astype(np.float32)
+    for _ in range(32):
+        x, z = (round(float(v), 3) for v in rng.uniform(-700, 700, 2))
+        probe.append({"x": x, "z": z, "h": round(float(bilinear(hq, x, z)), 5)})
+    return {"h": hq, "h16": h16, "biome": biome, "river_line": river_line, "probe": probe, "water_level": wl}
+
+
+def bilinear(h, x, z):
+    fx = (x + HALF) / STEP
+    fz = (z + HALF) / STEP
+    fx = min(max(fx, 0.0), N - 1.0001)
+    fz = min(max(fz, 0.0), N - 1.0001)
+    ix, iz = int(fx), int(fz)
+    tx, tz = fx - ix, fz - iz
+    a = h[iz, ix]
+    b = h[iz, ix + 1]
+    c = h[iz + 1, ix]
+    d = h[iz + 1, ix + 1]
+    return (a * (1 - tx) + b * tx) * (1 - tz) + (c * (1 - tx) + d * tx) * tz
+
+
+def height_at(h, x, z):
+    return float(bilinear(h, x, z))
+
+
+# ---------------------------------------------------------------- outputs
+MAP_COLORS = {
+    0: (90, 120, 95), 1: (190, 180, 140), 2: (30, 70, 110), 3: (50, 110, 150), 4: (70, 170, 220),
+    5: (110, 105, 100), 6: (150, 150, 145), 7: (120, 80, 70), 8: (170, 120, 230), 9: (220, 220, 230), 10: (240, 120, 80),
+}
+
+
+def write_png(path, rgb):
+    hgt, wid, _ = rgb.shape
+    raw = b"".join(b"\x00" + rgb[y].tobytes() for y in range(hgt))
+
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+
+    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", wid, hgt, 8, 2, 0, 0, 0))
+    png += chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")
+    path.write_bytes(png)
+
+
+def colour_map(res, ground):
+    biome = res["biome"]
+    h = res["h"]
+    rgb = np.zeros((N, N, 3), dtype=np.float32)
+    for k, col in MAP_COLORS.items():
+        rgb[biome == k] = col
+    plain = np.array(ground, dtype=np.float32)
+    rgb[biome == 0] = plain
+    gz, gx = np.gradient(h, STEP)
+    shade = np.clip(0.75 + (gx * -0.6 + gz * -0.4), 0.45, 1.25)
+    rgb *= shade[..., None]
+    return np.clip(rgb, 0, 255).astype(np.uint8)
+
+
+def hex_rgb(s):
+    s = s.lstrip("#")
+    return [int(s[i:i + 2], 16) for i in (0, 2, 4)]
+
+
+PLAIN_COLOR = {"novaterra": "#4f7d52", "aether": "#2f5a52", "verdant": "#1f5c33", "solaris": "#c48a4c",
+               "pyro": "#3f2420", "glacies": "#a9c4d8", "architect": "#3b2560"}
+
+
+def save(pid, res):
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / f"{pid}_h.bin").write_bytes(res["h16"].astype("<f2").tobytes())
+    (OUT / f"{pid}_biome.bin").write_bytes(res["biome"].tobytes())
+    write_png(OUT / f"{pid}_map.png", colour_map(res, hex_rgb(PLAIN_COLOR[pid])))
+    meta = {"water_level": res["water_level"], "river_line": res["river_line"], "probe": res["probe"],
+            "size": SIZE, "n": N}
+    (OUT / f"{pid}_meta.json").write_text(json.dumps(meta), encoding="utf-8")
+
+
+def main(ids):
+    data = json.loads(LAYOUT.read_text(encoding="utf-8"))
+    ids = ids or list(data["planets"].keys())
+    for pid in ids:
+        res = bake(pid)
+        save(pid, res)
+        print(f"{pid}: h {res['h'].min():.1f}..{res['h'].max():.1f}, river pts {len(res['river_line'])}")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
