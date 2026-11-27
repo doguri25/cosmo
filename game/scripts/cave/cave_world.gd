@@ -1,0 +1,410 @@
+extends Node3D
+## Cave dungeon scene (spec §4.7): procedural layout from CaveGenerator, modular Blender
+## kit for walls/ceilings/pillars, dark lighting, cave hazards, guardians, the sealed core.
+
+const Planets = preload("res://data/planets.gd")
+const Species = preload("res://data/species.gd")
+const Hazards = preload("res://data/hazards.gd")
+const HUDScript = preload("res://scripts/ui/hud.gd")
+const TouchScript = preload("res://scripts/player/touch_controls.gd")
+const KIT := "res://assets/models/cave/"
+
+const ROCK := {"aether": "#4f7380", "verdant": "#5f7552", "solaris": "#9a6a48", "pyro": "#7a4434", "glacies": "#8fb5d6", "architect": "#5a4a80"}
+const CEIL_ROOM := 11.0
+const CEIL_CORRIDOR := 7.0
+
+@export var auto_build := false
+var headless_fast := false
+var planet_id := ""
+var planet: Dictionary
+var layout: Dictionary
+var hf: CaveHeight
+var player: Player
+var tools: ExplorerTools
+var hud: CanvasLayer
+var touch: CanvasLayer
+var hazards: HazardDirector
+var creatures: Array = []
+var interactables: Array = []
+var ui_open := false
+var hazard_status := ""
+var sky = null
+var waypoint = null
+var _core_node: Node3D
+var _core_pos := Vector3.ZERO
+var _exit_pos := Vector3.ZERO
+var _lights := 0
+
+func _ready() -> void:
+	if auto_build:
+		var id: String = get_tree().get_meta("cave_planet", GameState.current_planet)
+		build(id)
+
+func build(id: String) -> void:
+	planet_id = id
+	planet = Planets.get_planet(id)
+	GameState.current_planet = id
+	layout = CaveGenerator.generate(int(Layout.get_planet(id).get("seed", 1)) * 31 + 7, id)
+	hf = CaveHeight.new()
+	hf.build(layout, int(Layout.get_planet(id).get("seed", 1)))
+	_build_env()
+	_build_floor()
+	_build_cells()
+	_build_core()
+	_build_exit()
+	player = Player.new()
+	player.configure(planet)
+	player.in_cave = true
+	player.speed_mult = float(GameState.role()["speed_mult"]) * (1.3 if GameState.has_item("jet_boots") else 1.0)
+	add_child(player)
+	respawn_player()
+	player.flashlight.visible = true
+	player.flashlight.light_energy = 5.0
+	player.flashlight.spot_range = 55.0
+	player.landed_hard.connect(func(s): GameState.apply_damage((s - Player.FALL_SAFE_SPEED) * 3.0, 0.0, "추락"))
+	_spawn_guardians()
+	tools = ExplorerTools.new()
+	tools.world = self
+	add_child(tools)
+	tools.attach_beam(self)
+	hazards = HazardDirector.new()
+	add_child(hazards)
+	hazards.world = self
+	var zones := []
+	for k in layout["cells"]:
+		var hz: String = layout["cells"][k]["hazard"]
+		if hz != "":
+			var c := CaveHeight.cell_center(k)
+			zones.append({"type": hz, "c": [c.x, c.y], "r": 8.0 if layout["cells"][k]["room"] else 7.0})
+	hazards.configure(Hazards.for_cave(id), zones)
+	hazards._build_zone_visuals()
+	if not headless_fast:
+		hud = HUDScript.new()
+		add_child(hud)
+		hud.bind(self)
+		if DisplayServer.is_touchscreen_available():
+			touch = TouchScript.new()
+			touch.world = self
+			add_child(touch)
+		Events.say("%s 진입. 손전등을 켰습니다. 낮은 곳엔 이산화탄소가 고일 수 있으니 산소를 주시하세요." % planet["cave_name"])
+		GameState.died.connect(func(_c): player.controls_enabled = false)
+
+# ------------------------------------------------------------------ building
+func _build_env() -> void:
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.0, 0.0, 0.01)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	var glow := Color(PropsScatter.STYLE.get(planet_id, PropsScatter.STYLE["aether"])["glow"])
+	env.ambient_light_color = glow.darkened(0.55)
+	env.ambient_light_energy = 0.6
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.02, 0.03, 0.04)
+	env.fog_density = 0.035
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.glow_enabled = GameState.quality == "high"
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+
+func _rock_color() -> Color:
+	return Color(ROCK.get(planet_id, "#444"))
+
+func _glow_color() -> Color:
+	return Color(PropsScatter.STYLE.get(planet_id, PropsScatter.STYLE["aether"])["glow"])
+
+func _build_floor() -> void:
+	var n := hf.n
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	for iz in n:
+		for ix in n:
+			var x := hf.origin.x + ix * CaveHeight.STEP
+			var z := hf.origin.y + iz * CaveHeight.STEP
+			verts.append(Vector3(x, hf.sample(ix, iz), z))
+			norms.append(hf.normal_at(x, z))
+			uvs.append(Vector2(x, z) * 0.08)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = TerrainChunks._grid_indices(n)
+	var am := ArrayMesh.new()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var m := StandardMaterial3D.new()
+	m.albedo_color = _rock_color().lightened(0.1)
+	m.albedo_texture = Water.noise_tex()
+	m.roughness = 0.95
+	am.surface_set_material(0, m)
+	var mi := MeshInstance3D.new()
+	mi.name = "CaveFloor"
+	mi.mesh = am
+	add_child(mi)
+	var shape := HeightMapShape3D.new()
+	shape.map_width = n
+	shape.map_depth = n
+	shape.map_data = hf.heights
+	var body := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	cs.shape = shape
+	cs.scale = Vector3(CaveHeight.STEP, 1, CaveHeight.STEP)
+	body.add_child(cs)
+	var size := (n - 1) * CaveHeight.STEP
+	body.position = Vector3(hf.origin.x + size * 0.5, 0, hf.origin.y + size * 0.5)
+	add_child(body)
+
+func _kit(name: String) -> Node3D:
+	return ModelLib.instance_tinted(KIT + name + ".glb", _rock_color(), _glow_color())
+
+func _build_cells() -> void:
+	var cells: Dictionary = layout["cells"]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 99
+	var pillars := {}
+	var rooms_sorted := cells.keys().filter(func(k): return cells[k]["room"])
+	for k in cells:
+		var cell: Dictionary = cells[k]
+		var c := CaveHeight.cell_center(k)
+		var base: float = hf.cell_base[k]
+		var ch := CEIL_ROOM if cell["room"] else CEIL_CORRIDOR
+		# ceiling
+		var ceil := _kit("cave_ceiling")
+		ceil.position = Vector3(c.x, base + ch, c.y)
+		add_child(ceil)
+		for s in rng.randi_range(1, 3):
+			var st := _kit("cave_stalactites")
+			st.position = Vector3(c.x + rng.randf_range(-5, 5), base + ch - 0.5, c.y + rng.randf_range(-5, 5))
+			add_child(st)
+		# walls / lintels on each side
+		for i in 4:
+			var d: Vector2i = CaveGenerator.DIRS[i]
+			var edge := c + Vector2(d.x, d.y) * CaveHeight.CELL * 0.5
+			var rot: float = [0.0, -PI / 2, PI, PI / 2][i]
+			var edge_floor := hf.height_at(edge.x, edge.y)
+			if not cell["conn"].has(d):
+				_wall(edge, rot, edge_floor - 1.5, ch + 3.0)
+			else:
+				var other: Vector2i = k + d
+				var och := CEIL_ROOM if cells[other]["room"] else CEIL_CORRIDOR
+				if ch > och:
+					# lintel above a lower corridor opening, facing into this room
+					_wall(edge, rot, edge_floor + och - 0.5, ch - och + 1.5, false)
+			# corner pillars
+			for corner in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+				var cp: Vector2 = c + corner * CaveHeight.CELL * 0.5
+				var key := Vector2i(roundi(cp.x), roundi(cp.y))
+				if pillars.has(key):
+					continue
+				pillars[key] = true
+				var p := _kit("cave_pillar")
+				var py := hf.height_at(cp.x, cp.y)
+				p.position = Vector3(cp.x, py - 1.0, cp.y)
+				p.scale = Vector3(1, (CEIL_ROOM + 2.0) / 10.0, 1)
+				add_child(p)
+		# decoration + light in rooms
+		if cell["room"]:
+			for j in rng.randi_range(2, 4):
+				var cr := _kit("cave_crystals")
+				var a := rng.randf() * TAU
+				var px := c.x + cos(a) * 6.0
+				var pz := c.y + sin(a) * 6.0
+				cr.position = Vector3(px, hf.height_at(px, pz) - 0.1, pz)
+				cr.scale = Vector3.ONE * rng.randf_range(0.8, 1.8)
+				add_child(cr)
+			if _lights < 7:
+				var l := OmniLight3D.new()
+				l.light_color = _glow_color()
+				l.omni_range = 15.0
+				l.light_energy = 1.1
+				l.position = Vector3(c.x, base + 4.0, c.y)
+				add_child(l)
+				_lights += 1
+
+func _wall(edge: Vector2, rot: float, bottom: float, height: float, collide: bool = true) -> void:
+	var w := _kit("cave_wall")
+	w.position = Vector3(edge.x, bottom, edge.y)
+	w.rotation.y = rot
+	w.scale = Vector3(1.05, height / 10.0, 1)
+	add_child(w)
+	if collide:
+		var body := StaticBody3D.new()
+		var cs := CollisionShape3D.new()
+		var sh := BoxShape3D.new()
+		sh.size = Vector3(16.0, height, 1.5)
+		cs.shape = sh
+		body.add_child(cs)
+		body.position = Vector3(edge.x, bottom + height * 0.5, edge.y) + Vector3(-sin(rot), 0, -cos(rot)) * 0.5
+		body.rotation.y = rot
+		add_child(body)
+
+func _build_core() -> void:
+	var c := CaveHeight.cell_center(layout["sanctum"])
+	var y := hf.height_at(c.x, c.y)
+	_core_node = ModelLib.instance_tinted("res://assets/models/props/core_altar.glb", _rock_color().lightened(0.2), Color("#fde68a"))
+	_core_node.position = Vector3(c.x, y - 0.1, c.y)
+	add_child(_core_node)
+	_core_pos = Vector3(c.x, y + 3.0, c.y)
+	var l := OmniLight3D.new()
+	l.light_color = Color("#fde68a")
+	l.omni_range = 20.0
+	l.light_energy = 2.4
+	l.position = _core_pos + Vector3(0, 1.5, 0)
+	add_child(l)
+	var tag := ModelLib.label3d("봉인 코어", 40, Color("#fde68a"))
+	tag.position = _core_pos + Vector3(0, 2.5, 0)
+	add_child(tag)
+
+func _build_exit() -> void:
+	var c := CaveHeight.cell_center(layout["entrance"])
+	var y := hf.height_at(c.x, c.y)
+	_exit_pos = Vector3(c.x, y, c.y + 5.0)
+	var shaft := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 2.5
+	cm.bottom_radius = 2.5
+	cm.height = 12.0
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_color = Color(0.85, 0.95, 1.0, 0.18)
+	cm.material = m
+	shaft.mesh = cm
+	shaft.position = _exit_pos + Vector3(0, 6, 0)
+	add_child(shaft)
+	var tag := ModelLib.label3d("지표로 나가기 (E)", 36, Color("#bfe9ff"))
+	tag.position = _exit_pos + Vector3(0, 4, 0)
+	add_child(tag)
+	interactables.append({"pos": _exit_pos, "r": 5.0, "prompt": "E · 지표로 나가기", "action": func(): exit_cave()})
+
+func _spawn_guardians() -> void:
+	var pool: Array = Species.for_planet(planet_id).filter(func(s): return s["zone"] == "cave" or s["aggressive"])
+	if pool.is_empty():
+		pool = Species.for_planet(planet_id)
+	var rooms: Array = layout["cells"].keys().filter(func(k): return layout["cells"][k]["room"] and k != layout["entrance"])
+	var i := 0
+	for r in rooms:
+		if i >= 5:
+			break
+		var c := CaveHeight.cell_center(r)
+		var cr := Creature.new()
+		cr.player = player
+		add_child(cr)
+		cr.setup(pool[i % pool.size()], Vector3(c.x + 3, hf.height_at(c.x + 3, c.y), c.y), hf, hf.water_level, i * 1.7)
+		creatures.append(cr)
+		i += 1
+
+# ------------------------------------------------------------------ gameplay
+func collect_core() -> void:
+	if GameState.cores.has(planet_id):
+		Events.notify("이 행성의 코어는 이미 회수했습니다.")
+		return
+	GameState.cores[planet_id] = true
+	var mult := float(GameState.role()["core_mult"])
+	var g := GameState.add_rewards(int(500 * mult), int(400 * mult))
+	GameState.add_journal("봉인 코어 회수: " + planet["name"], "코어 %d/5. 설계자의 기록 조각이 흘러나온다." % GameState.core_count())
+	Events.notify("봉인 코어 회수! (+%d CR, +%d SP) — 입구로 돌아가세요" % [g.x, g.y])
+	Events.say("코어 공명 확인. %s" % ("다섯 코어가 모였습니다. 아키텍트-0 항로가 열립니다!" if GameState.core_count() >= 5 else "남은 코어: %d개" % (5 - GameState.core_count())))
+	Events.quest_changed.emit()
+	if _core_node:
+		var core = _core_node.find_child("Core", true, false)
+		if core:
+			core.visible = false
+	GameState.save_game()
+
+func exit_cave() -> void:
+	GameState.save_game()
+	var t := get_tree()
+	t.set_meta("next_planet", planet_id)
+	t.set_meta("spawn_at", "cave")
+	t.change_scene_to_file("res://scenes/world.tscn")
+
+func scan_targets() -> Array:
+	return [{"pos": _core_pos, "radius": 3.0, "title": "봉인 코어", "sub": "스캐너로 해독해 회수", "on_scan": func(): collect_core()}]
+
+func in_cave() -> bool:
+	return true
+
+func player_shelter_at(_pos: Vector3) -> bool:
+	return true   # surface events can't reach underground
+
+func respawn_player() -> void:
+	var c := CaveHeight.cell_center(layout["entrance"])
+	player.global_position = Vector3(c.x, hf.height_at(c.x, c.y - 4.0) + Player.CAPSULE_HALF_HEIGHT + 0.4, c.y - 4.0)
+	player.velocity = Vector3.ZERO
+	player.set_look(0.0, -0.05)
+	player.controls_enabled = true
+
+func select_tool(t: String) -> void:
+	tools.select(t)
+
+func current_tool() -> String:
+	return tools.active if tools else ""
+
+func set_tool_active(on: bool) -> void:
+	if tools:
+		tools.holding = on
+
+func interact() -> void:
+	for it in interactables:
+		if player.global_position.distance_to(it["pos"]) < it["r"]:
+			it["action"].call()
+			return
+
+func refresh_creature_labels(species_id: String) -> void:
+	for c in creatures:
+		if c.species["id"] == species_id:
+			c.refresh_label()
+
+func _unhandled_input(event: InputEvent) -> void:
+	if player == null or GameState.dead:
+		return
+	if event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not ui_open and not DisplayServer.is_touchscreen_available():
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		get_viewport().set_input_as_handled()
+		return
+	if ui_open:
+		return
+	if event.is_action_pressed("tool_1"): select_tool("scanner")
+	elif event.is_action_pressed("tool_2"): select_tool("capture")
+	elif event.is_action_pressed("tool_3"): select_tool("laser")
+	elif event.is_action_pressed("interact"): interact()
+	elif event.is_action_pressed("flashlight"): player.toggle_flashlight()
+	elif event.is_action_pressed("terminal"): Events.open_terminal.emit("")
+	if event.is_action("use_tool"):
+		tools.holding = event.is_pressed() and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+
+func _process(_dt: float) -> void:
+	if player == null or headless_fast:
+		return
+	player.controls_enabled = not ui_open and not GameState.dead
+	var near := ""
+	for it in interactables:
+		if player.global_position.distance_to(it["pos"]) < it["r"]:
+			near = it["prompt"]
+	Events.interact_prompt.emit(near)
+
+# ------------------------------------------------------------------ HUD queries
+func telemetry_text() -> String:
+	var p := player.global_position
+	return "동굴 깊이 %.1fm · 코어까지 %.0fm\n기온 %.1f°C · 습도 84%%\n%s" % [-p.y, p.distance_to(_core_pos), float(planet["weather"]["clear"]["temp"]) - 6.0, planet["cave_name"]]
+
+func biome_label() -> String:
+	return "동굴 내부"
+
+func active_hazard_text() -> String:
+	return hazard_status
+
+func quest_text() -> String:
+	return "봉인 코어를 찾아 스캔하세요" if not GameState.cores.has(planet_id) else "코어 회수 완료 — 입구의 빛기둥으로 나가세요"
+
+func compass_markers() -> Array:
+	var p := player.global_position
+	var out := []
+	for target in [[_core_pos, Color("#fde68a")], [_exit_pos, Color("#bfe9ff")]]:
+		out.append({"bearing": fposmod(rad_to_deg(atan2(target[0].x - p.x, -(target[0].z - p.z))), 360.0), "color": target[1]})
+	return out
+
+func radar_markers(_r: float) -> Array:
+	return []

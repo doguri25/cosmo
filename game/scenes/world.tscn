@@ -4,3 +4,4 @@
 
 [node name="World" type="Node3D"]
 script = ExtResource("1")
+auto_load = true

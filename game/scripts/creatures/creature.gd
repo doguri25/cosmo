@@ -14,7 +14,7 @@ var radius := 1.4
 var state := "idle"          # idle | wander | chase | captured | dead
 var scan_progress := 0.0
 var capture_progress := 0.0
-var hf: HeightField
+var hf  # HeightField or CaveHeight (same query API)
 var water_level := 0.0
 var player: Node3D = null
 var _model: Node3D
@@ -27,7 +27,7 @@ var _wing_l: Node3D
 var _wing_r: Node3D
 var _flash := 0.0
 
-func setup(sp: Dictionary, pos: Vector3, field: HeightField, wl: float, phase: float) -> void:
+func setup(sp: Dictionary, pos: Vector3, field, wl: float, phase: float) -> void:
 	species = sp
 	home = pos
 	hf = field

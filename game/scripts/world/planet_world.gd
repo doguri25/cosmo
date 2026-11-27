@@ -11,6 +11,7 @@ const POD_SHELTER_R := 8.0
 const HOOKS := ["res://scripts/river/river_system.gd", "res://scripts/hazards/hazard_director.gd", "res://scripts/world/novaterra.gd"]
 const INTERACT_R := 6.0
 
+@export var auto_load := false
 var headless_fast := false
 var planet_id := ""
 var planet: Dictionary
@@ -40,6 +41,18 @@ var _loading_status: Label
 signal ready_to_play
 
 # ------------------------------------------------------------------ loading
+func _ready() -> void:
+	if auto_load:
+		var t := get_tree()
+		var id: String = t.get_meta("next_planet", GameState.current_planet)
+		await load_planet(id)
+		if t.get_meta("spawn_at", "") == "cave" and layout["cave"].has("entrance"):
+			var fdir := Vector3(sin(deg_to_rad(float(layout["cave"]["facing_deg"]))), 0, cos(deg_to_rad(float(layout["cave"]["facing_deg"]))))
+			var p := _cave_pos + fdir * 14.0
+			player.global_position = Vector3(p.x, hf.height_at(p.x, p.z) + Player.CAPSULE_HALF_HEIGHT + 0.4, p.z)
+			player.set_look(atan2(-fdir.x, -fdir.z) + PI, -0.05)
+		t.set_meta("spawn_at", "")
+
 func load_planet(id: String) -> void:
 	planet_id = id
 	planet = Planets.get_planet(id)

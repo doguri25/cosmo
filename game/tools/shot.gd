@@ -7,10 +7,18 @@ func _initialize() -> void:
 	var out := a[1] if a.size() > 1 else "user://shot.png"
 	root.size = Vector2i(1280, 720)
 	root.get_node("GameState").reset()
-	var w = load("res://scripts/world/planet_world.gd").new()
-	root.add_child(w)
-	await process_frame
-	await w.load_planet(planet)
+	var w
+	if planet.begins_with("cave:"):
+		w = load("res://scripts/cave/cave_world.gd").new()
+		root.add_child(w)
+		await process_frame
+		w.build(planet.substr(5))
+		w.hf = w.hf
+	else:
+		w = load("res://scripts/world/planet_world.gd").new()
+		root.add_child(w)
+		await process_frame
+		await w.load_planet(planet)
 	if a.size() >= 6:
 		var x := float(a[2]); var z := float(a[3])
 		var h := float(a[6]) if a.size() > 6 else 1.6

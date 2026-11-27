@@ -287,11 +287,11 @@ func _update_thin_ice(pl: Player, dt: float) -> void:
 
 # ------------------------------------------------------------------ visuals
 func _build_zone_visuals() -> void:
-	var hf: HeightField = world.hf
+	var hf = world.hf   # HeightField or CaveHeight
 	var style: Dictionary = PropsScatter.STYLE.get(world.planet_id, PropsScatter.STYLE["aether"])
 	for z in zones:
 		var c: Vector2 = z["c"]
-		var y := hf.height_at(c.x, c.y)
+		var y: float = hf.height_at(c.x, c.y)
 		match z["type"]:
 			"fumarole":
 				var f := ModelLib.instance_tinted("res://assets/models/props/fumarole.glb", Color("#3a302a"), Color("#facc15"))
@@ -374,6 +374,58 @@ func _build_zone_visuals() -> void:
 					sb.position = Vector3(p.x, hf.height_at(p.x + 8, p.y + 8) - 0.2, p.y)
 					sb.rotation.y = -a
 					add_child(sb)
+			"co2_pool":
+				var mist := _steam(Vector3(c.x, y + 0.4, c.y), Color(0.75, 0.85, 0.7, 0.22), float(z["r"]) * 0.8, true)
+				mist.gravity = Vector3(0, -0.2, 0)
+				mist.initial_velocity_min = 0.1
+				mist.initial_velocity_max = 0.4
+				mist.lifetime = 5.0
+				mist.amount = 90
+				add_child(mist)
+				var tag := ModelLib.label3d("CO₂ 고임", 30, Color("#d9f99d"))
+				tag.position = Vector3(c.x, y + 3.0, c.y)
+				tag.visibility_range_end = 25.0
+				add_child(tag)
+			"cave_flood":
+				var pool := MeshInstance3D.new()
+				var pm := PlaneMesh.new()
+				pm.size = Vector2(16, 16)
+				pm.material = Water.material(Color("#1aa3b8"), Color("#0e7490"), "water", 0.35)
+				pool.mesh = pm
+				pool.position = Vector3(c.x, y + 0.2, c.y)
+				pool.set_meta("base_y", y + 0.2)
+				pool.add_to_group("flood_plane")
+				add_child(pool)
+			"cave_heat":
+				var hl := OmniLight3D.new()
+				hl.light_color = Color("#ff5a14")
+				hl.omni_range = 12.0
+				hl.light_energy = 2.0
+				hl.position = Vector3(c.x, y + 1.0, c.y)
+				add_child(hl)
+				var crack := MeshInstance3D.new()
+				var cm2 := CylinderMesh.new()
+				cm2.top_radius = 5.0
+				cm2.bottom_radius = 5.0
+				cm2.height = 0.1
+				cm2.material = Water.material(Color("#ff5a14"), Color("#ff3d00"), "lava", 1.6)
+				crack.mesh = cm2
+				crack.position = Vector3(c.x, y + 0.05, c.y)
+				add_child(crack)
+			"sinkhole":
+				var disc := MeshInstance3D.new()
+				var dm := CylinderMesh.new()
+				dm.top_radius = 5.0
+				dm.bottom_radius = 5.0
+				dm.height = 0.1
+				var sm := StandardMaterial3D.new()
+				sm.albedo_color = Color("#6b4a2a")
+				dm.material = sm
+				disc.mesh = dm
+				disc.position = Vector3(c.x, y + 0.06, c.y)
+				add_child(disc)
+			"cave_spores":
+				add_child(_steam(Vector3(c.x, y + 2.0, c.y), Color(0.65, 0.95, 0.45, 0.35), float(z["r"]) * 0.8, true))
 			"gravity_anomaly":
 				var motes := _steam(Vector3(c.x, y + 1.0, c.y), Color(0.75, 0.55, 1.0, 0.7), float(z["r"]) * 0.7, true)
 				motes.gravity = Vector3(0, 1.5, 0)
@@ -421,6 +473,10 @@ func _update_fx() -> void:
 	if geyser:
 		for g in _geyser_fx:
 			g.emitting = geyser.is_active()
+	var flood = events.get("cave_flood")
+	if flood:
+		for fp in get_tree().get_nodes_in_group("flood_plane"):
+			fp.position.y = fp.get_meta("base_y") + flood.intensity() * 1.6
 	var crystal = events.get("crystal_discharge")
 	if crystal:
 		for l in _crystal_lights:
