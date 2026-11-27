@@ -1,0 +1,118 @@
+class_name SkyWeather
+extends Node3D
+## Environment, sun, sky colours, fog and the 4-step weather cycle per planet.
+## Weather keys: clear, rain, dust, spore (labels differ per planet).
+
+const CYCLE := ["clear", "rain", "clear", "dust", "clear", "spore"]
+const CYCLE_SEC := 95.0
+
+var planet: Dictionary
+var env: Environment
+var world_env: WorldEnvironment
+var sun: DirectionalLight3D
+var sky_mat: ProceduralSkyMaterial
+var weather := "clear"
+var visibility_mult := 1.0          # hazards raise this (thicker fog)
+var particles: CPUParticles3D
+var follow: Node3D = null
+var _cycle_i := 0
+var _timer := 0.0
+var _fog_base := 0.003
+var _target := {}
+
+func setup(p: Dictionary, quality: String) -> void:
+	planet = p
+	env = Environment.new()
+	env.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	sky_mat = ProceduralSkyMaterial.new()
+	sky.sky_material = sky_mat
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.fog_enabled = true
+	env.fog_sky_affect = 0.35
+	env.glow_enabled = quality == "high"
+	env.glow_intensity = 0.6
+	env.glow_bloom = 0.05
+	world_env = WorldEnvironment.new()
+	world_env.environment = env
+	add_child(world_env)
+	sun = DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-48, -35, 0)
+	sun.shadow_enabled = quality == "high"
+	sun.directional_shadow_max_distance = 120.0
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	add_child(sun)
+	particles = CPUParticles3D.new()
+	particles.amount = 900 if quality == "high" else 400
+	particles.lifetime = 1.6
+	particles.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	particles.emission_box_extents = Vector3(28, 2, 28)
+	particles.direction = Vector3(0, -1, 0)
+	particles.spread = 6.0
+	particles.gravity = Vector3(0, -24, 0)
+	particles.initial_velocity_min = 10.0
+	particles.initial_velocity_max = 14.0
+	var drop := QuadMesh.new()
+	drop.size = Vector2(0.03, 0.6)
+	var dm := StandardMaterial3D.new()
+	dm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	dm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	dm.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
+	dm.albedo_color = Color(0.8, 0.9, 1.0, 0.45)
+	drop.material = dm
+	particles.mesh = drop
+	particles.emitting = false
+	add_child(particles)
+	set_weather("clear", true)
+
+func set_weather(key: String, instant: bool = false) -> void:
+	weather = key
+	var w: Dictionary = planet["weather"].get(key, planet["weather"]["clear"])
+	_target = w
+	_fog_base = float(w["fog_density"])
+	if instant:
+		_apply(1.0)
+	var rain := float(w["rain"])
+	particles.emitting = rain > 0.0 or key == "dust"
+	var dm: StandardMaterial3D = (particles.mesh as QuadMesh).material
+	if key == "dust":
+		dm.albedo_color = Color(planet["weather"]["dust"]["fog"]).lightened(0.3)
+		dm.albedo_color.a = 0.35
+		(particles.mesh as QuadMesh).size = Vector2(0.12, 0.12)
+		particles.gravity = Vector3(9, -2, 4)
+	else:
+		dm.albedo_color = Color(0.8, 0.9, 1.0, 0.45) if planet["liquid"]["kind"] != "methane" else Color(0.9, 0.95, 1.0, 0.7)
+		(particles.mesh as QuadMesh).size = Vector2(0.03, 0.6)
+		particles.gravity = Vector3(0, -24, 0)
+	dm.albedo_color.a *= clampf(maxf(rain, 0.6 if key == "dust" else 0.0), 0.2, 1.0) / 0.7
+
+func label() -> String:
+	return planet["weather"][weather]["label"]
+
+func temperature() -> float:
+	return float(planet["weather"][weather]["temp"])
+
+func _apply(t: float) -> void:
+	var w := _target
+	sky_mat.sky_top_color = sky_mat.sky_top_color.lerp(Color(w["sky_top"]), t)
+	sky_mat.sky_horizon_color = sky_mat.sky_horizon_color.lerp(Color(w["sky_bot"]), t)
+	sky_mat.ground_horizon_color = sky_mat.sky_horizon_color
+	sky_mat.ground_bottom_color = Color(w["sky_top"]).darkened(0.5)
+	sun.light_color = sun.light_color.lerp(Color(w["sun_color"]), t)
+	sun.light_energy = lerpf(sun.light_energy, float(w["sun"]), t)
+	env.ambient_light_energy = lerpf(env.ambient_light_energy, float(w["ambient"]), t)
+	env.fog_light_color = env.fog_light_color.lerp(Color(w["fog"]), t)
+	env.fog_density = lerpf(env.fog_density, _fog_base * visibility_mult, t)
+
+func _process(dt: float) -> void:
+	_timer += dt
+	if _timer > CYCLE_SEC:
+		_timer = 0.0
+		_cycle_i = (_cycle_i + 1) % CYCLE.size()
+		set_weather(CYCLE[_cycle_i])
+		Events.notify("기상 변화: " + label())
+	_apply(clampf(dt * 0.6, 0.0, 1.0))
+	if follow and particles.emitting:
+		particles.global_position = follow.global_position + Vector3(0, 14, 0)

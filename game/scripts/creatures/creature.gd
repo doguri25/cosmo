@@ -1,0 +1,182 @@
+class_name Creature
+extends Node3D
+## One alien creature. Movement styles: static, ground, patrol, fly, water.
+## Tools interact through receive_scan / receive_capture / receive_laser.
+
+signal removed(c: Creature)
+
+const MODEL_DIR := "res://assets/models/creatures/creature_%s.glb"
+
+var species: Dictionary
+var home := Vector3.ZERO
+var hp := 100.0
+var radius := 1.4
+var state := "idle"          # idle | wander | chase | captured | dead
+var scan_progress := 0.0
+var capture_progress := 0.0
+var hf: HeightField
+var water_level := 0.0
+var player: Node3D = null
+var _model: Node3D
+var _label: Label3D
+var _t := 0.0
+var _phase := 0.0
+var _target := Vector3.ZERO
+var _attack_cd := 0.0
+var _wing_l: Node3D
+var _wing_r: Node3D
+var _flash := 0.0
+
+func setup(sp: Dictionary, pos: Vector3, field: HeightField, wl: float, phase: float) -> void:
+	species = sp
+	home = pos
+	hf = field
+	water_level = wl
+	_phase = phase
+	hp = float(sp["max_hp"])
+	position = pos
+	_target = pos
+	var col := Color(sp["color"])
+	_model = ModelLib.instance_tinted(MODEL_DIR % sp["archetype"], col.lerp(Color(0.85, 0.85, 0.85), 0.35), col)
+	var s := float(sp.get("scale", 1.0))
+	_model.scale = Vector3.ONE * s
+	add_child(_model)
+	radius = 1.2 * s
+	_wing_l = _model.find_child("Wing_L", true, false)
+	_wing_r = _model.find_child("Wing_R", true, false)
+	for mi in _model.find_children("*", "MeshInstance3D", true, false):
+		mi.visibility_range_end = 240.0
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_label = ModelLib.label3d("", 36, Color(0.75, 1.0, 0.9))
+	_label.position.y = 2.6 * s + 0.6
+	_label.visibility_range_end = 32.0
+	add_child(_label)
+	refresh_label()
+
+func refresh_label() -> void:
+	if GameState.discovered.has(species["id"]):
+		_label.text = species["name"]
+		_label.modulate = Color(0.75, 1.0, 0.9)
+	else:
+		_label.text = "미확인 생체 신호"
+		_label.modulate = Color(1.0, 0.85, 0.5)
+
+func is_alive() -> bool:
+	return state != "dead" and state != "captured"
+
+func aim_point() -> Vector3:
+	return global_position + Vector3(0, radius * 0.9, 0)
+
+func receive_scan(amount: float) -> bool:
+	scan_progress = minf(1.0, scan_progress + amount)
+	return scan_progress >= 1.0
+
+func receive_capture(amount: float) -> bool:
+	# predators must be weakened first
+	if species["aggressive"] and hp > float(species["max_hp"]) * 0.5:
+		return false
+	capture_progress = minf(1.0, capture_progress + amount)
+	if capture_progress >= 1.0:
+		state = "captured"
+		_vanish()
+		return true
+	return false
+
+func receive_laser(dmg: float) -> bool:
+	hp -= dmg
+	_flash = 0.15
+	if species["aggressive"] or species["move"] == "patrol":
+		state = "chase"
+	if hp <= 0.0:
+		state = "dead"
+		_vanish()
+		return true
+	return false
+
+func _vanish() -> void:
+	var tw := create_tween()
+	tw.tween_property(self, "scale", Vector3.ONE * 0.05, 0.4)
+	tw.tween_callback(func(): visible = false; removed.emit(self))
+
+func revive() -> void:
+	hp = float(species["max_hp"])
+	state = "idle"
+	scan_progress = 0.0
+	capture_progress = 0.0
+	scale = Vector3.ONE
+	position = home
+	visible = true
+
+func _process(dt: float) -> void:
+	if not visible:
+		return
+	_t += dt
+	var dist_p := 9999.0
+	if player:
+		dist_p = global_position.distance_to(player.global_position)
+		if dist_p > 260.0:
+			return   # far away: skip animation
+	match species["move"]:
+		"static":
+			_model.rotation.z = sin(_t * 0.9 + _phase) * 0.04
+			_model.scale.y = _model.scale.x * (1.0 + sin(_t * 1.7 + _phase) * 0.03)
+		"water":
+			position.y = water_level + sin(_t * 1.1 + _phase) * 0.12
+			rotation.y += dt * 0.08
+		"fly":
+			var a := _t * 0.25 + _phase
+			var target := home + Vector3(cos(a) * 14.0, 5.0 + sin(_t * 0.7 + _phase) * 1.5, sin(a) * 14.0)
+			_face(target - position)
+			position = position.lerp(target, clampf(dt * 1.5, 0, 1))
+			_flap(2.2)
+		"ground", "patrol":
+			_walk(dt, dist_p)
+	if _flash > 0.0:
+		_flash -= dt
+		_model.visible = fmod(_flash, 0.06) > 0.03 or _flash <= 0.0
+
+func _walk(dt: float, dist_p: float) -> void:
+	var aggressive: bool = species["aggressive"]
+	if aggressive and dist_p < 16.0 and not player.get("in_cave"):
+		state = "chase"
+	if state == "chase" and player:
+		_target = player.global_position
+		if dist_p > 34.0:
+			state = "wander"
+	elif position.distance_to(_target) < 1.5 or state == "idle":
+		var r := 18.0 if species["move"] == "patrol" else 7.0
+		var a := randf() * TAU
+		_target = home + Vector3(cos(a) * r, 0, sin(a) * r)
+		state = "wander"
+	var to := _target - position
+	to.y = 0.0
+	var speed := (5.5 if state == "chase" else 1.6) * (1.0 if species["move"] == "patrol" else 0.6)
+	if to.length() > 0.2:
+		var step := to.normalized() * speed * dt
+		var nx := position.x + step.x
+		var nz := position.z + step.z
+		if hf.height_at(nx, nz) > water_level + 0.3 and hf.biome_at(nx, nz) != HeightField.BIOME_RIVER:
+			position.x = nx
+			position.z = nz
+		else:
+			_target = home
+		_face(to)
+	position.y = hf.height_at(position.x, position.z)
+	_model.position.y = absf(sin(_t * 7.0)) * 0.05
+	_attack_cd -= dt
+	if state == "chase" and aggressive and dist_p < radius + 1.6 and _attack_cd <= 0.0:
+		_attack_cd = 1.4
+		GameState.apply_damage(8.0, 0.0, species["name"] + "의 공격")
+		Events.screen_flash.emit(Color(1, 0.2, 0.2), 0.35)
+
+func _face(dir: Vector3) -> void:
+	if Vector2(dir.x, dir.z).length() < 0.01:
+		return
+	# models look along local +Z (see tools/blender/gen_creatures.py)
+	rotation.y = lerp_angle(rotation.y, atan2(dir.x, dir.z), 0.1)
+
+func _flap(speed: float) -> void:
+	if _wing_l:
+		_wing_l.rotation.z = sin(_t * speed * 3.0) * 0.5
+	if _wing_r:
+		_wing_r.rotation.z = -sin(_t * speed * 3.0) * 0.5

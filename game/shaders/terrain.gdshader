@@ -37,7 +37,7 @@ void fragment() {
 	c = mix(c, col_rock * (0.8 + n1 * 0.4), smoothstep(0.28, 0.46, slope + (n1 - 0.5) * 0.12));
 	// biome accents
 	if (b > 6.5 && b < 7.5) { c *= vec3(0.72, 0.66, 0.64); }                 // crater
-	if (b > 8.5 && b < 9.5) { c = mix(c, vec3(0.55, 0.57, 0.6), 0.65); }      // landing pad / city
+	if (b > 8.5 && b < 9.5) { c = mix(c, vec3(0.42, 0.44, 0.47), 0.3 + 0.2 * step(0.6, n1)); }  // landing pad / city
 	if (b > 9.5) { c = mix(c, col_zone, 0.28 + 0.12 * n1); }                   // hazard zone tint
 	if (b > 3.5 && b < 4.5) { c = mix(c, col_sand * 0.7, 0.5); }               // river bed
 

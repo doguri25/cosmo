@@ -33,6 +33,9 @@ var science_card: PanelContainer
 var death_panel: PanelContainer
 var flash: ColorRect
 var hazard_icons: Label
+var note_title: Label
+var note_body: Label
+var death_cause: Label
 var _warn_time := 0.0
 var _glitch := false
 var _note_queue: Array[String] = []
@@ -279,9 +282,9 @@ func _build() -> void:
 	var sv := VBoxContainer.new()
 	science_card.add_child(sv)
 	var stitle := UIStyle.label("", 16, UIStyle.AMBER)
-	stitle.name = "Title"
+	note_title = stitle
 	var sbody := UIStyle.label("", 13)
-	sbody.name = "Body"
+	note_body = sbody
 	sbody.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	sbody.custom_minimum_size = Vector2(450, 0)
 	var sclose := UIStyle.style_button(Button.new(), UIStyle.AMBER)
@@ -305,10 +308,9 @@ func _build() -> void:
 	var dv := VBoxContainer.new()
 	death_panel.add_child(dv)
 	var dl := UIStyle.label("생명 유지 장치 정지", 20, UIStyle.RED)
-	dl.name = "Title"
 	dv.add_child(dl)
 	var dc := UIStyle.label("", 13)
-	dc.name = "Cause"
+	death_cause = dc
 	dc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	dc.custom_minimum_size = Vector2(400, 0)
 	dv.add_child(dc)
@@ -382,8 +384,8 @@ func _on_note(note_id: String) -> void:
 		_note_queue.append(note_id)
 		return
 	var n: Dictionary = ScienceNotes.get_note(note_id)
-	science_card.get_node("VBoxContainer/Title").text = n["title"]
-	science_card.get_node("VBoxContainer/Body").text = n["body"]
+	note_title.text = n["title"]
+	note_body.text = n["body"]
 	science_card.visible = true
 	var tw := create_tween()
 	tw.tween_interval(12.0)
@@ -398,7 +400,7 @@ func _on_flash(col: Color, strength: float) -> void:
 	flash.color = Color(col.r, col.g, col.b, clampf(strength, 0.0, 0.8))
 
 func _on_died(cause: String) -> void:
-	death_panel.get_node("VBoxContainer/Cause").text = "원인: %s\n산소 또는 슈트가 바닥났습니다. 재해 경보가 울리면 대피하고, 탐사정에서 보급하세요." % (cause if cause != "" else "알 수 없음")
+	death_cause.text = "원인: %s\n산소 또는 슈트가 바닥났습니다. 재해 경보가 울리면 대피하고, 탐사정에서 보급하세요." % (cause if cause != "" else "알 수 없음")
 	death_panel.visible = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 

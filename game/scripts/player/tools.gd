@@ -1,0 +1,169 @@
+class_name ExplorerTools
+extends Node
+## Scanner / capture tool / laser. Finds the target under the reticle and applies the
+## active tool while "use" is held. apply_tool_to() is the testable core.
+
+const Items = preload("res://data/items.gd")
+
+const RANGE := {"scanner": 30.0, "capture": 16.0, "laser": 70.0}
+const BASE_RATE := {"scanner": 0.34, "capture": 0.28}
+const LASER_DPS := 42.0
+const BOUNTY := 60
+
+var world: Node = null
+var active := "scanner"
+var holding := false
+var target = null
+var _beam: MeshInstance3D
+
+func _init() -> void:
+	_beam = MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.03
+	cm.bottom_radius = 0.03
+	cm.height = 1.0
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = Color(1, 0.3, 0.4)
+	m.emission_enabled = true
+	m.emission = Color(1, 0.3, 0.4)
+	cm.material = m
+	_beam.mesh = cm
+	_beam.visible = false
+	_beam.top_level = true
+
+func attach_beam(parent: Node) -> void:
+	parent.add_child(_beam)
+
+func select(tool_id: String) -> void:
+	if RANGE.has(tool_id):
+		active = tool_id
+		Events.notify({"scanner": "스캐너 선택 — 생물을 겨누고 누르고 있으세요", "capture": "포획기 선택 — 약해진 생물을 생포합니다", "laser": "레이저 선택 — 위험 생물 제압"}[tool_id])
+
+func range_of(tool_id: String) -> float:
+	var r: float = RANGE[tool_id]
+	if tool_id == "scanner" and GameState.has_item("quantum_scan"):
+		r *= 1.5
+	return r
+
+func rate(tool_id: String) -> float:
+	var role := GameState.role()
+	match tool_id:
+		"scanner":
+			return BASE_RATE["scanner"] * float(role["scan_mult"]) * (1.6 if GameState.has_item("quantum_scan") else 1.0)
+		"capture":
+			return BASE_RATE["capture"] * float(role["capture_mult"]) * (1.6 if GameState.has_item("stasis_amp") else 1.0)
+		"laser":
+			return LASER_DPS * float(role["dmg_mult"]) * (2.0 if GameState.has_item("plasma_core") else 1.0)
+	return 0.0
+
+## Applies tool_id to a creature for dt seconds. Returns true when the action completed.
+func apply_tool_to(tool_id: String, c: Creature, dt: float) -> bool:
+	if c == null or not c.is_alive():
+		return false
+	match tool_id:
+		"scanner":
+			var sid: String = c.species["id"]
+			if GameState.discovered.has(sid):
+				return false
+			if c.receive_scan(rate("scanner") * dt):
+				GameState.discovered[sid] = true
+				var gain := GameState.add_rewards(int(c.species["value_cr"]) / 4, int(c.species["value_sp"]))
+				GameState.add_journal("생물 등록: " + c.species["name"], c.species["desc"] + " " + c.species["deep_note"])
+				Events.notify("도감 등록: %s (+%d SP)" % [c.species["name"], gain.y])
+				Events.say(c.species["deep_note"])
+				Events.quest_changed.emit()
+				if world:
+					world.refresh_creature_labels(sid)
+				return true
+		"capture":
+			if c.receive_capture(rate("capture") * dt):
+				GameState.captured.append(c.species["id"])
+				Events.notify("생포 성공: %s — 노바 테라 분석소에서 분석하세요" % c.species["name"])
+				Events.quest_changed.emit()
+				return true
+		"laser":
+			if c.receive_laser(rate("laser") * dt):
+				var bounty := BOUNTY + (120 if GameState.role_id == "mercenary" else 0)
+				if c.species["aggressive"]:
+					GameState.add_rewards(bounty, 0)
+					Events.notify("위험 생물 제압: %s (+%d CR)" % [c.species["name"], bounty])
+				return true
+	return false
+
+func _process(dt: float) -> void:
+	if world == null or world.player == null:
+		return
+	target = _find_target()
+	var cam: Camera3D = world.player.camera
+	if target is Creature:
+		var c: Creature = target
+		var known: bool = GameState.discovered.has(c.species["id"])
+		var title: String = c.species["name"] if known else "미확인 생체 신호"
+		var dist := cam.global_position.distance_to(c.aim_point())
+		var prog := 0.0
+		var sub := "거리 %.1fm" % dist
+		match active:
+			"scanner":
+				prog = 1.0 if known else c.scan_progress
+				sub += " · 스캔 %d%%" % int(prog * 100) if not known else " · 등록됨 (%s)" % c.species["biome"]
+			"capture":
+				prog = c.capture_progress
+				if c.species["aggressive"] and c.hp > float(c.species["max_hp"]) * 0.5:
+					sub += " · 저항 중 — 먼저 약화시키세요"
+			"laser":
+				prog = c.hp / float(c.species["max_hp"])
+				sub += " · 체력 %d%%" % int(prog * 100)
+		Events.target_info.emit(title, sub, prog)
+		if holding:
+			apply_tool_to(active, c, dt)
+	elif target is Dictionary:
+		Events.target_info.emit(target["title"], target["sub"], 0.0)
+		if holding and active == "scanner" and target.has("on_scan"):
+			target["on_scan"].call()
+			holding = false
+	else:
+		Events.target_info.emit("", "", 0.0)
+	_beam.visible = holding and active == "laser"
+	if _beam.visible:
+		var from := cam.global_position + cam.global_transform.basis * Vector3(0.25, -0.2, -0.3)
+		var to: Vector3 = target.aim_point() if target is Creature else cam.global_position - cam.global_transform.basis.z * 60.0
+		_beam.global_position = (from + to) * 0.5
+		var dir := to - from
+		_beam.scale = Vector3(1, dir.length(), 1)
+		_beam.look_at(to, Vector3.UP if absf(dir.normalized().y) < 0.99 else Vector3.RIGHT)
+		_beam.rotate_object_local(Vector3.RIGHT, PI / 2)
+		if world.has_method("on_laser"):
+			world.on_laser(to)
+
+func _find_target():
+	var cam: Camera3D = world.player.camera
+	var origin := cam.global_position
+	var fwd := -cam.global_transform.basis.z
+	var best = null
+	var best_score := 1e9
+	var r := range_of(active)
+	for c in world.creatures:
+		if not c.is_alive() or not c.visible:
+			continue
+		var to: Vector3 = c.aim_point() - origin
+		var d := to.length()
+		if d > r + c.radius:
+			continue
+		var along := to.dot(fwd)
+		if along <= 0.0:
+			continue
+		var perp := (to - fwd * along).length()
+		if perp < c.radius + 0.6 + d * 0.035 and along < best_score:
+			best = c
+			best_score = along
+	if best == null and world.has_method("scan_targets"):
+		for t in world.scan_targets():
+			var to: Vector3 = t["pos"] - origin
+			var d := to.length()
+			if d > r:
+				continue
+			var along := to.dot(fwd)
+			if along > 0.0 and (to - fwd * along).length() < t.get("radius", 2.0) + d * 0.04:
+				return t
+	return best

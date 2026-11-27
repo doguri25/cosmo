@@ -13,6 +13,8 @@ func _initialize() -> void:
 			filter = filter.get_slice("::", 0)
 	var passed := 0
 	var failed := 0
+	var logger = load("res://tests/test_logger.gd").new()
+	OS.add_logger(logger)
 	var files := DirAccess.get_files_at("res://tests")
 	files.sort()
 	for f in files:
@@ -31,6 +33,7 @@ func _initialize() -> void:
 				continue
 			if method_filter != "" and name != method_filter:
 				continue
+			logger.take()
 			var inst = script.new()
 			inst.tree = self
 			if inst.has_method("before_each"):
@@ -38,6 +41,15 @@ func _initialize() -> void:
 			await inst.call(name)
 			if inst.has_method("after_each"):
 				await inst.after_each(self)
+			for _i in 3:
+				await process_frame
+			for err in logger.take():
+				var ok := false
+				for exp in inst.expected_errors:
+					if err.contains(exp):
+						ok = true
+				if not ok:
+					inst.failures.append("engine error: " + err)
 			if inst.failures.is_empty():
 				passed += 1
 			else:

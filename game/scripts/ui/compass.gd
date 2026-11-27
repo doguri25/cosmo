@@ -38,4 +38,4 @@ func _draw() -> void:
 		var x := w * 0.5 + delta / span * w
 		draw_circle(Vector2(x, h * 0.85), 3.5, m["color"])
 	draw_line(Vector2(w * 0.5, 2), Vector2(w * 0.5, 8), Color.WHITE, 2.0)
-	draw_string(font, Vector2(w - 44, h * 0.62), "%03d°" % int(heading), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, UIStyle.MUTED)
+	draw_string(font, Vector2(6, h - 4), "%03d°" % int(heading), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, UIStyle.MUTED)

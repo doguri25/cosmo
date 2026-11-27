@@ -7,7 +7,7 @@ const Items = preload("res://data/items.gd")
 const Quests = preload("res://data/quests.gd")
 const Hazards = preload("res://data/hazards.gd")
 const ScienceNotes = preload("res://data/science_notes.gd")
-const Layout = preload("res://data/layout.gd")
+
 
 const WILD := ["aether", "verdant", "solaris", "pyro", "glacies", "architect"]
 

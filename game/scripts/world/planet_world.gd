@@ -1,0 +1,519 @@
+extends Node3D
+## One planet's surface: terrain, sky/weather, sea, props, landing pod, cave mouth,
+## creatures, tools, HUD. Other systems (rivers, hazards, hub, caves) plug in via hooks.
+
+const Planets = preload("res://data/planets.gd")
+const Species = preload("res://data/species.gd")
+const HUDScript = preload("res://scripts/ui/hud.gd")
+const TouchScript = preload("res://scripts/player/touch_controls.gd")
+
+const POD_SHELTER_R := 8.0
+const HOOKS := ["res://scripts/river/river_system.gd", "res://scripts/hazards/hazard_director.gd", "res://scripts/world/novaterra.gd"]
+const INTERACT_R := 6.0
+
+var headless_fast := false
+var planet_id := ""
+var planet: Dictionary
+var layout: Dictionary
+var hf: HeightField
+var terrain: TerrainChunks
+var sky: SkyWeather
+var props: PropsScatter
+var player: Player
+var tools: ExplorerTools
+var hud: CanvasLayer
+var touch: CanvasLayer
+var creatures: Array = []
+var interactables: Array = []     # [{pos: Vector3, r: float, prompt: String, action: Callable}]
+var poi_targets: Array = []       # scan targets: [{pos, radius, title, sub, on_scan}]
+var waypoint = null               # Vector3 or null
+var ui_open := false
+var hazard_status := ""           # set by HazardDirector
+var extra_shelters: Array = []    # [{pos: Vector3, r: float}] added by hazard/hub systems
+var _pod_pos := Vector3.ZERO
+var _cave_pos := Vector3.ZERO
+var _respawn_queue: Array = []
+var _loading: CanvasLayer
+var _loading_bar: ProgressBar
+var _loading_status: Label
+
+signal ready_to_play
+
+# ------------------------------------------------------------------ loading
+func load_planet(id: String) -> void:
+	planet_id = id
+	planet = Planets.get_planet(id)
+	layout = Layout.get_planet(id)
+	GameState.current_planet = id
+	GameState.visited[id] = true
+	var quality: String = GameState.quality
+	if not headless_fast:
+		_show_loading()
+	hf = HeightField.load_planet(id)
+
+	sky = SkyWeather.new()
+	sky.name = "Sky"
+	add_child(sky)
+	sky.setup(planet, quality)
+
+	terrain = TerrainChunks.new()
+	terrain.name = "Terrain"
+	add_child(terrain)
+	terrain.setup(hf, _terrain_material(), quality)
+	var spawn := spawn_point()
+	terrain.update_focus(spawn)
+	if headless_fast:
+		terrain.chunk_budget_ms = 1e9
+		terrain.build_step()
+	else:
+		while not terrain.is_complete():
+			terrain.build_step()
+			_set_loading(terrain.progress() * 0.7, "지형 생성 중…")
+			await get_tree().process_frame
+
+	add_child(Water.sea_plane(planet, hf.water_level))
+
+	props = PropsScatter.new()
+	props.name = "Props"
+	add_child(props)
+	props.build(id, hf, layout, 0.5 if quality == "low" else 1.0)
+	_add_colliders(props.colliders)
+	if not headless_fast:
+		_set_loading(0.8, "생태계 배치 중…")
+		await get_tree().process_frame
+
+	player = Player.new()
+	player.configure(planet)
+	player.speed_mult = float(GameState.role()["speed_mult"]) * (1.3 if GameState.has_item("jet_boots") else 1.0)
+	add_child(player)
+	player.global_position = spawn
+	player.set_look(PI, -0.05)
+	player.landed_hard.connect(_on_landed_hard)
+	sky.follow = player
+
+	_build_pod()
+	if layout["cave"].has("entrance"):
+		_build_cave_mouth()
+	_build_pois()
+
+	creatures = CreatureSpawner.spawn(self, id, hf, layout, player)
+	for c in creatures:
+		c.removed.connect(_on_creature_removed)
+
+	tools = ExplorerTools.new()
+	tools.world = self
+	add_child(tools)
+	tools.attach_beam(self)
+
+	_run_hooks("build")
+
+	if not headless_fast:
+		hud = HUDScript.new()
+		add_child(hud)
+		hud.bind(self)
+		if DisplayServer.is_touchscreen_available():
+			touch = TouchScript.new()
+			touch.world = self
+			add_child(touch)
+		_hide_loading()
+		Events.say(planet["arrival"])
+		Events.planet_loaded.emit(id)
+		GameState.died.connect(func(_c): player.controls_enabled = false)
+	GameState.save_game()
+	ready_to_play.emit()
+
+## Systems implemented in other files register by name; each gets setup(world).
+func _run_hooks(stage: String) -> void:
+	for path in HOOKS:
+		if ResourceLoader.exists(path):
+			var n: Node = load(path).new()
+			add_child(n)
+			n.setup(self)   # a hook that doesn't apply to this planet frees itself
+
+func spawn_point() -> Vector3:
+	var l := Layout.v2(layout["landing"])
+	var p := Vector2(l.x, l.y + 12.0)
+	return Vector3(p.x, hf.height_at(p.x, p.y) + Player.CAPSULE_HALF_HEIGHT + 0.3, p.y)
+
+func pod_position() -> Vector3:
+	return _pod_pos
+
+func cave_position() -> Vector3:
+	return _cave_pos
+
+func player_shelter_at(pos: Vector3) -> bool:
+	var r := POD_SHELTER_R * (2.0 if GameState.has_item("pod_shield") else 1.0)
+	if Vector2(pos.x - _pod_pos.x, pos.z - _pod_pos.z).length() < r:
+		return true
+	for s in extra_shelters:
+		if pos.distance_to(s["pos"]) < s["r"]:
+			return true
+	return false
+
+func in_cave() -> bool:
+	return false
+
+# ------------------------------------------------------------------ building
+func _terrain_material() -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/terrain.gdshader")
+	var g: Dictionary = planet["ground"]
+	m.set_shader_parameter("col_low", Color(g["low"]))
+	m.set_shader_parameter("col_mid", Color(g["mid"]))
+	m.set_shader_parameter("col_high", Color(g["high"]))
+	m.set_shader_parameter("col_rock", Color(g["rock"]))
+	m.set_shader_parameter("col_sand", Color(g["sand"]))
+	m.set_shader_parameter("col_zone", Color(PropsScatter.STYLE.get(planet_id, PropsScatter.STYLE["aether"])["glow"]))
+	m.set_shader_parameter("water_level", hf.water_level)
+	m.set_shader_parameter("biome_tex", ImageTexture.create_from_image(hf.biome_image()))
+	m.set_shader_parameter("detail_noise", Water.noise_tex())
+	return m
+
+func _add_colliders(list: Array) -> void:
+	var body := StaticBody3D.new()
+	body.name = "PropColliders"
+	add_child(body)
+	for c in list:
+		var cs := CollisionShape3D.new()
+		var sh := CylinderShape3D.new()
+		sh.radius = c["r"]
+		sh.height = 8.0
+		cs.shape = sh
+		cs.position = Vector3(c["x"], hf.height_at(c["x"], c["z"]) + 3.5, c["z"])
+		body.add_child(cs)
+
+func _static_box(pos: Vector3, size: Vector3, rot_y: float = 0.0) -> void:
+	var body := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	var sh := BoxShape3D.new()
+	sh.size = size
+	cs.shape = sh
+	body.add_child(cs)
+	body.position = pos
+	body.rotation.y = rot_y
+	add_child(body)
+
+func _build_pod() -> void:
+	var l := Layout.v2(layout["landing"])
+	_pod_pos = Vector3(l.x, hf.height_at(l.x, l.y), l.y)
+	var pod: Node3D = load("res://assets/thirdparty/crew_lander.glb").instantiate()
+	pod.name = "LandingPod"
+	pod.position = _pod_pos
+	add_child(pod)
+	var light := OmniLight3D.new()
+	light.light_color = Color("#38e0f8")
+	light.omni_range = 22.0
+	light.light_energy = 1.6
+	light.position = _pod_pos + Vector3(0, 7.5, 0)
+	add_child(light)
+	var beacon: Node3D = load("res://assets/thirdparty/beacon.glb").instantiate()
+	beacon.position = _pod_pos + Vector3(7, hf.height_at(l.x + 7, l.y + 3) - _pod_pos.y, 3)
+	add_child(beacon)
+	var tag := ModelLib.label3d("탐사정 · 보급 / 워프", 40, Color("#7dd3fc"))
+	tag.position = _pod_pos + Vector3(0, 9.0, 0)
+	tag.visibility_range_end = 120.0
+	add_child(tag)
+	var body := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	var sh := CylinderShape3D.new()
+	sh.radius = 3.6
+	sh.height = 7.0
+	cs.shape = sh
+	body.add_child(cs)
+	body.position = _pod_pos + Vector3(0, 3.5, 0)
+	add_child(body)
+	interactables.append({"pos": _pod_pos, "r": INTERACT_R + 3.0, "prompt": "E · 탐사정 (보급 · 행성 이동)", "action": func(): open_pod_menu()})
+
+func _build_cave_mouth() -> void:
+	var e := Layout.v2(layout["cave"]["entrance"])
+	var face := deg_to_rad(float(layout["cave"]["facing_deg"]))
+	_cave_pos = Vector3(e.x, hf.height_at(e.x, e.y), e.y)
+	var fdir := Vector3(sin(face), 0, cos(face))
+	var root := Node3D.new()
+	root.name = "CaveMouth"
+	root.position = _cave_pos - fdir * 6.0
+	root.rotation.y = face
+	add_child(root)
+	var style: Dictionary = PropsScatter.STYLE.get(planet_id, PropsScatter.STYLE["aether"])
+	var arch := ModelLib.instance_tinted("res://assets/models/props/ruin_arch.glb", Color(style["rock"]).darkened(0.35), Color(style["glow"]))
+	arch.scale = Vector3.ONE * 1.5
+	# the arch spans local X, so its opening faces local +Z (toward the landing site)
+	root.add_child(arch)
+	# dark void behind the arch
+	var void_mesh := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(17, 21)
+	var vm := StandardMaterial3D.new()
+	vm.albedo_color = Color(0.01, 0.01, 0.015)
+	vm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	q.material = vm
+	void_mesh.mesh = q
+	void_mesh.position = Vector3(0, 8.0, -1.5)
+	root.add_child(void_mesh)
+	for side in [-1, 1]:
+		var cr := ModelLib.instance_tinted("res://assets/models/props/crystal_cluster.glb", Color(style["rock"]), Color(style["glow"]))
+		cr.position = Vector3(side * 11.0, 0, 3.0)
+		cr.scale = Vector3.ONE * 1.6
+		root.add_child(cr)
+	var light := OmniLight3D.new()
+	light.light_color = Color(style["glow"])
+	light.omni_range = 26.0
+	light.light_energy = 2.2
+	light.position = Vector3(0, 6, 5)
+	root.add_child(light)
+	var tag := ModelLib.label3d("%s · 입구" % planet["cave_name"], 44, Color(style["glow"]).lightened(0.3))
+	tag.position = Vector3(0, 21, 2)
+	tag.visibility_range_end = 220.0
+	root.add_child(tag)
+	_static_box(_cave_pos - fdir * 8.0 + Vector3(0, 10, 0), Vector3(24, 20, 3), face)
+	interactables.append({"pos": _cave_pos, "r": 9.0, "prompt": "E · %s 진입" % planet["cave_name"], "action": func(): enter_cave()})
+	poi_targets.append({"pos": _cave_pos + Vector3(0, 6, 0), "radius": 8.0, "title": planet["cave_name"], "sub": "설계자 신호원 · 봉인 코어 반응", "on_scan": func(): _scan_poi("cave", "동굴 깊은 곳에서 코어 반응이 감지됩니다. 낮은 통로엔 이산화탄소가 고일 수 있습니다.")})
+
+func _build_pois() -> void:
+	var style: Dictionary = PropsScatter.STYLE.get(planet_id, PropsScatter.STYLE["aether"])
+	var i := 0
+	for poi in layout.get("pois", []):
+		var p := Layout.v2(poi["c"])
+		var h := hf.height_at(p.x, p.y)
+		if h < hf.water_level + 0.5 or hf.biome_at(p.x, p.y) == HeightField.BIOME_RIVER:
+			continue
+		var n: Node3D
+		match poi["type"]:
+			"arch":
+				n = ModelLib.instance_tinted("res://assets/models/props/ruin_arch.glb", Color(style["rock"]), Color(style["glow"]))
+				n.scale = Vector3.ONE * 1.8
+				for side in [-1, 1]:
+					_static_box(Vector3(p.x + side * 10.8, h + 8, p.y), Vector3(3, 16, 3))
+			"ruin":
+				n = ModelLib.instance_tinted("res://assets/models/props/monolith.glb", Color(style["rock"]).darkened(0.2), Color(style["glow"]))
+				n.scale = Vector3.ONE * 1.6
+				_static_box(Vector3(p.x, h + 6, p.y), Vector3(3.6, 12, 1.4))
+			_:
+				n = Node3D.new()
+				for k in 3:
+					var m := ModelLib.instance_tinted("res://assets/models/props/monolith.glb", Color(style["rock"]).darkened(0.2), Color(style["glow"]))
+					var a := k * TAU / 3.0
+					m.position = Vector3(cos(a) * 6, 0, sin(a) * 6)
+					m.rotation.y = -a
+					n.add_child(m)
+		n.position = Vector3(p.x, h - 0.3, p.y)
+		add_child(n)
+		var key := "%s_poi_%d" % [planet_id, i]
+		poi_targets.append({"pos": Vector3(p.x, h + 5, p.y), "radius": 6.0, "title": "설계자 유적", "sub": "스캔하여 기록 해독",
+			"on_scan": func(): _scan_poi(key, "유적의 문양은 생명의 나무처럼 갈라진다. 설계자는 '기록'과 '보존'을 같은 단어로 썼다.")})
+		i += 1
+
+func _scan_poi(key: String, text: String) -> void:
+	if GameState.seen_notes.has("poi_" + key):
+		Events.notify("이미 해독한 기록입니다.")
+		return
+	GameState.seen_notes["poi_" + key] = true
+	var g := GameState.add_rewards(40, 60)
+	GameState.add_journal("유적 기록 해독", text)
+	Events.say(text)
+	Events.notify("기록 해독 (+%d SP)" % g.y)
+
+func scan_targets() -> Array:
+	return poi_targets
+
+# ------------------------------------------------------------------ actions
+func open_pod_menu() -> void:
+	GameState.refill(100.0, 100.0)
+	Events.notify("탐사정 보급 완료 — 산소·슈트 100%")
+	Events.open_terminal.emit("warp")
+
+func enter_cave() -> void:
+	if has_method("_enter_cave_impl"):
+		call("_enter_cave_impl")
+		return
+	var t := get_tree()
+	GameState.save_game()
+	var cave_scene := "res://scenes/cave.tscn"
+	if ResourceLoader.exists(cave_scene):
+		t.set_meta("cave_planet", planet_id)
+		t.change_scene_to_file(cave_scene)
+	else:
+		Events.notify("동굴 입구가 무너져 있습니다.")
+
+func respawn_player() -> void:
+	player.global_position = spawn_point()
+	player.velocity = Vector3.ZERO
+	player.controls_enabled = true
+
+func select_tool(t: String) -> void:
+	tools.select(t)
+
+func current_tool() -> String:
+	return tools.active if tools else ""
+
+func set_tool_active(on: bool) -> void:
+	if tools:
+		tools.holding = on
+
+func interact() -> void:
+	var best = _nearest_interactable()
+	if best != null:
+		best["action"].call()
+
+func refresh_creature_labels(species_id: String) -> void:
+	for c in creatures:
+		if c.species["id"] == species_id:
+			c.refresh_label()
+
+func _on_creature_removed(c: Creature) -> void:
+	_respawn_queue.append({"c": c, "t": 90.0})
+
+func _nearest_interactable():
+	if player == null:
+		return null
+	var best = null
+	var best_d := 1e9
+	for it in interactables:
+		var d := player.global_position.distance_to(it["pos"])
+		if d < it["r"] and d < best_d:
+			best = it
+			best_d = d
+	return best
+
+# ------------------------------------------------------------------ frame
+func _unhandled_input(event: InputEvent) -> void:
+	if player == null or GameState.dead:
+		return
+	if event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not ui_open and not DisplayServer.is_touchscreen_available():
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		get_viewport().set_input_as_handled()
+		return
+	if ui_open:
+		return
+	if event.is_action_pressed("tool_1"): select_tool("scanner")
+	elif event.is_action_pressed("tool_2"): select_tool("capture")
+	elif event.is_action_pressed("tool_3"): select_tool("laser")
+	elif event.is_action_pressed("interact"): interact()
+	elif event.is_action_pressed("flashlight"): player.toggle_flashlight()
+	elif event.is_action_pressed("map"): Events.open_map.emit()
+	elif event.is_action_pressed("terminal"): Events.open_terminal.emit("")
+	elif event.is_action_pressed("refill"):
+		if player.global_position.distance_to(_pod_pos) < POD_SHELTER_R * 2.0:
+			open_pod_menu()
+		else:
+			Events.notify("탐사정 근처에서만 보급할 수 있습니다.")
+	if event.is_action("use_tool"):
+		tools.holding = event.is_pressed() and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+
+func _process(dt: float) -> void:
+	if player == null:
+		return
+	if headless_fast:
+		return
+	player.controls_enabled = not ui_open and not GameState.dead
+	# passive oxygen drain on unbreathable worlds
+	var drain := float(planet["o2_drain"])
+	if drain > 0.0 and not player_shelter_at(player.global_position):
+		GameState.apply_damage(0.0, drain * dt, "산소 고갈")
+	# pod refill
+	if player.global_position.distance_to(_pod_pos) < POD_SHELTER_R + 2.0:
+		GameState.refill(30.0 * dt, 6.0 * dt)
+	var it = _nearest_interactable()
+	Events.interact_prompt.emit(it["prompt"] if it != null and not ui_open else "")
+	for item in _respawn_queue.duplicate():
+		item["t"] -= dt
+		if item["t"] <= 0.0:
+			item["c"].revive()
+			_respawn_queue.erase(item)
+
+func _on_landed_hard(speed: float) -> void:
+	var dmg := (speed - Player.FALL_SAFE_SPEED) * 3.0
+	GameState.apply_damage(dmg, 0.0, "추락")
+	Events.screen_flash.emit(Color(1, 0.3, 0.2), 0.4)
+
+# ------------------------------------------------------------------ HUD queries
+func telemetry_text() -> String:
+	var p := player.global_position
+	var temp := sky.temperature()
+	var rad := float(planet["base_radiation"])
+	return "좌표 %d, %d · 고도 %.0fm\n중력 %.2fG · %.1f°C · %.2fμSv · %sμT\n대기 %s" % [p.x, p.z, p.y - hf.water_level, planet["gravity_g"], temp, rad, str(planet["base_magnetic"]), planet["atmosphere"]]
+
+const BIOME_NAMES := {0: "평원", 1: "해안", 2: "바다", 3: "호수", 4: "강", 5: "암석 절벽", 6: "고지대", 7: "분화구", 8: "동굴 입구", 9: "착륙지", 10: "위험 지대"}
+
+func biome_label() -> String:
+	var p := player.global_position
+	return "%s · %s" % [BIOME_NAMES.get(hf.biome_at(p.x, p.z), "외계 지형"), sky.label()]
+
+func active_hazard_text() -> String:
+	return hazard_status
+
+func quest_text() -> String:
+	var Prog = load("res://scripts/world/progression.gd") if ResourceLoader.exists("res://scripts/world/progression.gd") else null
+	return Prog.quest_line() if Prog else ""
+
+func compass_markers() -> Array:
+	var out := []
+	var p := player.global_position
+	out.append({"bearing": _bearing(p, _pod_pos), "color": Color("#7dd3fc")})
+	if layout["cave"].has("entrance"):
+		out.append({"bearing": _bearing(p, _cave_pos), "color": Color("#a78bfa")})
+	if waypoint != null:
+		out.append({"bearing": _bearing(p, waypoint), "color": Color("#fb7185")})
+	return out
+
+func _bearing(from: Vector3, to: Vector3) -> float:
+	# 0° = north (-Z), clockwise
+	return fposmod(rad_to_deg(atan2(to.x - from.x, -(to.z - from.z))), 360.0)
+
+func radar_markers(r: float) -> Array:
+	var out := []
+	var p := player.global_position
+	for c in creatures:
+		if not c.visible:
+			continue
+		var cp: Vector3 = c.global_position
+		if absf(cp.x - p.x) > r or absf(cp.z - p.z) > r:
+			continue
+		var col := Color("#34d399") if not GameState.discovered.has(c.species["id"]) else Color("#38e0f8")
+		if c.species["aggressive"]:
+			col = Color("#fb7185")
+		out.append({"x": cp.x, "z": cp.z, "color": col, "size": 2.5})
+	out.append({"x": _pod_pos.x, "z": _pod_pos.z, "color": Color.WHITE, "size": 4.0})
+	if layout["cave"].has("entrance"):
+		out.append({"x": _cave_pos.x, "z": _cave_pos.z, "color": Color("#a78bfa"), "size": 4.5})
+	if waypoint != null:
+		out.append({"x": waypoint.x, "z": waypoint.z, "color": Color("#fb7185"), "size": 4.0})
+	return out
+
+# ------------------------------------------------------------------ loading overlay
+func _show_loading() -> void:
+	_loading = CanvasLayer.new()
+	_loading.layer = 50
+	var bg := ColorRect.new()
+	bg.color = Color(0.02, 0.04, 0.08)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_loading.add_child(bg)
+	var v := VBoxContainer.new()
+	v.set_anchors_preset(Control.PRESET_CENTER)
+	v.offset_left = -220
+	v.offset_right = 220
+	v.offset_top = -40
+	_loading.add_child(v)
+	var t := UIStyle.label("%s 착륙 중" % planet["name"], 22, Color.WHITE)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+	var sub := UIStyle.label(planet["desc"], 13, UIStyle.MUTED)
+	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	sub.custom_minimum_size = Vector2(440, 0)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(sub)
+	_loading_bar = UIStyle.bar(UIStyle.CYAN)
+	v.add_child(_loading_bar)
+	_loading_status = UIStyle.label("", 12, UIStyle.MUTED)
+	v.add_child(_loading_status)
+	add_child(_loading)
+
+func _set_loading(f: float, status: String) -> void:
+	if _loading:
+		_loading_bar.value = f * 100.0
+		_loading_status.text = status
+
+func _hide_loading() -> void:
+	if _loading:
+		_loading.queue_free()
+		_loading = null

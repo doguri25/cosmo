@@ -1,0 +1,25 @@
+extends SceneTree
+## Screenshot a planet: xvfb-run -a tools/godot.sh --path game --rendering-driver opengl3 -s res://tools/shot.gd -- <planet> <out.png> [x z yaw_deg pitch_deg height]
+
+func _initialize() -> void:
+	var a := OS.get_cmdline_user_args()
+	var planet := a[0] if a.size() > 0 else "aether"
+	var out := a[1] if a.size() > 1 else "user://shot.png"
+	root.size = Vector2i(1280, 720)
+	root.get_node("GameState").reset()
+	var w = load("res://scripts/world/planet_world.gd").new()
+	root.add_child(w)
+	await process_frame
+	await w.load_planet(planet)
+	if a.size() >= 6:
+		var x := float(a[2]); var z := float(a[3])
+		var h := float(a[6]) if a.size() > 6 else 1.6
+		w.player.global_position = Vector3(x, w.hf.height_at(x, z) + h, z)
+		w.player.set_look(deg_to_rad(float(a[4])), deg_to_rad(float(a[5])))
+	w.player.controls_enabled = false
+	w.player.set_physics_process(false)
+	for i in 30:
+		await process_frame
+	root.get_texture().get_image().save_png(out)
+	print("saved ", out)
+	quit()

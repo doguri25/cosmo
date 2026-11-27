@@ -84,6 +84,7 @@ func test_save_file_roundtrip() -> void:
 	assert_true(t.load_from(path), "loaded")
 	assert_eq(t.credits, 999, "credits restored")
 	var f := FileAccess.open(path, FileAccess.WRITE)
+	expect_error("Parse JSON failed")
 	f.store_string("{broken json")
 	f.close()
 	var u = _new_state()

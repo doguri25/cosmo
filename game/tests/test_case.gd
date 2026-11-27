@@ -3,6 +3,10 @@ extends RefCounted
 
 var failures: Array[String] = []
 var tree: SceneTree
+var expected_errors: Array[String] = []   # substrings of engine errors this test expects
+
+func expect_error(substring: String) -> void:
+	expected_errors.append(substring)
 
 func assert_true(cond: bool, msg: String = "") -> void:
 	if not cond:
