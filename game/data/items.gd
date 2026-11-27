@@ -32,3 +32,7 @@ static func resist_item_for(channel: String) -> String:
 		if it["resist"] == channel:
 			return it["id"]
 	return ""
+
+## Blender-rendered 256x256 icon (tools/blender/render_icons.py). Tools use "tool_<name>".
+static func icon_path(id: String) -> String:
+	return "res://assets/icons/%s.png" % id
