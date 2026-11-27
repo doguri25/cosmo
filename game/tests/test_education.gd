@@ -126,3 +126,30 @@ func test_title_level_select() -> void:
 	assert_eq(GameState.edu_level, "elementary", "level picked on the title screen")
 	t.queue_free()
 	GameState.reset()
+
+## Final review: after a wrong answer the solution is shown, so retrying it must not pay,
+## and "다음 문제" must move on to a different question.
+func test_quiz_retry_pays_nothing() -> void:
+	GameState.reset()
+	var term = _terminal("academy")
+	term.academy_view = "quiz"
+	term.show_tab("academy")
+	await tree.process_frame
+	var q: Dictionary = term.current_quiz()
+	var wrong: int = (int(q["answer"]) + 1) % q["choices"].size()
+	var sp := GameState.science
+	term.answer(q["id"], wrong)
+	assert_eq(GameState.science, sp, "a wrong answer pays nothing")
+	var next_btn: Array = term._content.find_children("*", "Button", true, false).filter(func(b): return b.text == "다음 문제")
+	assert_eq(next_btn.size(), 1, "a next-question button after the answer")
+	next_btn[0].pressed.emit()
+	var nxt: Dictionary = term.current_quiz()
+	assert_true(nxt["id"] != q["id"], "the next question is a different one (%s)" % nxt["id"])
+	term.answer(q["id"], int(q["answer"]))
+	assert_eq(GameState.science, sp, "answering it right after seeing the solution pays nothing")
+	var d := GameState.to_dict()
+	GameState.reset()
+	GameState.from_dict(d)
+	assert_eq(GameState.answer_quiz(q["id"], true), 0, "still nothing after loading")
+	term.queue_free()
+	GameState.reset()

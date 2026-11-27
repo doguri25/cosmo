@@ -32,7 +32,8 @@ var journal: Array = []   # [{title, body, planet}]
 var seen_notes := {}      # science note id -> true
 var experiments := {}     # planet_id -> {"t": fall time s, "g": measured m/s²} (gravity lab)
 var edu_level := "middle" # elementary | middle | high (spec v3 §10)
-var quiz_done := {}       # quiz id -> true (answered correctly, reward paid)
+var quiz_done := {}       # quiz id -> true (answered correctly)
+var quiz_tried := {}      # quiz id -> true (answered wrong once: the solution was shown, no reward later)
 var quiz_correct := {}    # concept id -> correct answers (badges)
 var pending_quiz: Array = []   # lens quizzes waiting in the academy
 const QUIZ_SP := 15
@@ -48,15 +49,22 @@ func reset() -> void:
 	discovered = {}; captured = []; analyzed_count = 0; cores = {}; visited = {}
 	owned = {}; claimed = {}; journal = []; seen_notes = {}; current_planet = "novaterra"
 	experiments = {}
-	edu_level = "middle"; quiz_done = {}; quiz_correct = {}; pending_quiz = []
+	edu_level = "middle"; quiz_done = {}; quiz_tried = {}; quiz_correct = {}; pending_quiz = []
 	intro_seen = false; dead = false
 
 ## Records an answer; returns the SP paid (only the first correct answer to a question pays).
+## Pays only for a first-try correct answer: after a wrong one the solution is shown, so a
+## retry counts as solved but pays nothing and does not count toward the badge.
 func answer_quiz(qid: String, correct: bool) -> int:
 	pending_quiz.erase(qid)
-	if not correct or quiz_done.has(qid):
+	if quiz_done.has(qid):
+		return 0
+	if not correct:
+		quiz_tried[qid] = true
 		return 0
 	quiz_done[qid] = true
+	if quiz_tried.has(qid):
+		return 0
 	var c: String = Education.question(qid).get("concept", "")
 	if c != "":
 		quiz_correct[c] = int(quiz_correct.get(c, 0)) + 1
@@ -65,7 +73,7 @@ func answer_quiz(qid: String, correct: bool) -> int:
 ## Queues an optional lens quiz for an event ("hazard:<id>", "planet:<id>", "species_first").
 func queue_quiz(key: String) -> void:
 	for qid in Education.hooked(key, edu_level):
-		if not quiz_done.has(qid) and not pending_quiz.has(qid) and pending_quiz.size() < PENDING_MAX:
+		if not quiz_done.has(qid) and not quiz_tried.has(qid) and not pending_quiz.has(qid) and pending_quiz.size() < PENDING_MAX:
 			pending_quiz.append(qid)
 			Events.notify("렌즈 퀴즈 도착 · 터미널 > 아카데미에서 풀어 보세요 (선택)")
 			return
@@ -131,7 +139,7 @@ func to_dict() -> Dictionary:
 		"cores": cores.keys(), "visited": visited.keys(), "owned": owned.keys(), "claimed": claimed.keys(),
 		"journal": journal, "seen_notes": seen_notes.keys(), "current_planet": current_planet,
 		"quality": quality, "intro_seen": intro_seen, "experiments": experiments,
-		"edu_level": edu_level, "quiz_done": quiz_done.keys(), "quiz_correct": quiz_correct, "pending_quiz": pending_quiz,
+		"edu_level": edu_level, "quiz_done": quiz_done.keys(), "quiz_tried": quiz_tried.keys(), "quiz_correct": quiz_correct, "pending_quiz": pending_quiz,
 	}
 
 func from_dict(d: Dictionary) -> void:
@@ -175,6 +183,7 @@ func from_dict(d: Dictionary) -> void:
 	if lv is String and lv in ["elementary", "middle", "high"]:
 		edu_level = lv
 	quiz_done = _id_set(d.get("quiz_done"), func(id): return not Education.question(id).is_empty())
+	quiz_tried = _id_set(d.get("quiz_tried"), func(id): return not Education.question(id).is_empty())
 	var qc = d.get("quiz_correct")
 	if qc is Dictionary:
 		for k in qc:

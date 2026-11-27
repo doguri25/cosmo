@@ -543,7 +543,7 @@ func current_quiz() -> Dictionary:
 			return q
 	var pool := Education.quiz(GameState.edu_level)
 	for q in pool:
-		if not GameState.quiz_done.has(q["id"]):
+		if not GameState.quiz_done.has(q["id"]) and not GameState.quiz_tried.has(q["id"]):
 			return q
 	return pool[(GameState.quiz_done.size()) % pool.size()] if not pool.is_empty() else {}
 
