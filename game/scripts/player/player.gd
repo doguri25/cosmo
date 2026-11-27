@@ -142,6 +142,7 @@ func _physics_process(dt: float) -> void:
 	var lift := rocket.step(dt, jump, is_on_floor())
 	if lift > 0.0:
 		velocity.y = minf(velocity.y + lift * dt, RocketSuit.MAX_RISE)
+		shake = maxf(shake, 0.03)   # plan W3: a slight rumble while the suit fires
 	if jump and is_on_floor():
 		velocity.y = jump_vel * (1.25 if GameState.has_item("jet_boots") else 1.0)
 		jump_count += 1
@@ -151,7 +152,7 @@ func _physics_process(dt: float) -> void:
 	velocity.y = maxf(velocity.y, -60.0)
 	var base_vel := velocity
 	velocity += _push
-	_fall_speed = maxf(_fall_speed, -velocity.y)
+	_fall_speed = maxf(0.0, -velocity.y)   # speed at touchdown: braking with the rocket counts
 	move_and_slide()
 	# the push only lasts this frame: restore the un-pushed velocity, but keep what
 	# collisions did to the vertical speed (landing / hitting a ceiling)

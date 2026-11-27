@@ -89,3 +89,56 @@ func test_hud_fuel_only_with_item() -> void:
 	assert_true(hud.rocket_box.visible, "fuel gauge with the suit")
 	assert_true(hud.rocket_twr.text.contains("추력"), "explains thrust-to-weight: " + hud.rocket_twr.text)
 	hud.queue_free()
+
+## Falls onto a real floor from `height` at `v0` (m/s, downward). With `brake` the pilot
+## feathers the suit like a player would: thrust while falling faster than 6 m/s.
+## Returns the hard-landing speeds reported (empty = a safe landing).
+func _land(w: Node, height: float, v0: float, brake: bool) -> Array:
+	var floor_body := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	cs.shape = WorldBoundaryShape3D.new()
+	floor_body.add_child(cs)
+	w.add_child(floor_body)
+	await tree.physics_frame
+	var p: Player = w.player
+	var hard := []
+	var cb := func(s): hard.append(s)
+	p.landed_hard.connect(cb)
+	p.global_position = Vector3(0, height + Player.CAPSULE_HALF_HEIGHT, 0)
+	p.touch_jump_held = false
+	p.velocity = Vector3.ZERO
+	p._physics_process(DT)   # leave the "on floor" state from before the teleport
+	p.velocity = Vector3(0, -v0, 0)
+	for i in 400:
+		p.touch_jump_held = brake and p.velocity.y < -6.0
+		p._physics_process(DT)
+		if p.is_on_floor():
+			break
+	p.touch_jump_held = false
+	p.landed_hard.disconnect(cb)
+	assert_true(p.is_on_floor(), "touched down (y = %.2f, vy = %.2f)" % [p.global_position.y, p.velocity.y])
+	floor_body.queue_free()
+	return hard
+
+func test_rocket_braking_softens_landing() -> void:
+	var w = await _fake("aether")
+	var unbraked: Array = await _land(w, 20.0, 18.0, false)
+	assert_eq(unbraked.size(), 1, "an unbraked 20 m fall at 18 m/s lands hard")
+	GameState.owned["rocket_suit"] = true
+	w.player.rocket.fuel = RocketSuit.FUEL_MAX
+	var braked: Array = await _land(w, 20.0, 18.0, true)
+	assert_eq(braked, [], "braking with the rocket before touchdown lands safely (reported %s)" % [braked])
+	assert_true(w.player.global_position.y > -0.5, "the suit never pushes the player through the floor")
+	w.queue_free()
+
+## Plan W3: a slight camera shake while the suit fires.
+func test_rocket_shakes_camera_slightly() -> void:
+	var w = await _fake("aether")
+	w.player.shake = 0.0
+	_fly(w, 40, true)
+	assert_true(is_zero_approx(w.player.shake), "no suit, no shake")
+	GameState.owned["rocket_suit"] = true
+	_fly(w, 40, true)
+	assert_true(w.player.rocket.thrusting, "firing")
+	assert_true(w.player.shake > 0.0 and w.player.shake <= 0.12, "slight shake while firing (%.3f)" % w.player.shake)
+	w.queue_free()
