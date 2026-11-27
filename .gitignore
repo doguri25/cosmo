@@ -1,0 +1,9 @@
+# Godot
+game/.godot/
+*.import.tmp
+build/
+# Python
+__pycache__/
+.pytest_cache/
+# OS
+.DS_Store
