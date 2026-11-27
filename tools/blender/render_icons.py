@@ -197,12 +197,39 @@ def laser(a):
     put(C.add_cube((0.8, 0.34, 0.06), loc=(0.15, 0, 0.42)), g)
 
 
+def rocket_pack(a):
+    """Backpack jetpack: twin tanks on a central spine, two flared nozzles with a small flame."""
+    b, d, g, p = mats(a)
+    flame = C.material("Flame", (1.0, 0.6, 0.2), rough=0.3, emit=(1.0, 0.42, 0.08), emit_strength=3.0)
+    core = C.material("FlameCore", (1.0, 0.92, 0.6), rough=0.3, emit=(1.0, 0.8, 0.35), emit_strength=4.0)
+    spine = C.add_cube((0.4, 0.46, 1.0), loc=(0, 0.1, 0.05))
+    bev = spine.modifiers.new("bev", "BEVEL")
+    bev.width, bev.segments = 0.06, 3
+    put(spine, b)
+    put(C.add_cube((0.16, 0.04, 0.46), loc=(0, -0.15, 0.18)), g)
+    for s in (-1, 1):
+        x = s * 0.38
+        put(C.add_cyl(r=0.27, depth=1.05, verts=32, loc=(x, 0.05, 0.05)), p)
+        put(C.add_uv_sphere(0.27, 32, 16, loc=(x, 0.05, 0.58), scale=(1, 1, 0.7)), b)
+        for z in (-0.28, 0.3):
+            put(C.add_cyl(r=0.285, depth=0.06, verts=32, loc=(x, 0.05, z)), d)
+        put(C.add_cyl(r=0.22, r2=0.12, depth=0.3, verts=32, loc=(x, 0.05, -0.62)), d)
+        put(C.add_cyl(r=0.17, depth=0.02, verts=32, loc=(x, 0.05, -0.775)), g)
+        put(C.add_cyl(r=0.0, r2=0.15, depth=0.42, verts=24, loc=(x, 0.05, -0.99)), flame)
+        put(C.add_cyl(r=0.0, r2=0.08, depth=0.26, verts=16, loc=(x, 0.05, -0.9)), core)
+        fin = C.add_cube((0.04, 0.34, 0.36), loc=(s * 0.68, 0.05, -0.32), rot=(0.0, s * 0.35, 0.0))
+        put(fin, p)
+    put(C.add_cyl(r=0.035, depth=0.8, verts=12, loc=(0, 0.05, 0.72), rot=(0, math.pi / 2, 0)), d)
+    for s in (-1, 1):
+        put(C.add_cube((0.1, 0.05, 1.0), loc=(s * 0.16, 0.36, 0.05)), d)
+
+
 ITEMS = {
     "o2_tank_2": (o2_tank, "o2"), "quantum_scan": (chip, "scan"), "stasis_amp": (stasis, "capture"), "plasma_core": (plasma, "laser"),
     "jet_boots": (boots, "push"), "heat_coat": (lambda a: plate(a, "hex"), "heat"), "cold_heater": (heater, "cold"),
     "rad_shield": (lambda a: plate(a, "trefoil"), "radiation"), "acid_seal": (canister, "acid"), "gas_filter": (mask, "gas"),
     "insulated_suit": (lambda a: plate(a, "bolt"), "electric"), "pod_shield": (dome, "pod"), "warp_mk2": (warp, "warp"),
-    "exp_radar": (radar, "scan"),
+    "exp_radar": (radar, "scan"), "rocket_suit": (rocket_pack, "push"),
     "tool_scanner": (scanner, "scan"), "tool_capture": (capture, "capture"), "tool_laser": (laser, "laser"),
 }
 
