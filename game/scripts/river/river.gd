@@ -1,0 +1,100 @@
+class_name River
+extends Node3D
+## A dangerous river following the baked centreline [[x, z, surface_h], ...] (source -> mouth).
+## Pure geometry + rules (testable); RiverSystem builds visuals and applies effects to the player.
+
+const Items = preload("res://data/items.gd")
+
+const SURGE_HEIGHT := 2.5
+## kind -> per-second effects inside the river. push = current speed (m/s) downstream.
+const KINDS := {
+	"tidal": {"push": 6.0, "surge_push": -9.0, "suit": 0.0, "o2": 0.0, "dmg": "push", "dry": false},
+	"blackwater": {"push": 2.0, "surge_push": 2.0, "suit": 0.0, "o2": 6.0, "dmg": "gas", "dry": false},
+	"flashflood": {"push": 0.0, "surge_push": 14.0, "suit": 4.0, "o2": 0.0, "dmg": "push", "dry": true},
+	"lava": {"push": 1.0, "surge_push": 1.0, "suit": 35.0, "o2": 0.0, "dmg": "heat", "dry": false, "lift": 6.0},
+	"acid": {"push": 2.0, "surge_push": 2.0, "suit": 8.0, "o2": 0.0, "dmg": "acid", "dry": false},
+	"methane": {"push": 3.0, "surge_push": 3.0, "suit": 12.0, "o2": 2.0, "dmg": "cold", "dry": false},
+	"plasma": {"push": 4.0, "surge_push": 4.0, "suit": 10.0, "o2": 0.0, "dmg": "electric", "dry": false},
+}
+
+var kind := "tidal"
+var width := 18.0
+var surge := 0.0              # 0..1, driven by hazard events (tidal surge, flash flood)
+var pts: PackedVector3Array   # x, surface, z
+var _cum: PackedFloat32Array  # cumulative length
+var _total := 1.0
+
+func setup(line: Array, w: float, k: String) -> void:
+	width = w
+	kind = k if KINDS.has(k) else "tidal"
+	pts = PackedVector3Array()
+	for p in line:
+		pts.append(Vector3(float(p[0]), float(p[2]), float(p[1])))
+	_cum = PackedFloat32Array()
+	_cum.append(0.0)
+	for i in range(1, pts.size()):
+		_cum.append(_cum[i - 1] + Vector2(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z).length())
+	_total = maxf(0.001, _cum[_cum.size() - 1])
+
+func spec() -> Dictionary:
+	return KINDS[kind]
+
+## Closest point on the centreline: {dist, t, point (y = base surface), tangent, index}
+func closest(pos: Vector3) -> Dictionary:
+	var best_d := 1e12
+	var best := {}
+	var p2 := Vector2(pos.x, pos.z)
+	for i in pts.size() - 1:
+		var a := Vector2(pts[i].x, pts[i].z)
+		var b := Vector2(pts[i + 1].x, pts[i + 1].z)
+		var ab := b - a
+		var l2 := maxf(ab.length_squared(), 1e-6)
+		var u := clampf((p2 - a).dot(ab) / l2, 0.0, 1.0)
+		var q := a + ab * u
+		var d := p2.distance_squared_to(q)
+		if d < best_d:
+			best_d = d
+			var y := lerpf(pts[i].y, pts[i + 1].y, u)
+			var tan := Vector3(ab.x, 0, ab.y).normalized()
+			best = {"dist": sqrt(d), "t": (_cum[i] + u * sqrt(l2)) / _total, "point": Vector3(q.x, y, q.y), "tangent": tan, "index": i}
+	return best
+
+func is_dry() -> bool:
+	return spec()["dry"] and surge < 0.05
+
+func surface_at(pos: Vector3) -> float:
+	var c := closest(pos)
+	return float(c["point"].y) + surge * SURGE_HEIGHT
+
+## True when a point (the player's feet) is in the liquid.
+func is_inside(pos: Vector3) -> bool:
+	if is_dry() or pts.size() < 2:
+		return false
+	var c := closest(pos)
+	return c["dist"] < width * 0.5 and pos.y < float(c["point"].y) + surge * SURGE_HEIGHT + 0.2
+
+func flow_force(pos: Vector3, _time: float = 0.0) -> Vector3:
+	var c := closest(pos)
+	var s := spec()
+	var speed := lerpf(float(s["push"]), float(s["surge_push"]), clampf(surge, 0.0, 1.0))
+	# current is strongest in the middle of the channel
+	var mid := clampf(1.0 - float(c["dist"]) / (width * 0.5), 0.25, 1.0)
+	var f: Vector3 = c["tangent"] * speed * mid
+	return f
+
+## Per-second effects for a point in the river, after resist gear: {suit, o2, push: Vector3, dmg}
+func effects(pos: Vector3) -> Dictionary:
+	var s := spec()
+	var resist := 1.0
+	var item := Items.resist_item_for(s["dmg"])
+	if item != "" and GameState.has_item(item):
+		resist = Items.RESIST_FACTOR
+	var suit := float(s["suit"]) * resist
+	if kind == "flashflood":
+		suit *= surge
+	var push := flow_force(pos)
+	if GameState.has_item("jet_boots") and s["dmg"] != "push":
+		push *= 0.6
+	elif s["dmg"] == "push":
+		push *= resist
+	return {"suit": suit, "o2": float(s["o2"]) * resist, "push": push, "dmg": s["dmg"]}
