@@ -142,6 +142,7 @@ func open(t: String = "") -> void:
 	_apply_layout()
 	show_tab(tab)
 	UIStyle.slide_in(_frame, 0.0, Vector2(0, 24), 0.28)
+	WebHooks.mark("terminal", tab)
 
 func close_terminal() -> void:
 	visible = false

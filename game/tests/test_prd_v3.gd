@@ -108,3 +108,18 @@ func test_icons_have_mipmaps() -> void:
 		if f.ends_with(".png.import"):
 			var txt := FileAccess.get_file_as_string("res://assets/icons/" + f)
 			assert_true(txt.contains("mipmaps/generate=true"), f + " generates mipmaps")
+
+## Web debug parameter terminal=<tab> (smoke test opens the academy): the world opens it once loaded.
+func test_world_opens_requested_terminal_tab() -> void:
+	var opened := []
+	var cb := func(t): opened.append(t)
+	Events.open_terminal.connect(cb)
+	tree.set_meta("open_terminal", "academy")
+	var w = await _world("novaterra", "high")
+	Events.open_terminal.disconnect(cb)
+	assert_eq(opened, ["academy"], "the requested tab opens after landing")
+	assert_false(tree.has_meta("open_terminal"), "the request is used once")
+	assert_eq(load("res://scripts/boot.gd").terminal_tab({"terminal": "academy"}), "academy", "known tab accepted")
+	assert_eq(load("res://scripts/boot.gd").terminal_tab({"terminal": "bogus"}), "", "unknown tab ignored")
+	w.queue_free()
+	await tree.process_frame

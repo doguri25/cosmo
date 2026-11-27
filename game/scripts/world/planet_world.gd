@@ -155,6 +155,10 @@ func load_planet(id: String) -> void:
 		GameState.died.connect(func(_c): player.controls_enabled = false)
 	GameState.save_game()
 	WebHooks.mark("world", id)
+	var tab: String = get_tree().get_meta("open_terminal", "")
+	if tab != "":
+		get_tree().remove_meta("open_terminal")
+		Events.open_terminal.emit(tab)
 	ready_to_play.emit()
 
 ## Systems implemented in other files register by name; each gets setup(world).

@@ -1,7 +1,7 @@
 extends Node
 ## Entry point: loads the save, reads debug/URL parameters, then shows the intro
 ## (first run), the title, or jumps straight to a planet.
-## Web: index.html?planet=pyro&skip_intro=1&cave=1&quality=low&role=explorer
+## Web: index.html?planet=pyro&skip_intro=1&cave=1&quality=low&role=explorer&terminal=academy
 ## Desktop: godot --path game -- planet=pyro cave=1
 
 const Planets = preload("res://data/planets.gd")
@@ -25,8 +25,20 @@ static func apply_args(args: Dictionary) -> void:
 	if args.get("skip_intro", "") == "1":
 		GameState.intro_seen = true
 
+## terminal=<tab> opens that terminal tab once the planet has loaded (web smoke test).
+## Unknown tabs are ignored.
+static func terminal_tab(args: Dictionary) -> String:
+	const Terminal = preload("res://scripts/ui/terminal.gd")
+	var want: String = args.get("terminal", "")
+	for row in Terminal.TABS:
+		if row[0] == want:
+			return want
+	return ""
+
 func _route(args: Dictionary) -> void:
 	var t := get_tree()
+	if terminal_tab(args) != "":
+		t.set_meta("open_terminal", terminal_tab(args))
 	var planet: String = args.get("planet", "")
 	if Planets.ALL.has(planet):
 		GameState.current_planet = planet

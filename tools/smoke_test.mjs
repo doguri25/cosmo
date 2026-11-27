@@ -1,8 +1,9 @@
 // Web smoke test for the exported game (build/web).
 // Usage: node tools/smoke_test.mjs <screenshot_dir>
 // Serves build/web, opens it in headless Chromium (WebGL 2 via SwiftShader), and checks:
-// loader shell (Vite + WebGL2 + Canvas2D) -> intro -> title, every planet, one cave, a phone-sized
-// viewport, and the shell's error card when the engine script cannot load. Fails on console errors.
+// loader shell (Vite + WebGL2 + Canvas2D) -> intro -> title, every planet (Boreas and Corvus), one cave,
+// the academy tab (desktop and phone), a phone-sized viewport, and the shell's error card when the
+// engine script cannot load. Fails on console errors.
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import fs from "node:fs";
@@ -19,13 +20,17 @@ const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..")
 const PORT = 8765;
 const BASE = `http://localhost:${PORT}/index.html`;
 // refuse to test whatever else might be listening on the port
-const busy = await fetch(BASE).then(() => true, () => false);
+// read each probe's body in full: leaving it unread can crash Node's fetch (undici "assert(!this.paused)")
+const probe = () => fetch(BASE).then(async (r) => { await r.arrayBuffer().catch(() => {}); return r.ok; }, () => false);
+const busy = await fetch(BASE).then(async (r) => { await r.arrayBuffer().catch(() => {}); return true; }, () => false);
 if (busy) { console.error(`port ${PORT} is already in use — stop that server first`); process.exit(2); }
 const server = spawn("python3", [path.join(root, "tools/serve_web.py"), String(PORT)], { stdio: ["ignore", "pipe", "inherit"] });
 server.on("exit", (code) => { if (code) { console.error(`serve_web.py exited with ${code}`); process.exit(2); } });
-for (let i = 0; i < 50 && !(await fetch(BASE).then((r) => r.ok, () => false)); i++) await new Promise((r) => setTimeout(r, 200));
-if (!(await fetch(BASE).then((r) => r.ok, () => false))) { console.error("web server did not start"); process.exit(2); }
-const PLANETS = ["novaterra", "aether", "verdant", "solaris", "pyro", "glacies", "architect"];
+process.on("exit", () => server.kill());   // never leave the server holding the port
+for (let i = 0; i < 50 && !(await probe()); i++) await new Promise((r) => setTimeout(r, 200));
+if (!(await probe())) { console.error("web server did not start"); process.exit(2); }
+const PLANETS = ["novaterra", "aether", "verdant", "solaris", "pyro", "glacies", "architect",
+  "mnemosyne", "abyssia", "terminus", "lumen"];
 const BENIGN = [/GPU stall due to ReadPixels/, /AudioContext was not allowed/, /favicon/];
 const failures = [];
 
@@ -137,6 +142,9 @@ async function mainChecks(browser) {
     await run(browser, `planet-${p}`, `${BASE}?planet=${p}&skip_intro=1`, "world", p);
   }
   await run(browser, "cave-glacies", `${BASE}?planet=glacies&cave=1&skip_intro=1`, "cave", "glacies");
+  await run(browser, "academy", `${BASE}?planet=novaterra&skip_intro=1&terminal=academy`, "terminal", "academy");
+  await run(browser, "mobile-academy", `${BASE}?planet=novaterra&skip_intro=1&quality=low&terminal=academy`, "terminal", "academy",
+    { context: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } });
   await run(browser, "mobile-aether", `${BASE}?planet=aether&skip_intro=1&quality=low`, "world", "aether",
     { context: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } });
   await run(browser, "mobile-title", `${BASE}?skip_intro=1`, "title", "",
