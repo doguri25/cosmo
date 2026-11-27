@@ -1,0 +1,484 @@
+class_name HazardDirector
+extends Node3D
+## World hook that runs a planet's science hazards (spec §4.6): zone hazards from the layout,
+## timed events with warnings, strike events with ground markers, river surges, visuals,
+## and first-exposure science notes. exposure() is the pure, testable core.
+
+const Hazards = preload("res://data/hazards.gd")
+const Items = preload("res://data/items.gd")
+
+## weather key a planet switches to while an event is active
+const EVENT_WEATHER := {"acid_rain": "rain", "sandstorm": "dust", "spore_fog": "dust", "magnetic_storm": "spore", "lightning": "spore", "radiation_burst": "spore"}
+
+var world: Node = null
+var defs: Array = []
+var zones: Array = []                 # [{type, c: Vector2, r, len, angle}]
+var events := {}                      # id -> HazardEvent
+var _strikes: Array = []              # pending impacts
+var _strike_timer := {}
+var _zone_inside := {}
+var _glitch := false
+var _sink := 0.0
+var _still := 0.0
+var _ice_broken := 0.0
+var _ice_body: StaticBody3D = null
+var _geyser_fx := []
+var _crystal_lights := []
+var _t := 0.0
+
+# ------------------------------------------------------------------ configuration
+func configure(def_list: Array, zone_list: Array) -> void:
+	defs = def_list
+	zones = []
+	for z in zone_list:
+		var zz: Dictionary = z.duplicate()
+		zz["c"] = Vector2(float(z["c"][0]), float(z["c"][1]))
+		zones.append(zz)
+	events.clear()
+	var i := 0
+	for d in defs:
+		if d["kind"] == "event":
+			var ev := HazardEvent.new(d, hash(d["id"]) + i)
+			ev.state_changed.connect(func(s): _on_state(d, s))
+			events[d["id"]] = ev
+		i += 1
+
+func setup(w: Node) -> void:
+	world = w
+	var list := Hazards.for_planet(w.planet_id)
+	if list.is_empty():
+		queue_free()
+		return
+	name = "HazardDirector"
+	configure(list, w.layout.get("hazard_zones", []))
+	_build_zone_visuals()
+
+func event(id: String) -> HazardEvent:
+	return events.get(id)
+
+func resist(dmg: String) -> float:
+	var item := Items.resist_item_for(dmg)
+	return Items.RESIST_FACTOR if item != "" and GameState.has_item(item) else 1.0
+
+func zone_intensity(type: String, pos: Vector3) -> float:
+	var best := 0.0
+	for z in zones:
+		if z["type"] != type:
+			continue
+		var d := Vector2(pos.x, pos.z).distance_to(z["c"])
+		var r := float(z["r"])
+		if z.has("len"):  # crevasse: elongated
+			var a := deg_to_rad(float(z["angle"]))
+			var rel: Vector2 = Vector2(pos.x, pos.z) - z["c"]
+			var along := absf(rel.dot(Vector2(cos(a), sin(a))))
+			var across := absf(rel.dot(Vector2(-sin(a), cos(a))))
+			if along < float(z["len"]) * 0.5 and across < 6.0:
+				best = maxf(best, 1.0)
+			continue
+		if d < r:
+			best = maxf(best, 1.0 - d / r * 0.5)
+	return best
+
+# ------------------------------------------------------------------ pure exposure
+## Per-second effects at pos. sheltered = inside the pod shield / cave / under cover.
+func exposure(pos: Vector3, sheltered: bool) -> Dictionary:
+	var res := {"suit": 0.0, "o2": 0.0, "slow": 1.0, "sink": 0.0, "gravity": 1.0, "visibility": 1.0, "hud": false, "push_up": 0.0, "causes": []}
+	for d in defs:
+		var id: String = d["id"]
+		if d["kind"] == "zone":
+			var k := zone_intensity(id, pos)
+			if k <= 0.0:
+				continue
+			if id == "thin_ice" and _ice_broken <= 0.0:
+				res["slow"] = minf(res["slow"], float(d.get("slow", 1.0)) + 0.3)
+				continue
+			if d.has("gravity_min"):
+				var g := lerpf(float(d["gravity_min"]), float(d["gravity_max"]), 0.5 + 0.5 * sin(_t * 0.7 + pos.x * 0.04 + pos.z * 0.03))
+				res["gravity"] = g
+			if d.has("slow"):
+				res["slow"] = minf(res["slow"], float(d["slow"]))
+			if d.has("sink"):
+				res["sink"] = float(d["sink"])
+			if d.has("visibility"):
+				res["visibility"] = maxf(res["visibility"], float(d["visibility"]))
+		else:
+			var ev: HazardEvent = events[id]
+			if not ev.is_active():
+				continue
+			var scope: String = d["scope"]
+			if scope == "strikes" or scope == "river":
+				continue
+			if d.has("visibility"):
+				res["visibility"] = maxf(res["visibility"], float(d["visibility"]))
+			if d.get("hud_glitch", false):
+				res["hud"] = true
+			if scope == "global" and sheltered:
+				continue
+			if scope == "zones" and zone_intensity(id, pos) <= 0.0:
+				continue
+			res["push_up"] += float(d.get("push_up", 0.0))
+		if d.get("burst", false):
+			continue
+		var r := resist(d["dmg"])
+		res["suit"] += float(d["suit"]) * r
+		res["o2"] += float(d["o2"]) * r
+		if float(d["suit"]) > 0.0 or float(d["o2"]) > 0.0:
+			res["causes"].append(d["name"])
+	return res
+
+func strike_damage(d: Dictionary, impact: Vector3, player_pos: Vector3) -> float:
+	if Vector2(impact.x - player_pos.x, impact.z - player_pos.z).length() > float(d["strike_radius"]):
+		return 0.0
+	return float(d["suit"]) * resist(d["dmg"])
+
+func note_once(note_id: String) -> void:
+	if GameState.seen_notes.has(note_id):
+		return
+	GameState.seen_notes[note_id] = true
+	Events.science_note.emit(note_id)
+
+# ------------------------------------------------------------------ runtime
+func _on_state(d: Dictionary, s: int) -> void:
+	if world == null:
+		return
+	var id: String = d["id"]
+	var near: bool = d["scope"] != "zones" or (world.player != null and _near_zone(id, world.player.global_position, 60.0))
+	match s:
+		HazardEvent.WARNING:
+			if near:
+				Events.hazard_warning.emit(id, float(d["warn_sec"]), d["warn_text"])
+				Events.say(d["warn_text"])
+				note_once(d["note_id"])
+		HazardEvent.ACTIVE:
+			if near:
+				Events.hazard_started.emit(id)
+			if EVENT_WEATHER.has(id) and world.sky:
+				world.sky.set_weather(EVENT_WEATHER[id])
+				world.sky.locked = true
+			if id in ["solar_flare", "radiation_burst"] and world.sky:
+				world.sky.sun_boost = 2.2
+				Events.screen_flash.emit(Color(1.0, 0.7, 0.3) if id == "solar_flare" else Color(0.8, 0.5, 1.0), 0.5)
+			if d["scope"] == "strikes":
+				_strike_timer[id] = 0.5
+		HazardEvent.COOLDOWN:
+			if near:
+				Events.hazard_ended.emit(id)
+			if (EVENT_WEATHER.has(id) or id in ["solar_flare", "radiation_burst"]) and world.sky:
+				world.sky.locked = false
+				world.sky.sun_boost = 1.0
+				world.sky.set_weather("clear")
+
+func _near_zone(id: String, pos: Vector3, margin: float) -> bool:
+	for z in zones:
+		if z["type"] == id and Vector2(pos.x, pos.z).distance_to(z["c"]) < float(z["r"]) + margin:
+			return true
+	return false
+
+func _process(dt: float) -> void:
+	if world == null or world.player == null:
+		return
+	_t += dt
+	for id in events:
+		events[id].tick(dt)
+	var pl: Player = world.player
+	var pos := pl.global_position
+	var feet := pos - Vector3(0, Player.CAPSULE_HALF_HEIGHT, 0)
+	var sheltered: bool = world.player_shelter_at(pos) or world.in_cave()
+	# river surges
+	if world.has_meta("river"):
+		var river: River = world.get_meta("river")
+		for d in defs:
+			if d["kind"] == "event" and d["scope"] == "river":
+				river.surge = move_toward(river.surge, events[d["id"]].intensity(), dt * 0.35)
+	# strikes
+	for d in defs:
+		if d["kind"] == "event" and d["scope"] == "strikes" and events[d["id"]].is_active():
+			_strike_timer[d["id"]] = _strike_timer.get(d["id"], 0.0) - dt
+			if _strike_timer[d["id"]] <= 0.0:
+				_strike_timer[d["id"]] = float(d["strike_every"]) * randf_range(0.7, 1.3)
+				_spawn_strike(d, pos, pl)
+	for s in _strikes.duplicate():
+		s["t"] -= dt
+		var ring: Node3D = s["marker"]
+		ring.scale = Vector3.ONE * (1.0 + 0.15 * sin(_t * 18.0))
+		if s["t"] <= 0.0:
+			_impact(s, pos, sheltered)
+			_strikes.erase(s)
+	# exposure
+	var res := exposure(feet, sheltered)
+	if res["suit"] > 0.0 or res["o2"] > 0.0:
+		GameState.apply_damage(res["suit"] * dt, res["o2"] * dt, ", ".join(res["causes"]))
+	pl.slow_factor = minf(pl.slow_factor, res["slow"])
+	pl.external_gravity_scale = res["gravity"]
+	if res["push_up"] > 0.0:
+		pl.push(Vector3(0, res["push_up"], 0))
+	_update_sink(pl, res, dt)
+	_update_thin_ice(pl, dt)
+	if world.sky:
+		world.sky.visibility_mult = res["visibility"]
+	if res["hud"] != _glitch:
+		_glitch = res["hud"]
+		Events.hud_glitch.emit(_glitch)
+	# zone entry notes
+	for d in defs:
+		if d["kind"] != "zone" and d.get("scope", "") != "zones":
+			continue
+		var inside := zone_intensity(d["id"], feet) > 0.0
+		if inside and not _zone_inside.get(d["id"], false):
+			Events.notify("주의 · " + d["warn_text"])
+			note_once(d["note_id"])
+		_zone_inside[d["id"]] = inside
+	_update_fx()
+	world.hazard_status = status_text()
+
+func status_text() -> String:
+	var lines := []
+	for id in events:
+		var ev: HazardEvent = events[id]
+		var d := ev.def
+		if d["scope"] == "zones" and not _near_zone(id, world.player.global_position, 60.0):
+			continue
+		if ev.is_warning():
+			lines.append("▲ 경보 %s %d초" % [d["name"], int(ceil(ev.timer))])
+		elif ev.is_active():
+			lines.append("● 진행 %s" % d["name"])
+	for id in _zone_inside:
+		if _zone_inside[id]:
+			lines.append("■ 구역 %s" % Hazards.by_id(id)["name"])
+	return "\n".join(lines)
+
+func _update_sink(pl: Player, res: Dictionary, dt: float) -> void:
+	if res["sink"] > 0.0 and pl.is_on_floor():
+		var moving := Vector2(pl.velocity.x, pl.velocity.z).length() > 2.0
+		_sink = minf(1.3, _sink + dt * float(res["sink"]) * (0.35 if moving else 0.7))
+	else:
+		_sink = maxf(0.0, _sink - dt * 2.0)
+	if Input.is_action_just_pressed("jump") or pl.touch_jump:
+		_sink = maxf(0.0, _sink - 0.6)
+	pl.camera.position.y = Player.EYE_HEIGHT - _sink
+	if _sink > 1.0:
+		GameState.apply_damage(5.0 * dt, 2.0 * dt, "유사")
+
+func _update_thin_ice(pl: Player, dt: float) -> void:
+	if _ice_body == null:
+		return
+	if _ice_broken > 0.0:
+		_ice_broken -= dt
+		if _ice_broken <= 0.0:
+			_ice_body.process_mode = Node.PROCESS_MODE_INHERIT
+			for c in _ice_body.get_children():
+				if c is CollisionShape3D:
+					c.disabled = false
+		return
+	var on_ice := zone_intensity("thin_ice", pl.global_position) > 0.0 and pl.is_on_floor()
+	var still := Vector2(pl.velocity.x, pl.velocity.z).length() < 1.2
+	_still = _still + dt if on_ice and still else maxf(0.0, _still - dt * 2.0)
+	var d: Dictionary = Hazards.by_id("thin_ice")
+	if _still > 1.0 and int(_still * 4) % 2 == 0:
+		Events.target_info.emit("얼음 균열", "멈추지 마세요!", _still / float(d["break_after"]))
+	if _still >= float(d["break_after"]):
+		_still = 0.0
+		_ice_broken = 5.0
+		for c in _ice_body.get_children():
+			if c is CollisionShape3D:
+				c.disabled = true
+		Events.screen_flash.emit(Color(0.7, 0.9, 1.0), 0.5)
+		Events.notify("얼음이 깨졌습니다!")
+
+# ------------------------------------------------------------------ visuals
+func _build_zone_visuals() -> void:
+	var hf: HeightField = world.hf
+	var style: Dictionary = PropsScatter.STYLE.get(world.planet_id, PropsScatter.STYLE["aether"])
+	for z in zones:
+		var c: Vector2 = z["c"]
+		var y := hf.height_at(c.x, c.y)
+		match z["type"]:
+			"fumarole":
+				var f := ModelLib.instance_tinted("res://assets/models/props/fumarole.glb", Color("#3a302a"), Color("#facc15"))
+				f.position = Vector3(c.x, y - 0.2, c.y)
+				f.scale = Vector3.ONE * 1.6
+				add_child(f)
+				add_child(_steam(Vector3(c.x, y + 1.5, c.y), Color(0.95, 0.9, 0.55, 0.35), 8.0, true))
+			"acid_pool":
+				var disc := MeshInstance3D.new()
+				var cm := CylinderMesh.new()
+				cm.top_radius = float(z["r"]) * 0.7
+				cm.bottom_radius = float(z["r"]) * 0.7
+				cm.height = 0.2
+				cm.material = Water.material(Color("#b5c42a"), Color("#6b7a10"), "acid", 0.6, 0.85)
+				disc.mesh = cm
+				disc.position = Vector3(c.x, y + 0.15, c.y)
+				add_child(disc)
+				add_child(_steam(Vector3(c.x, y + 0.6, c.y), Color(0.85, 0.95, 0.5, 0.25), float(z["r"]) * 0.6, true))
+			"geyser":
+				var g := ModelLib.instance_tinted("res://assets/models/props/geyser_vent.glb", Color("#dbeafe"), Color("#7dd3fc"))
+				g.position = Vector3(c.x, y - 0.3, c.y)
+				g.scale = Vector3.ONE * 1.5
+				add_child(g)
+				var col := _steam(Vector3(c.x, y + 1.0, c.y), Color(0.9, 0.97, 1.0, 0.6), 1.5, false)
+				col.initial_velocity_min = 22.0
+				col.initial_velocity_max = 30.0
+				col.lifetime = 1.6
+				col.amount = 220
+				col.emitting = false
+				add_child(col)
+				_geyser_fx.append(col)
+				var tag := ModelLib.label3d("간헐천", 34, Color("#bfe9ff"))
+				tag.position = Vector3(c.x, y + 6.0, c.y)
+				tag.visibility_range_end = 60.0
+				add_child(tag)
+			"crystal_discharge":
+				var l := OmniLight3D.new()
+				l.light_color = Color(style["glow"])
+				l.omni_range = float(z["r"]) * 0.9
+				l.light_energy = 0.0
+				l.position = Vector3(c.x, y + 8.0, c.y)
+				add_child(l)
+				_crystal_lights.append(l)
+			"thin_ice":
+				var ice := MeshInstance3D.new()
+				var im := CylinderMesh.new()
+				im.top_radius = float(z["r"])
+				im.bottom_radius = float(z["r"])
+				im.height = 0.4
+				var m := StandardMaterial3D.new()
+				m.albedo_color = Color(0.85, 0.93, 1.0, 0.78)
+				m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+				m.roughness = 0.1
+				im.material = m
+				ice.mesh = im
+				var ice_y: float = hf.water_level + 0.15
+				ice.position = Vector3(c.x, ice_y, c.y)
+				add_child(ice)
+				_ice_body = StaticBody3D.new()
+				var cs := CollisionShape3D.new()
+				var sh := CylinderShape3D.new()
+				sh.radius = float(z["r"])
+				sh.height = 0.4
+				cs.shape = sh
+				_ice_body.add_child(cs)
+				_ice_body.position = ice.position
+				add_child(_ice_body)
+			"crevasse":
+				# snow bridges that look solid but have no collision
+				var a := deg_to_rad(float(z["angle"]))
+				for k in [-0.18, 0.22]:
+					var sb := MeshInstance3D.new()
+					var bm := BoxMesh.new()
+					bm.size = Vector3(float(z["len"]) * 0.18, 0.3, 9.0)
+					var sm := StandardMaterial3D.new()
+					sm.albedo_color = Color(0.92, 0.95, 1.0)
+					bm.material = sm
+					sb.mesh = bm
+					var p: Vector2 = c + Vector2(cos(a), sin(a)) * float(z["len"]) * k
+					sb.position = Vector3(p.x, hf.height_at(p.x + 8, p.y + 8) - 0.2, p.y)
+					sb.rotation.y = -a
+					add_child(sb)
+			"gravity_anomaly":
+				var motes := _steam(Vector3(c.x, y + 1.0, c.y), Color(0.75, 0.55, 1.0, 0.7), float(z["r"]) * 0.7, true)
+				motes.gravity = Vector3(0, 1.5, 0)
+				motes.initial_velocity_min = 0.5
+				motes.initial_velocity_max = 2.0
+				motes.lifetime = 6.0
+				add_child(motes)
+				for k in 6:
+					var rock := ModelLib.instance_tinted("res://assets/models/props/rock_a.glb", Color(style["rock"]), Color(style["glow"]))
+					var ang := k * TAU / 6.0
+					rock.position = Vector3(c.x + cos(ang) * float(z["r"]) * 0.4, y + 6.0 + k, c.y + sin(ang) * float(z["r"]) * 0.4)
+					rock.set_meta("bob", k * 0.7)
+					rock.add_to_group("float_rock")
+					add_child(rock)
+
+func _steam(pos: Vector3, col: Color, spread: float, on: bool) -> CPUParticles3D:
+	var p := CPUParticles3D.new()
+	p.position = pos
+	p.amount = 60
+	p.lifetime = 3.0
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	p.emission_sphere_radius = spread
+	p.direction = Vector3.UP
+	p.spread = 15.0
+	p.gravity = Vector3(0, 2.0, 0)
+	p.initial_velocity_min = 1.0
+	p.initial_velocity_max = 3.0
+	p.scale_amount_min = 1.5
+	p.scale_amount_max = 3.5
+	var q := QuadMesh.new()
+	q.size = Vector2(1, 1)
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	m.albedo_color = col
+	q.material = m
+	p.mesh = q
+	p.emitting = on
+	p.visibility_range_end = 220.0
+	return p
+
+func _update_fx() -> void:
+	var geyser = events.get("geyser")
+	if geyser:
+		for g in _geyser_fx:
+			g.emitting = geyser.is_active()
+	var crystal = events.get("crystal_discharge")
+	if crystal:
+		for l in _crystal_lights:
+			l.light_energy = (2.0 + randf() * 6.0) if crystal.is_active() else (0.6 + 0.6 * sin(_t * 12.0) if crystal.is_warning() else 0.0)
+	for r in get_tree().get_nodes_in_group("float_rock"):
+		r.position.y += sin(_t * 0.8 + r.get_meta("bob")) * 0.01
+		r.rotation.y += 0.004
+
+func _spawn_strike(d: Dictionary, ppos: Vector3, pl: Player) -> void:
+	var fwd := Vector3(pl.velocity.x, 0, pl.velocity.z) * 1.2
+	var a := randf() * TAU
+	var r := randf_range(2.0, 14.0)
+	var x := ppos.x + fwd.x + cos(a) * r
+	var z := ppos.z + fwd.z + sin(a) * r
+	var y: float = world.hf.height_at(x, z)
+	var ring := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = float(d["strike_radius"]) * 0.85
+	tm.outer_radius = float(d["strike_radius"])
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = Color(1.0, 0.25, 0.2) if d["id"] != "lightning" else Color(1.0, 1.0, 0.6)
+	tm.material = m
+	ring.mesh = tm
+	ring.position = Vector3(x, y + 0.25, z)
+	add_child(ring)
+	_strikes.append({"def": d, "pos": Vector3(x, y, z), "t": float(d["strike_warn"]), "marker": ring})
+
+func _impact(s: Dictionary, ppos: Vector3, sheltered: bool) -> void:
+	var d: Dictionary = s["def"]
+	var at: Vector3 = s["pos"]
+	s["marker"].queue_free()
+	var flash := OmniLight3D.new()
+	flash.light_color = Color(1.0, 0.6, 0.3) if d["id"] == "volcanic_bombs" else Color(0.85, 0.9, 1.0)
+	flash.omni_range = 18.0
+	flash.light_energy = 6.0
+	flash.position = at + Vector3(0, 2, 0)
+	add_child(flash)
+	var bolt := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.25 if d["id"] == "lightning" else 0.8
+	cm.bottom_radius = cm.top_radius
+	cm.height = 40.0 if d["id"] == "lightning" else 2.0
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = flash.light_color
+	cm.material = m
+	bolt.mesh = cm
+	bolt.position = at + Vector3(0, cm.height * 0.5, 0)
+	add_child(bolt)
+	var tw := create_tween()
+	tw.tween_property(flash, "light_energy", 0.0, 0.5)
+	tw.parallel().tween_property(bolt, "scale", Vector3(0.1, 1.0, 0.1), 0.4)
+	tw.tween_callback(func(): flash.queue_free(); bolt.queue_free())
+	if sheltered and d["id"] != "icicles":
+		return
+	var dmg := strike_damage(d, at, ppos)
+	if dmg > 0.0:
+		GameState.apply_damage(dmg, 0.0, d["name"])
+		Events.screen_flash.emit(Color(1, 0.3, 0.2), 0.6)
+		world.player.push(Vector3(ppos.x - at.x, 3.0, ppos.z - at.z).normalized() * 12.0)

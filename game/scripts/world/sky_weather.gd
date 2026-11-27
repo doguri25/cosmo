@@ -13,6 +13,8 @@ var sun: DirectionalLight3D
 var sky_mat: ProceduralSkyMaterial
 var weather := "clear"
 var visibility_mult := 1.0          # hazards raise this (thicker fog)
+var sun_boost := 1.0                 # flares brighten the sun
+var locked := false                  # an active hazard event holds the weather
 var particles: CPUParticles3D
 var follow: Node3D = null
 var _cycle_i := 0
@@ -101,14 +103,14 @@ func _apply(t: float) -> void:
 	sky_mat.ground_horizon_color = sky_mat.sky_horizon_color
 	sky_mat.ground_bottom_color = Color(w["sky_top"]).darkened(0.5)
 	sun.light_color = sun.light_color.lerp(Color(w["sun_color"]), t)
-	sun.light_energy = lerpf(sun.light_energy, float(w["sun"]), t)
+	sun.light_energy = lerpf(sun.light_energy, float(w["sun"]) * sun_boost, t)
 	env.ambient_light_energy = lerpf(env.ambient_light_energy, float(w["ambient"]), t)
 	env.fog_light_color = env.fog_light_color.lerp(Color(w["fog"]), t)
 	env.fog_density = lerpf(env.fog_density, _fog_base * visibility_mult, t)
 
 func _process(dt: float) -> void:
 	_timer += dt
-	if _timer > CYCLE_SEC:
+	if _timer > CYCLE_SEC and not locked:
 		_timer = 0.0
 		_cycle_i = (_cycle_i + 1) % CYCLE.size()
 		set_weather(CYCLE[_cycle_i])

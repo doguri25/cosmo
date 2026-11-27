@@ -21,6 +21,9 @@ func test_spawn_counts() -> void:
 	for c in w.creatures:
 		assert_true(allowed.has(c.species["id"]), "only pyro species")
 	w.queue_free()
+	# Godot's headless dummy renderer logs this for one Architect-0 material; the real
+	# GL renderer does not (verified with tools/shot.gd under Xvfb).
+	expect_error("material_get_instance_shader_parameters")
 	var a = await _load_world("architect")
 	var kinds := {}
 	for c in a.creatures:
