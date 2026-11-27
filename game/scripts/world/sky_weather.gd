@@ -5,8 +5,9 @@ extends Node3D
 ## The sky is res://shaders/sky.gdshader; per-planet extras (stars, nebula, aurora, ring)
 ## come from the planet's optional "sky" entry (sky_fx() fills defaults).
 
-const CYCLE := ["clear", "rain", "clear", "dust", "clear", "spore"]
-const CYCLE_SEC := 95.0
+const DEFAULT_WEIGHTS := {"clear": 0.4, "rain": 0.2, "dust": 0.2, "spore": 0.2}
+const MIN_SEC := 60.0               # random weather lasts 60..150 s (spec v3 §8)
+const MAX_SEC := 150.0
 const SKY_SHADER := preload("res://shaders/sky.gdshader")
 const ANIM_HZ := 15.0               # sky uniforms update rate (each update dirties the radiance map)
 
@@ -23,8 +24,9 @@ var sun_boost := 1.0                 # flares brighten the sun
 var locked := false                  # an active hazard event holds the weather
 var particles: CPUParticles3D
 var follow: Node3D = null
-var _cycle_i := 0
-var _timer := 0.0
+var rng := RandomNumberGenerator.new()
+var _next := "clear"                # forecast
+var _left := MAX_SEC                # seconds until the forecast weather arrives
 var _fog_base := 0.003
 var _target := {}
 var _top := Color.BLACK
@@ -54,6 +56,7 @@ func setup(p: Dictionary, quality: String) -> void:
 	env = Environment.new()
 	env.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
+	rng.randomize()
 	sky_mat = ShaderMaterial.new()
 	sky_mat.shader = SKY_SHADER
 	sky.sky_material = sky_mat
@@ -133,6 +136,36 @@ func set_weather(key: String, instant: bool = false) -> void:
 		particles.gravity = Vector3(0, -24.0 * _g(), 0)   # rain falls faster on heavy worlds
 	dm.albedo_color.a *= clampf(maxf(rain, 0.6 if key == "dust" else 0.0), 0.2, 1.0) / 0.7
 
+## Weighted pick of the next weather, never the current one. Planet data may set "weather_weights".
+func pick_next(r: RandomNumberGenerator, current: String) -> String:
+	var w: Dictionary = planet.get("weather_weights", DEFAULT_WEIGHTS)
+	var keys := []
+	var total := 0.0
+	for k in planet["weather"].keys():
+		if k != current and float(w.get(k, 0.0)) > 0.0:
+			keys.append(k)
+			total += float(w[k])
+	if keys.is_empty():
+		return current if current != "" else "clear"
+	var x := r.randf() * total
+	for k in keys:
+		x -= float(w[k])
+		if x <= 0.0:
+			return k
+	return keys[-1]
+
+func roll_duration(r: RandomNumberGenerator) -> float:
+	return r.randf_range(MIN_SEC, MAX_SEC)
+
+## Starts the weather for a landing: clear the first time (see the new world), random after.
+func begin(first_landing: bool) -> void:
+	set_weather("clear" if first_landing else pick_next(rng, ""), true)
+	_next = pick_next(rng, weather)
+	_left = roll_duration(rng)
+
+func forecast() -> Dictionary:
+	return {"key": _next, "label": planet["weather"][_next]["label"], "seconds": _left}
+
 func _g() -> float:
 	return float(planet.get("gravity_g", 1.0))
 
@@ -163,11 +196,12 @@ func _push_sky() -> void:
 	sky_mat.set_shader_parameter("anim_time", _anim)
 
 func _process(dt: float) -> void:
-	_timer += dt
-	if _timer > CYCLE_SEC and not locked:
-		_timer = 0.0
-		_cycle_i = (_cycle_i + 1) % CYCLE.size()
-		set_weather(CYCLE[_cycle_i])
+	if not locked:
+		_left -= dt
+	if _left <= 0.0 and not locked:
+		set_weather(_next)
+		_next = pick_next(rng, weather)
+		_left = roll_duration(rng)
 		Events.notify("기상 변화: " + label())
 	_apply(clampf(dt * 0.6, 0.0, 1.0))
 	_anim += dt

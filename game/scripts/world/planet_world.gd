@@ -74,6 +74,7 @@ func load_planet(id: String) -> void:
 	sky.name = "Sky"
 	add_child(sky)
 	sky.setup(planet, quality)
+	sky.begin(first_landing)
 
 	terrain = TerrainChunks.new()
 	terrain.name = "Terrain"
@@ -522,7 +523,9 @@ const BIOME_NAMES := {0: "평원", 1: "해안", 2: "바다", 3: "호수", 4: "�
 
 func biome_label() -> String:
 	var p := player.global_position
-	return "%s · %s" % [BIOME_NAMES.get(hf.biome_at(p.x, p.z), "외계 지형"), sky.label()]
+	var f := sky.forecast()
+	var fc := "예보 불가 (재해 중)" if sky.locked else "예보 %s %d:%02d" % [f["label"], int(f["seconds"]) / 60, int(f["seconds"]) % 60]
+	return "%s · %s · %s" % [BIOME_NAMES.get(hf.biome_at(p.x, p.z), "외계 지형"), sky.label(), fc]
 
 func active_hazard_text() -> String:
 	return hazard_status
