@@ -81,19 +81,22 @@ func build(w: Node) -> void:
 	var stops := []
 	for side in [-1, 1]:
 		for z in STALL_Z:
-			stops.append(Vector2(side * (STALL_X - 3.0), z))
+			stops.append(Vector2(side * 6.8, z))   # the outer street lane, in front of the baskets
 	crowd.setup(paths(), CROWD_LOW if GameState.quality == "low" else CROWD_HIGH, hf, w.player, stops)
 
-## Walking loops: the street (both lanes), behind the stalls, and around the plaza.
+## Walking loops, kept clear of the stalls, baskets, holo signs, NPCs and the landing pod
+## (test_crowd_clears_obstacles_and_walks_smoothly): two street loops between the stall
+## fronts, an alley behind each row of stalls, and a ring around the plaza inside the NPCs.
 static func paths() -> Array:
 	var ring := PackedVector2Array()
-	for i in 14:
-		var a := i / 14.0 * TAU
-		ring.append(Vector2(cos(a) * 21.0, 31.0 + sin(a) * 13.0))
+	for i in 16:
+		var a := i / 16.0 * TAU
+		ring.append(Vector2(cos(a) * 9.0, 31.0 + sin(a) * 6.5))
 	return [
-		PackedVector2Array([Vector2(-4, 44), Vector2(-4, 87), Vector2(4, 87), Vector2(4, 44)]),
-		PackedVector2Array([Vector2(-6.5, 46), Vector2(6.5, 46), Vector2(6.5, 85), Vector2(-6.5, 85)]),
-		PackedVector2Array([Vector2(-19, 44), Vector2(-19, 89), Vector2(19, 89), Vector2(19, 44)]),
+		PackedVector2Array([Vector2(-4, 46), Vector2(-4, 82), Vector2(4, 82), Vector2(4, 46)]),
+		PackedVector2Array([Vector2(-6, 48), Vector2(6, 48), Vector2(6, 80), Vector2(-6, 80)]),
+		PackedVector2Array([Vector2(-15.8, 46), Vector2(-15.8, 85), Vector2(-19.2, 85), Vector2(-19.2, 46)]),
+		PackedVector2Array([Vector2(15.8, 46), Vector2(19.2, 46), Vector2(19.2, 85), Vector2(15.8, 85)]),
 		ring,
 	]
 
