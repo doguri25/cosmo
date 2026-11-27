@@ -2,6 +2,7 @@ extends Node
 ## Signal bus (autoload "Events"). UI and world systems talk through here.
 
 signal toast(text: String)
+signal toast_icon(text: String, icon_path: String)   # a toast with a picture (purchases)
 signal lens_say(text: String)                 # AI companion line in the HUD feed
 signal hazard_warning(id: String, seconds: float, text: String)
 signal hazard_started(id: String)
@@ -22,3 +23,6 @@ func say(text: String) -> void:
 
 func notify(text: String) -> void:
 	toast.emit(text)
+
+func notify_icon(text: String, icon_path: String) -> void:
+	toast_icon.emit(text, icon_path)

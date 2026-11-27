@@ -52,6 +52,12 @@ func _init() -> void:
 		l.visible = false
 		l.shadow_enabled = false
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		for n in [_beam, muzzle_light, impact_light, scan_light]:
+			if is_instance_valid(n) and n.get_parent() == null:
+				n.free()
+
 func attach_beam(parent: Node) -> void:
 	parent.add_child(_beam)
 	for l in [muzzle_light, impact_light, scan_light]:

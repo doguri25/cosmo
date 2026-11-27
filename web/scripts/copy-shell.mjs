@@ -1,8 +1,9 @@
 // Copies the single-file build to game/web_shell.html and checks the Godot placeholders survived.
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-const here = path.dirname(new URL(import.meta.url).pathname);
+const here = path.dirname(fileURLToPath(import.meta.url));
 const src = path.join(here, "..", "dist", "index.html");
 const dst = path.join(here, "..", "..", "game", "web_shell.html");
 const html = fs.readFileSync(src, "utf8");

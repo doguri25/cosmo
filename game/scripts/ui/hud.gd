@@ -58,6 +58,7 @@ var _radar: PanelContainer
 var _stripes: Array = []
 var _mode := "wide"            # wide | cramped (short landscape, e.g. 4:3) | portrait
 var _toast_w := TOAST_W
+var _info_t := 0.0             # world readouts refresh at 4 Hz (and at once on quest changes)
 var _tool_box := {}
 var _active_tool := ""
 
@@ -65,6 +66,8 @@ func _ready() -> void:
 	layer = 10
 	_build()
 	Events.toast.connect(_on_toast)
+	Events.toast_icon.connect(_on_toast)
+	Events.quest_changed.connect(func(): _info_t = 0.0)
 	Events.lens_say.connect(func(t): lens_label.text = "렌즈 · " + t)
 	Events.hazard_warning.connect(_on_warning)
 	Events.hazard_started.connect(func(_id): pass)
@@ -289,8 +292,8 @@ func _build_radar() -> void:
 	counters = UIStyle.label("", 16)
 	rv.add_child(counters)
 	var btns := HFlowContainer.new()
-	btns.add_theme_constant_override("h_separation", 6)
-	btns.add_theme_constant_override("v_separation", 6)
+	btns.add_theme_constant_override("h_separation", 8)
+	btns.add_theme_constant_override("v_separation", 8)
 	rv.add_child(btns)
 	for spec in [["지도", "map"], ["터미널", "terminal"], ["손전등", "flashlight"]]:
 		var b := UIStyle.style_button(Button.new(), UIStyle.PRIMARY, 16)
@@ -521,7 +524,9 @@ func _process(dt: float) -> void:
 	planet_label.text = p["short_name"]
 	var sec := Sectors.of_planet(GameState.current_planet)
 	counters.text = "도감 %d/%d · 코어 %d/%d\n%d CR · %d SP · 화물 %d" % [GameState.discovered.size(), Species.ALL.size(), Sectors.cores_collected(sec), Sectors.core_total(sec), GameState.credits, GameState.science, GameState.captured.size()]
-	if world and world.has_method("telemetry_text"):
+	_info_t -= dt
+	if world and world.has_method("telemetry_text") and _info_t <= 0.0:
+		_info_t = 0.25
 		telemetry.text = world.telemetry_text()
 		biome_label.text = world.biome_label()
 		hazard_icons.text = world.active_hazard_text()
@@ -565,7 +570,7 @@ func _stack_toasts(dt: float) -> void:
 		t.set_meta("placed", true)
 		y += t.size.y + 8.0
 
-func _on_toast(text: String) -> void:
+func _on_toast(text: String, icon_path: String = "") -> void:
 	var pc := PanelContainer.new()
 	var sb := UIStyle.panel(0.92, UIStyle.PRIMARY)
 	sb.content_margin_top = 8
@@ -573,10 +578,16 @@ func _on_toast(text: String) -> void:
 	pc.add_theme_stylebox_override("panel", sb)
 	pc.custom_minimum_size = Vector2(_toast_w, 0)
 	pc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	pc.add_child(row)
+	if icon_path != "":
+		row.add_child(UIStyle.icon(icon_path, 40.0))
 	var l := UIStyle.label(text, 17)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.custom_minimum_size = Vector2(_toast_w - 40, 0)
-	pc.add_child(l)
+	l.custom_minimum_size = Vector2(_toast_w - (90 if icon_path != "" else 40), 0)
+	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(l)
 	toast_box.add_child(pc)
 	pc.position.x = 90.0
 	pc.modulate.a = 0.0

@@ -56,3 +56,19 @@ var scan_list: Array = []
 
 func scan_targets() -> Array:
 	return scan_list
+
+## HUD queries (counted so tests can check how often the HUD asks).
+var quest_calls := 0
+
+func telemetry_text() -> String:
+	return ""
+
+func biome_label() -> String:
+	return ""
+
+func active_hazard_text() -> String:
+	return ""
+
+func quest_text() -> String:
+	quest_calls += 1
+	return ""

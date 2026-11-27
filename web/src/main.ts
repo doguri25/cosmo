@@ -1,7 +1,6 @@
 // Loading shell for the Godot web export: WebGL2 nebula + Canvas2D stars/ring, Godot boot,
 // progress, a fade into the game, and a readable error card if anything fails.
-import "@fontsource/russo-one/latin-400.css";
-import "@fontsource/chakra-petch/latin-600.css";
+import { loadFonts } from "./fonts";
 import "./fonts/shell-ko.css";
 import "./style.css";
 import { startNebula } from "./nebula";
@@ -19,6 +18,7 @@ declare global {
 }
 
 window.__shellBooted = true;
+loadFonts();
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const shell = $<HTMLDivElement>("shell");
 const pctEl = $<HTMLSpanElement>("shell-pct");
@@ -84,6 +84,11 @@ function finish() {
 
 function fail(err: unknown) {
   console.error(err);
+  if (!shell.isConnected) {
+    // the engine already started and the loader is gone: bring the card back on top
+    shell.classList.remove("done");
+    document.body.appendChild(shell);
+  }
   st.state = "error";
   window.__shell = { progress: st.progress, state: "error" };
   const msg = err instanceof Error ? err.message : typeof err === "string" ? err : "알 수 없는 오류가 발생했습니다.";
@@ -106,7 +111,8 @@ function boot() {
     if (cfg["serviceWorker"] && cfg["ensureCrossOriginIsolationHeaders"] && "serviceWorker" in navigator) {
       // a service worker can supply the missing cross-origin isolation; install it and reload
       Promise.race([
-        navigator.serviceWorker.getRegistration().then((reg) => (reg != null ? Promise.reject(new Error("service worker already exists")) : reg))
+        Promise.resolve().then(() => navigator.serviceWorker.getRegistration())
+          .then((reg) => (reg != null ? Promise.reject(new Error("service worker already exists")) : reg))
           .then(() => engine.installServiceWorker()),
         new Promise((resolve) => window.setTimeout(resolve, 2000)),
       ]).then(() => window.location.reload()).catch((e) => fail(e));
@@ -116,7 +122,13 @@ function boot() {
     return;
   }
   setStatus("엔진을 내려받는 중…");
-  engine.startGame({ onProgress: setProgress }).then(finish, fail);
+  engine.startGame({
+    onProgress: setProgress,
+    // a crash after start would otherwise leave a frozen canvas
+    onExit: (status: number) => {
+      if (status !== 0) fail(new Error(`게임이 예기치 않게 종료되었습니다 (코드 ${status}). 다시 시도해 주세요.`));
+    },
+  }).then(finish, fail);
 }
 
 // anything thrown while starting (a broken engine script, a bad config) ends on the error card

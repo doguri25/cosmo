@@ -185,6 +185,7 @@ static func icon(path: String, px: float) -> TextureRect:
 	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	t.custom_minimum_size = Vector2(px, px)
 	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	t.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	return t
 
 # ------------------------------------------------------------------ motion
@@ -192,8 +193,16 @@ static func icon(path: String, px: float) -> TextureRect:
 static func slide_in(c: Control, delay: float = 0.0, from: Vector2 = Vector2(-48, 0), dur: float = 0.32) -> void:
 	if not c.is_inside_tree():
 		return
+	# a second call while sliding restarts from the original resting place
+	if c.has_meta("slide_tween"):
+		var old: Tween = c.get_meta("slide_tween")
+		if old and old.is_valid():
+			old.kill()
+	if not c.has_meta("rest_pos"):
+		c.set_meta("rest_pos", c.position)
 	c.modulate.a = 0.0
 	var tw := c.create_tween()
+	c.set_meta("slide_tween", tw)
 	tw.tween_interval(delay)
 	if c.get_parent() is Container:
 		tw.tween_callback(func():
@@ -203,7 +212,7 @@ static func slide_in(c: Control, delay: float = 0.0, from: Vector2 = Vector2(-48
 		tw.tween_property(c, "modulate:a", 1.0, dur * 0.7)
 		tw.tween_property(c, "scale", Vector2.ONE, dur).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	else:
-		var p := c.position
+		var p: Vector2 = c.get_meta("rest_pos")
 		c.position = p + from
 		tw.set_parallel(true)
 		tw.tween_property(c, "modulate:a", 1.0, dur * 0.7)

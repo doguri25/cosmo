@@ -45,6 +45,7 @@ func build(id: String) -> void:
 	planet_id = id
 	planet = Planets.get_planet(id)
 	GameState.current_planet = id
+	get_viewport().scaling_3d_scale = 0.75 if GameState.quality == "low" else 1.0
 	if GameState.dead:
 		GameState.respawn()
 	layout = CaveGenerator.generate(int(Layout.get_planet(id).get("seed", 1)) * 31 + 7, id)
@@ -315,13 +316,8 @@ func collect_core() -> void:
 	var total := Sectors.core_total(sec)
 	GameState.add_journal("봉인 코어 회수: " + planet["name"], "%s 코어 %d/%d. 설계자의 기록 조각이 흘러나온다." % [Sectors.name_of(sec), got, total])
 	Events.notify("봉인 코어 회수! (+%d CR, +%d SP) — 입구로 돌아가세요" % [g.x, g.y])
-	var msg := ""
-	if Sectors.is_gate(planet_id):
-		msg = "관문 코어 회수. 설계자의 별길 지도가 열립니다!"
-	elif got >= total:
-		msg = "성계의 코어가 모두 모였습니다. %s 항로가 열립니다!" % Planets.get_planet(Sectors.gate_of(sec))["name"]
-	else:
-		msg = "남은 코어: %d개" % (total - got)
+	var gate := Sectors.gate_of(sec)
+	var msg := core_message(Sectors.is_gate(planet_id), got, total, Planets.ALL[gate]["name"] if Planets.ALL.has(gate) else "")
 	Events.say("코어 공명 확인. " + msg)
 	Events.quest_changed.emit()
 	if _core_node:
@@ -329,6 +325,14 @@ func collect_core() -> void:
 		if core:
 			core.visible = false
 	GameState.save_game()
+
+## Radio line after a core is collected; gate_name is "" for a sector without a gate.
+static func core_message(is_gate: bool, got: int, total: int, gate_name: String) -> String:
+	if is_gate:
+		return "관문 코어 회수. 설계자의 별길 지도가 열립니다!"
+	if got >= total:
+		return "성계의 코어가 모두 모였습니다." + (" %s 항로가 열립니다!" % gate_name if gate_name != "" else "")
+	return "남은 코어: %d개" % (total - got)
 
 func exit_cave() -> void:
 	GameState.save_game()

@@ -50,6 +50,8 @@ static func godray(color: Color, height: float, r_bottom: float, r_top: float, i
 
 ## Adds a fresnel rim pass to every tinted surface under root (materials are per-instance).
 static func add_rim(root: Node, color: Color, strength: float = 0.8) -> void:
+	if not fx_enabled(GameState.quality):
+		return
 	var rim := ShaderMaterial.new()
 	rim.shader = RIM
 	rim.set_shader_parameter("rim_color", color)
@@ -80,7 +82,8 @@ func setup(w: Node, q: String, with_flare: bool) -> void:
 			flare.world = w
 			layer.add_child(flare)
 		add_child(layer)
-	collect_pulse(w)
+	if fx_enabled(q):
+		collect_pulse(w)
 	if not Events.screen_flash.is_connected(_on_flash):
 		Events.screen_flash.connect(_on_flash)
 

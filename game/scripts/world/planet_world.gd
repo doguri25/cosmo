@@ -65,6 +65,7 @@ func load_planet(id: String) -> void:
 	if GameState.dead:
 		GameState.respawn()
 	var quality: String = GameState.quality
+	get_viewport().scaling_3d_scale = 0.75 if quality == "low" else 1.0   # v1 spec §4.11
 	if not headless_fast:
 		_show_loading()
 	hf = HeightField.load_planet(id)

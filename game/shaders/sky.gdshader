@@ -49,7 +49,7 @@ vec3 gradient(vec3 dir) {
 	float y = dir.y;
 	vec3 col = mix(horizon_color, mid_color, smoothstep(0.0, 0.28, y));
 	col = mix(col, top_color, smoothstep(0.22, 0.8, y));
-	return mix(col, ground_color, smoothstep(0.0, -0.25, y));
+	return mix(col, ground_color, 1.0 - smoothstep(-0.25, 0.0, y));
 }
 
 void sky() {
@@ -59,7 +59,7 @@ void sky() {
 	if (LIGHT0_ENABLED) {
 		float ang = acos(clamp(dot(dir, LIGHT0_DIRECTION), -1.0, 1.0));
 		float disc_r = 0.03 * sun_size;
-		float disc = smoothstep(disc_r, disc_r * 0.75, ang);
+		float disc = 1.0 - smoothstep(disc_r * 0.75, disc_r, ang);
 		sun_glow = exp(-ang * 5.0) * sun_halo + exp(-ang * 28.0) * 0.6;
 		float e = clamp(LIGHT0_ENERGY, 0.0, 2.5);
 		col += LIGHT0_COLOR * sun_glow * e * 0.45;
@@ -100,7 +100,7 @@ void sky() {
 		if (ring > 0.0) {
 			float rd = dot(dir, normalize(vec3(0.2, 0.42, 1.0)));
 			float width = 0.05;
-			float r = smoothstep(width, width * 0.6, abs(rd)) * smoothstep(0.0, 0.12, dir.y);
+			float r = (1.0 - smoothstep(width * 0.6, width, abs(rd))) * smoothstep(0.0, 0.12, dir.y);
 			float bands = 0.55 + 0.45 * sin(rd * 260.0) * sin(rd * 70.0 + 1.3);
 			float gap = smoothstep(0.004, 0.008, abs(rd - 0.012));
 			col += ring_color * r * bands * gap * ring * 0.55;

@@ -280,7 +280,7 @@ func _item_card(g: GridContainer, it: Dictionary, hub: bool, col: Color) -> void
 	v.add_child(desc)
 	var b := _button("보유 중" if owned else "구입", hub and Shop.can_buy(id), func():
 		if Shop.buy(id):
-			Events.notify("구입: " + it["name"])
+			Events.notify_icon("구입: " + it["name"], Items.icon_path(id))
 			if world and world.player:
 				world.player.speed_mult = float(GameState.role()["speed_mult"]) * (1.3 if GameState.has_item("jet_boots") else 1.0)
 		show_tab("shop"), col)

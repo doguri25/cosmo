@@ -53,7 +53,7 @@ void main() {
 	float h = hash(id);
 	vec2 jitter = vec2(hash(id + 1.3), hash(id + 7.1)) - 0.5;
 	float d = length(fract(g) - 0.5 - jitter * 0.6);
-	float star = step(0.975, h) * smoothstep(0.16, 0.0, d) * (0.55 + 0.45 * sin(u_time * 2.0 + h * 90.0));
+	float star = step(0.975, h) * (1.0 - smoothstep(0.0, 0.16, d)) * (0.55 + 0.45 * sin(u_time * 2.0 + h * 90.0));
 	col += vec3(0.9, 0.95, 1.0) * star;
 	// core glow grows with progress
 	float r = length(uv - vec2(0.0, -0.12));

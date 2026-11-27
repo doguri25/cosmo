@@ -198,6 +198,3 @@ const ALL := {
 
 static func get_planet(id: String) -> Dictionary:
 	return ALL.get(id, ALL["novaterra"])
-
-static func wild_ids() -> Array:
-	return ["aether", "verdant", "solaris", "pyro", "glacies"]

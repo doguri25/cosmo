@@ -61,7 +61,7 @@ static func is_finished() -> bool:
 
 static func gate_unlocked(sector: String, planets: Dictionary = {}) -> bool:
 	var total := Sectors.core_total(sector, planets)
-	return total > 0 and Sectors.cores_collected(sector, planets) >= total
+	return Sectors.cores_collected(sector, planets) >= total   # a sector with no core worlds is open
 
 static func gate_cleared(sector: String) -> bool:
 	var gate := Sectors.gate_of(sector)

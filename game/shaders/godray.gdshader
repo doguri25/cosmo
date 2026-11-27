@@ -37,7 +37,7 @@ void fragment() {
 		vec2 cell = floor(duv);
 		vec2 jitter = vec2(hash12(cell + 3.1), hash12(cell + 7.7)) - 0.5;
 		float r = hash12(cell);
-		float mote = step(0.82, r) * smoothstep(0.22, 0.0, length(fract(duv) - 0.5 - jitter * 0.5));
+		float mote = step(0.82, r) * (1.0 - smoothstep(0.0, 0.22, length(fract(duv) - 0.5 - jitter * 0.5)));
 		dust = mote * dust_amount * vert * (0.5 + 0.5 * sin(TIME * 2.6 + r * 40.0));
 	}
 	ALBEDO = beam_color * (glow + dust * 0.9) * intensity * dist_fade;
