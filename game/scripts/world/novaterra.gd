@@ -1,0 +1,49 @@
+extends Node3D
+## World hook for the hub planet Nova Terra: the colony (3dassets.dev CC0 models) and
+## three NPC stations — Elena's mission board, Victor's workshop and the specimen lab.
+
+const T := "res://assets/thirdparty/"
+
+var world: Node = null
+
+func setup(w: Node) -> void:
+	world = w
+	if not w.planet.get("is_hub", false):
+		queue_free()
+		return
+	name = "NovaTerra"
+	var hf: HeightField = w.hf
+	var y := hf.height_at(0, 0)
+	_place("colony_overview", Vector3(0, y, -20), 0.0, 1.0)
+	for spec in [["dome_hab", Vector3(-62, 0, 18), 0.6], ["dome_hab", Vector3(60, 0, -55), 2.2], ["cyl_hab", Vector3(-70, 0, -40), 1.2],
+			["cyl_hab", Vector3(72, 0, 20), -0.4], ["radar_dome", Vector3(40, 0, 50), 0.0], ["rover_long", Vector3(-30, 0, 55), 0.9],
+			["rover_long", Vector3(22, 0, 70), -0.6], ["beacon", Vector3(-12, 0, 78), 0.0], ["beacon", Vector3(12, 0, 102), 0.0]]:
+		var p: Vector3 = spec[1]
+		_place(spec[0], Vector3(p.x, hf.height_at(p.x, p.z), p.z), spec[2], 1.0)
+	_npc("astronaut_standing", Vector3(-14, 0, 40), "엘레나 국장 · 임무", "mission", 1.0)
+	_npc("android", Vector3(14, 0, 40), "빅터 정비장 · 정비소", "shop", 1.0)
+	_npc("quadcopter", Vector3(0, 0, 32), "표본 분석소", "shop", 1.6, 2.5)
+	var plaza := OmniLight3D.new()
+	plaza.light_color = Color("#bae6fd")
+	plaza.omni_range = 40.0
+	plaza.light_energy = 1.0
+	plaza.position = Vector3(0, y + 12, 35)
+	add_child(plaza)
+
+func _place(model: String, pos: Vector3, rot: float, s: float) -> Node3D:
+	var n: Node3D = load(T + model + ".glb").instantiate()
+	n.position = pos
+	n.rotation.y = rot
+	n.scale = Vector3.ONE * s
+	add_child(n)
+	return n
+
+func _npc(model: String, p: Vector3, title: String, tab: String, s: float, hover: float = 0.0) -> void:
+	var y: float = world.hf.height_at(p.x, p.z)
+	var n := _place(model, Vector3(p.x, y + hover, p.z), PI, s)
+	var tag := ModelLib.label3d(title, 40, Color("#fef3c7"))
+	tag.position = Vector3(p.x, y + 2.8 + hover, p.z)
+	tag.visibility_range_end = 60.0
+	add_child(tag)
+	world.interactables.append({"pos": Vector3(p.x, y, p.z), "r": 5.0, "prompt": "E · " + title, "action": func(): Events.open_terminal.emit(tab)})
+	world.extra_shelters.append({"pos": Vector3(p.x, y, p.z), "r": 20.0})

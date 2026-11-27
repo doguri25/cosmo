@@ -24,6 +24,11 @@ func _initialize() -> void:
 		var h := float(a[6]) if a.size() > 6 else 1.6
 		w.player.global_position = Vector3(x, w.hf.height_at(x, z) + h, z)
 		w.player.set_look(deg_to_rad(float(a[4])), deg_to_rad(float(a[5])))
+	if a.size() > 7:
+		if a[7] == "map":
+			root.get_node("Events").open_map.emit()
+		else:
+			root.get_node("Events").open_terminal.emit(a[7])
 	w.player.controls_enabled = false
 	w.player.set_physics_process(false)
 	for i in 30:

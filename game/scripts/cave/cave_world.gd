@@ -82,6 +82,9 @@ func build(id: String) -> void:
 		hud = HUDScript.new()
 		add_child(hud)
 		hud.bind(self)
+		var term = load("res://scripts/ui/terminal.gd").new()
+		term.world = self
+		add_child(term)
 		if DisplayServer.is_touchscreen_available():
 			touch = TouchScript.new()
 			touch.world = self
@@ -397,7 +400,11 @@ func active_hazard_text() -> String:
 	return hazard_status
 
 func quest_text() -> String:
-	return "봉인 코어를 찾아 스캔하세요" if not GameState.cores.has(planet_id) else "코어 회수 완료 — 입구의 빛기둥으로 나가세요"
+	var here := "봉인 코어를 찾아 스캐너로 해독하세요" if not GameState.cores.has(planet_id) else "코어 회수 완료 — 입구의 빛기둥으로 나가세요"
+	return here + "\n" + Progression.quest_line()
+
+func near_pod() -> bool:
+	return false
 
 func compass_markers() -> Array:
 	var p := player.global_position

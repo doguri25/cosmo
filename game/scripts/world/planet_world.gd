@@ -124,6 +124,12 @@ func load_planet(id: String) -> void:
 		hud = HUDScript.new()
 		add_child(hud)
 		hud.bind(self)
+		var term = load("res://scripts/ui/terminal.gd").new()
+		term.world = self
+		add_child(term)
+		var wmap = load("res://scripts/ui/world_map.gd").new()
+		wmap.world = self
+		add_child(wmap)
 		if DisplayServer.is_touchscreen_available():
 			touch = TouchScript.new()
 			touch.world = self
@@ -165,6 +171,13 @@ func player_shelter_at(pos: Vector3) -> bool:
 
 func in_cave() -> bool:
 	return false
+
+func near_pod() -> bool:
+	return player != null and player.global_position.distance_to(_pod_pos) < POD_SHELTER_R * 2.5
+
+## Leave this planet through the warp scene (scenes/warp.tscn).
+func request_warp(target: String) -> void:
+	Travel.go(get_tree(), target)
 
 # ------------------------------------------------------------------ building
 func _terrain_material() -> ShaderMaterial:
@@ -456,8 +469,7 @@ func active_hazard_text() -> String:
 	return hazard_status
 
 func quest_text() -> String:
-	var Prog = load("res://scripts/world/progression.gd") if ResourceLoader.exists("res://scripts/world/progression.gd") else null
-	return Prog.quest_line() if Prog else ""
+	return Progression.quest_line()
 
 func compass_markers() -> Array:
 	var out := []
