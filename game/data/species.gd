@@ -1,0 +1,47 @@
+extends RefCounted
+## The 20 alien species, values ported unchanged from the original SPECIES_DB.
+## archetype -> Blender model creature_<archetype>.glb, move: ground|fly|water|static|patrol.
+
+const ARCHETYPES := ["jelly", "mantis", "beetle", "manta", "flower", "mushroom", "cactus", "worm", "ooze", "drake"]
+
+const ALL := [
+	{"id": "lumina_mycelia", "planet": "aether", "zone": "shore", "name": "루미나 버섯군체", "latin": "Mycelium luminosa", "biome": "바다 연안", "wavelength": "488nm", "biochem": "탄소 84%/규소 16%", "value_cr": 180, "value_sp": 120, "max_hp": 60, "color": "#22f2e0", "dna": "ATG-CGT-X9A-TTC-GGA", "desc": "바다 연안 습지에 군락을 이루는 대형 발광 균류.", "deep_note": "488nm 빛을 내며 연안 토양의 중금속을 분해한다.", "archetype": "mushroom", "move": "static", "aggressive": false, "scale": 1.6},
+	{"id": "helio_lotus", "planet": "aether", "zone": "ocean", "name": "솔라 연꽃", "latin": "Helioflora aetheria", "biome": "바다 수면", "wavelength": "615nm", "biochem": "탄소 92%/규소 8%", "value_cr": 200, "value_sp": 130, "max_hp": 50, "color": "#f472b6", "dna": "CCG-TAT-GGA-X1C-AGT", "desc": "바다 수면에 떠서 자라는 여러 겹의 발광 연꽃.", "deep_note": "빛 에너지의 31%를 양분으로 바꾸는 고효율 광합성 식물.", "archetype": "flower", "move": "water", "aggressive": false, "scale": 1.4},
+	{"id": "crysta_medusa", "planet": "aether", "zone": "canyon", "name": "크리스탈 해파리", "latin": "Medusa silicea", "biome": "수정 협곡", "wavelength": "420nm", "biochem": "탄소 41%/규소 59%", "value_cr": 260, "value_sp": 160, "max_hp": 75, "color": "#a78bfa", "dna": "GCA-X2T-CCG-ATA-X8G", "desc": "자기장이 강한 협곡 공중을 떠다니는 규소 생물.", "deep_note": "촉수 속 석영이 협곡의 자기장과 공명해 떠 있는다.", "archetype": "jelly", "move": "fly", "aggressive": false, "scale": 1.3},
+	{"id": "volt_mantis", "planet": "aether", "zone": "cave", "name": "볼트 사마귀", "latin": "Fulgurmantis velox", "biome": "동굴 입구 / 협곡", "wavelength": "525nm", "biochem": "탄소 76%/규소 24%", "value_cr": 420, "value_sp": 240, "max_hp": 140, "color": "#4ade80", "dna": "ATG-X8G-CTA-GGC-X5T", "desc": "동굴 입구를 지키는 고전압 포식자.", "deep_note": "앞다리의 생체 축전기로 순간 방전을 일으킨다.", "archetype": "mantis", "move": "patrol", "aggressive": true, "scale": 1.2},
+	{"id": "aether_drifter", "planet": "aether", "zone": "basin", "name": "에테르 부유충", "latin": "Velaethera glidens", "biome": "착륙 분지 상공", "wavelength": "465nm", "biochem": "탄소 88%/규소 12%", "value_cr": 210, "value_sp": 140, "max_hp": 65, "color": "#38bdf8", "dna": "ATC-GCT-X5A-GGC-TAT", "desc": "평원 상공을 천천히 도는 가오리 모양 생물.", "deep_note": "피부의 전기 감각막으로 바람의 흐름을 읽어 활공한다.", "archetype": "manta", "move": "fly", "aggressive": false, "scale": 1.2},
+	{"id": "nebula_spire", "planet": "aether", "zone": "plains", "name": "네뷸라 성운초", "latin": "Nebulaphyta altus", "biome": "외계 평원", "wavelength": "580nm", "biochem": "탄소 86%/규소 14%", "value_cr": 240, "value_sp": 150, "max_hp": 70, "color": "#e879f9", "dna": "GGA-TTC-X6C-ATG-CCG", "desc": "자홍빛 포자 구슬이 주위를 맴도는 키 큰 식물.", "deep_note": "줄기의 자기 코일 조직이 포자 구슬을 띄워 퍼뜨린다.", "archetype": "flower", "move": "static", "aggressive": false, "scale": 2.0},
+
+	{"id": "verda_titan", "planet": "verdant", "zone": "basin", "name": "베르다 거대포자수", "latin": "Titanflora viridis", "biome": "거대 정글", "wavelength": "510nm", "biochem": "탄소 90%/엽록소 10%", "value_cr": 250, "value_sp": 170, "max_hp": 90, "color": "#34d399", "dna": "CGA-TTA-X4G-CCT-AAA", "desc": "에메랄드빛 포자 주머니가 매달린 초대형 정글 식물.", "deep_note": "이 식물들의 광합성이 베르단트의 산소 29%를 만든다.", "archetype": "mushroom", "move": "static", "aggressive": false, "scale": 2.4},
+	{"id": "emerald_beetle", "planet": "verdant", "zone": "cave", "name": "에메랄드 뿔갑충", "latin": "Scarabaeus smaragdus", "biome": "동굴 / 밀림", "wavelength": "535nm", "biochem": "탄소 82%/키틴 18%", "value_cr": 340, "value_sp": 195, "max_hp": 130, "color": "#10b981", "dna": "TTG-CCG-X7A-GGA-CTT", "desc": "보석처럼 빛나는 녹색 껍질의 거대 갑충.", "deep_note": "산소가 많은 대기 덕분에 곤충이 이렇게 커질 수 있다(지구 석탄기와 같은 원리).", "archetype": "beetle", "move": "patrol", "aggressive": false, "scale": 1.5},
+	{"id": "canopy_glider", "planet": "verdant", "zone": "shore", "name": "정글 활공익수", "latin": "Pteroverda volans", "biome": "정글 호수 상공", "wavelength": "495nm", "biochem": "탄소 87%/경량골 13%", "value_cr": 310, "value_sp": 185, "max_hp": 85, "color": "#a3e635", "dna": "GTC-AAA-X3C-TTA-GGC", "desc": "잎사귀 모양 날개로 거목 사이를 활공한다.", "deep_note": "발광 포자 구름을 따라 이동하며 식물의 수분을 돕는다.", "archetype": "manta", "move": "fly", "aggressive": false, "scale": 1.0},
+
+	{"id": "dune_stalker", "planet": "solaris", "zone": "cave", "name": "사구 전갈수", "latin": "Scorpius arenarius", "biome": "동굴 / 사구", "wavelength": "595nm", "biochem": "탄소 65%/규산갑 35%", "value_cr": 410, "value_sp": 230, "max_hp": 145, "color": "#f59e0b", "dna": "ACG-X9T-GGC-CTA-TTT", "desc": "뜨거운 사구를 누비는 호박색 외골격 포식자.", "deep_note": "꼬리 끝 결정이 낮의 열을 저장했다가 밤에 내보낸다.", "archetype": "mantis", "move": "patrol", "aggressive": true, "scale": 1.3},
+	{"id": "solar_prism", "planet": "solaris", "zone": "basin", "name": "솔라 프리즘선인장", "latin": "Prismacactus solaris", "biome": "사막", "wavelength": "570nm", "biochem": "탄소 70%/석영 30%", "value_cr": 270, "value_sp": 180, "max_hp": 80, "color": "#fde047", "dna": "CCA-TTA-X2G-GCG-ATC", "desc": "투명한 석영 줄기로 햇빛을 굴절시켜 이슬을 모으는 선인장.", "deep_note": "밤의 기온 차로 생긴 이슬을 프리즘 줄기에 저장한다.", "archetype": "cactus", "move": "static", "aggressive": false, "scale": 1.6},
+
+	{"id": "pyro_tubeworm", "planet": "pyro", "zone": "volcano", "name": "파이로 관벌레", "latin": "Thermotubus ignis", "biome": "화산 분화구", "wavelength": "640nm", "biochem": "탄소 68%/황 32%", "value_cr": 310, "value_sp": 200, "max_hp": 90, "color": "#ff5a36", "dna": "GGG-X9C-TAC-CGA-TTT", "desc": "뜨거운 황화수소 틈에 무리 지어 사는 관 모양 생물.", "deep_note": "지구 심해 열수구의 관벌레처럼 햇빛 대신 황 화합물로 에너지를 얻는다.", "archetype": "worm", "move": "static", "aggressive": false, "scale": 1.3},
+	{"id": "basalt_carapace", "planet": "pyro", "zone": "cave", "name": "바살트 갑각수", "latin": "Lithocaris ferrum", "biome": "용암동굴 / 고원", "wavelength": "590nm", "biochem": "탄소 54%/철규소 46%", "value_cr": 380, "value_sp": 210, "max_hp": 145, "color": "#f59e0b", "dna": "TTC-GGA-CCA-X7T-GCG", "desc": "세라믹처럼 단단한 외골격의 6족 보행 생물.", "deep_note": "외골격이 우주선 내열 장갑 재료로 연구되고 있다.", "archetype": "beetle", "move": "patrol", "aggressive": true, "scale": 1.6},
+	{"id": "magma_ooze", "planet": "pyro", "zone": "shore", "name": "마그마 점액체", "latin": "Pyroplasma mobilis", "biome": "용암 연안", "wavelength": "625nm", "biochem": "실리콘 64%/탄소 36%", "value_cr": 360, "value_sp": 230, "max_hp": 120, "color": "#fb923c", "dna": "TTT-GCA-X9G-CCC-ATA", "desc": "용암 가장자리를 기어다니는 반투명 점액체.", "deep_note": "200°C 열에도 견디고 30초 만에 형태를 복구한다.", "archetype": "ooze", "move": "ground", "aggressive": false, "scale": 1.2},
+	{"id": "obsidian_coral", "planet": "pyro", "zone": "basin", "name": "옵시디언 산호수", "latin": "Corallium noctis", "biome": "화산 평원", "wavelength": "445nm", "biochem": "탄소나노 52%/규소 48%", "value_cr": 290, "value_sp": 185, "max_hp": 110, "color": "#c084fc", "dna": "CGC-ATG-X4G-TTA-CCG", "desc": "흑요석 가지 끝에 자수정빛 폴립이 피는 내열 산호.", "deep_note": "대기의 CO₂를 결정으로 굳혀 저장한다.", "archetype": "cactus", "move": "static", "aggressive": false, "scale": 1.5},
+	{"id": "ember_drake", "planet": "pyro", "zone": "volcano", "name": "엠버 활공룡", "latin": "Ignisdraco volans", "biome": "화산 상공", "wavelength": "610nm", "biochem": "탄소 72%/규소 28%", "value_cr": 460, "value_sp": 260, "max_hp": 135, "color": "#f43f5e", "dna": "CCA-X3T-GGG-ATC-X9A", "desc": "뜨거운 상승 기류를 타고 도는 대형 활공 포식자.", "deep_note": "적외선을 반사하는 비늘로 용암의 열을 막는다.", "archetype": "drake", "move": "fly", "aggressive": true, "scale": 1.6},
+
+	{"id": "cryo_scarab", "planet": "glacies", "zone": "cave", "name": "크라이오 수정벌레", "latin": "Cryocarabus glacies", "biome": "빙하 동굴 / 빙원", "wavelength": "472nm", "biochem": "탄소 79%/부동단백 21%", "value_cr": 340, "value_sp": 210, "max_hp": 115, "color": "#7dd3fc", "dna": "CCG-X7A-GCT-TTA-CGG", "desc": "투명한 얼음 결정 등껍질을 지닌 극저온 갑충.", "deep_note": "영하 70°C에서도 얼지 않는 부동 단백질 체액을 가진다.", "archetype": "beetle", "move": "patrol", "aggressive": false, "scale": 1.3},
+	{"id": "aurora_manta", "planet": "glacies", "zone": "shore", "name": "오로라 빙하가오리", "latin": "Auroravela borealis", "biome": "메탄 바다 상공", "wavelength": "505nm", "biochem": "메탄지질 71%/규소 29%", "value_cr": 390, "value_sp": 250, "max_hp": 80, "color": "#2dd4bf", "dna": "ATG-X4C-GGA-TTT-X8A", "desc": "저중력 하늘을 에메랄드빛으로 유영하는 가오리.", "deep_note": "강한 자기력선을 따라 이동하며 에너지를 얻는다.", "archetype": "manta", "move": "fly", "aggressive": false, "scale": 1.5},
+	{"id": "frost_lotus", "planet": "glacies", "zone": "ocean", "name": "서리 수정화", "latin": "Glacioflora crystallina", "biome": "액체 메탄 바다", "wavelength": "455nm", "biochem": "탄화수소막 82%/규소 18%", "value_cr": 280, "value_sp": 220, "max_hp": 60, "color": "#60a5fa", "dna": "GCT-TTA-X2C-GGC-ATG", "desc": "액체 메탄 위에 얼음 결정 꽃잎을 펼치는 식물.", "deep_note": "물 대신 메탄을 용매로 쓰는 세포막(아조토좀)을 가졌다는 가설이 있다.", "archetype": "flower", "move": "water", "aggressive": false, "scale": 1.3},
+	{"id": "spore_lantern", "planet": "glacies", "zone": "basin", "name": "극지 랜턴초", "latin": "Luciferis borealis", "biome": "빙하 평원", "wavelength": "575nm", "biochem": "탄소 85%/지질 15%", "value_cr": 230, "value_sp": 165, "max_hp": 60, "color": "#facc15", "dna": "TAA-CCG-X3A-GTA-GGC", "desc": "황금빛 씨앗 주머니가 열을 내 눈을 녹이며 자란다.", "deep_note": "블리자드가 오기 전 발광 주기가 3배 빨라진다 — 천연 기상 경보.", "archetype": "mushroom", "move": "static", "aggressive": false, "scale": 1.2},
+]
+
+static func by_id(id: String) -> Dictionary:
+	for s in ALL:
+		if s["id"] == id:
+			return s
+	return {}
+
+static func for_planet(planet_id: String) -> Array:
+	if planet_id == "architect":
+		return ALL.duplicate()
+	var out := []
+	for s in ALL:
+		if s["planet"] == planet_id:
+			out.append(s)
+	return out

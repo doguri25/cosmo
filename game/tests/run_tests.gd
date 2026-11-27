@@ -17,7 +17,7 @@ func _initialize() -> void:
 		if filter != "" and not f.contains(filter):
 			continue
 		var script: GDScript = load("res://tests/" + f)
-		if script == null:
+		if script == null or not script.can_instantiate():
 			print("LOAD FAIL ", f)
 			failed += 1
 			continue
