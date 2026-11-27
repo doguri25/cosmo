@@ -7,6 +7,8 @@ import subprocess
 import tempfile
 import wave
 
+import sys
+
 import numpy as np
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -38,7 +40,12 @@ def noise(sec):
     return rng.uniform(-1, 1, int(SR * sec))
 
 
+ONLY = set(sys.argv[1:])  # optional: names to (re)generate, e.g. `synth.py rocket_loop`
+
+
 def save(name, x, loop=False):
+    if ONLY and name not in ONLY:
+        return
     x = np.asarray(x, dtype=np.float64)
     if loop:
         f = int(SR * 0.05)
@@ -129,6 +136,15 @@ def ambience():
     save("music_intro", np.concatenate(parts))
 
 
+def v3():
+    """Sounds added in v3: rocket suit roar."""
+    sec = 2.0
+    tt = t(sec)
+    roar = lowpass(noise(sec), 8) * 0.9 + lowpass(noise(sec), 60) * 0.6 + np.sin(2 * np.pi * 55 * tt) * 0.25
+    save("rocket_loop", roar * (0.9 + 0.1 * np.sin(2 * np.pi * 9 * tt)), loop=True)
+
+
 if __name__ == "__main__":
     sfx()
     ambience()
+    v3()

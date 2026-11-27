@@ -23,12 +23,14 @@ var external_gravity_scale := 1.0     # gravity anomalies
 var in_cave := false
 var input_move := Vector2.ZERO        # touch joystick (x right, y forward)
 var touch_jump := false
+var touch_jump_held := false          # touch jump button held down (rocket suit)
 var mouse_sensitivity := 0.0024
 var yaw := 0.0
 var pitch := 0.0
 var controls_enabled := true
 
 var camera: Camera3D
+var rocket: RocketSuit
 var flashlight: SpotLight3D
 var _push := Vector3.ZERO      # per-frame velocity offset (currents, lifts); never retained
 var _impulse := Vector3.ZERO   # one-shot velocity change (geysers, blasts); retained
@@ -64,6 +66,10 @@ func _init() -> void:
 	flashlight.light_energy = 3.0
 	flashlight.visible = false
 	camera.add_child(flashlight)
+	rocket = RocketSuit.new()
+	rocket.name = "RocketSuit"
+	rocket.position = Vector3(0, -CAPSULE_HALF_HEIGHT + 0.5, 0.3)
+	add_child(rocket)
 	Controls.ensure_actions()
 
 func configure(planet: Dictionary) -> void:
@@ -119,7 +125,7 @@ func _physics_process(dt: float) -> void:
 		mv = Input.get_vector("move_left", "move_right", "move_back", "move_forward")
 		if input_move.length() > 0.05:
 			mv = input_move
-		jump = Input.is_action_pressed("jump") or touch_jump
+		jump = Input.is_action_pressed("jump") or touch_jump or touch_jump_held
 		sprint = Input.is_action_pressed("sprint")
 	var basis_y := Basis(Vector3.UP, yaw)
 	var dir := (basis_y * Vector3(mv.x, 0, -mv.y))
@@ -132,6 +138,9 @@ func _physics_process(dt: float) -> void:
 	velocity.x = lerpf(velocity.x, target.x, clampf(accel * dt, 0, 1))
 	velocity.z = lerpf(velocity.z, target.z, clampf(accel * dt, 0, 1))
 	velocity.y -= gravity * external_gravity_scale * dt
+	var lift := rocket.step(dt, jump, is_on_floor())
+	if lift > 0.0:
+		velocity.y = minf(velocity.y + lift * dt, RocketSuit.MAX_RISE)
 	if jump and is_on_floor():
 		velocity.y = jump_vel * (1.25 if GameState.has_item("jet_boots") else 1.0)
 		jump_count += 1

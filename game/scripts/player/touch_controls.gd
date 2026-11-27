@@ -48,6 +48,7 @@ func _button(act: String, down: bool) -> void:
 		"jump":
 			if down:
 				world.player.touch_jump = true
+			world.player.touch_jump_held = down   # hold to fire the rocket suit
 		"use":
 			world.set_tool_active(down)
 		"interact":

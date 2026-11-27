@@ -10,6 +10,7 @@ var _pool: Array[AudioStreamPlayer] = []
 var _amb: AudioStreamPlayer
 var _music: AudioStreamPlayer
 var _scan: AudioStreamPlayer
+var _rocket: AudioStreamPlayer
 var _alarm_cd := 0.0
 
 func _ready() -> void:
@@ -27,6 +28,12 @@ func _ready() -> void:
 	_scan.volume_db = -14.0
 	_scan.stream = _load("scan_loop")
 	add_child(_scan)
+	_rocket = AudioStreamPlayer.new()
+	_rocket.volume_db = -12.0
+	_rocket.stream = _load("rocket_loop")
+	if _rocket.stream is AudioStreamOggVorbis:
+		_rocket.stream.loop = true
+	add_child(_rocket)
 	Events.hazard_warning.connect(func(_id, _s, _t): play("warn_siren", -6.0))
 	Events.screen_flash.connect(func(_c, s): if s >= 0.35: play("hit", -4.0))
 	Events.planet_loaded.connect(ambience)
@@ -68,12 +75,19 @@ func stop_all() -> void:
 	_amb.stop()
 	_music.stop()
 	_scan.stop()
+	_rocket.stop()
 
 func scanning(on: bool) -> void:
 	if on and not _scan.playing and not muted:
 		_scan.play()
 	elif not on and _scan.playing:
 		_scan.stop()
+
+func rocket(on: bool) -> void:
+	if on and not _rocket.playing and not muted and _rocket.stream:
+		_rocket.play()
+	elif not on and _rocket.playing:
+		_rocket.stop()
 
 func set_muted(m: bool) -> void:
 	muted = m

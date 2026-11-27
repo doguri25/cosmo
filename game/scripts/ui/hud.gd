@@ -44,6 +44,9 @@ var death_panel: PanelContainer
 var death_dim: ColorRect
 var flash: ColorRect
 var hazard_icons: Label
+var rocket_box: VBoxContainer
+var rocket_bar: ProgressBar
+var rocket_twr: Label
 var note_title: Label
 var note_body: Label
 var death_cause: Label
@@ -153,6 +156,19 @@ func apply_layout(sz: Vector2) -> void:
 	_layout_dynamic()
 
 ## Positions that follow panel heights (hazard lines, quest text) — cheap, run every frame.
+## Fuel gauge + thrust-to-weight line, shown only with the rocket suit.
+func _update_rocket() -> void:
+	rocket_box.visible = RocketSuit.enabled()
+	if not rocket_box.visible:
+		return
+	var pl = world.player if world != null and world.get("player") != null else null
+	var fuel: float = pl.rocket.fuel if pl else RocketSuit.FUEL_MAX
+	var g_acc: float = pl.gravity * pl.external_gravity_scale if pl else Player.G_UNITS
+	rocket_bar.value = fuel
+	(rocket_box.get_meta("num") as Label).text = "%d%%" % int(fuel)
+	var r := RocketSuit.twr(g_acc)
+	rocket_twr.text = "추력 대 중량비 %.2f · %s" % [r, "상승 가능" if r > 1.0 else "상승 불가 (낙하만 감속)"]
+
 func _layout_dynamic() -> void:
 	var h := get_viewport().get_visible_rect().size.y
 	var left_end := _left.position.y + _left.size.y
@@ -230,6 +246,17 @@ func _build_status() -> void:
 	suit_bar = suit[1]
 	v.add_child(suit[2])
 	v.add_child(suit_bar)
+	rocket_box = VBoxContainer.new()
+	rocket_box.add_theme_constant_override("separation", 2)
+	var rk := _vital("ROCKET", "로켓 연료", UIStyle.HIGHLIGHT)
+	rocket_box.add_child(rk[2])
+	rocket_bar = rk[1]
+	rocket_box.set_meta("num", rk[0])
+	rocket_box.add_child(rocket_bar)
+	rocket_twr = UIStyle.label("", 16, UIStyle.HIGHLIGHT)
+	rocket_box.add_child(rocket_twr)
+	rocket_box.visible = false
+	v.add_child(rocket_box)
 	telemetry = UIStyle.label("", 16, UIStyle.MUTED)
 	v.add_child(telemetry)
 	hazard_icons = UIStyle.label("", 16, UIStyle.HIGHLIGHT)
@@ -522,6 +549,7 @@ func _process(dt: float) -> void:
 	suit_label.add_theme_color_override("font_color", UIStyle.ACCENT if GameState.suit < 25 else UIStyle.TEXT)
 	var p: Dictionary = Planets.get_planet(GameState.current_planet)
 	planet_label.text = p["short_name"]
+	_update_rocket()
 	var sec := Sectors.of_planet(GameState.current_planet)
 	counters.text = "도감 %d/%d · 코어 %d/%d\n%d CR · %d SP · 화물 %d" % [GameState.discovered.size(), Species.ALL.size(), Sectors.cores_collected(sec), Sectors.core_total(sec), GameState.credits, GameState.science, GameState.captured.size()]
 	_info_t -= dt

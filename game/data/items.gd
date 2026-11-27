@@ -17,6 +17,7 @@ const SHOP := [
 	{"id": "gas_filter", "name": "다중 가스 필터", "cost_cr": 340, "cost_sp": 100, "cat": "resist", "desc": "유독가스·CO₂·포자 피해 65% 감소.", "resist": "gas"},
 	{"id": "insulated_suit", "name": "절연 슈트 라이너", "cost_cr": 320, "cost_sp": 100, "cat": "resist", "desc": "방전·플라즈마 피해 65% 감소.", "resist": "electric"},
 	{"id": "pod_shield", "name": "탐사정 차폐 확장", "cost_cr": 300, "cost_sp": 80, "cat": "pod", "desc": "탐사정 대피 반경 8 m → 16 m.", "resist": ""},
+	{"id": "rocket_suit", "name": "로켓 슈트", "cost_cr": 520, "cost_sp": 180, "cat": "gear", "desc": "공중에서 점프를 누르고 있으면 분사. 추력은 어디서나 같아 중력이 센 행성에선 덜 뜬다.", "resist": ""},
 	{"id": "warp_mk2", "name": "워프 드라이브 Mk.II", "cost_cr": 420, "cost_sp": 150, "cat": "pod", "desc": "행성 간 이동 시간 단축.", "resist": ""},
 	{"id": "exp_radar", "name": "AI 레이더망", "cost_cr": 380, "cost_sp": 220, "cat": "pod", "desc": "레이더 범위 2배, 재해 예고가 더 일찍 온다.", "resist": ""},
 ]
