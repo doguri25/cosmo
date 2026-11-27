@@ -5,6 +5,8 @@ extends Node3D
 ## The sky is res://shaders/sky.gdshader; per-planet extras (stars, nebula, aurora, ring)
 ## come from the planet's optional "sky" entry (sky_fx() fills defaults).
 
+const MAX_BODIES := 3
+const KIND := {"none": 0, "moon": 1, "giant": 2}
 const DEFAULT_WEIGHTS := {"clear": 0.4, "rain": 0.2, "dust": 0.2, "spore": 0.2}
 const MIN_SEC := 60.0               # random weather lasts 60..150 s (spec v3 §8)
 const MAX_SEC := 150.0
@@ -42,6 +44,52 @@ static func sky_fx(p: Dictionary) -> Dictionary:
 	d.merge(p.get("sky", {}), true)
 	return d
 
+## Unit direction for an azimuth (0 = -Z, 90 = +X) and elevation, in degrees.
+static func dir_from(az_deg: float, el_deg: float) -> Vector3:
+	var az := deg_to_rad(az_deg)
+	var el := deg_to_rad(el_deg)
+	return Vector3(sin(az) * cos(el), sin(el), -cos(az) * cos(el))
+
+static func _d4(az: float, el: float, size_deg: float) -> Vector4:
+	var d := dir_from(az, el)
+	return Vector4(d.x, d.y, d.z, deg_to_rad(size_deg))
+
+## Shader arrays/vectors for the planet's celestial bodies (spec v3 §5).
+## bodies: [{kind moon|giant, az, el, size (angular radius, deg), color, bands, ring, tilt, atmo}]
+## sun2: {az, el, size, color} · black_hole: {az, el, size, disk_tilt} · galaxy: 0..1
+static func body_params(sky: Dictionary) -> Dictionary:
+	var dirs := []
+	var cols := []
+	var extra := []
+	var bodies: Array = sky.get("bodies", [])
+	for i in MAX_BODIES:
+		if i < bodies.size():
+			var b: Dictionary = bodies[i]
+			var c := Color(b.get("color", "#cccccc"))
+			dirs.append(_d4(float(b["az"]), float(b["el"]), float(b["size"])))
+			cols.append(Vector4(c.r, c.g, c.b, KIND.get(b.get("kind", "moon"), 1)))
+			extra.append(Vector4(float(b.get("ring", 0.0)), deg_to_rad(float(b.get("tilt", 15.0))), float(b.get("atmo", 0.15)), float(b.get("bands", 8.0))))
+		else:
+			dirs.append(Vector4(0, 1, 0, 0))
+			cols.append(Vector4.ZERO)
+			extra.append(Vector4.ZERO)
+	var out := {"body_dir": dirs, "body_color": cols, "body_extra": extra,
+		"sun2": Vector4(0, 1, 0, 0), "sun2_color": Color(1, 0.7, 0.4), "black_hole": Vector4(0, 1, 0, 0),
+		"bh_disk_normal": Vector3.UP, "galaxy": float(sky.get("galaxy", 0.0)),
+		"galaxy_axis": dir_from(float(sky.get("galaxy_az", 60.0)), float(sky.get("galaxy_el", 35.0)))}
+	if sky.has("sun2"):
+		var s: Dictionary = sky["sun2"]
+		out["sun2"] = _d4(float(s["az"]), float(s["el"]), float(s.get("size", 1.0)))
+		out["sun2_color"] = Color(s.get("color", "#ffb36b"))
+	if sky.has("black_hole"):
+		var h: Dictionary = sky["black_hole"]
+		out["black_hole"] = _d4(float(h["az"]), float(h["el"]), float(h.get("size", 3.0)))
+		var bd := dir_from(float(h["az"]), float(h["el"]))
+		var right := bd.cross(Vector3.UP).normalized()
+		var tilt := deg_to_rad(float(h.get("disk_tilt", 12.0)))
+		out["bh_disk_normal"] = (Vector3.UP * cos(tilt) + right * sin(tilt)).normalized()
+	return out
+
 ## Stars show when the sun is dim and fade under rain clouds and thick fog.
 func star_amount(w: Dictionary) -> float:
 	if not fx_on:
@@ -74,6 +122,11 @@ func setup(p: Dictionary, quality: String) -> void:
 	sky_mat.set_shader_parameter("ring_color", Color(fx["ring"]))
 	sky_mat.set_shader_parameter("ring", float(fx["ring_amt"]))
 	sky_mat.set_shader_parameter("sun_size", float(fx["sun_size"]))
+	var bp := body_params(p.get("sky", {}))
+	if not fx_on:
+		bp["galaxy"] = 0.0
+	for k in bp:
+		sky_mat.set_shader_parameter(k, bp[k])
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
@@ -86,7 +139,9 @@ func setup(p: Dictionary, quality: String) -> void:
 	world_env.environment = env
 	add_child(world_env)
 	sun = DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-36, -35, 0)   # low enough to sit in view (sky disc, lens flare)
+	# sun_az / sun_elev from the planet's sky (default az 215, elevation 36: in view, lens flare)
+	var sk: Dictionary = p.get("sky", {})
+	sun.rotation_degrees = Vector3(-float(sk.get("sun_elev", 36.0)), 180.0 - float(sk.get("sun_az", 215.0)), 0)
 	sun.shadow_enabled = quality == "high"
 	sun.directional_shadow_max_distance = 120.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS

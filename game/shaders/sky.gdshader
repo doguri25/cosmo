@@ -1,8 +1,11 @@
 shader_type sky;
-// Planet sky (spec v2 §3): 3-stop gradient, sun disc + halo, stars, nebula, aurora
-// curtains and a ring arc. Animated parts read `anim_time` (set by SkyWeather) instead
-// of TIME so the radiance map is not forced into real-time updates; the cubemap pass
-// (ambient light) only gets the gradient and the sun halo.
+// Alien planet sky (spec v2 §3, v3 §5). Layers, back to front:
+//   gradient → sun + second sun → stars / galaxy band / nebula → aurora → ring arc
+//   → moons & gas giants (lit by the sun, so they show phases; rings in front/behind)
+//   → black hole (shadow, photon ring, accretion disk, bent star light).
+// Animated parts read `anim_time` (set by SkyWeather at 15 Hz) instead of TIME so the
+// radiance map is not forced into real-time updates; the cubemap pass (ambient light)
+// only gets the gradient and the sun halo. Uniform arrays hold up to 3 bodies.
 
 uniform vec3 top_color : source_color = vec3(0.05, 0.1, 0.2);
 uniform vec3 mid_color : source_color = vec3(0.1, 0.3, 0.45);
@@ -18,6 +21,17 @@ uniform float aurora = 0.0;
 uniform vec3 ring_color : source_color = vec3(0.9, 0.85, 1.0);
 uniform float ring = 0.0;
 uniform float anim_time = 0.0;
+// bodies: dir.xyz + angular radius (rad); colour.rgb + kind (0 none, 1 moon, 2 giant);
+// extra: ring amount, ring tilt (rad), atmosphere glow, band frequency
+uniform vec4 body_dir[3];
+uniform vec4 body_color[3];
+uniform vec4 body_extra[3];
+uniform vec4 sun2 = vec4(0.0, 1.0, 0.0, 0.0);         // dir + angular radius (0 = none)
+uniform vec3 sun2_color : source_color = vec3(1.0, 0.7, 0.4);
+uniform vec4 black_hole = vec4(0.0, 1.0, 0.0, 0.0);   // dir + shadow angular radius (0 = none)
+uniform vec3 bh_disk_normal = vec3(0.0, 1.0, 0.0);
+uniform float galaxy = 0.0;
+uniform vec3 galaxy_axis = vec3(0.3, 0.8, 0.5);
 
 float hash31(vec3 p) {
 	p = fract(p * 0.1031);
@@ -52,33 +66,134 @@ vec3 gradient(vec3 dir) {
 	return mix(col, ground_color, 1.0 - smoothstep(-0.25, 0.0, y));
 }
 
+void tangents(vec3 n, out vec3 t, out vec3 b) {
+	vec3 up = abs(n.y) < 0.95 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+	t = normalize(cross(up, n));
+	b = cross(n, t);
+}
+
+// Glow (and disc) of a star of angular radius r seen at angle ang from its centre.
+vec3 star_disc(float ang, float r, vec3 c, float e, bool disc) {
+	float g = exp(-ang * 5.0) * sun_halo + exp(-ang * 28.0) * 0.6;
+	vec3 o = c * g * e * 0.45;
+	if (disc) {
+		o += c * (1.0 - smoothstep(r * 0.75, r, ang)) * e * 3.5;
+	}
+	return o;
+}
+
+// Moon / gas giant i drawn over `col`. sun = direction toward the sun.
+vec3 draw_body(vec3 col, vec3 dir, int i, vec3 sun, float sun_e) {
+	vec4 bd = body_dir[i];
+	vec4 bc = body_color[i];
+	vec4 bx = body_extra[i];
+	if (bc.a < 0.5 || bd.w <= 0.0) {
+		return col;
+	}
+	vec3 n = normalize(bd.xyz);
+	if (dot(dir, n) < cos(min(bd.w * 2.6, 3.0))) {
+		return col;   // far from the disc and its ring
+	}
+	vec3 t;
+	vec3 b;
+	tangents(n, t, b);
+	vec2 p = vec2(dot(dir, t), dot(dir, b)) / sin(bd.w);
+	float d2 = dot(p, p);
+	float light = clamp(sun_e, 0.25, 1.6);
+	// ring plane through the body centre (body at unit distance)
+	vec4 ring_c = vec4(0.0);
+	bool ring_front = false;
+	if (bx.x > 0.0) {
+		vec3 rn = normalize(b * cos(bx.y) + n * sin(bx.y));
+		float den = dot(dir, rn);
+		if (abs(den) > 1e-4) {
+			float tt = dot(n, rn) / den;
+			if (tt > 0.0) {
+				float rr = length(dir * tt - n) / tan(bd.w);
+				if (rr > 1.35 && rr < 2.4) {
+					float bands = 0.55 + 0.45 * sin(rr * 38.0) * sin(rr * 11.0 + 1.0);
+					float a = bx.x * bands * smoothstep(1.35, 1.45, rr) * (1.0 - smoothstep(2.25, 2.4, rr));
+					ring_front = tt < 1.0;
+					if (ring_front || d2 >= 1.0) {
+						ring_c = vec4((bc.rgb * 1.15 + 0.12) * (0.35 + 0.65 * light), a * 0.62);
+					}
+				}
+			}
+		}
+	}
+	if (!ring_front) {
+		col = mix(col, ring_c.rgb, ring_c.a);   // ring beside or behind the planet
+	}
+	if (d2 < 1.0) {
+		float z = sqrt(1.0 - d2);
+		vec3 nw = normalize(t * p.x + b * p.y - n * z);   // surface normal facing us
+		float lit = max(dot(nw, sun), 0.0);
+		vec3 base = bc.rgb;
+		if (bc.a > 1.5) {
+			vec3 axis = normalize(b * cos(0.35) + t * sin(0.35));
+			float bnd = sin(dot(nw, axis) * bx.w + noise3(nw * 2.5) * 1.6);
+			base = mix(base * 0.68, base * 1.12 + 0.04, 0.5 + 0.5 * bnd);
+		} else {
+			float cr = noise3(nw * 6.0 + 3.0) * 0.7 + noise3(nw * 15.0) * 0.3;
+			base *= 0.72 + 0.4 * smoothstep(0.32, 0.62, cr);
+		}
+		vec3 c = base * (0.045 + lit * 1.05 * light);
+		c += bc.rgb * pow(1.0 - z, 3.0) * bx.z * (0.25 + lit);   // atmosphere rim
+		col = mix(col, c, (1.0 - smoothstep(0.94, 1.0, d2)) * 0.97);
+	}
+	if (ring_front) {
+		col = mix(col, ring_c.rgb, ring_c.a);
+	}
+	return col;
+}
+
 void sky() {
 	vec3 dir = EYEDIR;
 	vec3 col = gradient(dir);
 	float sun_glow = 0.0;
+	float e = 1.0;
+	vec3 sun = vec3(0.0, 1.0, 0.0);
 	if (LIGHT0_ENABLED) {
-		float ang = acos(clamp(dot(dir, LIGHT0_DIRECTION), -1.0, 1.0));
-		float disc_r = 0.03 * sun_size;
-		float disc = 1.0 - smoothstep(disc_r * 0.75, disc_r, ang);
+		sun = LIGHT0_DIRECTION;
+		float ang = acos(clamp(dot(dir, sun), -1.0, 1.0));
+		e = clamp(LIGHT0_ENERGY, 0.0, 2.5);
 		sun_glow = exp(-ang * 5.0) * sun_halo + exp(-ang * 28.0) * 0.6;
-		float e = clamp(LIGHT0_ENERGY, 0.0, 2.5);
-		col += LIGHT0_COLOR * sun_glow * e * 0.45;
-		if (!AT_CUBEMAP_PASS) {
-			col += LIGHT0_COLOR * disc * e * 3.5;
-		}
+		col += star_disc(ang, 0.03 * sun_size, LIGHT0_COLOR, e, !AT_CUBEMAP_PASS);
+	}
+	if (sun2.w > 0.0) {
+		float a2 = acos(clamp(dot(dir, normalize(sun2.xyz)), -1.0, 1.0));
+		col += star_disc(a2, sun2.w, sun2_color, 1.2, !AT_CUBEMAP_PASS) * 0.8;
 	}
 	if (!AT_CUBEMAP_PASS) {
 		float above = smoothstep(-0.02, 0.18, dir.y);
 		float dark = 1.0 - clamp(sun_glow * 1.5, 0.0, 1.0);
-		// nebula: soft fbm cloud gathered around one great circle
+		// star light bends around a black hole (pushed outward: an Einstein-ring look)
+		vec3 sdir = dir;
+		if (black_hole.w > 0.0) {
+			vec3 bn = normalize(black_hole.xyz);
+			float ba = acos(clamp(dot(dir, bn), -1.0, 1.0));
+			vec3 away = dir - bn * dot(dir, bn);
+			if (length(away) > 1e-4) {
+				sdir = normalize(dir + normalize(away) * black_hole.w * black_hole.w * 0.6 / (ba + 1e-3));
+			}
+		}
 		if (nebula > 0.0) {
 			float band = exp(-pow(dot(dir, normalize(vec3(0.35, 0.55, 0.75))) * 2.6, 2.0));
 			float n = smoothstep(0.42, 0.85, fbm(dir * 3.0 + vec3(0.0, 0.0, anim_time * 0.003)));
 			col += nebula_color * n * band * nebula * above * dark * 0.8;
 		}
-		// stars: one candidate per grid cell of the direction, a few twinkle
+		if (galaxy > 0.0) {
+			float gd = dot(dir, normalize(galaxy_axis));
+			float band = exp(-gd * gd / 0.018);
+			float dust = smoothstep(0.38, 0.7, fbm(dir * 7.0 + 11.0));
+			vec3 gc = mix(vec3(0.72, 0.7, 0.98), vec3(1.0, 0.86, 0.72), 0.5 + 0.5 * dir.x);
+			col += gc * band * (0.32 - 0.24 * dust) * galaxy * dark * above;
+			vec3 g2 = sdir * 320.0;
+			float h2 = hash31(floor(g2));
+			col += vec3(0.92) * step(0.982, h2) * band * galaxy * (1.0 - smoothstep(0.0, 0.32, length(fract(g2) - 0.5))) * dark * above;
+		}
 		if (stars > 0.0) {
-			vec3 g = dir * 150.0;
+			vec3 g = sdir * 150.0;
 			vec3 id = floor(g);
 			float h = hash31(id);
 			float star = step(0.9965 - stars * 0.0025, h);
@@ -86,7 +201,6 @@ void sky() {
 			float tw = 0.65 + 0.35 * sin(anim_time * 2.3 + h * 80.0);
 			col += vec3(0.85, 0.9, 1.0) * star * (1.0 - smoothstep(0.0, 0.3, d)) * tw * stars * above * dark * 1.6;
 		}
-		// aurora: curtains above the horizon, sharp lower edge, long upper fade
 		if (aurora > 0.0) {
 			float az = atan(dir.x, dir.z);
 			float c = 0.3 + 0.07 * sin(az * 3.0 + anim_time * 0.11 + sin(az * 7.0 - anim_time * 0.17) * 0.7);
@@ -96,7 +210,6 @@ void sky() {
 			vec3 ac = mix(aurora_color, aurora_color.bgr, smoothstep(0.0, 0.22, dy));
 			col += ac * curtain * rays * aurora * dark * 0.9;
 		}
-		// ring arc: a banded great circle tilted across the sky
 		if (ring > 0.0) {
 			float rd = dot(dir, normalize(vec3(0.2, 0.42, 1.0)));
 			float width = 0.05;
@@ -104,6 +217,33 @@ void sky() {
 			float bands = 0.55 + 0.45 * sin(rd * 260.0) * sin(rd * 70.0 + 1.3);
 			float gap = smoothstep(0.004, 0.008, abs(rd - 0.012));
 			col += ring_color * r * bands * gap * ring * 0.55;
+		}
+		for (int i = 0; i < 3; i++) {
+			col = draw_body(col, dir, i, sun, e);
+		}
+		if (black_hole.w > 0.0) {
+			vec3 bn = normalize(black_hole.xyz);
+			float r = black_hole.w;
+			float ang = acos(clamp(dot(dir, bn), -1.0, 1.0));
+			if (ang < r * 9.0) {
+				vec3 dn = normalize(bh_disk_normal);
+				float den = dot(dir, dn);
+				float tt = abs(den) > 1e-4 ? dot(bn, dn) / den : -1.0;
+				vec3 hp = dir * tt - bn;
+				float rr = length(hp) / tan(r);
+				vec3 hot = mix(vec3(1.0, 0.9, 0.72), vec3(1.0, 0.42, 0.12), smoothstep(1.6, 6.0, rr));
+				if (tt > 0.0 && rr > 1.6 && rr < 6.0 && !(tt > 1.0 && ang < r)) {
+					vec3 swirl = normalize(cross(dn, hp));
+					float doppler = 0.55 + 0.55 * dot(swirl, -dir) * 4.0;
+					float streaks = 0.7 + 0.3 * sin(rr * 9.0 - anim_time * 0.6);
+					float a = smoothstep(1.6, 2.0, rr) * (1.0 - smoothstep(4.8, 6.0, rr));
+					col = mix(col, hot * clamp(doppler, 0.2, 2.2) * streaks, a * 0.9);
+				}
+				// far side of the disk bent over and under the shadow, and the photon ring
+				col += hot * exp(-pow((ang - r * 1.75) / (r * 0.3), 2.0)) * 0.35;
+				col += vec3(1.0, 0.85, 0.65) * exp(-pow((ang - r * 1.08) / (r * 0.05), 2.0)) * 1.4;
+				col *= smoothstep(r * 0.96, r * 1.02, ang);
+			}
 		}
 	}
 	COLOR = col;
