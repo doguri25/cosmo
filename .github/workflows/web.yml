@@ -51,7 +51,7 @@ jobs:
 
       - name: Terrain baker tests
         run: |
-          python3 -m pip install --quiet numpy pytest
+          python3 -m pip install --quiet numpy scipy pytest
           python3 -m pytest -q tools/terrain
 
       - name: Export web build
