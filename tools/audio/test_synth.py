@@ -147,3 +147,31 @@ def test_footsteps_have_surface_character():
     assert c["snow"] > c["grass"]
     assert c["rock"] > c["water"]
     assert ring(decode("step_metal")) > ring(decode("step_sand"))
+
+
+def test_v4_disasters_files():
+    """v4 sounds (registered by synth.v4_disasters(), the way __main__ builds them): every file
+    exists at 44.1 kHz with the right channels, length and level; the loop wraps cleanly; the
+    new surfaces have four footstep variants; the ice step is brighter than mud and ash."""
+    names = synth.v4_disasters()
+    for base in ["step_gravel", "step_mud", "step_ash", "step_ice", "eruption_roar", "quake_rumble",
+                 "ground_crack", "wave_crash", "meteor_boom", "boulder_roll"]:
+        assert base in names, base
+    for s in synth.V4_SURFACES:
+        for v in ("_1", "_2", "_3"):
+            assert "step_%s%s" % (s, v) in names
+    for name in names:
+        test_file_exists_44k(name)
+        test_duration_and_peak(name)
+        if synth.SOUNDS[name].loop:
+            test_loop_wraps_near_zero(name)
+
+    def centroid(x):
+        m = x.mean(axis=1) if x.ndim == 2 else x
+        s = np.abs(np.fft.rfft(m))
+        f = np.fft.rfftfreq(len(m), 1 / 44100)
+        return float(np.sum(f * s) / np.sum(s))
+
+    assert centroid(decode("step_ice")) > centroid(decode("step_mud"))
+    assert centroid(decode("step_ice")) > centroid(decode("step_ash"))
+    assert centroid(decode("quake_rumble")) < centroid(decode("ground_crack"))

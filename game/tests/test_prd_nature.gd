@@ -407,7 +407,9 @@ func test_ford_is_shallow_and_safe() -> void:
 	rs._physics_process(0.5)
 	assert_near(GameState.oxygen, o2, 0.001, "the ford takes no air")
 	assert_near(GameState.suit, suit, 0.001, "nor suit")
-	assert_true(w.player.slow_factor <= 0.6, "wading is slow (%.2f)" % w.player.slow_factor)
+	# v4: the ford is a "shallow" surface (× 0.6) on top of the river's own wading slow-down
+	var wade: float = w.player.slow_factor * float(load("res://data/surfaces.gd").get_surface(TerrainSurface.at(w, feet))["speed"])
+	assert_true(wade <= 0.6, "wading is slow (%.2f)" % wade)
 	# deep water away from every crossing still chokes
 	var deep := Vector3.ZERO
 	for p in river.pts:

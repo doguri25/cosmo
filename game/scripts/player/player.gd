@@ -2,6 +2,10 @@ class_name Player
 extends CharacterBody3D
 ## First-person explorer. Keyboard/mouse and touch (TouchControls writes input_move / look).
 ## External systems affect the player through push(), slow_factor and external_gravity_scale.
+## v4 physics (spec §1–§2, PlayerPhysics): the surface underfoot (TerrainSurface via the world's
+## surface_at) sets speed and grip μ (acceleration and braking ≤ μ·g); slopes slow you uphill
+## and stop you above 35° (ice 15°), where you slide; air drag follows the planet's pressure;
+## liquids (the world's liquid_at) float you, let you swim (Space rises) or sink you.
 
 signal landed_hard(speed: float)
 
@@ -15,11 +19,23 @@ const LOOK_EASE := 0.15
 const FALL_SAFE_SPEED := 15.0
 const G_UNITS := 22.0                 # game gravity for 1 G (snappier than 9.81 m/s²)
 const JUMP_VEL := 9.0                 # same leg push everywhere: jump height ~ 1/g (spec v3 §6)
+const Surfaces = preload("res://data/surfaces.gd")
 
 var move_speed := 7.0
 var gravity := 22.0
 var jump_vel := 9.0
 var g_rel := 1.0                      # planet gravity in G
+var pressure_atm := 1.0               # air density for drag (spec v4 §2)
+var surface_id := "rock"              # TerrainSurface under the boots, sensed every physics step
+var liquid_kind := ""                 # sea / lake liquid at the feet ("" = none)
+var liquid_depth := 0.0               # m the feet are below its surface
+var ground_normal := Vector3.UP       # heightfield normal under the boots
+var on_terrain := false               # standing on the heightfield (slope rules apply), not on a prop
+var swimming := false
+var sinking := false                  # on the bottom of a liquid lighter than the suit
+var sliding := false                  # on ground too steep to stand on
+var move_factor := 1.0                # speed factor applied last step (surface × slope × liquid), HUD
+var steep_flips := 0                  # times the too-steep state changed (tests: no flicker)
 var speed_mult := 1.0                 # role + items
 var slow_factor := 1.0                # hazards set this each frame; reset after use
 var external_gravity_scale := 1.0     # gravity anomalies
@@ -82,6 +98,7 @@ func configure(planet: Dictionary) -> void:
 	g_rel = float(planet.get("gravity_g", 1.0))
 	gravity = float(planet.get("gravity_accel", gravity_for(g_rel)))
 	jump_vel = float(planet.get("jump_vel", JUMP_VEL))
+	pressure_atm = float(planet.get("pressure_atm", 1.0))
 
 static func gravity_for(g: float) -> float:
 	return G_UNITS * g
@@ -123,12 +140,41 @@ func _arrow_look(dt: float) -> void:
 func toggle_flashlight() -> void:
 	flashlight.visible = not flashlight.visible
 
-## What the boots are on (spec v3.2 §3.2): the world (planet or cave) decides.
+## Footstep sound of what the boots are on (spec v3.2 §3.2, v4 §1): the world decides.
 func surface() -> String:
 	var w := get_parent()
 	if w and w.has_method("footstep_surface"):
 		return w.footstep_surface(global_position - Vector3(0, CAPSULE_HALF_HEIGHT, 0))
-	return "rock"
+	return Surfaces.sound(surface_id)
+
+## Reads the ground and liquid under the feet from the world (planet, cave or test world).
+func _sense() -> void:
+	var w := get_parent()
+	var feet := global_position - Vector3(0, CAPSULE_HALF_HEIGHT, 0)
+	surface_id = w.surface_at(feet) if w and w.has_method("surface_at") else "rock"
+	liquid_kind = ""
+	liquid_depth = 0.0
+	if w and w.has_method("liquid_at"):
+		var lq: Dictionary = w.liquid_at(feet)
+		liquid_kind = lq.get("kind", "")
+		liquid_depth = float(lq.get("depth", 0.0)) if liquid_kind != "" else 0.0
+	on_terrain = false
+	ground_normal = Vector3.UP
+	var hf = w.get("hf") if w else null
+	if hf != null and not in_cave and not (w.has_method("in_cave") and w.in_cave()) and hf.has_method("normal_at"):
+		on_terrain = feet.y < hf.height_at(feet.x, feet.z) + TerrainSurface.PROP_GAP
+		if on_terrain:
+			ground_normal = hf.normal_at(feet.x, feet.z)
+
+## The first time something happens, its science note opens and its lens quiz waits (spec v4 §2).
+func first_experience(key: String, note: String) -> void:
+	if GameState.seen_notes.has("first:" + key):
+		return
+	GameState.seen_notes["first:" + key] = true
+	if note != "" and not GameState.seen_notes.has(note):
+		GameState.seen_notes[note] = true
+		Events.science_note.emit(note)
+	GameState.queue_quiz("first:" + key)
 
 func forward() -> Vector3:
 	return -camera.global_transform.basis.z
@@ -151,25 +197,84 @@ func _physics_process(dt: float) -> void:
 		jump = Input.is_action_pressed("jump") or touch_jump or touch_jump_held
 		sprint = Input.is_action_pressed("sprint")
 	_arrow_look(dt)
+	_sense()
 	var basis_y := Basis(Vector3.UP, yaw)
 	var dir := (basis_y * Vector3(mv.x, 0, -mv.y))
 	if dir.length() > 1.0:
 		dir = dir.normalized()
+	var dir2 := Vector2(dir.x, dir.z)
+	var g := gravity * external_gravity_scale
+	var surf := Surfaces.get_surface(surface_id)
+	var on_floor := is_on_floor()
+	var dens := PlayerPhysics.liquid_density(liquid_kind)
+	var sub := PlayerPhysics.submersion(liquid_depth)
+	var deep := liquid_depth > PlayerPhysics.SWIM_DEPTH and dens > 0.0
+	swimming = deep and PlayerPhysics.floats(liquid_kind)
+	sinking = deep and not swimming
 	var spd := move_speed * speed_mult * slow_factor * (1.6 if sprint else 1.0)
-	var target := dir * spd
-	# low gravity: less grip in the air, so you drift (floaty); heavy worlds: snappier
-	var accel := 12.0 if is_on_floor() else 3.0 * stride_scale(g_rel)
-	velocity.x = lerpf(velocity.x, target.x, clampf(accel * dt, 0, 1))
-	velocity.z = lerpf(velocity.z, target.z, clampf(accel * dt, 0, 1))
-	velocity.y -= gravity * external_gravity_scale * dt
-	var lift := rocket.step(dt, jump, is_on_floor())
+	var vh := Vector2(velocity.x, velocity.z)
+	var was_steep := sliding
+	sliding = false
+	var can_jump := on_floor and not swimming
+	if swimming:
+		move_factor = Surfaces.SWIM_SPEED
+		vh = PlayerPhysics.approach(vh, dir2 * spd * move_factor, PlayerPhysics.SWIM_ACCEL, dt)
+	elif on_floor:
+		var a_max := PlayerPhysics.traction(float(surf["mu"]), g)
+		move_factor = float(surf["speed"]) * (PlayerPhysics.SEABED_SPEED / float(surf["speed"]) if sinking else 1.0)
+		var deg := PlayerPhysics.slope_deg(ground_normal) if on_terrain else 0.0
+		sliding = on_terrain and PlayerPhysics.too_steep(deg, surface_id, was_steep)
+		if sliding:
+			# no footing: the uphill part of the stick is lost, the slope pulls you down
+			var down := PlayerPhysics.downhill(ground_normal)
+			var target := PlayerPhysics.steep_target(dir2 * spd * move_factor, ground_normal)
+			var along := vh.dot(down)
+			var across := PlayerPhysics.approach(vh - down * along, target - down * target.dot(down), a_max, dt)
+			along += PlayerPhysics.slide_accel(deg, float(surf["mu"]), g) * dt
+			along = minf(maxf(along, target.dot(down)), PlayerPhysics.MAX_SLIDE_SPEED)
+			vh = across + down * along
+			can_jump = false   # no footing to jump from
+			if surface_id == "ice":
+				first_experience("ice_slide", "friction_ice")
+			else:
+				first_experience("steep_slope", "incline")
+		else:
+			if on_terrain:
+				move_factor *= PlayerPhysics.slope_factor(dir2, ground_normal)
+			vh = PlayerPhysics.approach(vh, dir2 * spd * move_factor, a_max, dt)
+			if surface_id == "ice" and vh.length() > 3.0:
+				first_experience("ice_slide", "friction_ice")
+	else:
+		# in the air: the old floaty air control (low gravity drifts more)
+		vh = vh.lerp(dir2 * spd, clampf(PlayerPhysics.AIR_RESPONSE * stride_scale(g_rel) * dt, 0, 1))
+	if was_steep != sliding:
+		steep_flips += 1
+	velocity.x = vh.x
+	velocity.z = vh.y
+	if sub > 0.0 and dens > 0.0:
+		# buoyancy and liquid damping instead of free fall and air drag
+		velocity.y += (PlayerPhysics.buoyancy(liquid_kind, liquid_depth, g) - g) * dt
+		velocity.y *= 1.0 - clampf(PlayerPhysics.LIQUID_DAMP * sub * dt, 0.0, 1.0)
+		if swimming and jump:
+			velocity.y += PlayerPhysics.SWIM_UP * g * dt
+		if swimming:
+			first_experience("swim", "buoyancy")
+		elif sinking:
+			first_experience("sink", "buoyancy")
+	else:
+		velocity.y -= g * dt
+		if not on_floor:
+			velocity += PlayerPhysics.drag(velocity, pressure_atm, g) * dt
+			if -velocity.y > PlayerPhysics.terminal_speed(pressure_atm, g) * 0.8:
+				first_experience("terminal", "terminal_velocity")
+	var lift := rocket.step(dt, jump and sub < 0.5, on_floor)
 	if lift > 0.0:
 		_jump_latch = true   # landing with jump still held after thrusting does not jump again
 		velocity.y = minf(velocity.y + lift * dt, RocketSuit.MAX_RISE)
 		shake = maxf(shake, 0.03)   # plan W3: a slight rumble while the suit fires
 	if not jump:
 		_jump_latch = false
-	if jump and is_on_floor() and not _jump_latch:
+	if jump and can_jump and not _jump_latch:
 		velocity.y = jump_vel * (1.25 if GameState.has_item("jet_boots") else 1.0)
 		jump_count += 1
 		Audio.play("jump", -10.0)
@@ -188,7 +293,7 @@ func _physics_process(dt: float) -> void:
 		velocity.y = slid_y
 	_push = Vector3.ZERO
 	slow_factor = 1.0
-	var on_floor := is_on_floor()
+	on_floor = is_on_floor()
 	if on_floor and not _was_on_floor and _fall_speed > 3.0:
 		Audio.land(AudioRules.land_strength(_fall_speed), surface())   # spec v3.2 §3.2: louder the faster you fall
 	if on_floor and not _was_on_floor and _fall_speed > FALL_SAFE_SPEED:

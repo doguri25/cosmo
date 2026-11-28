@@ -25,6 +25,7 @@ var o2_label: Label
 var suit_label: Label
 var planet_label: Label
 var biome_label: Label
+var surface_line: Label        # v4 §1: the ground underfoot and the move factor ("얼음 · 미끄러움")
 var telemetry: Label
 var quest_label: Label
 var lens_label: Label
@@ -311,6 +312,9 @@ func _build_status() -> void:
 	biome_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART   # time + forecast can be long
 	biome_label.custom_minimum_size = Vector2(300, 0)
 	v.add_child(biome_label)
+	surface_line = UIStyle.label("", 14, UIStyle.MUTED)
+	surface_line.name = "SurfaceLine"
+	v.add_child(surface_line)
 	var o2 := _vital("OXYGEN", "산소", UIStyle.PRIMARY)
 	o2_label = o2[0]
 	o2_bar = o2[1]
@@ -652,6 +656,8 @@ func _process(dt: float) -> void:
 		if world and world.has_method("telemetry_text"):
 			telemetry.text = world.telemetry_text()
 			biome_label.text = world.biome_label()
+			surface_line.text = world.surface_text() if world.has_method("surface_text") else ""
+			surface_line.visible = surface_line.text != ""
 			hazard_icons.text = world.active_hazard_text()
 			quest_label.text = world.quest_text()
 	if _warn_time > 0.0:

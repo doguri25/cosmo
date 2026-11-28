@@ -11,14 +11,10 @@ const REF_DIST := 3.0          # full volume inside this radius (m)
 const DEFAULT_RANGE := 60.0    # one-shots further than this are not played
 const SPEED_OF_SOUND := 343.0  # m/s; light arrives at once, so thunder lags the flash by d / c
 const THUNDER_NEAR := 1200.0   # beyond this only the low rumble reaches you
-const SURFACES := ["sand", "rock", "snow", "grass", "metal", "water"]
-
-## Ground of a planet's open plains (what most of its surface sounds like underfoot).
-const PLANET_GROUND := {"novaterra": "grass", "aether": "grass", "verdant": "grass", "solaris": "sand", "pyro": "rock",
-	"glacies": "snow", "architect": "rock", "mnemosyne": "sand", "abyssia": "grass", "terminus": "grass", "lumen": "rock"}
-## Cave floors: ice cave, sandstone temples; everything else is rock.
-const CAVE_GROUND := {"glacies": "snow", "solaris": "sand", "mnemosyne": "sand"}
-const STEEP := 0.55            # slope (rise / run, about 29°) above which the ground is bare rock
+## Footstep sounds (step_<name>): v3.2's six and v4's gravel, mud, volcanic ash and ice.
+const SURFACES := ["sand", "rock", "snow", "grass", "metal", "water", "gravel", "mud", "ash", "ice"]
+const Surfaces = preload("res://data/surfaces.gd")
+const Planets = preload("res://data/planets.gd")
 ## Creature voice by model archetype (aggressive animals growl, giants rumble, drakes screech).
 const VOICE_BY_ARCHETYPE := {"beetle": "chirp", "worm": "chirp", "mantis": "growl", "sentinel": "growl", "manta": "trill",
 	"jelly": "shimmer", "void_jelly": "shimmer", "flower": "shimmer", "mushroom": "shimmer", "cactus": "shimmer",
@@ -119,24 +115,19 @@ static func pick_voice(voices: Array, name: String, max_same: int) -> int:
 		return o
 	return free if free >= 0 else oldest
 
-## Footstep surface: metal deck > shallow liquid > cave floor > cold worlds > biome > slope > the
-## planet's plains. biome: HeightField.BIOME_*, slope: rise / run.
-static func surface(planet_id: String, biome: int, slope: float, wet: bool, metal: bool, cave: bool = false) -> String:
+## Footstep sound (spec v4 §1): the sound of the TerrainSurface under the boots — metal deck >
+## shallow liquid > cave floor > the ground the terrain shader paints (material roles by height,
+## shore, snow and cliff slope). biome: HeightField.BIOME_*, slope: rise / run, h: metres above
+## the sea (the old signature had none: 8 m, open lowland).
+static func surface(planet_id: String, biome: int, slope: float, wet: bool, metal: bool, cave: bool = false, h: float = 8.0) -> String:
 	if metal:
 		return "metal"
 	if wet:
-		return "water"
+		return Surfaces.sound("shallow")
 	if cave:
-		return CAVE_GROUND.get(planet_id, "rock")
-	if planet_id == "glacies" or biome == HeightField.BIOME_NIGHT:
-		return "snow"
-	if biome == HeightField.BIOME_DAY or biome == HeightField.BIOME_BEACH:
-		return "sand"
-	if biome == HeightField.BIOME_LANDING and planet_id == "novaterra":
-		return "metal"   # the hub's landing pad
-	if biome in [HeightField.BIOME_ROCK, HeightField.BIOME_HIGH, HeightField.BIOME_CRATER, HeightField.BIOME_CAVE] or slope > STEEP:
-		return "rock"
-	return PLANET_GROUND.get(planet_id, "rock")
+		return Surfaces.sound(TerrainSurface.cave_ground(planet_id))
+	var s1 := 1.0 - 1.0 / sqrt(1.0 + slope * slope)   # rise / run -> the shader's 1 - normal.y
+	return Surfaces.sound(TerrainSurface.classify(Planets.get_planet(planet_id), planet_id, biome, h, s1))
 
 ## 0 (a step down) .. 1 (a fall fast enough to hurt).
 static func land_strength(fall_speed: float) -> float:

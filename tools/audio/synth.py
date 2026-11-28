@@ -1668,7 +1668,163 @@ def prune():
             print("removed", f.name)
 
 
+# ====================================================================== v4: surfaces and disasters
+V4_SURFACES = ["gravel", "mud", "ash", "ice"]
+
+
+def _v4_step(r, v, surface):
+    """Footsteps on the v4 surfaces (spec v4 §1): gravel crunch, sucking mud, powdery volcanic
+    ash, hard ringing ice."""
+    n = n_of(0.5)
+    th = 0.004 + r.uniform(0, 0.006)
+    to = th + r.uniform(0.065, 0.11)
+    heel, toe = r.uniform(0.85, 1.0), r.uniform(0.4, 0.62)
+    t = tt(n)
+    x = np.zeros(n)
+    if surface == "gravel":     # many small stones knocking and grinding
+        x += _thump(r, n, th, 0.75 * heel, 220, 110, 0.035)
+        x += _crunch(r, n, th, th + 0.09, 5200 * heel, 1200, 7500, 0.0009, (1.1, 2.0)) * 0.3
+        x += _crunch(r, n, to, to + 0.1, 3800 * toe, 1100, 7000, 0.0009, (1.1, 2.0)) * 0.24
+        for _ in range(r.integers(6, 12)):
+            m = modal(r, r.uniform(1400, 4800, 3), r.uniform(0.004, 0.015, 3), r.uniform(0.2, 0.5, 3), 0.05)
+            add(x, m * r.uniform(0.1, 0.3), n_of(r.uniform(th, to + 0.1)))
+    elif surface == "mud":      # a wet slap, then suction letting go of the boot
+        x += _thump(r, n, th, 0.95 * heel, 120, 55, 0.06)
+        slap = bp(white(r, n), 250, 1400) * np.exp(-np.maximum(t - th, 0) / 0.035) * (t > th)
+        x += slap * 0.35 * heel
+        suck = bp(white(r, n), 180, 700) * np.exp(-np.abs(t - to - 0.12) / 0.04)
+        x += suck * 0.3 * toe
+        for _ in range(r.integers(2, 5)):   # air pockets popping as the boot lifts
+            add(x, bubble(r.uniform(90, 240), r.uniform(0.15, 0.35), rise=0.5, sec=0.12), n_of(to + r.uniform(0.08, 0.2)))
+    elif surface == "ash":      # soft powder: a muffled thump, fine hiss of grains, a puff
+        x += _thump(r, n, th, 0.6 * heel, 130, 60, 0.06)
+        x += _crunch(r, n, th, th + 0.14, 9000 * heel, 2500, 9000, 0.0004, (1.3, 2.0)) * 0.08
+        x += _crunch(r, n, to, to + 0.12, 6000 * toe, 2500, 9000, 0.0004, (1.3, 2.0)) * 0.06
+        puff = lp(white(r, n), 900) * np.exp(-np.abs(t - th - 0.04) / 0.05)
+        x += puff * 0.12
+    elif surface == "ice":      # hard click, short high ring of the ice, a little skid
+        for t0, a in ((th, heel), (to, toe)):
+            add(x, hann_burst(r, 0.0015, 1500, 12000) * a * 0.9, n_of(t0))
+            ice = modal(r, r.uniform(2200, 8000, 5), r.uniform(0.01, 0.05, 5), r.uniform(0.15, 0.4, 5), 0.2)
+            add(x, ice * a * 0.4, n_of(t0))
+        x += _thump(r, n, th, 0.6 * heel, 300, 160, 0.025)
+        skid = bp(white(r, n), 2500, 9000) * np.exp(-np.abs(t - to - 0.04) / 0.03) * 0.06
+        x += skid
+    return x
+
+
+def _v4_eruption_roar(r, v):
+    """A volcano erupting: the blast, a long jet-like roar, rocks raining back."""
+    n = n_of(7.0)
+    t = tt(n)
+    out = np.zeros((n, 2))
+    blast = np.sin(TAU * np.cumsum(38 * (1 - 0.4 * np.clip(t / 0.4, 0, 1))) / SR) * env_exp(n, 0.004, 0.5)
+    for c in range(2):
+        roar = lp(brown(r, n), 160) * np.clip(t / 0.25, 0, 1) * np.exp(-t / 3.5)
+        jet = bp(pink(r, n), 120, 1800) * np.clip(t / 0.4, 0, 1) * np.exp(-t / 2.2) * 0.35
+        x = blast * 0.8 + roar * 0.9 + jet
+        x *= 1 + 0.35 * lp(white(r, n), 6) * 12
+        x += _crunch(r, n, 1.2, 6.5, 70, 300, 4000, 0.004, (1, 2)) * 0.5      # rocks falling back
+        out[:, c] = x
+    out *= np.clip((7.0 - t) / 1.5, 0, 1)[:, None]
+    return hp(out, 22)
+
+
+def _v4_quake_rumble(r, v):
+    """Earthquake: a deep, swelling rumble of the ground with things rattling."""
+    n = n_of(6.0)
+    t = tt(n)
+    env = np.clip(t / 0.6, 0, 1) * np.clip((6.0 - t) / 2.0, 0, 1)
+    swell = 0.7 + 0.3 * np.sin(TAU * 0.9 * t + r.uniform(0, TAU)) * np.sin(TAU * 0.37 * t)
+    x = lp(brown(r, n), 75) * env * swell * 1.2
+    x += np.sin(TAU * np.cumsum(28 + 6 * np.sin(TAU * 0.5 * t)) / SR) * env * 0.35
+    x += _crunch(r, n, 0.4, 5.0, 120, 600, 5000, 0.003, (1, 1.5)) * 0.25 * env    # rattling debris
+    for _ in range(14):
+        add(x, modal(r, r.uniform(200, 1200, 3), r.uniform(0.03, 0.1, 3), [0.2, 0.15, 0.1], 0.3) * r.uniform(0.1, 0.3), n_of(r.uniform(0.5, 5.0)))
+    return hp(x, 18)
+
+
+def _v4_ground_crack(r, v):
+    """The ground cracking open: a sharp split, then crumbling soil and stones."""
+    n = n_of(1.6)
+    t = tt(n)
+    x = hann_burst(r, 0.004, 400, 9000)
+    x = np.concatenate([x, np.zeros(n - len(x))]) * 1.0
+    for k in range(5):     # the split running along: several cracks in quick succession
+        add(x, hann_burst(r, r.uniform(0.002, 0.006), 300, 8000) * r.uniform(0.4, 0.9), n_of(0.02 + k * r.uniform(0.02, 0.06)))
+    x += lp(white(r, n), 260) * env_exp(n, 0.002, 0.08) * 0.8
+    x += _crunch(r, n, 0.05, 1.3, 220, 500, 6000, 0.002, (1, 2.5)) * 0.4
+    return x
+
+
+def _v4_wave_crash(r, v):
+    """A tsunami wave breaking ashore: a low boom, a roaring wall of white water, the hiss."""
+    n = n_of(5.5)
+    t = tt(n)
+    out = np.zeros((n, 2))
+    boom = np.sin(TAU * np.cumsum(45 * (1 - 0.3 * np.clip(t / 0.3, 0, 1))) / SR) * env_exp(n, 0.02, 0.6)
+    for c in range(2):
+        surge = lp(brown(r, n), 220) * np.clip(t / 0.35, 0, 1) * np.exp(-t / 2.2)
+        white_water = bp(pink(r, n), 300, 7000) * np.clip(t / 0.2, 0, 1) * np.exp(-t / 1.6) * 0.6
+        hiss = hp(white(r, n), 3000) * np.clip((t - 0.6) / 0.6, 0, 1) * np.exp(-np.maximum(t - 1.2, 0) / 1.6) * 0.15
+        out[:, c] = boom * 0.7 + surge + white_water + hiss
+    for _ in range(80):
+        add(out[:, r.integers(0, 2)], bubble(r.uniform(400, 3000), r.uniform(0.02, 0.08)), n_of(r.uniform(0.5, 4.5)))
+    out *= np.clip((5.5 - t) / 1.0, 0, 1)[:, None]
+    return hp(out, 22)
+
+
+def _v4_meteor_boom(r, v):
+    """A sonic boom: the double crack of an N-wave (bow and tail shock), dulled by distance,
+    with a rolling echo."""
+    n = n_of(3.0)
+    t = tt(n)
+    x = np.zeros(n)
+    T = r.uniform(0.12, 0.2)                     # length of the N-wave
+    nw = np.linspace(1, -1, n_of(T))
+    add(x, nw, n_of(0.02))
+    add(x, np.array([1.0, -1.0] * 4) * 0.6, n_of(0.02))            # the steep bow front
+    add(x, np.array([1.0, -1.0] * 4) * 0.6, n_of(0.02 + T))        # the tail shock
+    x = lp(x, r.uniform(1800, 3500), 2)
+    rumble = lp(brown(r, n), 90) * env_exp(n, 0.05, 0.9) * 0.4
+    x += rumble
+    echo = n_of(r.uniform(0.35, 0.7))
+    x[echo:] += x[:-echo] * 0.3
+    return hp(x, 20)
+
+
+def _v4_boulder_roll(r, v):
+    """A boulder rolling: low rumble with irregular knocks as it bounds over stones (loop)."""
+    L = 4.0
+    n = n_of(L)
+    x = cfilt(brown(r, n), "lowpass", 110) * cenv(r, n, 6, 0.5, 1.0) * 0.7
+    for _ in range(int(9 * L)):
+        k = lp(hann_burst(r, r.uniform(0.004, 0.012)), r.uniform(300, 900)) * r.uniform(0.3, 1.0)
+        k = np.concatenate([k, damped(r.uniform(60, 120), 0.04, 0.12) * r.uniform(0.2, 0.5)])
+        add(x, k, r.integers(0, n), wrap=True)
+    x += cfilt(pink(r, n), "bandpass", (500, 3000)) * cenv(r, n, 10, 0.1, 0.6) * 0.06    # grit grinding
+    return x
+
+
+def v4_disasters():
+    """Registers the v4 sounds (spec v4 §1, §4): footsteps on gravel, mud, ash and ice, the
+    eruption roar, the quake rumble, a ground crack, the tsunami wave crash, the meteor's
+    sonic boom and the boulder roll. Returns their names (variants included)."""
+    for s in V4_SURFACES:
+        sound("step_" + s, (0.15, 0.6), variants=4, surface=s)(_v4_step)
+    sound("eruption_roar", (5.0, 8.0), stereo=True)(_v4_eruption_roar)
+    sound("quake_rumble", (4.5, 7.0))(_v4_quake_rumble)
+    sound("ground_crack", (0.8, 2.0), variants=2)(_v4_ground_crack)
+    sound("wave_crash", (4.0, 6.5), stereo=True)(_v4_wave_crash)
+    sound("meteor_boom", (1.5, 3.5), variants=2)(_v4_meteor_boom)
+    sound("boulder_roll", (3.0, 5.0), loop=True)(_v4_boulder_roll)
+    bases = ["step_" + s for s in V4_SURFACES] + ["eruption_roar", "quake_rumble", "ground_crack", "wave_crash",
+                                                  "meteor_boom", "boulder_roll"]
+    return sorted(n for n, sp in SOUNDS.items() if sp.base in bases)
+
+
 if __name__ == "__main__":
+    v4_disasters()
     only = set(sys.argv[1:])
     names = selected(only)
     failed = []

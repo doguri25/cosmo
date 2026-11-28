@@ -1,0 +1,219 @@
+class_name MeteorShower
+extends Disaster
+## Meteor impacts (spec v4 §4). Data: "disaster": "meteor" on a "strikes" event with
+## "strike_every", "strike_radius" (the marked danger circle) and "crater_r".
+##  WARNING  fireballs streak across the sky far away; their sonic booms arrive seconds later
+##           (light travels at once, sound at 343 m/s).
+##  ACTIVE   each strike of the event comes in as a fireball on a slanted path over its marker;
+##           on impact: a flash, a shockwave that shoves (out to 3 × strike_radius), a new crater
+##           left on the ground, a spray of debris, and the boom after d / 343 s.
+## Impact points keep clear of the landing pod and the cave mouth.
+
+const SHOCK_R := 3.0          # × strike_radius: how far the shockwave shoves
+const SHOCK_PUSH := 12.0      # m/s at the centre, falling off linearly
+const ENTRY_DIST := 260.0     # m from the impact where a fireball comes into view
+const ENTRY_ELEV := 50.0      # degrees above the horizon it comes from
+const CLEAR := 22.0           # m around the pod and the cave mouth no meteor lands
+const CRATERS := 16
+const CRATERS_LOW := 8
+const STREAK_EVERY := [1.5, 3.0]
+
+var craters: Array = []       # [{node, pos: Vector3, r}]
+var _streak_t := 0.5
+var _streaks: Array = []      # [{node, from, to, t, dur}]
+var _rng := RandomNumberGenerator.new()
+
+static func boom_delay(d: float) -> float:
+	return maxf(d, 0.0) / AudioRules.SPEED_OF_SOUND
+
+## Shockwave shove (m/s) at distance d from an impact whose marker radius is r.
+static func shock_push(d: float, r: float) -> float:
+	var reach := r * SHOCK_R
+	return 0.0 if d >= reach else SHOCK_PUSH * (1.0 - d / reach)
+
+## An impact point moved out of the keep-clear circles (avoid: [{"c": Vector2, "r": float}]).
+static func safe_site(p: Vector2, avoid: Array) -> Vector2:
+	var q := p
+	for a in avoid:
+		var c: Vector2 = a["c"]
+		var r := float(a["r"])
+		var d := q.distance_to(c)
+		if d < r:
+			var dir := (q - c).normalized() if d > 0.01 else Vector2.RIGHT
+			q = c + dir * r
+	return q
+
+func _build() -> void:
+	_rng.seed = hash(String(def["id"])) + GameState.run_seed + 7
+
+func crater_r() -> float:
+	return float(def.get("crater_r", float(def.get("strike_radius", 4.0)) * 1.2))
+
+func _avoid() -> Array:
+	var out := [{"c": pod_xz(), "r": CLEAR}]
+	var cv = cave_xz()
+	if cv != null:
+		out.append({"c": cv, "r": CLEAR})
+	return out
+
+func place_strike(p: Vector2) -> Vector2:
+	return safe_site(p, _avoid())
+
+## The falling body of a strike becomes a fireball on a slanted path with a burning trail.
+func dress_strike(s: Dictionary) -> void:
+	var pos: Vector3 = s["pos"]
+	var az := _rng.randf() * TAU
+	var el := deg_to_rad(ENTRY_ELEV)
+	var from := pos + Vector3(cos(az) * cos(el), sin(el), sin(az) * cos(el)) * ENTRY_DIST
+	s["from"] = from
+	s["line"] = true
+	var bomb: Node3D = s.get("bomb")
+	if bomb != null:
+		bomb.position = from
+		if bomb is MeshInstance3D and (bomb as MeshInstance3D).mesh is SphereMesh:
+			var hot := StandardMaterial3D.new()
+			hot.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			hot.albedo_color = Color(1.0, 0.85, 0.6)
+			((bomb as MeshInstance3D).mesh as SphereMesh).material = hot
+		var trail := particles(70, 0.9, Color(1.0, 0.65, 0.3, 0.8), 1.2, 3.0)
+		trail.local_coords = false
+		trail.spread = 6.0
+		trail.initial_velocity_min = 0.5
+		trail.initial_velocity_max = 2.0
+		var g := Gradient.new()
+		g.offsets = PackedFloat32Array([0.0, 0.3, 1.0])
+		g.colors = PackedColorArray([Color(1, 0.95, 0.75, 1), Color(1, 0.45, 0.15, 0.7), Color(0.3, 0.25, 0.25, 0)])
+		trail.color_ramp = g
+		bomb.add_child(trail)
+		trail.emitting = true
+
+func on_state(s: int) -> void:
+	super.on_state(s)
+	if s == HazardEvent.WARNING:
+		_streak_t = 0.8
+
+func tick(dt: float, pl: Player, sheltered: bool) -> void:
+	super.tick(dt, pl, sheltered)
+	if pl != null and phase == HazardEvent.WARNING:
+		_streak_t -= dt
+		if _streak_t <= 0.0:
+			_streak_t = _rng.randf_range(STREAK_EVERY[0], STREAK_EVERY[1])
+			_far_streak(pl.global_position)
+	for st in _streaks.duplicate():
+		st["t"] += dt
+		var k: float = clampf(st["t"] / st["dur"], 0.0, 1.0)
+		(st["node"] as Node3D).global_position = (st["from"] as Vector3).lerp(st["to"], k)
+		if k >= 1.0:
+			st["node"].queue_free()
+			_streaks.erase(st)
+
+## A fireball crossing the sky 0.8–1.8 km away; its boom follows after d / 343 s.
+func _far_streak(at: Vector3) -> void:
+	var az := _rng.randf() * TAU
+	var d := _rng.randf_range(800.0, 1800.0)
+	var to := at + Vector3(cos(az) * d, _rng.randf_range(120.0, 260.0), sin(az) * d)
+	var sweep := Vector3(cos(az + PI * 0.5), 0.0, sin(az + PI * 0.5)) * _rng.randf_range(-300.0, 300.0)
+	var from := to + sweep + Vector3(0, _rng.randf_range(250.0, 400.0), 0)
+	var node := Node3D.new()
+	add_child(node)
+	var ball := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 4.0
+	sm.height = 8.0
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = Color(1.0, 0.85, 0.55)
+	sm.material = m
+	ball.mesh = sm
+	node.add_child(ball)
+	var trail := particles(50, 1.2, Color(1.0, 0.6, 0.25, 0.7), 4.0, 9.0)
+	trail.local_coords = false
+	node.add_child(trail)
+	node.global_position = from
+	trail.emitting = true
+	_streaks.append({"node": node, "from": from, "to": to, "t": 0.0, "dur": 1.6})
+	Audio.boom_at("meteor_boom", to, -10.0)
+
+## Impact: flash, shockwave shove, crater, debris, delayed boom.
+func on_impact(s: Dictionary, ppos: Vector3, sheltered: bool) -> void:
+	var at: Vector3 = s["pos"]
+	var r := float(def["strike_radius"])
+	add_crater(at)
+	var flash := OmniLight3D.new()
+	flash.light_color = Color(1.0, 0.8, 0.55)
+	flash.omni_range = 60.0
+	flash.light_energy = 12.0
+	flash.shadow_enabled = false
+	add_child(flash)
+	flash.global_position = at + Vector3(0, 4, 0)
+	var tw := create_tween()
+	tw.tween_property(flash, "light_energy", 0.0, 0.7)
+	tw.tween_callback(flash.queue_free)
+	var debris := particles(46, 1.6, Color(0.35, 0.28, 0.22, 1.0), 0.25, 0.7, false)
+	debris.one_shot = true
+	debris.explosiveness = 0.95
+	debris.spread = 60.0
+	debris.initial_velocity_min = 8.0
+	debris.initial_velocity_max = 18.0
+	debris.gravity = Vector3(0, -22.0, 0)
+	add_child(debris)
+	debris.global_position = at + Vector3(0, 0.5, 0)
+	debris.emitting = true
+	get_tree().create_timer(2.5).timeout.connect(debris.queue_free)
+	var d := Vector2(ppos.x - at.x, ppos.z - at.z).length()
+	Audio.boom_at("meteor_boom", at, 0.0)
+	if d > 120.0:
+		Events.sky_flash.emit(Color(1.0, 0.85, 0.6), 0.15)
+	note_once("meteor_terms")
+	if sheltered or world == null or world.get("player") == null:
+		return
+	var push := shock_push(d, r)
+	if push > 0.0:
+		var away := Vector3(ppos.x - at.x, 0.0, ppos.z - at.z).normalized() if d > 0.1 else Vector3.RIGHT
+		world.player.add_impulse((away + Vector3(0, 0.3, 0)).normalized() * push * director.resist("push"))
+
+## A fresh crater on the ground: a dark scorched floor inside a raised rim.
+func add_crater(at: Vector3) -> Node3D:
+	var cr := crater_r()
+	var root := Node3D.new()
+	root.name = "Crater%d" % craters.size()
+	add_child(root)
+	var g := ground(Vector2(at.x, at.z))
+	root.global_position = Vector3(at.x, g, at.z)
+	var floor_mi := MeshInstance3D.new()
+	var disc := CylinderMesh.new()
+	disc.top_radius = cr * 0.92
+	disc.bottom_radius = cr * 0.92
+	disc.height = 0.08
+	disc.radial_segments = 24
+	disc.material = flat_mat(Color(0.07, 0.06, 0.055), Color(0.5, 0.18, 0.05) if not low else Color.BLACK)
+	floor_mi.mesh = disc
+	floor_mi.position.y = 0.06
+	floor_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(floor_mi)
+	var rim := MeshInstance3D.new()
+	var tor := TorusMesh.new()
+	tor.inner_radius = cr * 0.8
+	tor.outer_radius = cr * 1.15
+	tor.rings = 24
+	tor.ring_segments = 6
+	tor.material = flat_mat(Color(0.26, 0.22, 0.2))
+	rim.mesh = tor
+	rim.scale = Vector3(1.0, 0.35, 1.0)
+	rim.position.y = 0.1
+	root.add_child(rim)
+	craters.append({"node": root, "pos": root.global_position, "r": cr})
+	var cap := CRATERS_LOW if low else CRATERS
+	while craters.size() > cap:
+		var old: Dictionary = craters.pop_front()
+		if is_instance_valid(old["node"]):
+			old["node"].queue_free()
+	return root
+
+func status_lines() -> Array:
+	match phase:
+		HazardEvent.WARNING:
+			return ["▲ 하늘에 화구 — 폭음은 빛보다 늦게 옵니다"]
+		HazardEvent.ACTIVE:
+			return ["● 운석 낙하 — 붉은 원 밖으로 (충격파 %d m)" % int(float(def["strike_radius"]) * SHOCK_R)]
+	return []

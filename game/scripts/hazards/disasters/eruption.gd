@@ -1,0 +1,204 @@
+class_name Eruption
+extends Disaster
+## Volcanic eruption (spec v4 §4). Data: "disaster": "eruption", optional "vent": [x, z] (else
+## the layout's volcano — the crater with negative depth — else its highest peak), "flow_len"
+## (m the lava may run).
+##  WARNING  precursors: the ground bulges (tiltmeter reading on the HUD), volcanic gas
+##           (SO₂) streams from the vent, micro-tremors (the event's warn_shake).
+##  ACTIVE   an ash column rises from the vent; ash falls around the explorer (lower visibility,
+##           suit wear outside shelter, the ground turns to ash); the event's own strikes
+##           throw volcanic bombs (HazardDirector, "arc"); a lava flow runs downhill (LavaFlow)
+##           and burns on contact.
+##  COOLDOWN the column dies, the ash settles, the lava cools to a dark crust.
+
+const ASH_SUIT := 1.2        # suit % per second in the ash fall outside shelter (gas channel)
+const ASH_O2 := 0.4
+const ASH_VIS := 2.4         # fog multiplier while ash falls
+const ASH_LINGER := 12.0     # s the ash keeps falling after the eruption
+const BULGE_CM := 14.0       # tiltmeter reading at the end of the warning
+const COOL_SEC := 20.0       # lava cools to a harmless crust this long after the eruption
+const FLOW_AFTER := 10.0     # s the flow keeps moving (fed less and less) after the eruption
+
+var vent := Vector2.ZERO
+var crater_r := 0.0
+var flow: LavaFlow = null
+var gas: CPUParticles3D = null
+var column: CPUParticles3D = null
+var ash: CPUParticles3D = null
+var glow: OmniLight3D = null
+var _acc := 0.0
+var lava_dist := INF         # m from the explorer to the nearest lava (refreshed twice a second)
+var _dist_t := 0.0
+
+## Vent position and crater radius for an eruption on a planet layout.
+static func find_vent(d: Dictionary, lay: Dictionary) -> Dictionary:
+	if d.has("vent"):
+		return {"c": Vector2(float(d["vent"][0]), float(d["vent"][1])), "r": float(d.get("crater_r", 0.0))}
+	var deepest = null
+	for c in lay.get("craters", []):
+		if float(c["depth"]) < 0.0 and (deepest == null or float(c["depth"]) < float(deepest["depth"])):
+			deepest = c
+	if deepest != null:
+		return {"c": Layout.v2(deepest["c"]), "r": float(deepest["r"])}
+	var best = null
+	for p in lay.get("peaks", []):
+		if best == null or float(p["h"]) > float(best["h"]):
+			best = p
+	if best != null:
+		return {"c": Layout.v2(best["c"]), "r": 0.0}
+	return {"c": Vector2(300, 300), "r": 0.0}
+
+func _build() -> void:
+	var v := find_vent(def, layout())
+	vent = v["c"]
+	crater_r = v["r"]
+	var base := Vector3(vent.x, ground(vent), vent.y)
+	gas = particles(60, 6.0, Color(0.95, 0.92, 0.7, 0.35), 6.0, 14.0)
+	gas.position = base + Vector3(0, 8, 0)
+	gas.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	gas.emission_sphere_radius = maxf(6.0, crater_r * 0.25)
+	gas.initial_velocity_min = 4.0
+	gas.initial_velocity_max = 8.0
+	gas.gravity = Vector3(1.0, 1.5, 0.0)
+	add_child(gas)
+	column = particles(150, 10.0, Color(0.16, 0.14, 0.13, 0.62), 12.0, 30.0)
+	column.position = base + Vector3(0, 14, 0)
+	column.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	column.emission_sphere_radius = maxf(8.0, crater_r * 0.3)
+	column.initial_velocity_min = 22.0
+	column.initial_velocity_max = 34.0
+	column.spread = 8.0
+	column.gravity = Vector3(2.0, 0.6, 0.0)
+	column.damping_min = 1.0
+	column.damping_max = 2.0
+	add_child(column)
+	ash = particles(240, 4.0, Color(0.42, 0.4, 0.38, 0.85), 0.08, 0.22)
+	ash.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	ash.emission_box_extents = Vector3(28, 1, 28)
+	ash.direction = Vector3.DOWN
+	ash.initial_velocity_min = 1.0
+	ash.initial_velocity_max = 2.5
+	ash.gravity = Vector3(0.6, -2.5, 0.2)
+	ash.local_coords = false
+	add_child(ash)
+	glow = OmniLight3D.new()
+	glow.light_color = Color(1.0, 0.45, 0.15)
+	glow.omni_range = 140.0
+	glow.light_energy = 0.0
+	glow.shadow_enabled = false
+	glow.position = base + Vector3(0, 30, 0)
+	add_child(glow)
+
+func on_state(s: int) -> void:
+	super.on_state(s)
+	match s:
+		HazardEvent.WARNING:
+			gas.emitting = true
+			note_once("plate_volcano")
+		HazardEvent.ACTIVE:
+			gas.emitting = false
+			column.emitting = true
+			glow.light_energy = 6.0
+			Audio.boom_at("eruption_roar", Vector3(vent.x, ground(vent), vent.y), 4.0, 4000.0)
+			Events.sky_flash.emit(Color(1.0, 0.5, 0.2), 0.25)
+			_start_flow()
+		HazardEvent.COOLDOWN:
+			column.emitting = false
+			glow.light_energy = 1.5
+		HazardEvent.IDLE:
+			gas.emitting = false
+			glow.light_energy = 0.0
+			if flow != null:
+				flow.queue_free()
+				flow = null
+
+func _start_flow() -> void:
+	if flow != null:
+		flow.queue_free()
+	flow = LavaFlow.new()
+	flow.name = "LavaFlow"
+	var avoid := [{"c": pod_xz(), "r": LavaFlow.POD_CLEAR}]
+	var cv = cave_xz()
+	if cv != null:
+		avoid.append({"c": cv, "r": LavaFlow.CAVE_CLEAR})
+	add_child(flow)
+	flow.setup(hf(), vent, float(def.get("flow_len", 260.0)), crater_r, avoid, low)
+	flow.rebuild_mesh()
+	_acc = 0.0
+
+func tick(dt: float, pl: Player, sheltered: bool) -> void:
+	super.tick(dt, pl, sheltered)
+	var falling := ash_falling()
+	if ash.emitting != falling:
+		ash.emitting = falling
+	if pl != null and falling:
+		ash.global_position = pl.global_position + Vector3(0, 14, 0)
+	if flow != null:
+		var feeding := 0.0
+		if phase == HazardEvent.ACTIVE:
+			feeding = 1.0
+		elif phase == HazardEvent.COOLDOWN and t < FLOW_AFTER:
+			feeding = 1.0 - t / FLOW_AFTER
+		if feeding > 0.0:
+			_acc += dt
+			var stepped := false
+			while _acc >= LavaFlow.STEP_SEC:
+				_acc -= LavaFlow.STEP_SEC
+				flow.step(LavaFlow.EMIT * feeding)
+				stepped = true
+			if stepped:
+				flow.rebuild_mesh()
+		if phase == HazardEvent.COOLDOWN or phase == HazardEvent.IDLE:
+			flow.set_heat(1.0 - t / COOL_SEC if phase == HazardEvent.COOLDOWN else 0.0)
+		_dist_t -= dt
+		if pl != null and _dist_t <= 0.0:
+			_dist_t = 0.5
+			lava_dist = flow.distance_to_lava(Vector2(pl.global_position.x, pl.global_position.z)) if flow.heat > 0.4 else INF
+		if pl != null:
+			var feet := pl.global_position - Vector3(0, Player.CAPSULE_HALF_HEIGHT, 0)
+			var dps := flow.dps_at(feet)
+			if dps > 0.0:
+				GameState.apply_damage(dps * director.resist("heat") * dt, 0.0, "용암류")
+				pl.slow_factor = minf(pl.slow_factor, 0.5)
+				director.note_once("river_lava")
+		if flow.heat > 0.5:
+			Audio.spot("lava_flow", "lava_loop", Vector3(vent.x, ground(vent), vent.y), 2.0, 160.0, 40.0)
+
+func exposure(_pos: Vector3, sheltered: bool) -> Dictionary:
+	if not ash_falling():
+		return {}
+	var out := {"visibility": ASH_VIS}
+	if not sheltered:
+		var r: float = director.resist("gas") if director != null else 1.0
+		out["suit"] = ASH_SUIT * r
+		out["o2"] = ASH_O2 * r
+		out["causes"] = ["화산재"]
+	return out
+
+func shake() -> float:
+	return 0.05 if phase == HazardEvent.ACTIVE else 0.0
+
+## The ground is coated with ash while it falls and for a while after.
+func surface_override(_pos: Vector3) -> String:
+	return "ash" if ash_falling() else ""
+
+## Ash falls while the volcano erupts and for ASH_LINGER seconds after.
+func ash_falling() -> bool:
+	return phase == HazardEvent.ACTIVE or (phase == HazardEvent.COOLDOWN and t < ASH_LINGER)
+
+func bulge_cm() -> float:
+	var ev := event()
+	if ev == null or phase != HazardEvent.WARNING:
+		return 0.0
+	var w := maxf(1.0, float(def["warn_sec"]))
+	return BULGE_CM * clampf(1.0 - ev.timer / w, 0.05, 1.0)
+
+func status_lines() -> Array:
+	var out := []
+	if phase == HazardEvent.WARNING:
+		out.append("▲ 지면 융기 +%d cm · 화산 가스(SO₂) 증가 · 미진" % int(round(bulge_cm())))
+	if ash_falling():
+		out.append("■ 화산재 낙하 — 시야 감소 · 슈트 손상 (실내로)")
+	if flow != null and lava_dist < 80.0:
+		out.append("▲ 용암류 %d m — 경로 밖 고지대로" % int(lava_dist))
+	return out
