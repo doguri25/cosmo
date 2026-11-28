@@ -162,6 +162,17 @@ func test_chunks_carry_ao_on_both_lods_and_skirts() -> void:
 					if c.r < 0.95:
 						dark += 1
 				assert_true(dark >= 0, q + ": colours within 0..1")
+		# the chunk's inlined AO read equals TerrainAO.color(TerrainAO.sample()) on even and odd samples
+		var g := TerrainAO.grid(tc.hf)
+		var near_arr: Array = (lods[0] as MeshInstance3D).mesh.surface_get_arrays(0)
+		var stride := 1 if q == "high" else 2
+		var n := TerrainChunks.CHUNK_CELLS / stride + 1
+		for v in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1), Vector2i(3, 5), Vector2i(n - 1, n - 2)]:
+			var gx: int = 2 * TerrainChunks.CHUNK_CELLS + v.x * stride
+			var gz: int = 5 * TerrainChunks.CHUNK_CELLS + v.y * stride
+			var want := TerrainAO.color(TerrainAO.sample(g, gx, gz))
+			var got: Color = (near_arr[Mesh.ARRAY_COLOR] as PackedColorArray)[v.y * n + v.x]
+			assert_true(absf(got.r - want.r) < 0.01 and absf(got.g - want.g) < 0.01, "%s: vertex %s AO matches TerrainAO" % [q, str(v)])
 		tc.free()
 
 func test_ao_grid_cached_per_planet_and_budgeted() -> void:

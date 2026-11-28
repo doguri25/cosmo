@@ -162,19 +162,35 @@ func _chunk_mesh(c: Vector2i, stride: int, indices: PackedInt32Array, skirt: boo
 	var gx0 := c.x * CHUNK_CELLS
 	var gz0 := c.y * CHUNK_CELLS
 	var step := HeightField.STEP
+	# hot loop: heights read directly (= hf.sample's clamping, chunk vertices are inside the
+	# grid) and the AO grid read inline (= TerrainAO.color(TerrainAO.sample(...)), test_terrain_v32)
+	var hts := hf.heights
+	var nn := HeightField.N
+	var last := nn - 1
+	var am := TerrainAO.M
+	var ao := _ao
+	var inv_occ := 1.0 / TerrainAO.OCCLUDED_AT
+	var inv_ridge := 1.0 / TerrainAO.RIDGE_AT
 	var k := 0
 	for vz in n:
 		var gz := gz0 + vz * stride
+		var row := gz * nn
+		var row_d := maxi(gz - 1, 0) * nn
+		var row_u := mini(gz + 1, last) * nn
+		var arow := (gz >> 1) * am
+		var odd_z := gz & 1 == 1
 		for vx in n:
 			var gx := gx0 + vx * stride
-			var h := hf.sample(gx, gz)
-			verts[k] = Vector3(-HeightField.HALF + gx * step, h, -HeightField.HALF + gz * step)
-			var hl := hf.sample(gx - 1, gz)
-			var hr := hf.sample(gx + 1, gz)
-			var hd := hf.sample(gx, gz - 1)
-			var hu := hf.sample(gx, gz + 1)
-			norms[k] = Vector3(hl - hr, 2.0 * step, hd - hu).normalized()
-			cols[k] = TerrainAO.color(TerrainAO.sample(_ao, gx, gz))
+			verts[k] = Vector3(-HeightField.HALF + gx * step, hts[row + gx], -HeightField.HALF + gz * step)
+			norms[k] = Vector3(hts[row + maxi(gx - 1, 0)] - hts[row + mini(gx + 1, last)], 2.0 * step,
+				hts[row_d + gx] - hts[row_u + gx]).normalized()
+			var i := arow + (gx >> 1)
+			var a: float = ao[i]
+			if gx & 1 == 1:
+				a = (a + ao[i + 1] + ao[i + am] + ao[i + am + 1]) * 0.25 if odd_z else (a + ao[i + 1]) * 0.5
+			elif odd_z:
+				a = (a + ao[i + am]) * 0.5
+			cols[k] = Color(1.0 - clampf(a * inv_occ, 0.0, 1.0), 1.0 - clampf(-a * inv_ridge, 0.0, 1.0), 1.0)
 			k += 1
 	if skirt:
 		indices = indices.duplicate()
