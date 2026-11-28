@@ -411,6 +411,13 @@ func enter_cave() -> void:
 	else:
 		Events.notify("동굴 입구가 무너져 있습니다.")
 
+## Called by ExplorerTools every frame the laser fires, with the beam's end point.
+## The beam runs from the explorer's eye; river hooks react (methane bubbles ignite).
+func on_laser(point: Vector3) -> void:
+	var rs := get_node_or_null("RiverSystem")
+	if player != null and rs != null and rs.has_method("on_laser"):
+		rs.on_laser(player.camera.global_position, point)
+
 func respawn_player() -> void:
 	player.global_position = spawn_point()
 	player.velocity = Vector3.ZERO

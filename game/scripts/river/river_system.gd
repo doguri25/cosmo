@@ -4,6 +4,7 @@ extends Node3D
 ## current / fluid damage to the player. Frees itself on planets without a river.
 
 const Planets = preload("res://data/planets.gd")
+const Items = preload("res://data/items.gd")
 
 const LIQUID := {
 	"tidal": ["#1aa3b8", "#0e7490", 0.35],
@@ -15,11 +16,21 @@ const LIQUID := {
 	"plasma": ["#c084fc", "#a855f7", 1.4],
 }
 const SHADER_KIND := {"tidal": 0, "blackwater": 4, "flashflood": 0, "lava": 1, "acid": 5, "methane": 2, "plasma": 3}
+## Methane bubbles rise from the blackwater where the air is rich enough to burn them
+## (Verdant, O₂ 29%); the laser ignites a spot (spec §4.5).
+const BUBBLE_PLANETS := ["verdant"]
+const BUBBLE_SPACING := 70.0   # m along the river between spots
+const BUBBLE_HIT_R := 2.2      # the laser line must pass this close to a spot
+const BUBBLE_REGROW := 25.0    # s until a spent spot bubbles again
+const BLAST_R := 7.0
+const BLAST_SUIT := 25.0       # suit damage at the centre (heat channel), half at the edge
+const BLAST_PUSH := 12.0
 
 var world: Node = null
 var river: River
 var mesh_inst: MeshInstance3D
 var mat: ShaderMaterial
+var bubbles: Array = []        # [{pos: Vector3 (surface), fx: CPUParticles3D, regrow: float}]
 var _was_inside := false
 var _noted := false
 
@@ -45,6 +56,8 @@ func setup(w: Node) -> void:
 	_build_mesh()
 	for c in lay["crossings"]:
 		_build_crossing(Vector2(c[0], c[1]), crossing_type(c[2], kind))
+	if kind == "blackwater" and w.planet_id in BUBBLE_PLANETS:
+		_build_bubbles(lay["crossings"])
 	w.set_meta("river", river)
 
 func _build_mesh() -> void:
@@ -170,9 +183,140 @@ func _build_crossing(c: Vector2, kind: String) -> void:
 			body.position = Vector3(p.x, top - 0.6, p.z)
 			add_child(body)
 
+# ------------------------------------------------------------------ methane bubbles
+func _build_bubbles(crossings: Array) -> void:
+	var n := river.pts.size()
+	var total := 0.0
+	for i in range(1, n):
+		total += Vector2(river.pts[i].x - river.pts[i - 1].x, river.pts[i].z - river.pts[i - 1].z).length()
+	var along := 0.0
+	var next := BUBBLE_SPACING * 0.5
+	var side := 1.0
+	for i in range(1, n - 1):
+		var p := river.pts[i]
+		along += Vector2(p.x - river.pts[i - 1].x, p.z - river.pts[i - 1].z).length()
+		if along < next or along < total * 0.08 or along > total * 0.92:
+			continue
+		var clear := true
+		for c in crossings:
+			if Vector2(p.x, p.z).distance_to(Vector2(float(c[0]), float(c[1]))) < 22.0:
+				clear = false
+		if not clear:
+			continue
+		next = along + BUBBLE_SPACING
+		var a := river.pts[i - 1]
+		var b := river.pts[i + 1]
+		var tan := Vector3(b.x - a.x, 0, b.z - a.z).normalized()
+		var pos := p + Vector3(-tan.z, 0, tan.x) * side * river.width * 0.25
+		pos.y = river.surface_at(pos)
+		side = -side
+		var fx := CPUParticles3D.new()
+		fx.position = pos
+		fx.amount = 16
+		fx.lifetime = 1.4
+		fx.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+		fx.emission_sphere_radius = 1.4
+		fx.direction = Vector3.UP
+		fx.spread = 10.0
+		fx.gravity = Vector3(0, 1.2, 0)
+		fx.initial_velocity_min = 0.2
+		fx.initial_velocity_max = 0.6
+		fx.scale_amount_min = 0.6
+		fx.scale_amount_max = 1.4
+		var sm := SphereMesh.new()
+		sm.radius = 0.12
+		sm.height = 0.24
+		sm.radial_segments = 8
+		sm.rings = 4
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color(0.75, 0.8, 0.45, 0.7)
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.roughness = 0.1
+		sm.material = m
+		fx.mesh = sm
+		fx.visibility_range_end = 120.0
+		add_child(fx)
+		bubbles.append({"pos": pos, "fx": fx, "regrow": 0.0})
+
+## The laser beam runs from..to: the first live bubble spot on the line (with clear terrain in
+## between) ignites. Returns true when something exploded.
+func on_laser(from: Vector3, to: Vector3) -> bool:
+	for b in bubbles:
+		if b["regrow"] > 0.0:
+			continue
+		var p: Vector3 = b["pos"]
+		var q := Geometry3D.get_closest_point_to_segment(p, from, to)
+		if q.distance_to(p) > BUBBLE_HIT_R or not _clear_line(from, q):
+			continue
+		explode(b)
+		return true
+	return false
+
+func _clear_line(from: Vector3, to: Vector3) -> bool:
+	var hf: HeightField = world.hf
+	for k in range(1, 8):
+		var s := from.lerp(to, k / 8.0)
+		if s.y < hf.height_at(s.x, s.z) - 0.5:
+			return false
+	return true
+
+func explode(b: Dictionary) -> void:
+	var p: Vector3 = b["pos"]
+	b["regrow"] = BUBBLE_REGROW
+	(b["fx"] as CPUParticles3D).emitting = false
+	var flash := OmniLight3D.new()
+	flash.name = "MethaneBlast"
+	flash.light_color = Color(1.0, 0.65, 0.25)
+	flash.omni_range = 22.0
+	flash.light_energy = 9.0
+	flash.position = p + Vector3(0, 1.5, 0)
+	add_child(flash)
+	var ball := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 1.0
+	sm.height = 2.0
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_color = Color(1.0, 0.6, 0.2, 0.85)
+	sm.material = m
+	ball.mesh = sm
+	ball.position = p + Vector3(0, 1.0, 0)
+	add_child(ball)
+	var tw := create_tween()
+	tw.tween_property(flash, "light_energy", 0.0, 0.7)
+	tw.parallel().tween_property(ball, "scale", Vector3.ONE * 4.5, 0.5)
+	tw.parallel().tween_property(m, "albedo_color:a", 0.0, 0.6)
+	tw.tween_callback(func(): flash.queue_free(); ball.queue_free())
+	var pl: Player = world.player
+	var d := pl.global_position.distance_to(p)
+	if d < 80.0:
+		Audio.play("hit", -2.0)
+	if d < BLAST_R:
+		var item := Items.resist_item_for("heat")
+		var resist := Items.RESIST_FACTOR if item != "" and GameState.has_item(item) else 1.0
+		GameState.apply_damage(BLAST_SUIT * (1.0 - 0.5 * d / BLAST_R) * resist, 0.0, "메탄 폭발")
+		var away := Vector3(pl.global_position.x - p.x, 0, pl.global_position.z - p.z)
+		away = away.normalized() if away.length() > 0.1 else Vector3.FORWARD
+		pl.add_impulse(away * BLAST_PUSH + Vector3(0, 6.0, 0))
+		pl.shake = maxf(pl.shake, 0.12)
+		Events.screen_flash.emit(Color(1.0, 0.6, 0.2), 0.5)
+	Events.notify("메탄 거품 폭발!")
+	if not GameState.seen_notes.has("methane_bubble"):
+		GameState.seen_notes["methane_bubble"] = true
+		Events.science_note.emit("methane_bubble")
+
+func _tick_bubbles(dt: float) -> void:
+	for b in bubbles:
+		if b["regrow"] > 0.0:
+			b["regrow"] -= dt
+			if b["regrow"] <= 0.0:
+				(b["fx"] as CPUParticles3D).emitting = true
+
 func _physics_process(dt: float) -> void:
 	if world == null or world.player == null or river == null:
 		return
+	_tick_bubbles(dt)
 	mesh_inst.visible = not river.is_dry()
 	mesh_inst.position.y = river.surge * River.SURGE_HEIGHT
 	var sp := float(river.spec()["push"]) if river.surge < 0.5 else float(river.spec()["surge_push"])

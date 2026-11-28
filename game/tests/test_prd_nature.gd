@@ -292,6 +292,68 @@ func test_lightning_seeks_nearby_giant_trees() -> void:
 	assert_true(at_tree >= 8, "tall trees draw the lightning (%d of 40 strikes)" % at_tree)
 	w.queue_free()
 
+# ------------------------------------------------------------------ 7. methane bubbles
+## §4.5: "흑수 늪강: 메탄 거품 지점은 레이저 사용 시 폭발" (the plasma_core text promises it too).
+func test_methane_bubbles_explode_under_the_laser() -> void:
+	expect_error("material_get_instance_shader_parameters")
+	var w = await _world("verdant")
+	var rs = w.get_node_or_null("RiverSystem")
+	assert_true(rs != null and rs.bubbles.size() >= 4, "bubble spots along the blackwater (%d)" % (rs.bubbles.size() if rs else 0))
+	if rs == null or rs.bubbles.size() < 2:
+		w.queue_free()
+		return
+	var river: River = w.get_meta("river")
+	for b in rs.bubbles:
+		assert_true(float(river.closest(b["pos"])["dist"]) < river.width * 0.5, "a bubble spot is in the river")
+		assert_true(b["fx"] is CPUParticles3D and b["fx"].emitting, "bubbles visibly rise")
+	var b0: Dictionary = rs.bubbles[0]
+	var bp: Vector3 = b0["pos"]
+	var cl: Dictionary = river.closest(bp)
+	var nrm := Vector3(-cl["tangent"].z, 0, cl["tangent"].x)
+	var out := 1.0 if (bp - cl["point"]).dot(nrm) >= 0.0 else -1.0
+	var stand: Vector3 = bp + nrm * out * 6.0
+	w.player.global_position = Vector3(stand.x, w.hf.height_at(stand.x, stand.z) + Player.CAPSULE_HALF_HEIGHT, stand.z)
+	var notes := []
+	var cb := func(id): notes.append(id)
+	Events.science_note.connect(cb)
+	w.on_laser(bp + (bp - w.player.camera.global_position).normalized() * 20.0)
+	var hurt := GameState.suit
+	assert_true(hurt < 95.0, "the blast 6 m away hurts the suit (%.1f)" % hurt)
+	assert_true(w.player._impulse.length() > 3.0, "and knocks the explorer back")
+	assert_true(w.player._impulse.dot(stand - bp) > 0.0, "away from the blast")
+	assert_true(notes.has("methane_bubble"), "a science note on methane: %s" % [notes])
+	assert_false(b0["fx"].emitting, "the spot is spent")
+	assert_true(rs.find_child("MethaneBlast*", true, false) != null, "a flash of light")
+	w.on_laser(bp)
+	assert_near(GameState.suit, hurt, 0.001, "a spent spot doesn't blow twice")
+	# a blast far from the explorer does no harm
+	var b1: Dictionary = rs.bubbles[1]
+	var far: Vector3 = b1["pos"] + Vector3(0, 0, 40)
+	w.player.global_position = Vector3(far.x, w.hf.height_at(far.x, far.z) + 30.0, far.z)
+	w.player._impulse = Vector3.ZERO
+	w.on_laser(b1["pos"])
+	assert_false(b1["fx"].emitting, "the far spot still ignites")
+	assert_near(GameState.suit, hurt, 0.001, "but 40 m away nothing reaches the explorer")
+	# the laser line has to pass the bubble: aiming elsewhere does nothing
+	var b2: Dictionary = rs.bubbles[2]
+	w.on_laser(b2["pos"] + Vector3(15, 0, 15))
+	assert_true(b2["fx"].emitting, "a miss leaves the spot alone")
+	for i in 30:
+		rs._tick_bubbles(1.0)
+	assert_true(b0["fx"].emitting, "bubbles build up again")
+	Events.science_note.disconnect(cb)
+	w.queue_free()
+	await tree.process_frame
+
+func test_methane_note_has_all_levels() -> void:
+	var n: Dictionary = ScienceNotes.ALL.get("methane_bubble", {})
+	assert_false(n.is_empty(), "methane bubble note exists")
+	if n.is_empty():
+		return
+	assert_true(String(n["body"]).contains("메탄"), "about methane")
+	for lv in ["elementary", "high"]:
+		assert_true(String(n.get("levels", {}).get(lv, "")).length() > 40, lv + " text")
+
 func test_world_knows_its_giant_trees() -> void:
 	expect_error("material_get_instance_shader_parameters")
 	var w = await _world("verdant")
