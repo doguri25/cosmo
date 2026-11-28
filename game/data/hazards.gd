@@ -6,7 +6,12 @@ extends RefCounted
 ##        (random impact points near the player, each marked strike_warn sec), "river" (drives river surge)
 ## dmg: damage channel matched by an item's "resist" (Items.SHOP). Per-second unless "burst".
 ## Optional (v3): "flare" brightens the sun, "weather" sets the sky while active, "wind" (m/s) +
-## "wind_dir" pushes the player outside shelter, "shake" shakes the view while active.
+## "wind_dir" pushes the player outside shelter, "shake" shakes the view while active,
+## "warn_shake" shakes it during the warning (a ground tremor tell). Events with scope "zones"
+## only shake the view near their zones. Strikes with "arc" are thrown from the planet's volcano
+## (layout crater with negative depth) on a ballistic arc instead of falling straight down.
+## Strikes with "ignites" seek giant trees (alien_tree_* props) near the player and set a tree
+## they hit burning for a few seconds (HazardDirector.FIRE_SEC).
 
 const DEFS := [
 	# 아에테르-IX
@@ -15,7 +20,7 @@ const DEFS := [
 	{"id": "tidal_surge", "name": "조석 해일", "planet": "aether", "kind": "event", "scope": "river", "dmg": "push", "suit": 0.0, "o2": 0.0,
 		"warn_sec": 15.0, "active_sec": 25.0, "period_sec": 110.0, "note_id": "tidal_surge", "warn_text": "밀물 접근 — 강물이 곧 거꾸로 흐릅니다", "fx": "surge"},
 	# 베르단트-III
-	{"id": "lightning", "name": "낙뢰·산불", "planet": "verdant", "kind": "event", "scope": "strikes", "dmg": "electric", "suit": 30.0, "o2": 0.0, "burst": true,
+	{"id": "lightning", "name": "낙뢰·산불", "planet": "verdant", "kind": "event", "scope": "strikes", "dmg": "electric", "suit": 30.0, "o2": 0.0, "burst": true, "ignites": true,
 		"strike_warn": 2.0, "strike_every": 3.0, "strike_radius": 6.0,
 		"warn_sec": 8.0, "active_sec": 30.0, "period_sec": 140.0, "note_id": "lightning_fire", "warn_text": "뇌우 접근 — 거목에서 떨어지세요", "fx": "lightning"},
 	{"id": "spore_fog", "name": "포자 안개", "planet": "verdant", "kind": "event", "scope": "global", "dmg": "gas", "suit": 0.0, "o2": 1.5, "visibility": 3.0,
@@ -34,13 +39,13 @@ const DEFS := [
 		"note_id": "fumarole", "warn_text": "이산화황·황화수소 농도 위험", "fx": "steam"},
 	{"id": "acid_pool", "name": "황산 온천", "planet": "pyro", "kind": "zone", "dmg": "acid", "suit": 8.0, "o2": 0.0,
 		"note_id": "acid", "warn_text": "pH 1 강산성 — 슈트 부식 중", "fx": "steam"},
-	{"id": "volcanic_bombs", "name": "화산탄", "planet": "pyro", "kind": "event", "scope": "strikes", "dmg": "heat", "suit": 35.0, "o2": 0.0, "burst": true,
+	{"id": "volcanic_bombs", "name": "화산탄", "planet": "pyro", "kind": "event", "scope": "strikes", "dmg": "heat", "suit": 35.0, "o2": 0.0, "burst": true, "arc": true,
 		"strike_warn": 3.0, "strike_every": 2.5, "strike_radius": 5.0,
 		"warn_sec": 6.0, "active_sec": 25.0, "period_sec": 120.0, "note_id": "volcanic_bombs", "warn_text": "화산 분화 감지 — 붉은 표시에서 벗어나세요", "fx": "bombs"},
 	{"id": "acid_rain", "name": "산성비", "planet": "pyro", "kind": "event", "scope": "global", "dmg": "acid", "suit": 2.2, "o2": 0.0,
 		"warn_sec": 10.0, "active_sec": 30.0, "period_sec": 170.0, "note_id": "acid_rain", "warn_text": "황산 구름 응결 — 유적·동굴 입구·탐사정으로 대피", "fx": "rain"},
 	# 글라시에스-VII
-	{"id": "geyser", "name": "극저온 간헐천", "planet": "glacies", "kind": "event", "scope": "zones", "dmg": "cold", "suit": 8.0, "o2": 0.0, "impulse_up": 13.0,
+	{"id": "geyser", "name": "극저온 간헐천", "planet": "glacies", "kind": "event", "scope": "zones", "dmg": "cold", "suit": 8.0, "o2": 0.0, "impulse_up": 13.0, "warn_shake": 0.06, "shake": 0.08,
 		"warn_sec": 5.0, "active_sec": 4.0, "period_sec": 24.0, "note_id": "cryo_geyser", "warn_text": "지면 진동 — 간헐천 분출 임박", "fx": "geyser"},
 	{"id": "crevasse", "name": "크레바스", "planet": "glacies", "kind": "zone", "dmg": "none", "suit": 0.0, "o2": 0.0,
 		"note_id": "crevasse", "warn_text": "빙하 틈 감지 — 발밑을 확인하세요", "fx": ""},
@@ -92,6 +97,8 @@ const DEFS := [
 		"warn_sec": 10.0, "active_sec": 20.0, "period_sec": 70.0, "note_id": "tidal_surge", "warn_text": "바닷물 유입 — 높은 통로로 대피", "fx": "surge"},
 	{"id": "cave_heat", "name": "용암동굴 고열", "planet": "cave", "theme": "pyro", "kind": "zone", "dmg": "heat", "suit": 4.0, "o2": 0.0,
 		"note_id": "lava_tube", "warn_text": "벽면 온도 300°C — 오래 머물지 마세요", "fx": "heat"},
+	{"id": "cave_gas", "name": "유독가스 주머니", "planet": "cave", "theme": "pyro", "kind": "zone", "dmg": "gas", "suit": 1.0, "o2": 4.5,
+		"note_id": "fumarole", "warn_text": "황화수소 가스 주머니 — 숨을 참고 빠르게 지나가세요", "fx": "steam"},
 	{"id": "icicles", "name": "고드름 낙하", "planet": "cave", "theme": "glacies", "kind": "event", "scope": "strikes", "dmg": "impact", "suit": 15.0, "o2": 0.0, "burst": true,
 		"strike_warn": 2.0, "strike_every": 4.0, "strike_radius": 3.0,
 		"warn_sec": 6.0, "active_sec": 18.0, "period_sec": 60.0, "note_id": "icicles", "warn_text": "빙하 균열음 — 천장을 주시하세요", "fx": "icicles"},

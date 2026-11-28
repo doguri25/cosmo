@@ -212,6 +212,16 @@ func player_shelter_at(pos: Vector3) -> bool:
 func in_cave() -> bool:
 	return false
 
+## Unit vector toward the sun (the sky's DirectionalLight3D shines along its -Z).
+func to_sun() -> Vector3:
+	if sky == null or sky.sun == null:
+		return Vector3.UP
+	return (sky.sun.global_basis.z if sky.sun.is_inside_tree() else sky.sun.basis.z).normalized()
+
+## Standing in a big rock's shade, away from the sun: cover from flares (spec §4.6 "바위 그늘").
+func rock_shade_at(pos: Vector3) -> bool:
+	return props != null and HazardDirector.in_rock_shade(pos, props.colliders, to_sun())
+
 func near_pod() -> bool:
 	return player != null and player.global_position.distance_to(_pod_pos) < POD_SHELTER_R * 2.5
 
@@ -421,6 +431,13 @@ func enter_cave() -> void:
 	else:
 		Events.notify("동굴 입구가 무너져 있습니다.")
 
+## Called by ExplorerTools every frame the laser fires, with the beam's end point.
+## The beam runs from the explorer's eye; river hooks react (methane bubbles ignite).
+func on_laser(point: Vector3) -> void:
+	var rs := get_node_or_null("RiverSystem")
+	if player != null and rs != null and rs.has_method("on_laser"):
+		rs.on_laser(player.camera.global_position, point)
+
 func respawn_player() -> void:
 	player.global_position = spawn_point()
 	player.velocity = Vector3.ZERO
@@ -550,11 +567,11 @@ func _apply_sea(dt: float) -> void:
 	_in_sea = inside
 
 func world_has_river_here() -> bool:
-	if not has_meta("river"):
-		return false
-	var r: River = get_meta("river")
 	var feet := player.global_position - Vector3(0, Player.CAPSULE_HALF_HEIGHT, 0)
-	return r.is_inside(feet)
+	for key in ["river", "creek"]:
+		if has_meta(key) and (get_meta(key) as River).is_inside(feet):
+			return true
+	return false
 
 func _on_landed_hard(speed: float) -> void:
 	var dmg := (speed - Player.FALL_SAFE_SPEED) * 3.0
@@ -569,7 +586,14 @@ func telemetry_text() -> String:
 	var g := float(planet["gravity_g"])
 	return "좌표 %d, %d · 고도 %.0fm\n중력 %.2fG · 몸무게 %d kg 상당 (지구 70 kg)\n%.1f°C · %.2fμSv · %sμT\n대기 %s" % [p.x, p.z, p.y - hf.water_level, g, GravityLab.weight_kg(g), temp, rad, str(planet["base_magnetic"]), planet["atmosphere"]]
 
-const BIOME_NAMES := {0: "평원", 1: "해안", 2: "바다", 3: "호수", 4: "강", 5: "암석 절벽", 6: "고지대", 7: "분화구", 8: "동굴 입구", 9: "착륙지", 10: "위험 지대"}
+const BIOME_NAMES := {0: "평원", 1: "해안", 2: "바다", 3: "호수", 4: "강", 5: "암석 절벽", 6: "고지대", 7: "분화구", 8: "동굴 입구", 9: "착륙지", 10: "위험 지대",
+	11: "그을린 사막 (낮 쪽)", 12: "얼음 벌판 (밤 쪽)"}
+
+## HUD name of a biome; on a tidally locked world the plain is the habitable terminator belt.
+static func biome_name(b: int, tidal_lock: bool) -> String:
+	if tidal_lock and b == HeightField.BIOME_PLAIN:
+		return "경계 생명대 (노을 지대)"
+	return BIOME_NAMES.get(b, "외계 지형")
 
 func biome_label() -> String:
 	var p := player.global_position
@@ -577,7 +601,7 @@ func biome_label() -> String:
 	var sec := int(f["seconds"])
 	var left := ("%d분 %d초 후" % [sec / 60, sec % 60]) if sec >= 60 else ("%d초 후" % sec)
 	var fc := "예보 불가 (재해 중)" if sky.locked else "예보 · %s (%s)" % [f["label"], left]   # spec v3 §8
-	var parts := [BIOME_NAMES.get(hf.biome_at(p.x, p.z), "외계 지형")]
+	var parts := [biome_name(hf.biome_at(p.x, p.z), layout.get("tidal_lock", false))]
 	if sky.time_name() != "":
 		parts.append(sky.time_name())
 	parts.append_array([sky.label(), fc])

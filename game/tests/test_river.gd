@@ -70,7 +70,9 @@ func test_crossings_are_shallow_or_bridged() -> void:
 		var kind: String = Planets.ALL[id]["river"]["kind"]
 		for c in Layout.get_planet(id)["river"]["crossings"]:
 			var plan := RiverSystem.crossing_type(c[2], kind)
-			if plan == "stones":
+			if plan == "arch":
+				continue   # an elevated rock span: test_prd_nature.gd::test_arch_has_a_walkable_top
+			if plan in ["stones", "ford"]:
 				var r := River.new()
 				r.setup(hf.river_line, 18.0, kind)
 				var depth: float = r.surface_at(Vector3(c[0], 0, c[1])) - hf.height_at(c[0], c[1])

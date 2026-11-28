@@ -19,12 +19,17 @@ const BIOME_CRATER := 7
 const BIOME_CAVE := 8
 const BIOME_LANDING := 9
 const BIOME_ZONE := 10
+## tidally locked worlds (Terminus): scorched desert on the day side, ice on the night side;
+## the habitable terminator belt between them stays BIOME_PLAIN (tools/terrain bake tidal_bands)
+const BIOME_DAY := 11
+const BIOME_NIGHT := 12
 
 var planet_id := ""
 var heights := PackedFloat32Array()
 var biome := PackedByteArray()
 var water_level := 0.0
 var river_line: Array = []   # [[x, z, surface_h], ...] source -> mouth
+var creek_line: Array = []   # second, small river (layout "creek", e.g. Pyro's acid creek); same format
 var meta: Dictionary = {}
 
 static func load_planet(id: String) -> HeightField:
@@ -42,6 +47,7 @@ static func load_planet(id: String) -> HeightField:
 	hf.meta = parsed if typeof(parsed) == TYPE_DICTIONARY else {}
 	hf.water_level = float(hf.meta.get("water_level", 0.0))
 	hf.river_line = hf.meta.get("river_line", [])
+	hf.creek_line = hf.meta.get("creek_line", [])
 	return hf
 
 func sample(ix: int, iz: int) -> float:

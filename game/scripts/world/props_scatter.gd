@@ -40,7 +40,7 @@ const STYLE := {
 	"lumen": {"rock": "#3730a3", "plant": "#93c5fd", "glow": "#a5f3fc"},
 }
 
-var colliders: Array = []    # [{x, z, r}]
+var colliders: Array = []    # [{x, z, r, model}]
 var instance_count := 0
 
 func build(planet_id: String, hf: HeightField, layout: Dictionary, density: float) -> void:
@@ -98,7 +98,7 @@ func build(planet_id: String, hf: HeightField, layout: Dictionary, density: floa
 			buckets[rk].append(xf)
 			placed += 1
 			if entry[5] > 0.0:
-				colliders.append({"x": x, "z": z, "r": float(entry[5]) * s})
+				colliders.append({"x": x, "z": z, "r": float(entry[5]) * s, "model": model})
 		_emit(model, buckets, skin, glow)
 		instance_count += placed
 

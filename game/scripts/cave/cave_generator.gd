@@ -9,6 +9,8 @@ const DIRS: Array[Vector2i] = [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), 
 
 const THEME_HAZARD := {"aether": "cave_flood", "pyro": "cave_heat", "solaris": "sinkhole", "verdant": "cave_spores",
 	"mnemosyne": "temple_collapse", "abyssia": "abyss_spores", "terminus": "terminus_icicles", "lumen": "lumen_radiation"}
+## A second theme hazard, in 1-2 corridors: the lava tube's toxic gas pockets (spec §4.7).
+const THEME_EXTRA := {"pyro": "cave_gas"}
 
 static func generate(rng_seed: int, theme: String) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
@@ -89,6 +91,16 @@ static func generate(rng_seed: int, theme: String) -> Dictionary:
 			if cell["room"] == want_room and rng.randf() < 0.6:
 				cell["hazard"] = th
 				spots += 1
+	var extra: String = THEME_EXTRA.get(theme, "")
+	if extra != "":
+		var corridors: Array = keys.filter(func(k3): return k3 != entrance and k3 != sanctum and not cells[k3]["room"] and cells[k3]["hazard"] == "")
+		var placed := 0
+		for k3 in corridors:
+			if placed < 2 and rng.randf() < 0.5:
+				cells[k3]["hazard"] = extra
+				placed += 1
+		if placed == 0 and not corridors.is_empty():
+			cells[corridors[rng.randi() % corridors.size()]]["hazard"] = extra
 	return {"cells": cells, "entrance": entrance, "sanctum": sanctum, "theme": theme}
 
 static func _add(cells: Dictionary, c: Vector2i, room: bool) -> void:

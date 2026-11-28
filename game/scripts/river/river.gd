@@ -6,7 +6,13 @@ extends Node3D
 const Items = preload("res://data/items.gd")
 
 const SURGE_HEIGHT := 2.5
+## Fords (spec §4.5 "좁은 여울"): within FORD_R of a ford crossing the water is shallow enough to
+## wade (no fluid damage, slow) — unless a surge deeper than FORD_MAX_SURGE floods it.
+const FORD_R := 10.0
+const FORD_MAX_SURGE := 0.3
 ## kind -> per-second effects inside the river. push = current speed (m/s) downstream.
+## suit/dmg = main damage channel; optional "extra" = {channel: suit damage/s} burns at the same
+## time, each part cut by its own resist gear (plasma: electric shock + radiation, spec §4.5).
 const KINDS := {
 	"tidal": {"push": 6.0, "surge_push": -9.0, "suit": 0.0, "o2": 0.0, "dmg": "push", "dry": false},
 	"blackwater": {"push": 2.0, "surge_push": 2.0, "suit": 0.0, "o2": 6.0, "dmg": "gas", "dry": false},
@@ -14,12 +20,13 @@ const KINDS := {
 	"lava": {"push": 1.0, "surge_push": 1.0, "suit": 35.0, "o2": 0.0, "dmg": "heat", "dry": false, "lift": 6.0},
 	"acid": {"push": 2.0, "surge_push": 2.0, "suit": 8.0, "o2": 0.0, "dmg": "acid", "dry": false},
 	"methane": {"push": 3.0, "surge_push": 3.0, "suit": 12.0, "o2": 2.0, "dmg": "cold", "dry": false},
-	"plasma": {"push": 4.0, "surge_push": 4.0, "suit": 10.0, "o2": 0.0, "dmg": "electric", "dry": false},
+	"plasma": {"push": 4.0, "surge_push": 4.0, "suit": 7.0, "o2": 0.0, "dmg": "electric", "dry": false, "extra": {"radiation": 3.0}},
 }
 
 var kind := "tidal"
 var width := 18.0
 var surge := 0.0              # 0..1, driven by hazard events (tidal surge, flash flood)
+var fords: Array = []         # Vector2 xz centres of ford crossings (on the centreline)
 var pts: PackedVector3Array   # x, surface, z
 var _cum: PackedFloat32Array  # cumulative length
 var _total := 1.0
@@ -73,6 +80,15 @@ func is_inside(pos: Vector3) -> bool:
 	var c := closest(pos)
 	return c["dist"] < width * 0.5 and pos.y < float(c["point"].y) + surge * SURGE_HEIGHT + 0.2
 
+## True when pos (in the river) is wading through a ford rather than in deep water.
+func in_ford(pos: Vector3) -> bool:
+	if surge > FORD_MAX_SURGE:
+		return false
+	for f in fords:
+		if Vector2(pos.x, pos.z).distance_to(f) < FORD_R:
+			return true
+	return false
+
 func flow_force(pos: Vector3, _time: float = 0.0) -> Vector3:
 	var c := closest(pos)
 	var s := spec()
@@ -82,14 +98,21 @@ func flow_force(pos: Vector3, _time: float = 0.0) -> Vector3:
 	var f: Vector3 = c["tangent"] * speed * mid
 	return f
 
-## Per-second effects for a point in the river, after resist gear: {suit, o2, push: Vector3, dmg}
+static func _resist(channel: String) -> float:
+	var item := Items.resist_item_for(channel)
+	return Items.RESIST_FACTOR if item != "" and GameState.has_item(item) else 1.0
+
+## Per-second effects for a point in the river, after resist gear:
+## {suit, o2, push: Vector3, dmg (main channel), dmgs (every channel that burns)}
 func effects(pos: Vector3) -> Dictionary:
 	var s := spec()
-	var resist := 1.0
-	var item := Items.resist_item_for(s["dmg"])
-	if item != "" and GameState.has_item(item):
-		resist = Items.RESIST_FACTOR
+	var resist := _resist(s["dmg"])
 	var suit := float(s["suit"]) * resist
+	var dmgs: Array = [s["dmg"]]
+	var extra: Dictionary = s.get("extra", {})
+	for ch in extra:
+		suit += float(extra[ch]) * _resist(ch)
+		dmgs.append(ch)
 	if kind == "flashflood":
 		suit *= surge
 	var push := flow_force(pos)
@@ -97,4 +120,4 @@ func effects(pos: Vector3) -> Dictionary:
 		push *= 0.6
 	elif s["dmg"] == "push":
 		push *= resist
-	return {"suit": suit, "o2": float(s["o2"]) * resist, "push": push, "dmg": s["dmg"]}
+	return {"suit": suit, "o2": float(s["o2"]) * resist, "push": push, "dmg": s["dmg"], "dmgs": dmgs}

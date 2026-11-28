@@ -11,6 +11,19 @@ const Items = preload("res://data/items.gd")
 ## Zone types that reuse another zone's visuals.
 const ZONE_LOOK := {"gravity_anomaly_lumen": "gravity_anomaly", "ground_collapse": "sinkhole", "temple_collapse": "sinkhole",
 	"abyss_spores": "cave_spores", "lumen_radiation": "gravity_anomaly"}
+## Bombs thrown by a volcano farther than this come into view this far from their target, mid-flight.
+const BOMB_REACH := 110.0
+## Rock shade (spec §4.6 "바위 그늘"): a scattered rock at least this big (collider radius, m)
+## shades a strip this deep behind it, on the side away from the sun, from flares and heat.
+const SHADE_ROCK_R := 2.0
+const SHADE_REACH := 2.5
+## Burning trees (spec §4.6 "번개 맞은 거목은 불탄다"): an "ignites" strike this close to a giant
+## tree sets it on fire for FIRE_SEC; within FIRE_R the fire burns the suit (heat channel).
+const TREE_IGNITE_R := 4.0
+const TREE_ATTRACT_R := 14.0   # lightning seeks a giant tree this close to the player
+const FIRE_SEC := 8.0
+const FIRE_R := 5.0
+const FIRE_DPS := 6.0
 const EVENT_WEATHER := {"acid_rain": "rain", "sandstorm": "dust", "spore_fog": "dust", "magnetic_storm": "spore", "lightning": "spore", "radiation_burst": "spore"}
 
 var world: Node = null
@@ -33,6 +46,9 @@ var _prewarned := {}
 var _geyser_fx := []
 var _crystal_lights := []
 var _t := 0.0
+var _shaded := false
+var trees: Array = []                 # Vector2 xz of giant trees (alien_tree_* props)
+var fires: Array = []                 # [{pos: Vector3, t, light: OmniLight3D, fx: [CPUParticles3D]}]
 
 # ------------------------------------------------------------------ configuration
 func configure(def_list: Array, zone_list: Array) -> void:
@@ -60,6 +76,11 @@ func setup(w: Node) -> void:
 	name = "HazardDirector"
 	configure(list, w.layout.get("hazard_zones", []))
 	_build_zone_visuals()
+	var props = w.get("props")
+	if props != null:
+		for c in props.colliders:
+			if String(c.get("model", "")).begins_with("alien_tree"):
+				trees.append(Vector2(c["x"], c["z"]))
 
 ## Extra seconds of warning: archaeologists sense hazards 50% earlier, the AI radar adds 5 s.
 static func warning_lead(warn_sec: float) -> float:
@@ -95,8 +116,39 @@ func zone_intensity(type: String, pos: Vector3) -> float:
 	return best
 
 # ------------------------------------------------------------------ pure exposure
-## Per-second effects at pos. sheltered = inside the pod shield / cave / under cover.
-func exposure(pos: Vector3, sheltered: bool) -> Dictionary:
+## True when pos stands in the shade of a big rock: within SHADE_REACH m of its far side, on the
+## side away from the sun (to_sun = unit vector toward the sun), inside the rock's shadow strip.
+## rocks = PropsScatter colliders [{x, z, r}].
+static func in_rock_shade(pos: Vector3, rocks: Array, to_sun: Vector3) -> bool:
+	var away := -Vector2(to_sun.x, to_sun.z)
+	if away.length() < 0.05:
+		return false   # sun overhead: no shade to the side
+	away = away.normalized()
+	for c in rocks:
+		var r := float(c["r"])
+		if r < SHADE_ROCK_R:
+			continue
+		var rel := Vector2(pos.x - float(c["x"]), pos.z - float(c["z"]))
+		var along := rel.dot(away)
+		if along > 0.0 and along < r + SHADE_REACH and absf(rel.cross(away)) < r * 0.9:
+			return true
+	return false
+
+## Sunlight hazards (flares, heat) that rock shade blocks; rain, gas and wind still reach you.
+static func blocked_by_shade(d: Dictionary) -> bool:
+	return d.get("flare", false) or d["dmg"] == "heat"
+
+## A global flare / heat event is active (only then is it worth looking for rock shade).
+func _sun_hazard_active() -> bool:
+	for id in events:
+		var ev: HazardEvent = events[id]
+		if ev.is_active() and ev.def["scope"] == "global" and blocked_by_shade(ev.def):
+			return true
+	return false
+
+## Per-second effects at pos. sheltered = inside the pod shield / cave / under cover;
+## shaded = in a big rock's shade (blocks only global flare / heat events).
+func exposure(pos: Vector3, sheltered: bool, shaded: bool = false) -> Dictionary:
 	var res := {"suit": 0.0, "o2": 0.0, "slow": 1.0, "sink": 0.0, "gravity": 1.0, "visibility": 1.0, "hud": false, "push_up": 0.0, "causes": []}
 	for d in defs:
 		var id: String = d["id"]
@@ -128,7 +180,7 @@ func exposure(pos: Vector3, sheltered: bool) -> Dictionary:
 				res["visibility"] = maxf(res["visibility"], float(d["visibility"]))
 			if d.get("hud_glitch", false):
 				res["hud"] = true
-			if scope == "global" and sheltered:
+			if scope == "global" and (sheltered or (shaded and blocked_by_shade(d))):
 				continue
 			if scope == "zones" and zone_intensity(id, pos) <= 0.0:
 				continue
@@ -202,6 +254,20 @@ func _weather_of(d: Dictionary) -> String:
 func wind_now() -> Vector3:
 	return _wind
 
+## View shake (m) an event causes at pos: "shake" while active, "warn_shake" rising through the
+## warning (the geyser's ground tremor). Zone-scoped events only shake near their zones.
+func shake_of(d: Dictionary, pos: Vector3) -> float:
+	var ev: HazardEvent = events[d["id"]]
+	var amp := 0.0
+	if ev.is_active():
+		amp = float(d.get("shake", 0.0)) * ev.intensity()
+	elif ev.is_warning():
+		var left := clampf(ev.timer / maxf(1.0, float(d["warn_sec"])), 0.0, 1.0)
+		amp = float(d.get("warn_shake", 0.0)) * (0.4 + 0.6 * (1.0 - left))
+	if amp > 0.0 and d["scope"] == "zones" and not _near_zone(d["id"], pos, 25.0):
+		return 0.0
+	return amp
+
 func _restore_weather(ended: String) -> void:
 	var sky = world.sky
 	var still_flare := false
@@ -268,12 +334,16 @@ func _process(dt: float) -> void:
 		if s.has("bomb"):
 			var warn := float(s["def"]["strike_warn"])
 			var te := clampf(warn - s["t"], 0.0, warn)
-			(s["bomb"] as Node3D).position.y = s["pos"].y + float(s["h0"]) * (1.0 - (te / warn) * (te / warn))
+			if s.has("from"):
+				(s["bomb"] as Node3D).position = bomb_arc(s["from"], s["pos"], float(s["g"]), warn, te)
+			else:
+				(s["bomb"] as Node3D).position.y = s["pos"].y + float(s["h0"]) * (1.0 - (te / warn) * (te / warn))
 		if s["t"] <= 0.0:
 			_impact(s, pos, sheltered)
 			_strikes.erase(s)
 	# exposure
-	var res := exposure(feet, sheltered)
+	_shaded = not sheltered and _sun_hazard_active() and world.has_method("rock_shade_at") and world.rock_shade_at(pos)
+	var res := exposure(feet, sheltered, _shaded)
 	if res["suit"] > 0.0 or res["o2"] > 0.0:
 		GameState.apply_damage(res["suit"] * dt, res["o2"] * dt, ", ".join(res["causes"]))
 	pl.slow_factor = minf(pl.slow_factor, res["slow"])
@@ -282,12 +352,14 @@ func _process(dt: float) -> void:
 	_wind = Vector3.ZERO
 	var shake := 0.0
 	for d in defs:
-		if d["kind"] != "event" or not events[d["id"]].is_active():
+		if d["kind"] != "event":
+			continue
+		shake = maxf(shake, shake_of(d, pos))
+		if not events[d["id"]].is_active():
 			continue
 		if d.has("wind") and not sheltered:
 			var wd: Array = d.get("wind_dir", [1.0, 0.0, 0.0])
 			_wind += Vector3(float(wd[0]), float(wd[1]), float(wd[2])).normalized() * float(d["wind"]) * events[d["id"]].intensity()
-		shake = maxf(shake, float(d.get("shake", 0.0)) * events[d["id"]].intensity())
 	if _wind.length() > 0.0:
 		pl.push(_wind)
 	pl.shake = maxf(pl.shake, shake)
@@ -307,6 +379,7 @@ func _process(dt: float) -> void:
 			Events.notify("주의 · " + d["warn_text"])
 			note_once(d["note_id"], d["id"])
 		_zone_inside[d["id"]] = inside
+	_update_fires(pl, dt)
 	_update_fx()
 	var scanning: bool = world.has_method("current_tool") and world.current_tool() == "scanner"
 	for mk in crevasse_markers:
@@ -324,6 +397,8 @@ func status_text() -> String:
 			lines.append("▲ 경보 %s %d초" % [d["name"], int(ceil(ev.timer))])
 		elif ev.is_active():
 			lines.append("● 진행 %s" % d["name"])
+			if _shaded and d["scope"] == "global" and blocked_by_shade(d):
+				lines.append("■ 바위 그늘 — %s 차폐 중" % d["name"])
 	for id in _zone_inside:
 		if _zone_inside[id]:
 			lines.append("■ 구역 %s" % Hazards.by_id(id)["name"])
@@ -513,6 +588,18 @@ func _build_zone_visuals() -> void:
 				add_child(disc)
 			"cave_spores":
 				add_child(_steam(Vector3(c.x, y + 2.0, c.y), Color(0.65, 0.95, 0.45, 0.35), float(z["r"]) * 0.8, true))
+			"cave_gas":
+				# a sulphur-yellow haze hugging the tube floor (H2S is heavier than air)
+				var haze := _steam(Vector3(c.x, y + 0.6, c.y), Color(0.9, 0.85, 0.35, 0.3), float(z["r"]) * 0.7, true)
+				haze.gravity = Vector3(0, -0.1, 0)
+				haze.initial_velocity_min = 0.1
+				haze.initial_velocity_max = 0.5
+				haze.lifetime = 4.0
+				add_child(haze)
+				var gtag := ModelLib.label3d("H₂S 가스", 30, Color("#fde68a"))
+				gtag.position = Vector3(c.x, y + 3.0, c.y)
+				gtag.visibility_range_end = 25.0
+				add_child(gtag)
 			"gravity_anomaly":
 				var motes := _steam(Vector3(c.x, y + 1.0, c.y), Color(0.75, 0.55, 1.0, 0.7), float(z["r"]) * 0.7, true)
 				motes.gravity = Vector3(0, 1.5, 0)
@@ -555,6 +642,73 @@ func _steam(pos: Vector3, col: Color, spread: float, on: bool) -> CPUParticles3D
 	p.visibility_range_end = 220.0
 	return p
 
+## Closest giant tree within r of p (xz), or null.
+func nearest_tree(p: Vector2, r: float):
+	var best = null
+	var best_d := r
+	for t in trees:
+		var dd: float = p.distance_to(t)
+		if dd < best_d:
+			best_d = dd
+			best = t
+	return best
+
+## Sets the giant tree at xz burning for FIRE_SEC: firelight, flames and smoke (no particles on
+## low quality). A tree that is already burning does not start a second fire.
+func ignite(xz: Vector2) -> void:
+	for f in fires:
+		if Vector2(f["pos"].x, f["pos"].z).distance_to(xz) < 0.5:
+			return
+	var base := Vector3(xz.x, world.hf.height_at(xz.x, xz.y), xz.y)
+	var light := OmniLight3D.new()
+	light.light_color = Color(1.0, 0.55, 0.2)
+	light.omni_range = 16.0
+	light.light_energy = 3.0
+	light.position = base + Vector3(0, 4.0, 0)
+	add_child(light)
+	var fx := []
+	if GameState.quality != "low":
+		var flames := _steam(base + Vector3(0, 3.0, 0), Color(1.0, 0.5, 0.12, 0.8), 1.8, true)
+		flames.gravity = Vector3(0, 4.0, 0)
+		flames.lifetime = 0.9
+		flames.amount = 80
+		flames.scale_amount_min = 0.8
+		flames.scale_amount_max = 2.0
+		(flames.mesh.material as StandardMaterial3D).emission_enabled = true
+		(flames.mesh.material as StandardMaterial3D).emission = Color(1.0, 0.45, 0.1)
+		add_child(flames)
+		var smoke := _steam(base + Vector3(0, 7.0, 0), Color(0.25, 0.22, 0.2, 0.45), 2.2, true)
+		smoke.lifetime = 4.0
+		smoke.amount = 50
+		smoke.scale_amount_min = 2.5
+		smoke.scale_amount_max = 5.0
+		add_child(smoke)
+		fx = [flames, smoke]
+	fires.append({"pos": base, "t": FIRE_SEC, "light": light, "fx": fx})
+	if world.player and base.distance_to(world.player.global_position) < 60.0:
+		Events.notify("번개 맞은 거목에 불이 붙었습니다 — 떨어지세요!")
+
+## Suit damage per second from burning trees at pos (heat channel, before resist gear).
+func fire_dps(pos: Vector3) -> float:
+	for f in fires:
+		if Vector2(f["pos"].x - pos.x, f["pos"].z - pos.z).length() < FIRE_R:
+			return FIRE_DPS
+	return 0.0
+
+func _update_fires(pl: Player, dt: float) -> void:
+	for f in fires.duplicate():
+		f["t"] -= dt
+		var light: OmniLight3D = f["light"]
+		light.light_energy = (2.4 + 1.4 * sin(_t * 23.0 + f["pos"].x) * cos(_t * 9.0)) * clampf(f["t"] / 1.5, 0.0, 1.0)
+		if f["t"] <= 0.0:
+			light.queue_free()
+			for p in f["fx"]:
+				p.queue_free()
+			fires.erase(f)
+	var dps := fire_dps(pl.global_position)
+	if dps > 0.0:
+		GameState.apply_damage(dps * resist("heat") * dt, 0.0, "불타는 거목")
+
 func _update_fx() -> void:
 	var geyser = events.get("geyser")
 	if geyser:
@@ -578,12 +732,48 @@ func _update_fx() -> void:
 static func drop_height(g: float, t: float) -> float:
 	return 0.5 * g * t * t
 
+## Position, te seconds after launch, of a bomb thrown from `from` that lands on `to` after
+## `flight` seconds: a ballistic arc under gravity g. Its launch speed carries drop_height(g, flight),
+## the height a dropped body falls in that time, so heavy worlds throw faster, flatter arcs.
+static func bomb_arc(from: Vector3, to: Vector3, g: float, flight: float, te: float) -> Vector3:
+	var f := maxf(flight, 0.001)
+	var tt := clampf(te, 0.0, f)
+	var vy := (to.y - from.y + drop_height(g, f)) / f
+	var p := from.lerp(to, tt / f)
+	p.y = from.y + vy * tt - 0.5 * g * tt * tt
+	return p
+
+## Launch point of a volcanic bomb aimed at `target`: the volcano's caldera when it is within
+## BOMB_REACH, else a point on the line toward it, high in the air (the bomb is already mid-flight).
+func bomb_launch(target: Vector3) -> Vector3:
+	var t2 := Vector2(target.x, target.z)
+	var vent := t2 + Vector2(BOMB_REACH * 4.0, 0.0)
+	for c in world.layout.get("craters", []):
+		if float(c["depth"]) < 0.0:
+			vent = Layout.v2(c["c"])
+			break
+	var dir := vent - t2
+	var dist := dir.length()
+	if dist < 1.0:
+		return target + Vector3(0, 30.0, 0)
+	var p := t2 + dir / dist * minf(dist, BOMB_REACH)
+	var ground: float = world.hf.height_at(p.x, p.y)
+	if dist <= BOMB_REACH:
+		return Vector3(p.x, ground + 8.0, p.y)
+	return Vector3(p.x, maxf(ground, target.y) + 40.0, p.y)
+
 func _spawn_strike(d: Dictionary, ppos: Vector3, pl: Player) -> void:
 	var fwd := Vector3(pl.velocity.x, 0, pl.velocity.z) * 1.2
 	var a := randf() * TAU
 	var r := randf_range(2.0, 14.0)
 	var x := ppos.x + fwd.x + cos(a) * r
 	var z := ppos.z + fwd.z + sin(a) * r
+	if d.get("ignites", false) and randf() < 0.5:
+		# lightning favours tall things: a giant tree near the player draws the bolt
+		var tr = nearest_tree(Vector2(ppos.x, ppos.z), TREE_ATTRACT_R)
+		if tr != null:
+			x = tr.x + randf_range(-1.5, 1.5)
+			z = tr.y + randf_range(-1.5, 1.5)
 	var y: float = world.hf.height_at(x, z)
 	var ring := MeshInstance3D.new()
 	var tm := TorusMesh.new()
@@ -614,6 +804,10 @@ func _spawn_strike(d: Dictionary, ppos: Vector3, pl: Player) -> void:
 		s["bomb"] = bomb
 		s["h0"] = minf(drop_height(pl.gravity * pl.external_gravity_scale, float(d["strike_warn"])), 160.0)
 		bomb.position = Vector3(x, y + s["h0"], z)
+		if d.get("arc", false):
+			s["from"] = bomb_launch(s["pos"])
+			s["g"] = pl.gravity * pl.external_gravity_scale
+			bomb.position = s["from"]
 	_strikes.append(s)
 
 func _impact(s: Dictionary, ppos: Vector3, sheltered: bool) -> void:
@@ -646,6 +840,10 @@ func _impact(s: Dictionary, ppos: Vector3, sheltered: bool) -> void:
 	tw.tween_property(flash, "light_energy", 0.0, 0.5)
 	tw.parallel().tween_property(bolt, "scale", Vector3(0.1, 1.0, 0.1), 0.4)
 	tw.tween_callback(func(): flash.queue_free(); bolt.queue_free())
+	if d.get("ignites", false):
+		var tr = nearest_tree(Vector2(at.x, at.z), TREE_IGNITE_R)
+		if tr != null:
+			ignite(tr)
 	if sheltered and d["id"] != "icicles":
 		return
 	var dmg := strike_damage(d, at, ppos)

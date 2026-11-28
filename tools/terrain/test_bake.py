@@ -39,8 +39,11 @@ def test_river_carved(baked, pid):
     line = res["river_line"]
     w = bp.layout(pid)["river"]["width"]
     checked = 0
+    fords = [(cx, cz, bp.FORD_REACH[k][1]) for cx, cz, k in bp.layout(pid)["river"]["crossings"] if k in bp.FORD_REACH]
     for i in range(len(line) // 10, int(len(line) * 0.8), 7):
         x, z, surface = line[i]
+        if any(math.hypot(x - cx, z - cz) < r + 2 for cx, cz, r in fords):
+            continue  # fords are shallow on purpose (test_fords_shallow)
         x2, z2, _ = line[i + 1]
         tx, tz = x2 - x, z2 - z
         n = math.hypot(tx, tz) or 1.0
@@ -90,3 +93,85 @@ def test_crevasse_has_walkable_exit(baked):
         assert slopes.max() < 1.0, (z["c"], slopes.max())
         rim = max(sample(res, z["c"][0] - dz * 12, z["c"][1] + dx * 12), sample(res, z["c"][0] + dz * 12, z["c"][1] - dx * 12))
         assert rim - hs[0] < 13.0
+
+
+def test_creek_carved(baked):
+    """Pyro's second river (spec §4.5 '황산 개울'): a narrow, shallow channel cut into the terrain."""
+    res = baked["pyro"]
+    cr = bp.layout("pyro")["creek"]
+    line = res["creek_line"]
+    assert len(line) >= 15
+    w = cr["width"]
+    checked = 0
+    for i in range(len(line) // 10, int(len(line) * 0.8), 2):
+        x, z, surface = line[i]
+        x2, z2, _ = line[i + 1]
+        n = math.hypot(x2 - x, z2 - z) or 1.0
+        nx, nz = -(z2 - z) / n, (x2 - x) / n
+        centre = sample(res, x, z)
+        bank_l = sample(res, x + nx * w * 1.5, z + nz * w * 1.5)
+        bank_r = sample(res, x - nx * w * 1.5, z - nz * w * 1.5)
+        assert centre < surface, ("liquid over the bed", i, centre, surface)
+        assert surface - centre < cr["depth"] + 0.3, ("shallow", i, surface - centre)
+        assert centre <= min(bank_l, bank_r) - 0.8, ("cut below both banks", i, centre, bank_l, bank_r)
+        assert surface < min(bank_l, bank_r), ("the acid stays in its channel", i, surface, bank_l, bank_r)
+        assert res["biome"][int(round((z + bp.HALF) / bp.STEP)), int(round((x + bp.HALF) / bp.STEP))] == bp.BIOME["river"]
+        checked += 1
+    assert checked >= 5
+    surfs = [p[2] for p in line]
+    assert all(b <= a + 1e-6 for a, b in zip(surfs, surfs[1:])), "the creek never flows uphill"
+    for pid in WILD:
+        if pid != "pyro":
+            assert baked[pid]["creek_line"] == []
+
+
+def _band(res, sun, d):
+    """Biome counts on open ground along a line across the map, d metres toward the sun."""
+    dx, dz = sun
+    counts = {}
+    for t in range(-500, 501, 10):
+        x, z = d * dx - t * dz, d * dz + t * dx
+        b = int(res["biome"][int(round((z + bp.HALF) / bp.STEP)), int(round((x + bp.HALF) / bp.STEP))])
+        if b in (bp.BIOME["plain"], bp.BIOME["high"], bp.BIOME["day"], bp.BIOME["night"]):
+            counts[b] = counts.get(b, 0) + 1
+    return counts
+
+
+def test_tidal_lock_bands(baked):
+    """Terminus (tidally locked, spec v3 §2): scorched desert on the day side, ice on the night
+    side, a habitable belt along the terminator — baked into the biome map."""
+    L = bp.layout("terminus")
+    assert L["tidal_lock"]
+    az = math.radians(L["sun_az"])
+    sun = (math.sin(az), -math.cos(az))   # SkyWeather.dir_from(az, 0) on x/z
+    res = baked["terminus"]
+    day, night, belt = _band(res, sun, 450), _band(res, sun, -450), _band(res, sun, 60)
+    belt2 = _band(res, sun, -60)
+    assert day.get(bp.BIOME["day"], 0) >= 0.9 * sum(day.values()), day
+    assert night.get(bp.BIOME["night"], 0) >= 0.9 * sum(night.values()), night
+    for b in (belt, belt2):
+        assert b.get(bp.BIOME["day"], 0) == 0 and b.get(bp.BIOME["night"], 0) == 0, b
+        assert b.get(bp.BIOME["plain"], 0) > 20, b
+    for pid in ["novaterra"] + WILD:
+        if pid != "terminus":
+            assert not np.isin(baked[pid]["biome"], [bp.BIOME["day"], bp.BIOME["night"]]).any(), pid
+
+
+def test_fords_shallow(baked):
+    """Ford crossings (spec §4.5 '좁은 여울') are carved as shallow water across the channel."""
+    checked = 0
+    for pid in WILD:
+        line = baked[pid]["river_line"]
+        for cx, cz, kind in bp.layout(pid)["river"]["crossings"]:
+            if kind != "ford":
+                continue
+            i = min(range(len(line) - 1), key=lambda k: (line[k][0] - cx) ** 2 + (line[k][1] - cz) ** 2)
+            x, z, surf = line[i]
+            tx, tz = line[i + 1][0] - x, line[i + 1][1] - z
+            n = math.hypot(tx, tz) or 1.0
+            nx, nz = -tz / n, tx / n
+            for off in (-6.0, 0.0, 6.0):
+                depth = surf - sample(baked[pid], x + nx * off, z + nz * off)
+                assert 0.05 < depth < 0.6, (pid, off, depth)
+            checked += 1
+    assert checked >= 2

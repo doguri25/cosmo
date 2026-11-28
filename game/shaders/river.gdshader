@@ -25,6 +25,10 @@ void fragment() {
 	} else if (kind == 4) {
 		c = vec3(0.06, 0.04, 0.02) + vec3(0.12, 0.08, 0.03) * n;
 		e = vec3(0.35, 0.45, 0.12) * smoothstep(0.86, 0.92, n);
+	} else if (kind == 5) {
+		// sulphuric acid: sickly yellow-green with frothy foam streaks and a faint glow
+		c = mix(liquid_color * 0.75, vec3(0.93, 0.97, 0.62), smoothstep(0.68, 0.8, n));
+		e = emissive_color * emission_strength * (0.5 + n * 0.8);
 	} else {
 		c += vec3(streak * 0.25);
 	}

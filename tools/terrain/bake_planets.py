@@ -4,7 +4,8 @@ Reads game/data/world_layout.json and writes, per planet, into game/assets/terra
   <id>_h.bin     513x513 float16 little-endian heights, row = z, col = x
   <id>_biome.bin 513x513 uint8 biome ids (see BIOME)
   <id>_map.png   colour map with hillshade, for the in-game world map
-  <id>_meta.json river centreline [[x, z, surface_h], ...] + probe points
+  <id>_meta.json river centreline [[x, z, surface_h], ...] + probe points (+ creek_line when
+                 the layout has a "creek", a second small river)
 World coords: x, z in [-768, 768], grid spacing 3 m, origin at centre.
 
 Usage: python3 tools/terrain/bake_planets.py [planet_id ...]
@@ -27,9 +28,22 @@ HALF = SIZE / 2
 STEP = SIZE / (N - 1)
 
 BIOME = {"plain": 0, "beach": 1, "ocean": 2, "lake": 3, "river": 4, "rock": 5, "high": 6,
-         "crater": 7, "cave": 8, "landing": 9, "zone": 10}
+         "crater": 7, "cave": 8, "landing": 9, "zone": 10, "day": 11, "night": 12}
+# tidally locked worlds: open ground farther than this (fraction of the shader's side scale,
+# SIZE * 0.42) toward the fixed sun is scorched desert ("day"), away from it ice ("night");
+# between lies the habitable terminator belt (plain)
+TIDAL_BAND = 0.35
+TIDAL_SIDE_SCALE = SIZE * 0.42   # = terrain.gdshader: dot(xz, side_dir) / (world_size * 0.42)
 RIVER_BANK_ABOVE = 0.6   # bank height above water level at the mouth
 RIVER_SURFACE_BELOW_BANK = 0.9
+# crossing type -> (radius fully shallow, radius where the shallow bed ends), metres
+FORD_REACH = {"stones": (5, 12), "ford": (9, 16)}
+# a creek (layout "creek", e.g. Pyro's acid creek): low banks, a narrow valley, thin liquid
+CREEK_BANK_LIFT = 1.2
+CREEK_VALLEY = 2.5
+CREEK_SURFACE_BELOW_BANK = 0.5
+CREEK_CROSS = 1.5      # bank follows the lowest ground out to 1.5 widths either side
+CREEK_SMOOTH_K = 5     # +-15 m smoothing: a short, steep creek follows its slope
 
 _layout_cache = None
 
@@ -116,11 +130,18 @@ def polyline_distance(px, pz, line):
     return best, best_t
 
 
-def river_bank_profile(h, line, wl):
+def river_bank_profile(h, line, wl, cross=0.0, k=15):
     """Bank height along the centreline: follows the natural ground 1.5 m below it,
-    smoothed, and never rises downstream (cumulative minimum), ending at the sea."""
+    smoothed over +-k samples, and never rises downstream (cumulative minimum), ending at the
+    sea. cross > 0: follow the lowest ground of the cross-section out to `cross` m on either
+    side, so a channel on a hillside cuts into the slope instead of spilling over its low bank."""
     nat = np.array([bilinear(h, x, z) for x, z in line])
-    k = 15
+    if cross > 0.0:
+        tan = np.gradient(line, axis=0)
+        tan /= np.maximum(np.linalg.norm(tan, axis=1, keepdims=True), 1e-6)
+        nrm = np.stack([-tan[:, 1], tan[:, 0]], axis=1) * cross
+        for side in (1.0, -1.0):
+            nat = np.minimum(nat, [bilinear(h, x, z) for x, z in line + nrm * side])
     pad = np.pad(nat, (k, k), mode="edge")
     smooth = np.convolve(pad, np.ones(2 * k + 1) / (2 * k + 1), mode="same")[k:-k]
     prof = np.minimum.accumulate(smooth - 1.5)
@@ -128,6 +149,54 @@ def river_bank_profile(h, line, wl):
     prof = np.maximum(prof, floor)
     prof[-1] = floor
     return prof
+
+
+def carve_channel(h, biome, X, Z, R, wl, ocean_mask, bank_lift=3.0, valley_mult=3.0,
+                  surface_below=RIVER_SURFACE_BELOW_BANK, cross=0.0, smooth_k=15):
+    """Cuts a river channel along R["points"] (width, depth, crossings) into h and marks it as
+    river biome. Returns (h, centreline [[x, z, liquid surface], ...] every ~6 m)."""
+    line = catmull_rom(R["points"], spacing=3.0)
+    dist, t = polyline_distance(X, Z, line)
+    w = float(R["width"])
+    depth = float(R["depth"])
+    bank_line = river_bank_profile(h, line, wl, cross * w, smooth_k)
+    seg_len = np.linalg.norm(np.diff(line, axis=0), axis=1)
+    cum = np.concatenate([[0], np.cumsum(seg_len)]) / max(1e-6, np.sum(seg_len))
+    bank = np.interp(t, cum, bank_line)
+    bed = bank - depth
+    core, valley = w * 0.5, w * valley_mult
+    sv = smoothstep(core, valley, dist)
+    lifted = np.maximum(h, bank + bank_lift * smoothstep(core, core + w, dist))
+    lifted = lifted * (1 - ocean_mask) + h * ocean_mask
+    carved = bed + (lifted - bed) * sv
+    in_valley = dist < valley
+    river_h = np.where(in_valley, np.where(h < bed, h, carved), h)
+    # fords at stepping-stone crossings and natural fords: shallow bed (a ford is a longer
+    # shallow stretch you wade through, spec §4.5)
+    for cx, cz, kind in R.get("crossings", []):
+        if kind in FORD_REACH:
+            r_full, r_edge = FORD_REACH[kind]
+            dc = np.hypot(X - cx, Z - cz)
+            ford = smoothstep(r_edge, r_full, dc) * (dist < core + 2)
+            river_h = river_h * (1 - ford) + (bank - surface_below - 0.35) * ford
+    biome[dist < core + 1.0] = BIOME["river"]
+    out = []
+    for i in range(0, len(line), 2):
+        surf = bank_line[i] - surface_below
+        out.append([round(float(line[i][0]), 2), round(float(line[i][1]), 2), round(float(surf), 3)])
+    return river_h, out
+
+
+def tidal_bands(biome, X, Z, sun_az):
+    """Day side / terminator belt / night side on open ground (plain, highland) of a tidally
+    locked world whose fixed sun stands at azimuth sun_az (0 = -Z, 90 = +X, as SkyWeather)."""
+    a = math.radians(sun_az)
+    side = (X * math.sin(a) - Z * math.cos(a)) / TIDAL_SIDE_SCALE
+    open_ground = (biome == BIOME["plain"]) | (biome == BIOME["high"])
+    out = biome.copy()
+    out[open_ground & (side > TIDAL_BAND)] = BIOME["day"]
+    out[open_ground & (side < -TIDAL_BAND)] = BIOME["night"]
+    return out
 
 
 # ---------------------------------------------------------------- bake
@@ -202,34 +271,13 @@ def bake(pid):
     river_line = []
     R = L["river"]
     if R["points"]:
-        line = catmull_rom(R["points"], spacing=3.0)
-        dist, t = polyline_distance(X, Z, line)
-        w = float(R["width"])
-        depth = float(R["depth"])
-        bank_line = river_bank_profile(h, line, wl)
-        seg_len = np.linalg.norm(np.diff(line, axis=0), axis=1)
-        cum = np.concatenate([[0], np.cumsum(seg_len)]) / max(1e-6, np.sum(seg_len))
-        bank = np.interp(t, cum, bank_line)
-        bed = bank - depth
-        core, valley = w * 0.5, w * 3.0
-        sv = smoothstep(core, valley, dist)
-        lifted = np.maximum(h, bank + 3.0 * smoothstep(core, core + w, dist))
-        lifted = lifted * (1 - ocean_mask) + h * ocean_mask
-        carved = bed + (lifted - bed) * sv
-        in_valley = dist < valley
-        river_h = np.where(in_valley, np.where(h < bed, h, carved), h)
-        # fords at stepping-stone crossings: shallow bed
-        for cx, cz, kind in R["crossings"]:
-            if kind == "stones":
-                dc = np.hypot(X - cx, Z - cz)
-                ford = smoothstep(12, 5, dc) * (dist < core + 2)
-                river_h = river_h * (1 - ford) + (bank - RIVER_SURFACE_BELOW_BANK - 0.35) * ford
-        h = river_h
-        biome[dist < core + 1.0] = BIOME["river"]
-        # centreline with water surface height, every ~6 m
-        for i in range(0, len(line), 2):
-            surf = bank_line[i] - RIVER_SURFACE_BELOW_BANK
-            river_line.append([round(float(line[i][0]), 2), round(float(line[i][1]), 2), round(float(surf), 3)])
+        h, river_line = carve_channel(h, biome, X, Z, R, wl, ocean_mask)
+    # second, small river (Pyro's acid creek): narrow, shallow, low banks
+    creek_line = []
+    if L.get("creek"):
+        h, creek_line = carve_channel(h, biome, X, Z, L["creek"], wl, ocean_mask,
+                                      bank_lift=CREEK_BANK_LIFT, valley_mult=CREEK_VALLEY, surface_below=CREEK_SURFACE_BELOW_BANK,
+                                      cross=CREEK_CROSS, smooth_k=CREEK_SMOOTH_K)
 
     # cave entrance: hill behind, flat apron in front
     cave = L.get("cave", {})
@@ -279,6 +327,8 @@ def bake(pid):
     biome[free & (h < wl + 1.6)] = BIOME["beach"]
     biome[free & (h > wl + 22)] = BIOME["high"]
     biome[(biome == 0) | (biome == BIOME["high"])] = np.where(slope[(biome == 0) | (biome == BIOME["high"])] > 0.75, BIOME["rock"], biome[(biome == 0) | (biome == BIOME["high"])])
+    if L.get("tidal_lock"):
+        biome = tidal_bands(biome, X, Z, float(L["sun_az"]))
     for zdef in L.get("hazard_zones", []):
         d = np.hypot(X - zdef["c"][0], Z - zdef["c"][1])
         biome[(d < zdef["r"]) & (biome != BIOME["river"])] = BIOME["zone"]
@@ -290,7 +340,7 @@ def bake(pid):
     for _ in range(32):
         x, z = (round(float(v), 3) for v in rng.uniform(-700, 700, 2))
         probe.append({"x": x, "z": z, "h": round(float(bilinear(hq, x, z)), 5)})
-    return {"h": hq, "h16": h16, "biome": biome, "river_line": river_line, "probe": probe, "water_level": wl}
+    return {"h": hq, "h16": h16, "biome": biome, "river_line": river_line, "creek_line": creek_line, "probe": probe, "water_level": wl}
 
 
 def bilinear(h, x, z):
@@ -315,6 +365,7 @@ def height_at(h, x, z):
 MAP_COLORS = {
     0: (90, 120, 95), 1: (190, 180, 140), 2: (30, 70, 110), 3: (50, 110, 150), 4: (70, 170, 220),
     5: (110, 105, 100), 6: (150, 150, 145), 7: (120, 80, 70), 8: (170, 120, 230), 9: (220, 220, 230), 10: (240, 120, 80),
+    11: (192, 112, 63), 12: (223, 232, 239),
 }
 
 
@@ -361,6 +412,8 @@ def save(pid, res):
     write_png(OUT / f"{pid}_map.png", colour_map(res, hex_rgb(PLAIN_COLOR[pid])))
     meta = {"water_level": res["water_level"], "river_line": res["river_line"], "probe": res["probe"],
             "size": SIZE, "n": N}
+    if res["creek_line"]:
+        meta["creek_line"] = res["creek_line"]   # [[x, z, surface_h], ...] source -> mouth
     (OUT / f"{pid}_meta.json").write_text(json.dumps(meta), encoding="utf-8")
 
 
