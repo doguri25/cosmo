@@ -24,6 +24,7 @@ var _rail: BoxContainer
 var _content: VBoxContainer
 var _badge: Label
 var _tab_buttons := {}
+var sound_button: Button          # spec v3.2 §3.3: sound settings over the terminal
 var _planet_sel := ""
 var _narrow := false
 var academy_view := "concepts"
@@ -65,6 +66,12 @@ func _build() -> void:
 	head.add_child(title)
 	_badge = UIStyle.label("", 22, UIStyle.HIGHLIGHT, "display")
 	head.add_child(_badge)
+	sound_button = UIStyle.style_button(Button.new(), UIStyle.VIOLET)
+	sound_button.text = "소리"
+	sound_button.tooltip_text = "소리 설정"
+	sound_button.focus_mode = Control.FOCUS_NONE
+	sound_button.pressed.connect(open_sound)
+	head.add_child(sound_button)
 	var close := UIStyle.style_button(Button.new(), UIStyle.ACCENT)
 	close.text = "닫기 T"
 	close.tooltip_text = "T · Tab · Esc"
@@ -148,6 +155,8 @@ func open(t: String = "") -> void:
 		tab = t
 	elif tab == "puzzle" or tab == "ending":
 		tab = _last_tab   # T/Tab reopens the last regular tab
+	if not visible:
+		Audio.play("ui_open", -14.0)
 	visible = true
 	if world:
 		world.ui_open = true
@@ -158,9 +167,18 @@ func open(t: String = "") -> void:
 	WebHooks.mark("terminal", tab)
 
 func close_terminal() -> void:
+	if visible:
+		Audio.play("ui_close", -14.0)
 	visible = false
 	if world:
 		world.ui_open = false
+
+## The sound settings panel over the terminal (it takes the keys until closed).
+func open_sound() -> void:
+	for c in get_children():
+		if c is SoundPanel:
+			return
+	add_child(SoundPanel.new())
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not visible:
@@ -679,7 +697,7 @@ func answer(qid: String, choice: int) -> void:
 	var ok := Education.grade(qid, choice)
 	var reward := GameState.answer_quiz(qid, ok)
 	_feedback = {"q": q, "ok": ok, "reward": reward}
-	Audio.play("scan_done" if ok else "hit", -8.0)
+	Audio.play("scan_done" if ok else "ui_error", -8.0)
 	show_tab("academy")
 
 func _academy_glossary() -> void:

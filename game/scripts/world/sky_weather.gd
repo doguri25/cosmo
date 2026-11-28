@@ -204,6 +204,7 @@ func time_name() -> String:
 
 func set_weather(key: String, instant: bool = false) -> void:
 	weather = key
+	Audio.set_weather(planet, key)   # rain and wind loops follow the weather (spec v3.2 §3.2)
 	var w: Dictionary = TimeOfDay.grade(planet["weather"].get(key, planet["weather"]["clear"]), time_slot)
 	_target = w
 	_fog_base = float(w["fog_density"])

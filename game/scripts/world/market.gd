@@ -72,6 +72,7 @@ func build(w: Node) -> void:
 	murmur.unit_size = 14.0
 	murmur.max_distance = 90.0
 	murmur.volume_db = -6.0
+	murmur.bus = &"Ambience"
 	add_child(murmur)
 	if s and not Audio.muted and not w.headless_fast:
 		murmur.play()

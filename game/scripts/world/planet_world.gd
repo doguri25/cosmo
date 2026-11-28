@@ -561,6 +561,32 @@ func _apply_sea(dt: float) -> void:
 				Events.science_note.emit(fx["note"])
 	_in_sea = inside
 
+## Footstep surface under the explorer (spec v3.2 §3.2): biome, slope, shallow liquid, the hub's
+## metal market deck, and props underfoot (the landing pod is metal, rocks and ruins are rock).
+func footstep_surface(feet: Vector3) -> String:
+	var ground := hf.height_at(feet.x, feet.z)
+	var d := 1.5
+	var slope := Vector2(hf.height_at(feet.x + d, feet.z) - hf.height_at(feet.x - d, feet.z),
+		hf.height_at(feet.x, feet.z + d) - hf.height_at(feet.x, feet.z - d)).length() / (2.0 * d)
+	var on_prop := feet.y > ground + 0.4
+	var metal := on_market_deck(feet) or (on_prop and Vector2(feet.x - _pod_pos.x, feet.z - _pod_pos.z).length() < POD_SHELTER_R)
+	if on_prop and not metal:
+		return "rock"
+	var wet: bool = (feet.y < hf.water_level + 0.05 and planet["liquid"]["kind"] in ["water", "methane"]) or _in_shallow_river(feet)
+	return AudioRules.surface(planet_id, hf.biome_at(feet.x, feet.z), slope, wet, metal)
+
+## The hub's market street, plaza and landing pad are a metal deck.
+func on_market_deck(feet: Vector3) -> bool:
+	return planet_id == "novaterra" and absf(feet.x) < 22.0 and feet.z > 24.0 and feet.z < 102.0
+
+func _in_shallow_river(feet: Vector3) -> bool:
+	for key in ["river", "creek"]:
+		if has_meta(key):
+			var r: River = get_meta(key)
+			if not r.kind in ["lava", "plasma"] and r.is_inside(feet):
+				return true
+	return false
+
 func world_has_river_here() -> bool:
 	var feet := player.global_position - Vector3(0, Player.CAPSULE_HALF_HEIGHT, 0)
 	for key in ["river", "creek"]:

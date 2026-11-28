@@ -18,7 +18,7 @@ func _ready() -> void:
 	target = get_tree().get_meta("warp_target", "aether")
 	_dur = Travel.duration()
 	Audio.stop_all()
-	Audio.play("warp")
+	Audio.warp_sequence(_dur)
 	var p: Dictionary = Planets.get_planet(target)
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR

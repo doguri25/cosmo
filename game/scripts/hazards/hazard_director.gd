@@ -49,6 +49,7 @@ var _t := 0.0
 var _shaded := false
 var trees: Array = []                 # Vector2 xz of giant trees (alien_tree_* props)
 var fires: Array = []                 # [{pos: Vector3, t, light: OmniLight3D, fx: [CPUParticles3D]}]
+var _far_thunder := 4.0               # seconds to the next distant lightning while a storm is on
 
 # ------------------------------------------------------------------ configuration
 func configure(def_list: Array, zone_list: Array) -> void:
@@ -383,6 +384,7 @@ func _process(dt: float) -> void:
 		_zone_inside[d["id"]] = inside
 	_update_fires(pl, dt)
 	_update_fx()
+	_update_sounds(pos, dt)
 	var scanning: bool = world.has_method("current_tool") and world.current_tool() == "scanner"
 	for mk in crevasse_markers:
 		mk.visible = scanning
@@ -715,8 +717,8 @@ func _update_fx() -> void:
 	var geyser = events.get("geyser")
 	if geyser:
 		for g in _geyser_fx:
-			if geyser.is_active() and not g.emitting and world.player and g.global_position.distance_to(world.player.global_position) < 60.0:
-				Audio.play("geyser", -6.0)
+			if geyser.is_active() and not g.emitting:
+				Audio.play_at("geyser", g.global_position, -2.0)
 			g.emitting = geyser.is_active()
 	var flood = events.get("cave_flood")
 	if flood:
@@ -729,6 +731,30 @@ func _update_fx() -> void:
 	for r in get_tree().get_nodes_in_group("float_rock"):
 		r.position.y += sin(_t * 0.8 + r.get_meta("bob")) * 0.01
 		r.rotation.y += 0.004
+
+## Spec v3.2 §3.2: distant lightning flickers during a storm and its thunder rolls in seconds
+## later (sound is 343 m/s, light is instant); lava cracks in caves bubble where you stand.
+func _update_sounds(pos: Vector3, dt: float) -> void:
+	var storm = events.get("lightning")
+	if storm and storm.is_active():
+		_far_thunder -= dt
+		if _far_thunder <= 0.0:
+			_far_thunder = randf_range(5.0, 12.0)
+			var a := randf() * TAU
+			var far := pos + Vector3(cos(a), 0.0, sin(a)) * randf_range(1500.0, 5000.0)
+			Events.screen_flash.emit(Color(0.85, 0.9, 1.0), 0.12)
+			Audio.thunder_at(far)
+	var best := 1e9
+	var lava := Vector3.ZERO
+	for z in zones:
+		if ZONE_LOOK.get(z["type"], z["type"]) == "cave_heat":
+			var c: Vector2 = z["c"]
+			var p := Vector3(c.x, world.hf.height_at(c.x, c.y), c.y)
+			if p.distance_to(pos) < best:
+				best = p.distance_to(pos)
+				lava = p
+	if best < 60.0:
+		Audio.spot("lava_zone", "lava_loop", lava, -2.0, 60.0, 5.0)
 
 ## Height a projectile falls from to land after t seconds at gravity g (game units).
 static func drop_height(g: float, t: float) -> float:
@@ -836,8 +862,12 @@ func _impact(s: Dictionary, ppos: Vector3, sheltered: bool) -> void:
 	bolt.mesh = cm
 	bolt.position = at + Vector3(0, cm.height * 0.5, 0)
 	add_child(bolt)
-	if at.distance_to(ppos) < 60.0:
-		Audio.play("thunder" if d["id"] == "lightning" else "hit", -4.0)
+	if d["id"] == "lightning":
+		Audio.thunder_at(at)   # the flash is instant; the thunder follows at the speed of sound
+	elif d["id"] == "volcanic_bombs":
+		Audio.play_at("lava_burst", at)
+	else:
+		Audio.play_at("hit", at, -2.0)
 	var tw := create_tween()
 	tw.tween_property(flash, "light_energy", 0.0, 0.5)
 	tw.parallel().tween_property(bolt, "scale", Vector3(0.1, 1.0, 0.1), 0.4)
