@@ -233,6 +233,11 @@ func request_warp(target: String) -> void:
 	Travel.go(get_tree(), target)
 
 # ------------------------------------------------------------------ building
+## The fixed sun of a tidally locked world as the terrain was baked with it (world_layout.json),
+## so the shader's day/night colours line up with the baked bands (v3.2 §1.3).
+static func tidal_sun_az(p: Dictionary, lay: Dictionary) -> float:
+	return float(lay.get("sun_az", p.get("sky", {}).get("sun_az", 215.0)))
+
 func _terrain_material() -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/terrain.gdshader")
@@ -248,7 +253,7 @@ func _terrain_material() -> ShaderMaterial:
 	m.set_shader_parameter("detail_noise", Water.noise_tex())
 	m.set_shader_parameter("rock_detail", 1.0 if GameState.quality == "high" else 0.0)   # phones skip the triplanar grain
 	if g.has("side"):
-		var to_sun := SkyWeather.dir_from(float(planet.get("sky", {}).get("sun_az", 215.0)), 0.0)
+		var to_sun := SkyWeather.dir_from(tidal_sun_az(planet, layout), 0.0)
 		m.set_shader_parameter("side_strength", float(g["side"]))
 		m.set_shader_parameter("side_dir", Vector2(to_sun.x, to_sun.z))
 		m.set_shader_parameter("day_col", Color(g.get("day", "#c0703f")))

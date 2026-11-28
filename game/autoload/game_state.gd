@@ -182,6 +182,10 @@ func from_dict(d: Dictionary) -> void:
 	var valid_ids := Progression.chapter_ids()
 	claimed = _id_set(claimed_raw, func(id): return valid_ids.has(id))
 	seen_notes = _id_set(d.get("seen_notes"), func(id): return id is String)
+	var old_fossils := seen_notes.keys().filter(func(k): return RegEx.create_from_string("^poi:fossil_-?\\d+_-?\\d+$").search(String(k)) != null)
+	for i in old_fossils.size():   # v3 keyed fossils by position (they move every run since v3.1): keep the count, Abyssia only
+		seen_notes.erase(old_fossils[i])
+		seen_notes["poi:fossil_abyssia_%d" % i] = true
 	for k in seen_notes.keys():   # v3 saves: an obelisk solved before v3.1 keeps the temple on the map
 		if String(k).begins_with("poi:obelisk_"):
 			var pid := String(k).trim_prefix("poi:obelisk_").rsplit("_", true, 1)[0]

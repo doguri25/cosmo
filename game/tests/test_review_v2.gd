@@ -72,6 +72,8 @@ func test_hud_layout_has_no_overlaps() -> void:
 			assert_true(screen.encloses(tr), "%s toast on screen" % tag)
 			for other in [[status, "status"], [quest, "mission"], [radar, "radar"], [hot, "hotbar"], [band, "band"], [prompt, "prompt"]]:
 				assert_false(tr.intersects(other[0]), "%s toast clear of %s" % [tag, other[1]])
+			if HUD.mode_for(Vector2(sz)) == "wide":   # v3.2 §1.5: no toast hides under the science card
+				assert_false(tr.intersects(card), "%s toast clear of the science card (%s vs %s)" % [tag, tr, card])
 		vp.queue_free()
 		await tree.process_frame
 

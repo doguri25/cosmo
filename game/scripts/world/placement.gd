@@ -29,6 +29,24 @@ static func flat_enough(hf: HeightField, c: Vector2, r: float, tol: float) -> bo
 		hi = maxf(hi, h)
 	return hi - lo <= tol
 
+## How unsuitable a footprint is: 1000 per point on water or forbidden ground plus the height
+## spread of the rest; INF when the centre itself is unusable (v3.2 §1: ranking fallbacks).
+static func badness(hf: HeightField, c: Vector2, r: float) -> float:
+	if BAD_BIOMES.has(hf.biome_at(c.x, c.y)) or hf.height_at(c.x, c.y) < hf.water_level + 1.0:
+		return INF
+	var bad := 0
+	var lo := INF
+	var hi := -INF
+	for i in 8:
+		var p := c + Vector2.from_angle(i / 8.0 * TAU) * r
+		var h := hf.height_at(p.x, p.y)
+		if BAD_BIOMES.has(hf.biome_at(p.x, p.y)) or h < hf.water_level + 1.0:
+			bad += 1
+			continue
+		lo = minf(lo, h)
+		hi = maxf(hi, h)
+	return bad * 1000.0 + (hi - lo if hi >= lo else 0.0)
+
 ## opts: r (footprint radius), gap (min distance to taken sites), near/far (distance band
 ## around the landing), air (true: floating, skip the ground checks), fallback (Vector2).
 ## Returns {"c": Vector2, "fallback": bool}.
@@ -40,6 +58,8 @@ static func find_site(hf: HeightField, layout: Dictionary, opts: Dictionary, tak
 	var near := float(opts.get("near", 50.0))
 	var far := float(opts.get("far", 520.0))
 	var air: bool = opts.get("air", false)
+	var best := Vector2.ZERO
+	var best_bad := INF
 	for i in TRIES:
 		var c := land + Vector2.from_angle(rng.randf() * TAU) * lerpf(near, far, sqrt(rng.randf()))
 		if absf(c.x) > LIMIT - r or absf(c.y) > LIMIT - r:
@@ -54,6 +74,11 @@ static func find_site(hf: HeightField, layout: Dictionary, opts: Dictionary, tak
 		if crowded:
 			continue
 		if not air and not flat_enough(hf, c, r, tolerance(r)):
+			var b := badness(hf, c, r)
+			if b < best_bad:
+				best_bad = b
+				best = c
 			continue
 		return {"c": c, "fallback": false}
-	return {"c": opts.get("fallback", land + Vector2(near, 0)), "fallback": true}
+	# nothing passed: the least bad dry candidate seen, else the layout position
+	return {"c": best if best_bad < INF else opts.get("fallback", land + Vector2(near, 0)), "fallback": true}

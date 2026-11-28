@@ -192,10 +192,11 @@ func test_rock_shade_shelters_from_flares() -> void:
 	var c := Vector2(rock["x"], rock["z"])
 	var shade := c + away * (r + 1.2)
 	var sunny := c - away * (r + 1.2)
-	var far := c + away * (r + 6.0)
+	var elev := rad_to_deg(asin(clampf(to_sun.y, -1.0, 1.0)))
+	var far := c + away * (r + HazardDirector.shade_length(r, elev) + 1.5)   # v3.2: the shade's length follows the sun
 	assert_true(w.rock_shade_at(Vector3(shade.x, 0, shade.y)), "right behind the rock, away from the sun, is shade")
 	assert_false(w.rock_shade_at(Vector3(sunny.x, 0, sunny.y)), "the sunny side is not")
-	assert_false(w.rock_shade_at(Vector3(far.x, 0, far.y)), "6 m behind is too far")
+	assert_false(w.rock_shade_at(Vector3(far.x, 0, far.y)), "beyond the shadow's tip is too far")
 	var side := c + away.orthogonal() * (r + 2.0)
 	assert_false(w.rock_shade_at(Vector3(side.x, 0, side.y)), "beside the rock is not")
 	var hd: HazardDirector = w.find_child("HazardDirector", true, false)

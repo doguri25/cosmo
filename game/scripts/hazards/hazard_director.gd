@@ -16,7 +16,7 @@ const BOMB_REACH := 110.0
 ## Rock shade (spec §4.6 "바위 그늘"): a scattered rock at least this big (collider radius, m)
 ## shades a strip this deep behind it, on the side away from the sun, from flares and heat.
 const SHADE_ROCK_R := 2.0
-const SHADE_REACH := 2.5
+const SHADE_REACH_MIN := 1.5   # a sliver of shade right behind the rock even at a high sun
 ## Burning trees (spec §4.6 "번개 맞은 거목은 불탄다"): an "ignites" strike this close to a giant
 ## tree sets it on fire for FIRE_SEC; within FIRE_R the fire burns the suit (heat channel).
 const TREE_IGNITE_R := 4.0
@@ -116,7 +116,7 @@ func zone_intensity(type: String, pos: Vector3) -> float:
 	return best
 
 # ------------------------------------------------------------------ pure exposure
-## True when pos stands in the shade of a big rock: within SHADE_REACH m of its far side, on the
+## True when pos stands in the shade of a big rock: within shade_length() of its far side, on the
 ## side away from the sun (to_sun = unit vector toward the sun), inside the rock's shadow strip.
 ## rocks = PropsScatter colliders [{x, z, r}].
 static func in_rock_shade(pos: Vector3, rocks: Array, to_sun: Vector3) -> bool:
@@ -124,15 +124,22 @@ static func in_rock_shade(pos: Vector3, rocks: Array, to_sun: Vector3) -> bool:
 	if away.length() < 0.05:
 		return false   # sun overhead: no shade to the side
 	away = away.normalized()
+	var elev := rad_to_deg(asin(clampf(to_sun.normalized().y, -1.0, 1.0)))
 	for c in rocks:
 		var r := float(c["r"])
 		if r < SHADE_ROCK_R:
 			continue
 		var rel := Vector2(pos.x - float(c["x"]), pos.z - float(c["z"]))
 		var along := rel.dot(away)
-		if along > 0.0 and along < r + SHADE_REACH and absf(rel.cross(away)) < r * 0.9:
+		if along > 0.0 and along < r + shade_length(r, elev) and absf(rel.cross(away)) < r * 0.9:
 			return true
 	return false
+
+## How far a rock of radius r (about 1.6 r tall) throws its shade past its far side for a sun at
+## elev degrees (v3.2 §1.4): long at dawn and dusk, a sliver at a high noon sun.
+static func shade_length(r: float, elev_deg: float) -> float:
+	var t := tan(deg_to_rad(clampf(elev_deg, 1.0, 89.0)))
+	return clampf(r * 1.6 / t, SHADE_REACH_MIN, r * 6.0)
 
 ## Sunlight hazards (flares, heat) that rock shade blocks; rain, gas and wind still reach you.
 static func blocked_by_shade(d: Dictionary) -> bool:

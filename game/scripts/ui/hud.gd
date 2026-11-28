@@ -137,6 +137,10 @@ func apply_layout(sz: Vector2) -> void:
 		science_card.offset_top = -BOTTOM_CLEAR
 		science_card.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	var cx := LEFT_W + centre_w * 0.5 if _mode == "wide" else sz.x * 0.5
+	if _mode == "wide":   # v3.2 §1.5: end left of the toast column so no toast hides under the card
+		var right := sz.x - 16.0 - TOAST_W - 12.0
+		w = minf(w, right - (LEFT_W + 12.0))
+		cx = LEFT_W + 12.0 + w * 0.5
 	science_card.anchor_left = 0.0
 	science_card.anchor_right = 0.0
 	science_card.offset_left = cx - w * 0.5
