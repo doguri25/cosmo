@@ -336,6 +336,11 @@ def bake(pid, L=None):
         d = np.hypot(X - f["c"][0], Z - f["c"][1])
         h += np.clip(1 - (d / f["r"]) ** 1.6, 0, 1) ** 0.8 * f["h"]
 
+    # v4 escape ramps (layout "ramps", world coords): a walkable grade from the floor of a pit the
+    # noise or a crater made ("a") up to open ground ("b"), so no map has a hollow you cannot leave
+    for rp in L.get("ramps", []):
+        h = ramp(h, X, Z, rp["a"], rp["b"], float(rp.get("w", 14.0)))
+
     # biomes from height / slope
     gz, gx = np.gradient(h, STEP)
     slope = np.hypot(gx, gz)
@@ -384,6 +389,20 @@ def archipelago(h, X, Z, L, seed, wl):
     floor = a["sea_floor"] + (fbm(X * 0.01, Z * 0.01, seed + 23, 3) - 0.5) * 6.0
     land = np.maximum(h, wl + 0.8 + 4.0 * fbm(X * 0.02, Z * 0.02, seed + 25, 3))
     return floor * (1 - keep) + land * keep
+
+
+def ramp(h, X, Z, a, b, w):
+    """Blends a straight corridor (half-width w, soft edges) from a to b into a linear grade
+    between the ground heights at its two ends."""
+    ax, az = a
+    bx, bz = b
+    ha = float(bilinear(h, ax, az))
+    hb = float(bilinear(h, bx, bz))
+    vx, vz = bx - ax, bz - az
+    t = np.clip(((X - ax) * vx + (Z - az) * vz) / (vx * vx + vz * vz), 0.0, 1.0)
+    d = np.hypot(X - (ax + t * vx), Z - (az + t * vz))
+    s = smoothstep(w, w * 0.4, d)
+    return h * (1 - s) + (ha + (hb - ha) * t) * s
 
 
 def bilinear(h, x, z):

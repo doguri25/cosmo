@@ -162,7 +162,9 @@ func tick(dt: float, pl: Player, sheltered: bool) -> void:
 				flow.step(LavaFlow.EMIT * feeding)
 				stepped = true
 			if stepped:
-				flow.rebuild_mesh()
+				flow._steps += 1
+				if flow._steps % flow.rebuild_every == 0:
+					flow.rebuild_mesh()
 		if phase == HazardEvent.COOLDOWN or phase == HazardEvent.IDLE:
 			flow.set_heat(1.0 - t / COOL_SEC if phase == HazardEvent.COOLDOWN else 0.0)
 		_dist_t -= dt

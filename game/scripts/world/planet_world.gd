@@ -17,6 +17,9 @@ const INTERACT_R := 6.0
 @export var auto_load := false
 var headless_fast := false
 var planet_id := ""
+const QUAKE_SHAKE := 0.35       # m of view shake of a colossus footfall at full strength
+const SONG_HASTEN := 45.0       # s: after the chorister's song the next tsunami starts its warning
+const RESCUE_SP := 30           # science points the rescue beacon costs (calls the pod to you)
 var region_id := "main"           # v4 §7: which map of the planet (data/regions.gd)
 var planet: Dictionary            # the planet's data as seen in this region (Regions.planet_view)
 var layout: Dictionary
@@ -154,6 +157,9 @@ func load_planet(id: String, region: String = "main") -> void:
 	tools.attach_beam(self)
 
 	_run_hooks("build")
+	for c in creatures:
+		if c is Colossus:
+			c.sang.connect(_on_colossus_sang)
 
 	lighting = Lighting.new()
 	lighting.name = "Lighting"
@@ -488,6 +494,25 @@ func on_laser(point: Vector3) -> void:
 	if player != null and rs != null and rs.has_method("on_laser"):
 		rs.on_laser(player.camera.global_position, point)
 
+## The rescue beacon (safety net for any pit or ledge the explorer cannot leave): the pod's autopilot
+## comes and lifts them back to the landing for RESCUE_SP science points. Not from caves (the cave
+## has its own exit) and not when already at the pod.
+func can_rescue() -> bool:
+	return player != null and not near_pod() and not in_cave() and not player.in_cave
+
+func rescue_to_pod() -> bool:
+	if not can_rescue():
+		return false
+	if GameState.science < RESCUE_SP:
+		Events.notify("구조 비콘에는 과학 점수 %d SP가 필요합니다." % RESCUE_SP)
+		return false
+	GameState.science -= RESCUE_SP
+	respawn_player()
+	Events.screen_flash.emit(Color(0.7, 0.9, 1.0), 0.4)
+	Events.notify("구조 비콘 — 탐사정이 당신을 착륙지로 데려왔습니다 (−%d SP)" % RESCUE_SP)
+	GameState.save_game()
+	return true
+
 func respawn_player() -> void:
 	player.global_position = spawn_point()
 	player.velocity = Vector3.ZERO
@@ -614,6 +639,23 @@ func footstep_surface(feet: Vector3) -> String:
 func surface_at(feet: Vector3) -> String:
 	return TerrainSurface.at(self, feet)
 
+## A colossus's footfall (spec v4 §5): a small local quake — the view shakes with its strength
+## (mag 0..1, already weakened by distance), and a strong one rattles a loose boulder off a slope.
+func quake_at(pos: Vector3, mag: float) -> void:
+	if player == null:
+		return
+	player.shake = maxf(player.shake, QUAKE_SHAKE * clampf(mag, 0.0, 1.0))
+	if mag > 0.45 and not player.in_cave and randf() < 0.25 and Boulder.live_count(get_tree()) < 4:
+		var a := randf() * TAU
+		var p := Vector2(pos.x, pos.z) + Vector2(cos(a), sin(a)) * 30.0
+		Boulder.spawn(self, self, Vector3(p.x, hf.height_at(p.x, p.y) + 2.0, p.y), Vector3.ZERO, 0.8)
+
+## The tide chorister's song stirs the sea: Thalassia's next tsunami comes within SONG_HASTEN s.
+func _on_colossus_sang(_pos: Vector3) -> void:
+	var hd := get_node_or_null("HazardDirector")
+	if hd != null and hd.has_method("hasten") and hd.hasten("tsunami", SONG_HASTEN) > 0:
+		Events.notify("거인의 노래에 바다가 술렁입니다 — 해일이 다가옵니다")
+
 ## Hazards can change the ground for a while (thin ice, volcanic ash fall).
 func surface_override(feet: Vector3) -> String:
 	var hd := get_node_or_null("HazardDirector")
@@ -642,6 +684,8 @@ func surface_text() -> String:
 		return ""
 	if player.liquid_kind in ["lava", "plasma"] and player.liquid_depth > 0.2:
 		return "%s — 즉시 벗어나세요" % planet["liquid"]["name"]   # you float on lava, but it burns
+	if player.swimming and player.head_under_hint() != "":
+		return "물속 · 슈트가 떠오르는 중 · " + player.head_under_hint()
 	if player.swimming:
 		return "수영 · 이동 %d%% · Space 위로" % int(round(Surfaces.SWIM_SPEED * 100.0))
 	if player.sinking:

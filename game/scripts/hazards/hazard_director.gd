@@ -126,6 +126,17 @@ static func warning_lead(warn_sec: float) -> float:
 func event(id: String) -> HazardEvent:
 	return events.get(id)
 
+## Brings the next disaster of a kind closer (spec v4 §5: the tide chorister's song stirs the sea):
+## a waiting event of that kind starts its warning within `within` seconds.
+func hasten(kind: String, within: float) -> int:
+	var n := 0
+	for id in events:
+		var ev: HazardEvent = events[id]
+		if ev.def.get("disaster", "") == kind and ev.state == HazardEvent.IDLE and ev.timer > within:
+			ev.timer = within
+			n += 1
+	return n
+
 func resist(dmg: String) -> float:
 	var item := Items.resist_item_for(dmg)
 	return Items.RESIST_FACTOR if item != "" and GameState.has_item(item) else 1.0

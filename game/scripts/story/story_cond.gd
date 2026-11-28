@@ -152,11 +152,20 @@ static func sites(kind: String, c: Dictionary = {}) -> Array:
 	return out
 
 static func _site_key_matches(kind: String, p: String, key: String) -> bool:
-	var head := "poi_%s_poi_" % p if kind == "relic" else "poi:%s_%s" % [kind, p]
+	if kind == "relic":
+		# planet_world's relic keys: "poi_<planet>_poi_<i>" on the main map and
+		# "poi_<planet>_<region>_poi_<i>" in a region (Regions.seed_key with ':' as '_')
+		var pre := "poi_%s_" % p
+		if not key.begins_with(pre):
+			return false
+		var tail := key.substr(pre.length())
+		if tail.begins_with("poi_"):
+			return true
+		var cut := tail.find("_poi_")
+		return cut > 0 and load("res://data/regions.gd").has_region(p, tail.substr(0, cut))
+	var head := "poi:%s_%s" % [kind, p]
 	if not key.begins_with(head):
 		return false
-	if kind == "relic":
-		return true
 	var rest := key.substr(head.length())
 	return rest == "" or rest.begins_with("_") or rest.begins_with(":")
 

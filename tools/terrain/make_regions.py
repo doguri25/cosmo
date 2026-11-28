@@ -128,6 +128,10 @@ REGIONS = {
     "pyro": {
         "caldera": {"template": "basin", "rot": 70, "seed": 4401, "amp": 30, "water_level": -3.0, "lake_scale": 0.6,
                     "volcanoes": [{"c": [-300, 230], "r": 150, "depth": -55}],
+                    # v4: paths out of the lava lake's walled shore (world coords, after rotation)
+                    "ramps": [{"a": [-240.0, -180.0], "b": [-282.0, -42.0], "w": 22.0},
+                              {"a": [-174.0, -204.0], "b": [-96.0, -168.0], "w": 22.0},
+                              {"a": [-162.0, -156.0], "b": [-144.0, -186.0], "w": 22.0}],
                     "zones": [Z("fumarole", [-120, 260], 30), Z("fumarole", [-420, 90], 28), Z("fumarole", [-200, 420], 28),
                               Z("fumarole", [80, 120], 25)],
                     "plain": "#46261f"},
@@ -280,6 +284,8 @@ def region_layout(pid, rid, cfg):
             out[key] = [dict(x, c=tf(x["c"], cfg)) for x in cfg[key]]
     if cfg.get("floating"):
         out["floating"] = floating(cfg["seed"], cfg["floating"])
+    if "ramps" in cfg:
+        out["ramps"] = cfg["ramps"]   # escape ramps, already in world coords
     if out["tidal_lock"]:
         out["sun_az"] = cfg["sun_az"]
         out["tidal_offset"] = cfg.get("tidal_offset", 0.0)

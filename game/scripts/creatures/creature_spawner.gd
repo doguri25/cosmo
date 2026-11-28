@@ -12,7 +12,8 @@ static func spawn(parent: Node3D, planet_id: String, hf: HeightField, layout: Di
 	var Regions = load("res://data/regions.gd")
 	var pool: Array = Regions.species_for(planet_id, region)
 	var out: Array = []
-	_spawn_colossi(parent, planet_id, hf, layout, player, out)
+	_spawn_colossi(parent, planet_id, hf, layout, player, out, region)
+	pool = pool.filter(func(sp): return not sp.get("colossal", false))   # those walk as a Colossus, once
 	if pool.is_empty():
 		return out
 	var rng := RandomNumberGenerator.new()
@@ -34,10 +35,15 @@ static func spawn(parent: Node3D, planet_id: String, hf: HeightField, layout: Di
 		spawned[sp["id"]] = spawned.get(sp["id"], 0) + 1
 	return out
 
-## v4 §5: the planet's colossi (species "colossal"), one each, driven by Colossus.
-static func _spawn_colossi(parent: Node3D, planet_id: String, hf: HeightField, layout: Dictionary, player: Node3D, out: Array) -> void:
-	var Species = load("res://data/species.gd")
-	for sp in Species.colossi_for(planet_id):
+## v4 §5: the colossi (species "colossal"), one each, driven by Colossus: on the main map the
+## planet's own, in a region only those its species list names (regions.gd).
+static func colossi_for_map(planet_id: String, region: String = "main") -> Array:
+	if region == "" or region == "main":
+		return load("res://data/species.gd").colossi_for(planet_id)
+	return load("res://data/regions.gd").species_for(planet_id, region).filter(func(sp): return sp.get("colossal", false))
+
+static func _spawn_colossi(parent: Node3D, planet_id: String, hf: HeightField, layout: Dictionary, player: Node3D, out: Array, region: String = "main") -> void:
+	for sp in colossi_for_map(planet_id, region):
 		var c := Colossus.new()
 		c.name = "Colossus_" + String(sp["id"])
 		c.player = player

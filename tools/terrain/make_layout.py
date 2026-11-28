@@ -205,7 +205,9 @@ PLANETS = {
                   "zones": [{"type": "ground_collapse", "c": [-40, -200], "r": 30}, {"type": "ground_collapse", "c": [-200, 10], "r": 35},
                             {"type": "ground_collapse", "c": [100, -380], "r": 30}]},
     "abyssia": {"rot": 180, "seed": 808, "amp": 26, "water_level": -2.6, "zones": [], "crossings": [FORD], "horror": FOSSILS_ABYSSIA},
-    "terminus": {"rot": 252, "seed": 909, "amp": 24, "water_level": -3.0, "tidal_lock": True, "sun_az": 180, "zones": [], "crossings": [ARCH]},
+    "terminus": {"rot": 252, "seed": 909, "amp": 24, "water_level": -3.0, "tidal_lock": True, "sun_az": 180, "zones": [], "crossings": [ARCH],
+                 # v4: an icy hollow in the night-side corner gets a gentle way out (world coords)
+                 "ramps": [{"a": [-636.0, -636.0], "b": [-654.0, -588.0], "w": 14.0}]},
     "lumen": {"rot": 324, "seed": 1010, "amp": 32, "water_level": -2.5, "floating": floating_islands(1010),
               "zones": [{"type": "gravity_anomaly_lumen", "c": [200, -200], "r": 70}, {"type": "gravity_anomaly_lumen", "c": [-250, -150], "r": 60},
                         {"type": "gravity_anomaly_lumen", "c": [100, 430], "r": 55}]},
@@ -261,6 +263,8 @@ def wild(pid, cfg):
     for key in ("ruins", "horror", "floating", "formations"):
         if key in cfg:
             out[key] = [dict(x, c=rot(x["c"], r)) for x in cfg[key]]
+    if "ramps" in cfg:
+        out["ramps"] = cfg["ramps"]   # escape ramps, already in world coords
     if "impact_craters" in cfg:
         out["craters"] += [dict(x, c=rot(x["c"], r)) for x in cfg["impact_craters"]]
     if "archipelago" in cfg:

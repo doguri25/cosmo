@@ -1,6 +1,6 @@
 class_name LavaFlow
 extends Node3D
-## A lava flow on a 64 × 64 cell grid around a vent (spec v4 §4): a cellular flow in which each
+## A lava flow on a 64 × 64 cell grid (32 × 32 on low quality, same ground) around a vent (spec v4 §4): a cellular flow in which each
 ## cell passes part of its lava above a yield thickness (lava's stiffness) to neighbours whose
 ## lava surface is lower, weighted by the square of the drop, so it runs down the fall line in a
 ## channel and fans out where the ground flattens. A crater around the vent is first filled to
@@ -9,7 +9,8 @@ extends Node3D
 ## nothing reaches farther than flow_len from the vent. Drawn as a glowing band of quads that
 ## hug the terrain; hot lava hurts on contact and cools after the eruption.
 
-const N := 64
+const N_HIGH := 64          # cells per side (high quality)
+const N_LOW := 32           # phones: a quarter of the cells over the same ground
 const YIELD := 1.0          # m of lava that stays put (it stiffens as it cools)
 const SHARE := 0.7          # share of the movable lava passed on per step
 const EMIT := 2.0           # m of lava added at the vent per step while erupting
@@ -31,6 +32,9 @@ var vent_xz := Vector2.ZERO
 var spill := 0.0            # lava-lake level of the crater (terrain height at the vent if none)
 var heat := 1.0             # 1 hot .. 0 cooled crust
 var low := false
+var N := N_HIGH             # cells per side of this flow's grid
+var rebuild_every := 1      # simulation steps per mesh rebuild (phones rebuild half as often)
+var _steps := 0
 var _hf
 var _mesh: MeshInstance3D = null
 var _mat: Material = null
@@ -39,6 +43,8 @@ var _mat: Material = null
 func setup(hf, at: Vector2, flow_len: float, crater_r: float, avoid: Array, low_quality: bool = false) -> void:
 	_hf = hf
 	low = low_quality
+	N = N_LOW if low else N_HIGH
+	rebuild_every = 2 if low else 1
 	vent_xz = at
 	cell = maxf(2.0, flow_len * 2.2 / N)
 	origin = at - Vector2.ONE * cell * N * 0.5

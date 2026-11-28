@@ -1944,6 +1944,19 @@
    "dunes": false,
    "volcano": false,
    "tidal_lock": true,
+   "ramps": [
+    {
+     "a": [
+      -636.0,
+      -636.0
+     ],
+     "b": [
+      -654.0,
+      -588.0
+     ],
+     "w": 14.0
+    }
+   ],
    "sun_az": 180
   },
   "lumen": {

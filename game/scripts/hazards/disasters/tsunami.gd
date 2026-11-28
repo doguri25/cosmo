@@ -20,6 +20,7 @@ const CURRENT := 4.0          # m/s flood current after the front, decaying over
 const CURRENT_SEC := 6.0
 const BACKWASH := 2.5         # m/s seaward while it drains
 const DRAIN_SEC := 15.0       # s for the flood to run back out
+const FLOOD_RISE_SEC := 6.0   # s for the sea to climb from drawn back to the full flood after the front
 
 var from_deg := 0.0
 var travel := Vector2.ZERO    # unit xz direction the wave moves (from the sea inland)
@@ -33,15 +34,19 @@ static func flooded(h_above_sea: float, flood_h: float) -> bool:
 	return h_above_sea < flood_h
 
 ## Sea level offset from the baked level over the event: drawn back in the warning, the flood
-## after the front arrives, draining in the cooldown. progress: 0..1 through the phase.
-static func level_offset(phase_now: int, progress: float, flood_h: float, arrived_now: bool) -> float:
+## after the front arrives (rising over FLOOD_RISE_SEC from the front: since_arrival in s), draining
+## in the cooldown. progress: 0..1 through the phase.
+static func level_offset(phase_now: int, progress: float, flood_h: float, arrived_now: bool, since_arrival: float = INF) -> float:
 	var recede := minf(RECEDE_MAX, flood_h * 0.4)
 	var e := clampf(progress, 0.0, 1.0)
 	match phase_now:
 		HazardEvent.WARNING:
 			return -recede * e * e * (3.0 - 2.0 * e)
 		HazardEvent.ACTIVE:
-			return flood_h if arrived_now else -recede
+			if not arrived_now:
+				return -recede
+			var r := clampf(since_arrival / FLOOD_RISE_SEC, 0.0, 1.0)
+			return lerpf(-recede, flood_h, r * r * (3.0 - 2.0 * r))
 		HazardEvent.COOLDOWN:
 			return flood_h * (1.0 - e)
 	return 0.0
@@ -58,7 +63,10 @@ func flood_h() -> float:
 	return float(def.get("flood_h", 8.0))
 
 func _build() -> void:
-	if def.has("from_deg"):
+	# from_deg is the bearing of the open sea on the planet's main map; a region map has its own
+	# coast, so there the wave comes from that map's ocean
+	var region: String = String(world.get("region_id")) if world != null and world.get("region_id") != null else "main"
+	if def.has("from_deg") and region in ["", "main"]:
 		from_deg = float(def["from_deg"])
 	else:
 		var oc: Dictionary = layout().get("ocean", {})
@@ -177,7 +185,7 @@ func tick(dt: float, pl: Player, sheltered: bool) -> void:
 		front_d = maxf(0.0, START_DIST - speed * t)
 		if front_d <= 0.0:
 			_arrive(pl)
-	_set_level(level_offset(phase, prog, flood_h(), arrived))
+	_set_level(level_offset(phase, prog, flood_h(), arrived, t - _arrive_t))
 	if wall.visible:
 		var fp := _front_pos()
 		wall.global_position = Vector3(fp.x, base_sea() - minf(RECEDE_MAX, flood_h() * 0.4), fp.z)

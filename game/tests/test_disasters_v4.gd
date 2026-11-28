@@ -128,15 +128,15 @@ func test_eruption_flow_runs_downhill_and_spares_caves() -> void:
 		flow.step(LavaFlow.EMIT)
 	var top := flow.h[flow.vent] + flow.t[flow.vent]
 	var high := -INF
-	for i in LavaFlow.N * LavaFlow.N:
+	for i in flow.N * flow.N:
 		if flow.t[i] > LavaFlow.SHOW:
 			high = maxf(high, flow.h[i])
-			var c := flow.centre(i % LavaFlow.N, i / LavaFlow.N)
+			var c := flow.centre(i % flow.N, i / flow.N)
 			assert_true(c.distance_to(cave) >= LavaFlow.CAVE_CLEAR - flow.cell, "no lava at the cave mouth")
 			assert_true(c.distance_to(v["c"]) <= flow_len + flow.cell, "no farther than flow_len")
 	assert_true(high <= top + 0.01, "lava never stands on ground above its source surface (%.1f <= %.1f)" % [high, top])
 	assert_true(flow.front() > flow_len * 0.4, "it runs a good way down the flank (%.0f m)" % flow.front())
-	assert_true(flow.covered() < LavaFlow.N * LavaFlow.N / 6, "as a band, not a flood (%d cells)" % flow.covered())
+	assert_true(flow.covered() < flow.N * flow.N / 6, "as a band, not a flood (%d cells)" % flow.covered())
 	flow.free()
 
 func test_lava_only_flows_down_a_ramp() -> void:
@@ -147,9 +147,9 @@ func test_lava_only_flows_down_a_ramp() -> void:
 		flow.step(LavaFlow.EMIT)
 	var down := 0
 	var up := 0
-	for i in LavaFlow.N * LavaFlow.N:
+	for i in flow.N * flow.N:
 		if flow.t[i] > LavaFlow.SHOW:
-			var c := flow.centre(i % LavaFlow.N, i / LavaFlow.N)
+			var c := flow.centre(i % flow.N, i / flow.N)
 			if c.x > flow.cell:
 				down += 1
 			elif c.x < -flow.cell * 1.5:
@@ -172,11 +172,11 @@ func test_lava_hurts_on_contact_only() -> void:
 	for i in 80:
 		flow.step(LavaFlow.EMIT)
 	var hot := -1
-	for i in LavaFlow.N * LavaFlow.N:
+	for i in flow.N * flow.N:
 		if flow.t[i] > 0.5:
 			hot = i
 			break
-	var c := flow.centre(hot % LavaFlow.N, hot / LavaFlow.N)
+	var c := flow.centre(hot % flow.N, hot / flow.N)
 	assert_true(flow.dps_at(Vector3(c.x, flow.h[hot], c.y)) > 20.0, "standing in hot lava burns")
 	assert_eq(flow.dps_at(Vector3(c.x, flow.h[hot] + flow.t[hot] + 3.0, c.y)), 0.0, "a ledge above it does not")
 	assert_eq(flow.dps_at(Vector3(v["c"].x + 2000.0, 0, v["c"].y)), 0.0, "far away nothing")
@@ -273,6 +273,8 @@ func test_tsunami_recedes_floods_and_pushes() -> void:
 	assert_true(ts.front_d < d0, "it advances")
 	_run(hd, float(hd.event("aether_tsunami").def["active_sec"]) * Tsunami.ARRIVE_AT)
 	assert_true(ts.arrived, "and arrives")
+	assert_true(w.hf.water_level < base + fh - 1.0, "the sea starts rising behind the front")
+	_run(hd, Tsunami.FLOOD_RISE_SEC + 0.2)
 	assert_near(w.hf.water_level, base + fh, 0.01, "the sea stands flood_h higher")
 	assert_eq(ts.hit_count, 1, "the low explorer is hit")
 	assert_true(GameState.suit < suit, "and hurt")

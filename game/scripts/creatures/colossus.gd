@@ -461,9 +461,11 @@ func _step_strider(dt: float) -> void:
 			f.y += sin(PI * _step_t) * STEP_ARC
 			_feet[i] = f
 		if _step_t >= 1.0:
+			var mid := Vector3.ZERO
 			for i in TRIPODS[_group]:
 				_feet[i] = _to[i]
-				_footfall(_to[i])
+				mid += _to[i]
+			_footfall(mid / float(TRIPODS[_group].size()))   # the tripod lands as one blow
 			_step_t = -1.0
 			_group = 1 - _group
 	_solve_knees()

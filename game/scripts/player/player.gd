@@ -12,6 +12,8 @@ signal landed_hard(speed: float)
 const CAPSULE_RADIUS := 0.4
 const CAPSULE_HALF_HEIGHT := 0.9      # half of total height (1.8 m), origin at capsule centre
 const EYE_HEIGHT := 0.65              # camera above origin
+const HEAD_DEPTH := CAPSULE_HALF_HEIGHT + EYE_HEIGHT   # m of liquid over the feet that covers the helmet's eyes
+const AUTO_FLOAT := 0.8               # × SWIM_UP: the suit's own lift while the head is under
 const WORLD_LIMIT := 740.0
 const LOOK_YAW_DEG := 120.0      # arrow-key turn speed (degrees per second)
 const LOOK_PITCH_DEG := 75.0
@@ -147,6 +149,19 @@ func surface() -> String:
 		return w.footstep_surface(global_position - Vector3(0, CAPSULE_HALF_HEIGHT, 0))
 	return Surfaces.sound(surface_id)
 
+## The helmet (the camera) is under a liquid the explorer floats in.
+func head_under() -> bool:
+	if not swimming:
+		return false
+	var w := get_parent()
+	if w and w.has_method("liquid_at") and camera != null:
+		return float(w.liquid_at(camera.global_position).get("depth", 0.0)) > 0.0
+	return liquid_depth > HEAD_DEPTH
+
+## HUD hint while the head is under ("" otherwise).
+func head_under_hint() -> String:
+	return "Space로 떠오르기" if head_under() else ""
+
 ## Reads the ground and liquid under the feet from the world (planet, cave or test world).
 func _sense() -> void:
 	var w := get_parent()
@@ -259,6 +274,9 @@ func _physics_process(dt: float) -> void:
 		velocity.y *= 1.0 - clampf(PlayerPhysics.LIQUID_DAMP * sub * dt, 0.0, 1.0)
 		if swimming and jump:
 			velocity.y += PlayerPhysics.SWIM_UP * g * dt
+		elif swimming and head_under():
+			# the suit's float bladder: with the helmet under it lifts on its own (Space is faster)
+			velocity.y += PlayerPhysics.SWIM_UP * AUTO_FLOAT * g * dt
 		if swimming:
 			first_experience("swim", "buoyancy")
 		elif sinking:

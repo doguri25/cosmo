@@ -146,7 +146,26 @@ func _build() -> void:
 		var r: Dictionary = Roles.ALL[id]
 		var b := _card_button(Vector2(0, 104))
 		b.tooltip_text = r["motive"]
-		var inner: VBoxContainer = b.get_child(0)
+		var card: VBoxContainer = b.get_child(0)
+		var row := HBoxContainer.new()   # spec v4 §3: the protagonist's portrait on the role card
+		row.add_theme_constant_override("separation", 12)
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card.add_child(row)
+		var pic_path := "res://assets/portraits/%s.png" % id
+		if ResourceLoader.exists(pic_path):
+			var pic := TextureRect.new()
+			pic.name = "Portrait"
+			pic.texture = load(pic_path)
+			pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+			pic.custom_minimum_size = Vector2(80, 80)
+			pic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			row.add_child(pic)
+		var inner := VBoxContainer.new()
+		inner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(inner)
 		inner.add_child(UIStyle.label(r["title"], 24, UIStyle.TEXT, "heavy"))
 		var hero := StoryBook.hero(id)
 		var hn := UIStyle.label("%s · %d세" % [hero.get("name", ""), int(hero.get("age", 0))], 18, UIStyle.ACCENT, "heavy")

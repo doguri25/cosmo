@@ -492,7 +492,7 @@ func test_title_mode_choice_and_slots() -> void:
 	assert_eq(t.selected_mode, "free", "free exploration selected by default for a free state")
 	t.select_mode("story")
 	t.select_role("mercenary")
-	assert_true(t.role_buttons["mercenary"].get_child(0).get_children().any(func(c): return c is Label and c.text.contains("카야 렌")), "role card names the protagonist in story mode")
+	assert_true(t.role_buttons["mercenary"].find_children("*", "Label", true, false).any(func(c): return c is Label and c.text.contains("카야 렌")), "role card names the protagonist in story mode")
 	t.new_game()
 	assert_eq(GameState.mode, "story", "story game started")
 	assert_eq(GameState.role_id, "mercenary", "role kept")

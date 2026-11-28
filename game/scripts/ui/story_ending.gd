@@ -30,7 +30,8 @@ func _init() -> void:
 
 func setup(r: String, b: Dictionary) -> void:
 	role = r
-	branch = b
+	branch = b.duplicate()
+	branch["text"] = StoryBook.branch_text(b)   # paragraphs gated on what the player did
 	_build()
 	_show_para()
 	Audio.play("core_get", -8.0)

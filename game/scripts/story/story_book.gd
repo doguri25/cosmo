@@ -103,13 +103,43 @@ static func pages(role: String, n: Dictionary, vs: Dictionary, key: String = "li
 static func lines_to_pages(role: String, lines: Array, vs: Dictionary) -> Array:
 	var out := []
 	for l in lines:
-		if l.size() > 2 and l[2] is Dictionary and not StoryCond.met(l[2], {"vars": vs}):
+		if l.size() > 2 and l[2] is Dictionary and not gate_ok(l[2], vs):
 			continue
 		var sp := speaker(role, l[0])
 		var pg := sp.duplicate()
 		pg["who"] = l[0]
 		pg["text"] = fill(String(l[1]), role)
 		out.append(pg)
+	return out
+
+## A line's condition: "done"/"not_done" name a role scene or mission of this story (so an ending
+## only claims what the player did); other keys are StoryCond conditions on the story variables.
+static func gate_ok(c: Dictionary, vs: Dictionary, done: Variant = null) -> bool:
+	var d: Dictionary = done if done is Dictionary else (GameState.story.get("done", {}) if GameState.story is Dictionary else {})
+	if c.has("done") and not d.has(c["done"]):
+		return false
+	if c.has("not_done") and d.has(c["not_done"]):
+		return false
+	var rest := c.duplicate()
+	rest.erase("done")
+	rest.erase("not_done")
+	return rest.is_empty() or StoryCond.met(rest, {"vars": vs})
+
+## The paragraphs of an ending branch for this story: a paragraph may be a String or
+## {"done": node_id, "text": …, "else": …} (the "else" text, if any, when the node is not done).
+static func branch_text(b: Dictionary, done: Variant = null) -> Array:
+	var out := []
+	for t in b.get("text", []):
+		if t is String:
+			out.append(t)
+		elif t is Dictionary:
+			var cond := {}
+			for k in ["done", "not_done"]:
+				if t.has(k):
+					cond[k] = t[k]
+			var s := String(t.get("text", "")) if gate_ok(cond, {}, done) else String(t.get("else", ""))
+			if s != "":
+				out.append(s)
 	return out
 
 ## The ending branch the story variables pick: the first whose "min" the variable reaches,

@@ -641,10 +641,18 @@ func warp_to(pid: String) -> void:
 	if world.has_method("request_warp"):
 		world.request_warp(pid, rid)
 
+func rescue_call() -> void:
+	if world != null and world.has_method("rescue_to_pod") and world.rescue_to_pod():
+		close_terminal()
+
 func _tab_warp() -> void:
 	var near_pod: bool = world != null and world.has_method("near_pod") and world.near_pod()
 	if not near_pod:
 		_p("워프는 탐사정 근처에서만 가능합니다. (동굴 밖, 착륙선 옆으로 가세요)", UIStyle.HIGHLIGHT)
+		if world != null and world.has_method("can_rescue") and world.can_rescue():
+			var sp: int = world.RESCUE_SP
+			_row("구조 비콘", "빠져나올 수 없는 곳에 갇혔다면 탐사정을 불러 착륙지로 돌아갑니다. 과학 점수 %d SP." % sp,
+				"탐사정 호출", GameState.science >= sp, func(): rescue_call(), UIStyle.HIGHLIGHT)
 	_p("행성을 고른 뒤 지역을 고르세요. 지금 행성의 다른 지역은 탐사정으로 짧게 날아가는 지역 이동입니다.", UIStyle.MUTED, 16)
 	var g := _grid()
 	for id in Planets.ORDER:

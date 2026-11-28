@@ -89,6 +89,13 @@ func _ready() -> void:
 		look.position = -aabb.get_center() * s
 		add_child(look)
 
+## How fast the boulder itself comes at the explorer (m/s along the line to them): a resting or
+## receding boulder hits with 0, however the explorer walks into it (a rock is not a weapon).
+static func impact_speed(v: Vector3, to_pl: Vector3) -> float:
+	if to_pl.length_squared() < 0.0001:
+		return 0.0
+	return maxf(0.0, v.dot(to_pl.normalized()))
+
 func _physics_process(dt: float) -> void:
 	age += dt
 	_hit_cd = maxf(0.0, _hit_cd - dt)
@@ -104,10 +111,10 @@ func _physics_process(dt: float) -> void:
 	if linear_velocity.length() > 1.5:
 		# three shared rumble voices for all boulders (each loop key keeps a player alive in Audio)
 		Audio.spot("boulder_%d" % (_id % 3), "boulder_roll", global_position, -4.0 + minf(linear_velocity.length(), 10.0) * 0.6, 70.0)
-	var rel: Vector3 = linear_velocity - pl.velocity
 	var to_pl: Vector3 = pl.global_position - global_position
-	if _hit_cd <= 0.0 and to_pl.length() < radius + Player.CAPSULE_RADIUS + 0.35 and rel.dot(to_pl) > 0.0:
-		var h := hit(mass, rel.length())
+	var sp := impact_speed(linear_velocity, to_pl)
+	if _hit_cd <= 0.0 and to_pl.length() < radius + Player.CAPSULE_RADIUS + 0.35 and sp > 0.0:
+		var h := hit(mass, sp)
 		if h["dmg"] > 0.0:
 			_hit_cd = HIT_COOLDOWN
 			var resist := 1.0
@@ -116,7 +123,7 @@ func _physics_process(dt: float) -> void:
 				resist = 0.35
 			GameState.apply_damage(h["dmg"] * resist, 0.0, "굴러떨어지는 바위")
 			Events.screen_flash.emit(Color(1, 0.35, 0.2), 0.5)
-			var dir: Vector3 = rel.normalized()
+			var dir: Vector3 = to_pl.normalized()
 			pl.add_impulse(Vector3(dir.x, 0.25, dir.z).normalized() * float(h["push"]))
 			if pl.has_method("first_experience"):
 				pl.first_experience("boulder", "momentum")
