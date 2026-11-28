@@ -96,6 +96,9 @@ func build(id: String) -> void:
 		var term = load("res://scripts/ui/terminal.gd").new()
 		term.world = self
 		add_child(term)
+		var help := HelpPanel.new()
+		help.world = self
+		add_child(help)
 		if DisplayServer.is_touchscreen_available():
 			touch = TouchScript.new()
 			touch.world = self

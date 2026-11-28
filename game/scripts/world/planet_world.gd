@@ -146,6 +146,9 @@ func load_planet(id: String) -> void:
 		var wmap = load("res://scripts/ui/world_map.gd").new()
 		wmap.world = self
 		add_child(wmap)
+		var help := HelpPanel.new()
+		help.world = self
+		add_child(help)
 		if DisplayServer.is_touchscreen_available():
 			touch = TouchScript.new()
 			touch.world = self
@@ -154,6 +157,9 @@ func load_planet(id: String) -> void:
 		Events.say(planet["arrival"] if first_landing else "%s 재착륙. 탐사정 보급 가능." % planet["name"])
 		if first_landing:
 			GameState.queue_quiz("planet:" + id)
+		if not GameState.seen_notes.has("help_hint"):
+			GameState.seen_notes["help_hint"] = true
+			Events.notify("H 키 또는 '조작' 버튼: 조작법 보기 · 화살표 키로 둘러보기")
 		if TimeOfDay.is_night(sky.time_slot) and not GameState.seen_notes.has("day_night"):
 			GameState.seen_notes["day_night"] = true   # spec v3.1 §3.5: the first night landing
 			Events.science_note.emit("day_night")

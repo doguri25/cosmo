@@ -38,6 +38,7 @@ var puzzle_done := false
 func _ready() -> void:
 	layer = 20
 	visible = false
+	Controls.ensure_actions()   # key handling below needs the input actions
 	_build()
 	Events.open_terminal.connect(open)
 	get_viewport().size_changed.connect(_apply_layout)
@@ -64,12 +65,15 @@ func _build() -> void:
 	_badge = UIStyle.label("", 22, UIStyle.HIGHLIGHT, "display")
 	head.add_child(_badge)
 	var close := UIStyle.style_button(Button.new(), UIStyle.ACCENT)
-	close.text = "닫기"
-	close.tooltip_text = "Tab / Esc"
+	close.text = "닫기 T"
+	close.tooltip_text = "T · Tab · Esc"
 	close.focus_mode = Control.FOCUS_NONE
 	close.pressed.connect(close_terminal)
 	head.add_child(close)
 	v.add_child(head)
+	var keys := UIStyle.label("Q ◀ 탭 ▶ E · ↑↓ 고르기 · Enter 누르기 · 1~4 답 고르기 · T 닫기", 16, UIStyle.MUTED)
+	keys.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(keys)   # spec v3.1 §5: the whole terminal works from the keyboard
 	_body = BoxContainer.new()
 	_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_body.add_theme_constant_override("separation", 16)
@@ -94,6 +98,7 @@ func _build() -> void:
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
 	_body.add_child(scroll)
 	_content = VBoxContainer.new()
 	_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -150,9 +155,64 @@ func close_terminal() -> void:
 		world.ui_open = false
 
 func _unhandled_input(event: InputEvent) -> void:
-	if visible and (event.is_action_pressed("terminal") or event.is_action_pressed("pause")):
+	if not visible:
+		return
+	if event.is_action_pressed("terminal") or event.is_action_pressed("pause"):
 		close_terminal()
 		get_viewport().set_input_as_handled()
+		return
+	if not (event is InputEventKey and event.pressed and not event.echo):
+		return
+	var k: int = event.physical_keycode
+	var done := true
+	match k:
+		KEY_Q: _cycle_tab(-1)
+		KEY_E: _cycle_tab(1)
+		KEY_1, KEY_2, KEY_3, KEY_4: done = _choose(k - KEY_1)
+		KEY_ENTER, KEY_KP_ENTER: done = _enter()
+		KEY_UP, KEY_DOWN: done = _focus_first()
+		_: done = false
+	if done:
+		get_viewport().set_input_as_handled()
+
+## Q / E: previous / next tab of the rail (a special page such as the puzzle goes to the rail).
+func _cycle_tab(d: int) -> void:
+	var ids: Array = TABS.map(func(t): return t[0])
+	var i := ids.find(tab)
+	show_tab(ids[posmod((i if i >= 0 else 0) + (d if i >= 0 else 0), ids.size())])
+
+## 1-4 answer the quiz or the obelisk on screen.
+func _choose(n: int) -> bool:
+	if tab == "academy" and academy_view == "quiz" and _feedback.is_empty():
+		var q := current_quiz()
+		if not q.is_empty() and n < q["choices"].size():
+			answer(q["id"], n)
+			return true
+	if tab == "puzzle" and not puzzle_done:
+		var pq := puzzle_question()
+		if not pq.is_empty() and n < pq["choices"].size():
+			answer_puzzle(n)
+			return true
+	return false
+
+## Enter with no highlighted button: the page's main action (next question).
+func _enter() -> bool:
+	if tab == "academy" and academy_view == "quiz" and not _feedback.is_empty():
+		_feedback = {}
+		show_tab("academy")
+		return true
+	return false
+
+## ↑ / ↓ with nothing highlighted yet: highlight the first button of the page.
+func _focus_first() -> bool:
+	var f := get_viewport().gui_get_focus_owner()
+	if f and is_ancestor_of(f):
+		return false
+	for b in _content.find_children("*", "BaseButton", true, false):
+		if b.is_visible_in_tree() and b.focus_mode != Control.FOCUS_NONE:
+			b.grab_focus()
+			return true
+	return false
 
 func show_tab(t: String) -> void:
 	tab = t
@@ -171,6 +231,8 @@ func show_tab(t: String) -> void:
 		"ending": _tab_ending()
 		"academy": _tab_academy()
 		"puzzle": _tab_puzzle()
+	for b in _content.find_children("*", "BaseButton", true, false):
+		b.focus_mode = Control.FOCUS_ALL   # ↑↓ + Enter reach every button
 	var cards := []
 	for c in _content.get_children():
 		if c is GridContainer:

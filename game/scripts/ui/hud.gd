@@ -324,7 +324,7 @@ func _build_radar() -> void:
 	btns.add_theme_constant_override("h_separation", 8)
 	btns.add_theme_constant_override("v_separation", 8)
 	rv.add_child(btns)
-	for spec in [["지도", "map"], ["터미널", "terminal"], ["손전등", "flashlight"]]:
+	for spec in [["지도 M", "map"], ["터미널 T", "terminal"], ["손전등 F", "flashlight"], ["조작 H", "help"]]:   # keys shown (spec v3.1 §5)
 		var b := UIStyle.style_button(Button.new(), UIStyle.PRIMARY, 16)
 		b.text = spec[0]
 		_tight(b, 12.0)
@@ -541,6 +541,14 @@ func _press_action(act: String) -> void:
 		"flashlight":
 			if world and world.player:
 				world.player.toggle_flashlight()
+		"help": Events.open_help.emit()
+
+## Enter starts again from the death panel (spec v3.1 §5).
+func _unhandled_input(event: InputEvent) -> void:
+	if death_panel and death_panel.visible and event is InputEventKey and event.pressed and not event.echo \
+			and (event.physical_keycode == KEY_ENTER or event.physical_keycode == KEY_KP_ENTER):
+		_respawn()
+		get_viewport().set_input_as_handled()
 
 func _process(dt: float) -> void:
 	o2_bar.value = GameState.oxygen

@@ -27,6 +27,8 @@ func _initialize() -> void:
 	if a.size() > 7:
 		if a[7] == "map":
 			root.get_node("Events").open_map.emit()
+		elif a[7] == "help":
+			root.get_node("Events").open_help.emit()
 		else:
 			root.get_node("Events").open_terminal.emit(a[7])
 	w.player.controls_enabled = false

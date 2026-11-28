@@ -282,6 +282,16 @@ func _fit_cards() -> void:
 		if not is_equal_approx(b.custom_minimum_size.y, need):
 			b.custom_minimum_size.y = need
 
+## Enter: continue a saved game, or start a new one (spec v3.1 §5).
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo \
+			and (event.physical_keycode == KEY_ENTER or event.physical_keycode == KEY_KP_ENTER):
+		if GameState.has_save() and GameState.visited.size() > 0:
+			continue_game()
+		else:
+			new_game()
+		get_viewport().set_input_as_handled()
+
 func new_game() -> void:
 	if GameState.has_save() and GameState.visited.size() > 0 and not confirm_pending:
 		confirm_pending = true
