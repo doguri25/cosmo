@@ -1,0 +1,116 @@
+extends SceneTree
+## Screenshots of the v3.2 effects (spec §4), rendered for real (shaders do not compile headless):
+##   xvfb-run -a tools/godot.sh --path game --rendering-driver opengl3 -s res://tools/fx_shot.gd -- <mode> <out.png> [args]
+## modes:
+##   warp <target> <seconds> [from] [WxH]      the warp scene at that time (charge < 1 s, then jump, arrival)
+##   laser <planet> <species> <dist> [WxH]     firing at a creature placed ahead of the explorer
+##   capture <planet> <species> <progress> [WxH]  capture field + spiral at that progress
+##   captured <planet> <species> [frames]      right after a capture: dissolve particles + HUD card
+##   scan <planet> <species> <dist> [WxH]      scanner cone and segmented ring
+
+const Species = preload("res://data/species.gd")
+
+func _size(a: Array, i: int) -> Vector2i:
+	if a.size() > i and a[i].contains("x"):
+		return Vector2i(int(a[i].get_slice("x", 0)), int(a[i].get_slice("x", 1)))
+	return Vector2i(1280, 720)
+
+func _initialize() -> void:
+	var a := OS.get_cmdline_user_args()
+	var mode: String = a[0]
+	var out: String = a[1]
+	var gs = root.get_node("GameState")
+	gs.reset()
+	gs.forced_time = "afternoon"
+	if mode == "warp":
+		root.size = Vector2i(1280, 720)
+		gs.current_planet = a[4] if a.size() > 4 else "novaterra"
+		set_meta("warp_target", a[2])
+		var vp := SubViewport.new()   # any canvas size (portrait phones too)
+		vp.size = _size(a, 5)
+		vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		root.add_child(vp)
+		var w = load("res://scenes/warp.tscn").instantiate()
+		w.change_scene = false
+		vp.add_child(w)
+		await process_frame
+		w.set_process(false)
+		var until := float(a[3])
+		while w._t < until - 0.001:
+			w.advance(minf(1.0 / 60.0, until - w._t))
+			await process_frame
+		for i in 3:
+			await process_frame
+		await process_frame
+		vp.get_texture().get_image().save_png(out)
+		print("saved ", out)
+		quit()
+		return
+	var size_i: int = {"laser": 5, "capture": 5, "captured": 5, "scan": 5}[mode]
+	root.size = _size(a, size_i)
+	gs.visited[a[2]] = true   # no first-landing cards over the shot
+	var w = load("res://scripts/world/planet_world.gd").new()
+	root.add_child(w)
+	await process_frame
+	await w.load_planet(a[2])
+	w.player.controls_enabled = false
+	w.player.set_physics_process(false)
+	w.sky.set_weather("clear", true)
+	for i in 20:
+		await process_frame
+	var c = load("res://scripts/creatures/creature.gd").new()
+	c.player = w.player
+	w.add_child(c)
+	var sp: Dictionary = Species.by_id(a[3])
+	var dist := float(a[4]) if mode in ["laser", "scan"] else 7.0
+	var cam: Camera3D = w.player.camera
+	var fwd := -cam.global_transform.basis.z
+	fwd.y = 0.0
+	fwd = fwd.normalized()
+	var p: Vector3 = w.player.global_position + fwd * dist + Vector3(fwd.z, 0, -fwd.x) * 0.6
+	c.setup(sp, Vector3(p.x, w.hf.height_at(p.x, p.z), p.z), w.hf, w.hf.water_level, 0.0)
+	c.set_process(false)
+	w.creatures.append(c)
+	var eye: Vector3 = cam.global_position
+	var look: Vector3 = c.aim_point() - eye
+	w.player.set_look(atan2(-look.x, -look.z), atan2(look.y, Vector2(look.x, look.z).length()) - 0.04)
+	var t = w.tools
+	match mode:
+		"laser":
+			w.select_tool("laser")
+			t.holding = true
+			for i in 26:
+				c.hp = maxf(c.hp, float(sp["max_hp"]) * 0.62)   # keep it standing for the shot
+				await process_frame
+		"scan":
+			w.select_tool("scanner")
+			t.holding = true
+			for i in 30:
+				await process_frame
+		"capture":
+			c.hp = float(sp["max_hp"]) * 0.3
+			w.select_tool("capture")
+			t.holding = true
+			c.capture_progress = float(a[4])
+			var keep: float = c.capture_progress
+			for i in 30:
+				c.capture_progress = keep   # hold the shot at this progress
+				await process_frame
+		"captured":
+			w.select_tool("capture")
+			t.holding = true
+			c.capture_progress = 0.97
+			for i in 30:
+				await process_frame
+				if c.state == "captured":
+					break
+			t.holding = false
+			for i in int(a[4]) if a.size() > 4 and not a[4].contains("x") else 9:
+				await process_frame
+	_save(out)
+
+func _save(out: String) -> void:
+	await process_frame
+	root.get_texture().get_image().save_png(out)
+	print("saved ", out)
+	quit()

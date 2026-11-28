@@ -18,6 +18,7 @@ signal info_card(title: String, body: String, image_path: String)   # mural / ve
 signal quiz_ready                              # a lens quiz waits (HUD notice with a button)
 signal screen_flash(color: Color, strength: float)
 signal hud_glitch(active: bool)
+signal captured(species_id: String)            # capture tool succeeded (HUD "포획 완료" card)
 
 func say(text: String) -> void:
 	lens_say.emit(text)

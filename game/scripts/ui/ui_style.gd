@@ -15,6 +15,7 @@ const TEXT := Color("#F1F5F9")
 const MUTED := Color("#94A3B8")
 const GREEN := Color("#34D399")
 const VIOLET := Color("#A78BFA")
+const ROSE := ACCENT            # laser mode, warnings
 # older names still used by world scripts
 const CYAN := PRIMARY
 const AMBER := HIGHLIGHT

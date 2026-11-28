@@ -1,7 +1,9 @@
 class_name ExplorerTools
 extends Node
 ## Scanner / capture tool / laser. Finds the target under the reticle and applies the
-## active tool while "use" is held. apply_tool_to() is the testable core.
+## active tool while "use" is held. apply_tool_to() is the testable core. The visuals (beam,
+## sparks, scorch marks, capture field, scan cone) live in ToolFX (spec v3.2 §4); heat, hits
+## and resisting are read by the HUD reticle.
 
 const Items = preload("res://data/items.gd")
 
@@ -9,12 +11,21 @@ const RANGE := {"scanner": 30.0, "capture": 16.0, "laser": 70.0}
 const BASE_RATE := {"scanner": 0.34, "capture": 0.28}
 const LASER_DPS := 42.0
 const BOUNTY := 60
+const HIT_TICK := 0.2      # a hit marker every 0.2 s while the beam burns a creature
+const HEAT_UP := 0.35      # reticle heat ring: fills in ~3 s of firing, cools in ~1.3 s (visual only)
+const HEAT_DOWN := 0.8
 
 var world: Node = null
 var active := "scanner"
 var holding := false
 var target = null
-var _beam: MeshInstance3D
+var fx: ToolFX
+var heat := 0.0            # 0..1 while firing (reticle ring; no gameplay effect)
+var hits := 0              # damage ticks on creatures (reticle hit markers)
+var resisting := false     # capture target too strong (aggressive, above half health)
+var _beam: MeshInstance3D  # laser core (fx.beam)
+var _impact := {"to": Vector3.ZERO, "normal": Vector3.UP, "kind": "none", "creature": null}
+var _hit_cd := 0.0
 var _laser_cd := 0.0
 var muzzle_light: OmniLight3D      # laser flash at the emitter, flickers while firing
 var impact_light: OmniLight3D      # glow where the beam lands
@@ -22,20 +33,8 @@ var scan_light: SpotLight3D        # cyan cone while the scanner is held
 var _flicker := 0.0
 
 func _init() -> void:
-	_beam = MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	cm.top_radius = 0.03
-	cm.bottom_radius = 0.03
-	cm.height = 1.0
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.albedo_color = Color(1, 0.3, 0.4)
-	m.emission_enabled = true
-	m.emission = Color(1, 0.3, 0.4)
-	cm.material = m
-	_beam.mesh = cm
-	_beam.visible = false
-	_beam.top_level = true
+	fx = ToolFX.new()
+	_beam = fx.beam
 	muzzle_light = OmniLight3D.new()
 	muzzle_light.light_color = Color("#F43F5E")
 	muzzle_light.omni_range = 7.0
@@ -54,12 +53,12 @@ func _init() -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE:
-		for n in [_beam, muzzle_light, impact_light, scan_light]:
+		for n in [fx, muzzle_light, impact_light, scan_light]:
 			if is_instance_valid(n) and n.get_parent() == null:
 				n.free()
 
 func attach_beam(parent: Node) -> void:
-	parent.add_child(_beam)
+	parent.add_child(fx)
 	for l in [muzzle_light, impact_light, scan_light]:
 		parent.add_child(l)
 
@@ -113,7 +112,7 @@ func apply_tool_to(tool_id: String, c: Creature, dt: float) -> bool:
 		"capture":
 			if c.receive_capture(rate("capture") * dt):
 				GameState.captured.append(c.species["id"])
-				Events.notify("생포 성공: %s — 노바 테라 분석소에서 분석하세요" % c.species["name"])
+				Events.captured.emit(c.species["id"])   # HUD "포획 완료" card (name, colour, analysis hint)
 				Audio.play("capture")
 				Events.quest_changed.emit()
 				return true
@@ -132,6 +131,7 @@ func _process(dt: float) -> void:
 	if world.ui_open or GameState.dead:
 		holding = false
 	target = _find_target()
+	resisting = false
 	var cam: Camera3D = world.player.camera
 	if target is Creature:
 		var c: Creature = target
@@ -146,7 +146,8 @@ func _process(dt: float) -> void:
 				sub += " · 스캔 %d%%" % int(prog * 100) if not known else " · 등록됨 (%s)" % c.species["biome"]
 			"capture":
 				prog = c.capture_progress
-				if c.species["aggressive"] and c.hp > float(c.species["max_hp"]) * 0.5:
+				if c.resists_capture():
+					resisting = true
 					sub += " · 저항 중 — 먼저 약화시키세요"
 			"laser":
 				prog = c.hp / float(c.species["max_hp"])
@@ -170,19 +171,17 @@ func _process(dt: float) -> void:
 		Audio.play("laser", -8.0)
 	if _beam.visible:
 		var from := cam.global_position + cam.global_transform.basis * Vector3(0.25, -0.2, -0.3)
-		var to: Vector3 = target.aim_point() if target is Creature else cam.global_position - cam.global_transform.basis.z * 60.0
-		_beam.global_position = (from + to) * 0.5
-		var dir := to - from
-		_beam.scale = Vector3(1, dir.length(), 1)
-		_beam.look_at(to, Vector3.UP if absf(dir.normalized().y) < 0.99 else Vector3.RIGHT)
-		_beam.rotate_object_local(Vector3.RIGHT, PI / 2)
+		var to: Vector3 = _impact["to"]   # creature surface, ground / rock hit, or 60 m ahead
+		ToolFX.span(_beam, from, to)   # stretched from the emitter to the impact (scale set last)
 		if world.has_method("on_laser"):
 			world.on_laser(to)
 
 func _update_lights(cam: Camera3D, dt: float) -> void:
 	var firing := _beam.visible
+	if firing:
+		_impact = _laser_impact(cam)
 	muzzle_light.visible = firing
-	impact_light.visible = firing and target is Creature
+	impact_light.visible = firing and _impact["kind"] != "none"
 	scan_light.visible = holding and active == "scanner"
 	if firing:
 		_flicker += dt * 40.0
@@ -190,10 +189,62 @@ func _update_lights(cam: Camera3D, dt: float) -> void:
 		muzzle_light.global_position = from
 		muzzle_light.light_energy = 2.6 + sin(_flicker) * 0.9
 		if impact_light.visible:
-			impact_light.global_position = (target as Creature).aim_point()
+			impact_light.global_position = _impact["to"] + (_impact["normal"] as Vector3) * 0.3
 			impact_light.light_energy = 2.0 + cos(_flicker * 1.3) * 0.6
 	if scan_light.visible:
 		scan_light.global_transform = cam.global_transform
+	_update_fx(cam, dt)
+
+func firing() -> bool:
+	return _beam.visible
+
+## Where the emitter sits in front of the eye (beam start, capture spiral, dissolve sink).
+static func muzzle(cam: Camera3D) -> Vector3:
+	return cam.global_position + cam.global_transform.basis * Vector3(0.25, -0.2, -0.3)
+
+## Where the beam lands: the creature's near side, the first solid surface within laser range
+## (ground, rocks, walls — scorch marks go there), or nothing (the beam fades out 60 m ahead).
+func _laser_impact(cam: Camera3D) -> Dictionary:
+	var origin := cam.global_position
+	var fwd := -cam.global_transform.basis.z
+	if target is Creature:
+		var c: Creature = target
+		var aim := c.aim_point()
+		var dir := (aim - muzzle(cam)).normalized()
+		# sparks fly on the near side; the burn mark sits deeper, on the body (no colliders to hit)
+		return {"to": aim - dir * c.radius * 0.7, "mark": aim - dir * c.radius * 0.45, "normal": -dir, "kind": "creature", "creature": c}
+	var q := PhysicsRayQueryParameters3D.create(origin, origin + fwd * range_of("laser"))
+	q.exclude = [world.player.get_rid()]
+	var hit: Dictionary = world.player.get_world_3d().direct_space_state.intersect_ray(q)
+	if not hit.is_empty():
+		return {"to": hit["position"], "mark": hit["position"], "normal": hit["normal"], "kind": "surface", "creature": null}
+	return {"to": origin + fwd * 60.0, "mark": origin + fwd * 60.0, "normal": -fwd, "kind": "none", "creature": null}
+
+func _update_fx(cam: Camera3D, dt: float) -> void:
+	var firing := _beam.visible
+	heat = move_toward(heat, 1.0 if firing else 0.0, dt * (HEAT_UP if firing else HEAT_DOWN))
+	if firing and _impact["kind"] == "creature":
+		_hit_cd -= dt
+		if _hit_cd <= 0.0:
+			_hit_cd = HIT_TICK
+			hits += 1
+	else:
+		_hit_cd = 0.0
+	var from := muzzle(cam)
+	fx.update_laser({"firing": firing, "from": from, "to": _impact["to"], "mark": _impact.get("mark", _impact["to"]), "normal": _impact["normal"],
+		"kind": _impact["kind"] if firing else "none", "creature": _impact["creature"]}, cam, dt)
+	var c: Creature = target if target is Creature else null
+	fx.update_capture({"on": holding and active == "capture" and c != null, "from": from, "creature": c,
+		"progress": c.capture_progress if c else 0.0, "resist": resisting}, cam, dt)
+	var scan_to := Vector3.ZERO
+	var scan_r := 1.0
+	if c != null:
+		scan_to = c.aim_point()
+		scan_r = c.radius
+	elif target is Dictionary:
+		scan_to = target["pos"]
+		scan_r = float(target.get("radius", 2.0)) * 0.5
+	fx.update_scan({"on": holding and active == "scanner" and target != null, "from": from, "to": scan_to, "radius": scan_r})
 
 func _find_target():
 	var cam: Camera3D = world.player.camera

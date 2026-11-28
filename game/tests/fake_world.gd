@@ -12,6 +12,7 @@ var tool := "scanner"
 var ui_open := false
 var cave := false
 var creatures: Array = []
+var tools = null      # ExplorerTools, when a test attaches one (the HUD reads its FX state)
 
 func setup(id: String) -> void:
 	planet_id = id
