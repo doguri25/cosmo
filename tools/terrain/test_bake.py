@@ -39,8 +39,11 @@ def test_river_carved(baked, pid):
     line = res["river_line"]
     w = bp.layout(pid)["river"]["width"]
     checked = 0
+    fords = [(cx, cz, bp.FORD_REACH[k][1]) for cx, cz, k in bp.layout(pid)["river"]["crossings"] if k in bp.FORD_REACH]
     for i in range(len(line) // 10, int(len(line) * 0.8), 7):
         x, z, surface = line[i]
+        if any(math.hypot(x - cx, z - cz) < r + 2 for cx, cz, r in fords):
+            continue  # fords are shallow on purpose (test_fords_shallow)
         x2, z2, _ = line[i + 1]
         tx, tz = x2 - x, z2 - z
         n = math.hypot(tx, tz) or 1.0
@@ -90,3 +93,23 @@ def test_crevasse_has_walkable_exit(baked):
         assert slopes.max() < 1.0, (z["c"], slopes.max())
         rim = max(sample(res, z["c"][0] - dz * 12, z["c"][1] + dx * 12), sample(res, z["c"][0] + dz * 12, z["c"][1] - dx * 12))
         assert rim - hs[0] < 13.0
+
+
+def test_fords_shallow(baked):
+    """Ford crossings (spec §4.5 '좁은 여울') are carved as shallow water across the channel."""
+    checked = 0
+    for pid in WILD:
+        line = baked[pid]["river_line"]
+        for cx, cz, kind in bp.layout(pid)["river"]["crossings"]:
+            if kind != "ford":
+                continue
+            i = min(range(len(line) - 1), key=lambda k: (line[k][0] - cx) ** 2 + (line[k][1] - cz) ** 2)
+            x, z, surf = line[i]
+            tx, tz = line[i + 1][0] - x, line[i + 1][1] - z
+            n = math.hypot(tx, tz) or 1.0
+            nx, nz = -tz / n, tx / n
+            for off in (-6.0, 0.0, 6.0):
+                depth = surf - sample(baked[pid], x + nx * off, z + nz * off)
+                assert 0.05 < depth < 0.6, (pid, off, depth)
+            checked += 1
+    assert checked >= 2

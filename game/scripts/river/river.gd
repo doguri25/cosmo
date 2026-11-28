@@ -6,6 +6,10 @@ extends Node3D
 const Items = preload("res://data/items.gd")
 
 const SURGE_HEIGHT := 2.5
+## Fords (spec §4.5 "좁은 여울"): within FORD_R of a ford crossing the water is shallow enough to
+## wade (no fluid damage, slow) — unless a surge deeper than FORD_MAX_SURGE floods it.
+const FORD_R := 10.0
+const FORD_MAX_SURGE := 0.3
 ## kind -> per-second effects inside the river. push = current speed (m/s) downstream.
 ## suit/dmg = main damage channel; optional "extra" = {channel: suit damage/s} burns at the same
 ## time, each part cut by its own resist gear (plasma: electric shock + radiation, spec §4.5).
@@ -22,6 +26,7 @@ const KINDS := {
 var kind := "tidal"
 var width := 18.0
 var surge := 0.0              # 0..1, driven by hazard events (tidal surge, flash flood)
+var fords: Array = []         # Vector2 xz centres of ford crossings (on the centreline)
 var pts: PackedVector3Array   # x, surface, z
 var _cum: PackedFloat32Array  # cumulative length
 var _total := 1.0
@@ -74,6 +79,15 @@ func is_inside(pos: Vector3) -> bool:
 		return false
 	var c := closest(pos)
 	return c["dist"] < width * 0.5 and pos.y < float(c["point"].y) + surge * SURGE_HEIGHT + 0.2
+
+## True when pos (in the river) is wading through a ford rather than in deep water.
+func in_ford(pos: Vector3) -> bool:
+	if surge > FORD_MAX_SURGE:
+		return false
+	for f in fords:
+		if Vector2(pos.x, pos.z).distance_to(f) < FORD_R:
+			return true
+	return false
 
 func flow_force(pos: Vector3, _time: float = 0.0) -> Vector3:
 	var c := closest(pos)

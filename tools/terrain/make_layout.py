@@ -44,6 +44,12 @@ RUINS_MNEMOSYNE = [
 ]
 FOSSILS_ABYSSIA = [{"type": "rib_fossil", "c": c} for c in ([-200, -100], [180, 260], [320, -250], [-80, -380])]
 
+# Natural crossings added to the template's bridges and stepping stones (spec §4.5), on river
+# control points (template coords): a rock arch near the source, a shallow ford mid-river.
+# Only where they fit: arches over dry wadis and desert canyons, fords in rivers safe to wade.
+ARCH = [400, -260, "arch"]
+FORD = [170, 110, "ford"]
+
 
 def floating_islands(seed, n=12):
     import random
@@ -58,10 +64,10 @@ def floating_islands(seed, n=12):
 
 
 PLANETS = {
-    "aether": {"rot": 0, "seed": 101, "amp": 26, "water_level": -2.2,
+    "aether": {"rot": 0, "seed": 101, "amp": 26, "water_level": -2.2, "crossings": [FORD],
                "zones": [{"type": "crystal_discharge", "c": [380, -380], "r": 90}, {"type": "crystal_discharge", "c": [-80, -450], "r": 60}]},
-    "verdant": {"rot": 72, "seed": 202, "amp": 30, "water_level": -2.1, "zones": [], "ruins": [{"type": "mural", "c": [-150, -40]}]},
-    "solaris": {"rot": 144, "seed": 303, "amp": 22, "water_level": -6.0, "dunes": True,
+    "verdant": {"rot": 72, "seed": 202, "amp": 30, "water_level": -2.1, "zones": [], "crossings": [FORD], "ruins": [{"type": "mural", "c": [-150, -40]}]},
+    "solaris": {"rot": 144, "seed": 303, "amp": 22, "water_level": -6.0, "dunes": True, "crossings": [ARCH],
                 "zones": [{"type": "quicksand", "c": [-180, -160], "r": 40}, {"type": "quicksand", "c": [250, -320], "r": 35},
                           {"type": "quicksand", "c": [-420, -60], "r": 45}], "ruins": [{"type": "mural", "c": [60, -200]}]},
     "pyro": {"rot": 216, "seed": 404, "amp": 34, "water_level": -2.8, "volcano": True,
@@ -77,11 +83,11 @@ PLANETS = {
                   "zones": [{"type": "gravity_anomaly", "c": [200, -200], "r": 70}, {"type": "gravity_anomaly", "c": [-250, -150], "r": 60},
                             {"type": "gravity_anomaly", "c": [100, 430], "r": 55}]},
     # v3 — Corvus sector
-    "mnemosyne": {"rot": 108, "seed": 707, "amp": 30, "water_level": -2.4, "dunes": True, "ruins": RUINS_MNEMOSYNE,
+    "mnemosyne": {"rot": 108, "seed": 707, "amp": 30, "water_level": -2.4, "dunes": True, "ruins": RUINS_MNEMOSYNE, "crossings": [ARCH, FORD],
                   "zones": [{"type": "ground_collapse", "c": [-40, -200], "r": 30}, {"type": "ground_collapse", "c": [-200, 10], "r": 35},
                             {"type": "ground_collapse", "c": [100, -380], "r": 30}]},
-    "abyssia": {"rot": 180, "seed": 808, "amp": 26, "water_level": -2.6, "zones": [], "horror": FOSSILS_ABYSSIA},
-    "terminus": {"rot": 252, "seed": 909, "amp": 24, "water_level": -3.0, "tidal_lock": True, "zones": []},
+    "abyssia": {"rot": 180, "seed": 808, "amp": 26, "water_level": -2.6, "zones": [], "crossings": [FORD], "horror": FOSSILS_ABYSSIA},
+    "terminus": {"rot": 252, "seed": 909, "amp": 24, "water_level": -3.0, "tidal_lock": True, "zones": [], "crossings": [ARCH]},
     "lumen": {"rot": 324, "seed": 1010, "amp": 32, "water_level": -2.5, "floating": floating_islands(1010),
               "zones": [{"type": "gravity_anomaly_lumen", "c": [200, -200], "r": 70}, {"type": "gravity_anomaly_lumen", "c": [-250, -150], "r": 60},
                         {"type": "gravity_anomaly_lumen", "c": [100, 430], "r": 55}]},
@@ -100,7 +106,7 @@ def wild(pid, cfg):
     river = {
         "points": [rot(p, r) for p in t["river"]["points"]],
         "width": t["river"]["width"], "depth": t["river"]["depth"],
-        "crossings": [rot(c[:2], r) + [c[2]] for c in t["river"]["crossings"]],
+        "crossings": [rot(c[:2], r) + [c[2]] for c in t["river"]["crossings"] + cfg.get("crossings", [])],
     }
     zones = []
     for z in cfg["zones"]:

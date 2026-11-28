@@ -30,6 +30,8 @@ BIOME = {"plain": 0, "beach": 1, "ocean": 2, "lake": 3, "river": 4, "rock": 5, "
          "crater": 7, "cave": 8, "landing": 9, "zone": 10}
 RIVER_BANK_ABOVE = 0.6   # bank height above water level at the mouth
 RIVER_SURFACE_BELOW_BANK = 0.9
+# crossing type -> (radius fully shallow, radius where the shallow bed ends), metres
+FORD_REACH = {"stones": (5, 12), "ford": (9, 16)}
 
 _layout_cache = None
 
@@ -218,11 +220,13 @@ def bake(pid):
         carved = bed + (lifted - bed) * sv
         in_valley = dist < valley
         river_h = np.where(in_valley, np.where(h < bed, h, carved), h)
-        # fords at stepping-stone crossings: shallow bed
+        # fords at stepping-stone crossings and natural fords: shallow bed (a ford is a longer
+        # shallow stretch you wade through, spec §4.5)
         for cx, cz, kind in R["crossings"]:
-            if kind == "stones":
+            if kind in FORD_REACH:
+                r_full, r_edge = FORD_REACH[kind]
                 dc = np.hypot(X - cx, Z - cz)
-                ford = smoothstep(12, 5, dc) * (dist < core + 2)
+                ford = smoothstep(r_edge, r_full, dc) * (dist < core + 2)
                 river_h = river_h * (1 - ford) + (bank - RIVER_SURFACE_BELOW_BANK - 0.35) * ford
         h = river_h
         biome[dist < core + 1.0] = BIOME["river"]

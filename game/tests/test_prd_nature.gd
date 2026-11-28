@@ -3,6 +3,7 @@ extends "res://tests/test_case.gd"
 
 const Hazards = preload("res://data/hazards.gd")
 const Items = preload("res://data/items.gd")
+const Planets = preload("res://data/planets.gd")
 const ScienceNotes = preload("res://data/science_notes.gd")
 
 func before_each(_t) -> void:
@@ -353,6 +354,129 @@ func test_methane_note_has_all_levels() -> void:
 	assert_true(String(n["body"]).contains("메탄"), "about methane")
 	for lv in ["elementary", "high"]:
 		assert_true(String(n.get("levels", {}).get(lv, "")).length() > 40, lv + " text")
+
+# ------------------------------------------------------------------ 8. arches and fords
+func _river_system(w: Node) -> RiverSystem:
+	var rs := RiverSystem.new()
+	w.add_child(rs)
+	rs.setup(w)
+	return rs
+
+func _crossings(id: String, type: String) -> Array:
+	return Layout.get_planet(id)["river"]["crossings"].filter(func(c): return c[2] == type)
+
+## §4.5: "건널 곳: 자연 아치·설계자 다리·징검돌·좁은 여울".
+func test_layout_has_arches_and_fords() -> void:
+	var arches := 0
+	var fords := 0
+	for id in Planets.ORDER:
+		var kind: String = Planets.ALL[id]["river"]["kind"]
+		for c in Layout.get_planet(id)["river"]["crossings"]:
+			if c[2] == "arch":
+				arches += 1
+			if c[2] == "ford":
+				fords += 1
+				assert_false(kind in ["lava", "methane", "plasma"], id + ": no wading into a deadly river")
+	assert_true(arches >= 2, "natural arches on %d planets" % arches)
+	assert_true(fords >= 2, "fords on %d planets" % fords)
+
+func test_ford_is_shallow_and_safe() -> void:
+	var w = await _fake("verdant")
+	var rs := _river_system(w)
+	var list := _crossings("verdant", "ford")
+	assert_false(list.is_empty(), "Verdant's blackwater has a ford")
+	if list.is_empty():
+		w.queue_free()
+		return
+	var river: River = rs.river
+	var centre: Vector3 = river.closest(Vector3(list[0][0], 0, list[0][1]))["point"]
+	var depth: float = river.surface_at(centre) - w.hf.height_at(centre.x, centre.z)
+	assert_true(depth > 0.05 and depth < 0.6, "the ford is shallow water (%.2f m)" % depth)
+	w.place_player(centre.x, centre.z)
+	var feet: Vector3 = w.player.global_position - Vector3(0, Player.CAPSULE_HALF_HEIGHT, 0)
+	assert_true(river.is_inside(feet) and river.in_ford(feet), "wading in the ford")
+	var o2 := GameState.oxygen
+	var suit := GameState.suit
+	rs._physics_process(0.5)
+	assert_near(GameState.oxygen, o2, 0.001, "the ford takes no air")
+	assert_near(GameState.suit, suit, 0.001, "nor suit")
+	assert_true(w.player.slow_factor <= 0.6, "wading is slow (%.2f)" % w.player.slow_factor)
+	# deep water away from every crossing still chokes
+	var deep := Vector3.ZERO
+	for p in river.pts:
+		var ok := true
+		for c in Layout.get_planet("verdant")["river"]["crossings"]:
+			if Vector2(p.x, p.z).distance_to(Vector2(c[0], c[1])) < 50.0:
+				ok = false
+		if ok and p.distance_to(river.pts[0]) > 200.0:
+			deep = p
+			break
+	w.place_player(deep.x, deep.z)
+	rs._physics_process(0.5)
+	assert_true(GameState.oxygen < o2, "the deep blackwater still takes the air")
+	river.surge = 0.6
+	assert_false(river.in_ford(feet), "a surge floods the ford")
+	w.queue_free()
+
+func _arch_tops(w: Node, a: Dictionary, id: String) -> void:
+	var centre: Vector3 = a["centre"]
+	var nrm: Vector3 = a["nrm"]
+	var half: float = a["half"]
+	var space: PhysicsDirectSpaceState3D = w.get_world_3d().direct_space_state
+	var tops := []
+	for i in 21:
+		var p: Vector3 = centre + nrm * half * (-0.95 + 1.9 * i / 20.0)
+		var hit: Dictionary = space.intersect_ray(PhysicsRayQueryParameters3D.create(p + Vector3(0, 80, 0), p - Vector3(0, 80, 0)))
+		assert_false(hit.is_empty(), "%s: solid underfoot at step %d" % [id, i])
+		tops.append(hit.get("position", Vector3(0, -999, 0)).y)
+	var step := half * 1.9 / 20.0
+	for i in 20:
+		assert_true(absf(tops[i + 1] - tops[i]) / step < 1.1, "%s: walkable slope at step %d (%.2f)" % [id, i, absf(tops[i + 1] - tops[i]) / step])
+	var high := centre.y + River.SURGE_HEIGHT + 1.0
+	assert_true(tops[10] > high, "%s: the arch top clears even a flood (%.1f > %.1f)" % [id, tops[10], high])
+
+func test_arch_has_a_walkable_top() -> void:
+	for id in ["mnemosyne", "terminus"]:
+		var wa = await _fake(id)
+		var ra := _river_system(wa)
+		assert_true(ra.arches.size() >= 1, id + " has a natural arch")
+		await tree.physics_frame
+		await tree.physics_frame
+		for a in ra.arches:
+			_arch_tops(wa, a, id)
+		wa.queue_free()
+	var w = await _fake("solaris")
+	var rs := _river_system(w)
+	assert_true(rs.arches.size() >= 1, "Solaris' wadi has a natural arch")
+	if rs.arches.is_empty():
+		w.queue_free()
+		return
+	var a: Dictionary = rs.arches[0]
+	var river: River = rs.river
+	var centre: Vector3 = a["centre"]
+	var nrm: Vector3 = a["nrm"]
+	var half: float = a["half"]
+	await tree.physics_frame
+	await tree.physics_frame
+	_arch_tops(w, a, "solaris")
+	# walk across on foot
+	var start: Vector3 = centre - nrm * (half + 1.0)
+	w.place_player(start.x, start.z)
+	w.player.set_look(atan2(-nrm.x, -nrm.z), 0.0)
+	w.player.input_move = Vector2(0, 1)
+	var low := 1e9
+	var crossed := false
+	for i in 900:
+		await tree.physics_frame
+		var pp: Vector3 = w.player.global_position
+		if float(river.closest(pp)["dist"]) < river.width * 0.5:
+			low = minf(low, pp.y - Player.CAPSULE_HALF_HEIGHT)
+		if (pp - centre).dot(nrm) > half + 0.5:
+			crossed = true
+			break
+	assert_true(crossed, "the explorer walks over the arch to the far bank")
+	assert_true(low > centre.y + 1.0, "and stays above the river bed on the way (lowest %.1f, surface %.1f)" % [low, centre.y])
+	w.queue_free()
 
 func test_world_knows_its_giant_trees() -> void:
 	expect_error("material_get_instance_shader_parameters")
