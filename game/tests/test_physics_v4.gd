@@ -372,6 +372,15 @@ func _reach(hf: HeightField, p: Dictionary, id: String, start: Vector2, goal: Ve
 			var surf := TerrainSurface.classify(p, id, hf.biome_at(x, z), h - hf.water_level, 1.0 - hf.normal_at(x, z).y)
 			lim[iz * n + ix] = tan(deg_to_rad(PlayerPhysics.climb_limit(surf))) * step
 	var wet := hf.water_level - 1.5
+	# v4 integration: where the sea floats you (water, blackwater, acid) you swim at its surface,
+	# so deep water is passable at sea level and you climb out where the shore allows
+	var kind: String = p.get("liquid", {}).get("kind", "water")
+	if PlayerPhysics.floats(kind) and kind != "lava":
+		for i in n * n:
+			if hh[i] < wet:
+				hh[i] = hf.water_level
+				lim[i] = 1e6
+		wet = -1e9
 	var fwd := _flood(hh, lim, n, _cell(start, n, step), wet, false)
 	var back := _flood(hh, lim, n, _cell(start, n, step), wet, true)
 	var gi := _cell(goal, n, step)

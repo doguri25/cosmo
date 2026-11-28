@@ -215,7 +215,9 @@ func test_world_loads_a_region() -> void:
 	var hd = w.get_node_or_null("HazardDirector")
 	assert_true(hd != null, "hazards run in the region")
 	if hd:
-		assert_eq(hd.events.keys(), ["tidal_surge"], "only the region's hazards")
+		var want: Array = Regions.hazards_for("aether", "tidal").filter(func(h): return h["kind"] == "event").map(func(h): return h["id"])
+		assert_eq(hd.events.keys(), want, "only the region's hazards (its list plus its disaster kinds)")
+		assert_true(want.has("tidal_surge") and want.size() < Hazards.for_planet("aether").size(), "a subset of the planet's")
 	var ids := {}
 	for c in w.creatures:
 		ids[c.species["id"]] = true
@@ -226,7 +228,8 @@ func test_world_loads_a_region() -> void:
 	await _free(w)
 	var m = await _world("aether")
 	assert_eq(m.region_id, "main", "main by default")
-	assert_true(m.get_node("HazardDirector").events.size() == 2, "main runs every hazard")
+	var all_events: int = Hazards.for_planet("aether").filter(func(h): return h["kind"] == "event").size()
+	assert_eq(m.get_node("HazardDirector").events.size(), all_events, "main runs every hazard")
 	await _free(m)
 
 func test_scene_change_reads_next_region() -> void:
