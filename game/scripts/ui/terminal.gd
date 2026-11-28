@@ -435,6 +435,8 @@ func _tab_codex() -> void:
 		_p("아직 마주친 위험이 없습니다. 재해를 처음 만나면 여기에 기록됩니다.", UIStyle.MUTED)
 
 func _tab_mission() -> void:
+	if GameState.mode == "story" and not GameState.story.is_empty():
+		_story_card()
 	var ch := Progression.current_chapter()
 	var v := _card(_content, UIStyle.HIGHLIGHT, 0.95)
 	if ch.is_empty():
@@ -479,6 +481,37 @@ func _tab_mission() -> void:
 		_p("아직 기록이 없습니다.", UIStyle.MUTED)
 	for e in GameState.journal:
 		_row(e["title"], "%s · %s" % [e.get("planet", ""), e.get("body", "")], "", false, func(): pass)
+
+## Story mode (spec v4 §9): the protagonist, the act reached, the role missions with their
+## goals and progress, and the ending once it is seen.
+func _story_card() -> void:
+	var d: StoryDirector = Story.director
+	var role: String = GameState.story.get("role", GameState.role_id)
+	var hero := StoryBook.hero(role)
+	var act := d.current_act()
+	var v := _card(_content, UIStyle.ACCENT, 0.95)
+	v.add_child(UIStyle.kicker("STORY · " + StoryBook.Common.ACT_KICKERS[act], UIStyle.ACCENT))
+	var t := UIStyle.label("%s · %s (%d세)" % [hero.get("name", ""), hero.get("title", ""), int(hero.get("age", 0))], 28, UIStyle.TEXT, "heavy")
+	t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(t)
+	v.add_child(UIStyle.para(hero.get("motive", ""), 17, UIStyle.MUTED))
+	var last := d.last_scene()
+	v.add_child(UIStyle.para(StoryBook.Common.ACTS[act] + ("" if last.is_empty() else " — 지난 이야기: " + String(last["title"])), 18, UIStyle.HIGHLIGHT))
+	var end_id: String = GameState.story.get("ending", "")
+	if end_id != "":
+		var b := StoryBook.branch(role, GameState.story["vars"])
+		v.add_child(UIStyle.para("결말 · %s — %s" % [StoryBook.ending(role).get("title", ""), b.get("title", "")], 18, UIStyle.GREEN))
+	var active := d.active_missions()
+	_h("직업 임무 · %s" % hero.get("name", ""), UIStyle.ACCENT)
+	if active.is_empty():
+		_p("진행 중인 직업 임무가 없습니다. 이야기를 따라가면 새 임무가 열립니다.", UIStyle.MUTED)
+	for n in active:
+		var pr := StoryCond.progress(n.get("goal", {}), GameState.story)
+		var prog := "  (%d/%d)" % [pr.x, pr.y] if pr.y > 1 else ""
+		_row("◆ " + String(n["title"]) + prog, String(n.get("goal_text", "")), "", false, func(): pass, UIStyle.ACCENT)
+	var done := d.done_missions()
+	if not done.is_empty():
+		_p("완료한 임무 · " + " · ".join(done.map(func(n): return String(n["title"]))), UIStyle.GREEN, 17)
 
 func _tab_planet() -> void:
 	if _planet_sel == "":

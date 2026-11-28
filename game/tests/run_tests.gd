@@ -67,6 +67,7 @@ func _initialize() -> void:
 		audio.silence()
 		await create_timer(0.25).timeout
 	DirAccess.remove_absolute("user://test_runner_save.json")
+	DirAccess.remove_absolute("user://test_runner_save_story.json")   # story-mode slot (v4)
 	# drop static caches so the engine doesn't report them as leaks at exit
 	ModelLib._parts_cache.clear()
 	ModelLib._font = null
