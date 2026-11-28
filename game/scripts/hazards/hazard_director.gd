@@ -13,6 +13,10 @@ const ZONE_LOOK := {"gravity_anomaly_lumen": "gravity_anomaly", "ground_collapse
 	"abyss_spores": "cave_spores", "lumen_radiation": "gravity_anomaly"}
 ## Bombs thrown by a volcano farther than this come into view this far from their target, mid-flight.
 const BOMB_REACH := 110.0
+## Rock shade (spec §4.6 "바위 그늘"): a scattered rock at least this big (collider radius, m)
+## shades a strip this deep behind it, on the side away from the sun, from flares and heat.
+const SHADE_ROCK_R := 2.0
+const SHADE_REACH := 2.5
 const EVENT_WEATHER := {"acid_rain": "rain", "sandstorm": "dust", "spore_fog": "dust", "magnetic_storm": "spore", "lightning": "spore", "radiation_burst": "spore"}
 
 var world: Node = null
@@ -35,6 +39,7 @@ var _prewarned := {}
 var _geyser_fx := []
 var _crystal_lights := []
 var _t := 0.0
+var _shaded := false
 
 # ------------------------------------------------------------------ configuration
 func configure(def_list: Array, zone_list: Array) -> void:
@@ -97,8 +102,31 @@ func zone_intensity(type: String, pos: Vector3) -> float:
 	return best
 
 # ------------------------------------------------------------------ pure exposure
-## Per-second effects at pos. sheltered = inside the pod shield / cave / under cover.
-func exposure(pos: Vector3, sheltered: bool) -> Dictionary:
+## True when pos stands in the shade of a big rock: within SHADE_REACH m of its far side, on the
+## side away from the sun (to_sun = unit vector toward the sun), inside the rock's shadow strip.
+## rocks = PropsScatter colliders [{x, z, r}].
+static func in_rock_shade(pos: Vector3, rocks: Array, to_sun: Vector3) -> bool:
+	var away := -Vector2(to_sun.x, to_sun.z)
+	if away.length() < 0.05:
+		return false   # sun overhead: no shade to the side
+	away = away.normalized()
+	for c in rocks:
+		var r := float(c["r"])
+		if r < SHADE_ROCK_R:
+			continue
+		var rel := Vector2(pos.x - float(c["x"]), pos.z - float(c["z"]))
+		var along := rel.dot(away)
+		if along > 0.0 and along < r + SHADE_REACH and absf(rel.cross(away)) < r * 0.9:
+			return true
+	return false
+
+## Sunlight hazards (flares, heat) that rock shade blocks; rain, gas and wind still reach you.
+static func blocked_by_shade(d: Dictionary) -> bool:
+	return d.get("flare", false) or d["dmg"] == "heat"
+
+## Per-second effects at pos. sheltered = inside the pod shield / cave / under cover;
+## shaded = in a big rock's shade (blocks only global flare / heat events).
+func exposure(pos: Vector3, sheltered: bool, shaded: bool = false) -> Dictionary:
 	var res := {"suit": 0.0, "o2": 0.0, "slow": 1.0, "sink": 0.0, "gravity": 1.0, "visibility": 1.0, "hud": false, "push_up": 0.0, "causes": []}
 	for d in defs:
 		var id: String = d["id"]
@@ -130,7 +158,7 @@ func exposure(pos: Vector3, sheltered: bool) -> Dictionary:
 				res["visibility"] = maxf(res["visibility"], float(d["visibility"]))
 			if d.get("hud_glitch", false):
 				res["hud"] = true
-			if scope == "global" and sheltered:
+			if scope == "global" and (sheltered or (shaded and blocked_by_shade(d))):
 				continue
 			if scope == "zones" and zone_intensity(id, pos) <= 0.0:
 				continue
@@ -284,7 +312,8 @@ func _process(dt: float) -> void:
 			_impact(s, pos, sheltered)
 			_strikes.erase(s)
 	# exposure
-	var res := exposure(feet, sheltered)
+	_shaded = not sheltered and world.has_method("rock_shade_at") and world.rock_shade_at(pos)
+	var res := exposure(feet, sheltered, _shaded)
 	if res["suit"] > 0.0 or res["o2"] > 0.0:
 		GameState.apply_damage(res["suit"] * dt, res["o2"] * dt, ", ".join(res["causes"]))
 	pl.slow_factor = minf(pl.slow_factor, res["slow"])
@@ -337,6 +366,8 @@ func status_text() -> String:
 			lines.append("▲ 경보 %s %d초" % [d["name"], int(ceil(ev.timer))])
 		elif ev.is_active():
 			lines.append("● 진행 %s" % d["name"])
+			if _shaded and d["scope"] == "global" and blocked_by_shade(d):
+				lines.append("■ 바위 그늘 — %s 차폐 중" % d["name"])
 	for id in _zone_inside:
 		if _zone_inside[id]:
 			lines.append("■ 구역 %s" % Hazards.by_id(id)["name"])

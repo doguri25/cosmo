@@ -192,6 +192,16 @@ func player_shelter_at(pos: Vector3) -> bool:
 func in_cave() -> bool:
 	return false
 
+## Unit vector toward the sun (the sky's DirectionalLight3D shines along its -Z).
+func to_sun() -> Vector3:
+	if sky == null or sky.sun == null:
+		return Vector3.UP
+	return (sky.sun.global_basis.z if sky.sun.is_inside_tree() else sky.sun.basis.z).normalized()
+
+## Standing in a big rock's shade, away from the sun: cover from flares (spec §4.6 "바위 그늘").
+func rock_shade_at(pos: Vector3) -> bool:
+	return props != null and HazardDirector.in_rock_shade(pos, props.colliders, to_sun())
+
 func near_pod() -> bool:
 	return player != null and player.global_position.distance_to(_pod_pos) < POD_SHELTER_R * 2.5
 

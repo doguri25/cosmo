@@ -138,3 +138,84 @@ func test_pyro_lava_tube_has_heat_and_gas_pockets() -> void:
 	GameState.owned["gas_filter"] = true
 	assert_true(hd.exposure(Vector3(11, 0, 10), true)["o2"] < fx["o2"], "the gas filter helps")
 	hd.free()
+
+# ------------------------------------------------------------------ 5. rock shade
+func _world(id: String) -> Node:
+	var w = load("res://scripts/world/planet_world.gd").new()
+	w.headless_fast = true
+	tree.root.add_child(w)
+	await tree.process_frame
+	await w.load_planet(id)
+	return w
+
+## A big scattered rock with no other big rock, shelter or hazard zone close by.
+func _lonely_rock(w: Node) -> Dictionary:
+	for c in w.props.colliders:
+		if float(c["r"]) < 2.0:
+			continue
+		var p := Vector3(c["x"], 0, c["z"])
+		var ok := true
+		for o in w.props.colliders:
+			if o != c and Vector2(o["x"] - c["x"], o["z"] - c["z"]).length() < float(o["r"]) + float(c["r"]) + 12.0:
+				ok = false
+				break
+		for s in w.extra_shelters:
+			if Vector2(s["pos"].x - p.x, s["pos"].z - p.z).length() < float(s["r"]) + 20.0:
+				ok = false
+		for z in w.layout["hazard_zones"]:
+			if Vector2(z["c"][0] - p.x, z["c"][1] - p.z).length() < float(z["r"]) + 20.0:
+				ok = false
+		if ok and Vector2(p.x, p.z).length() > 60.0:
+			return c
+	return {}
+
+## §4.6 / Solaris arrival text: "플레어 경보가 울리면 바위 그늘이나 동굴로 피하세요".
+func test_rock_shade_shelters_from_flares() -> void:
+	expect_error("material_get_instance_shader_parameters")
+	var w = await _world("solaris")
+	var rock := _lonely_rock(w)
+	assert_false(rock.is_empty(), "Solaris has a big lonely rock")
+	if rock.is_empty():
+		w.queue_free()
+		return
+	var to_sun: Vector3 = w.sky.sun.global_basis.z
+	var away := -Vector2(to_sun.x, to_sun.z).normalized()
+	var r := float(rock["r"])
+	var c := Vector2(rock["x"], rock["z"])
+	var shade := c + away * (r + 1.2)
+	var sunny := c - away * (r + 1.2)
+	var far := c + away * (r + 6.0)
+	assert_true(w.rock_shade_at(Vector3(shade.x, 0, shade.y)), "right behind the rock, away from the sun, is shade")
+	assert_false(w.rock_shade_at(Vector3(sunny.x, 0, sunny.y)), "the sunny side is not")
+	assert_false(w.rock_shade_at(Vector3(far.x, 0, far.y)), "6 m behind is too far")
+	var side := c + away.orthogonal() * (r + 2.0)
+	assert_false(w.rock_shade_at(Vector3(side.x, 0, side.y)), "beside the rock is not")
+	var hd: HazardDirector = w.find_child("HazardDirector", true, false)
+	for id in hd.events:
+		hd.events[id].state = HazardEvent.IDLE
+		hd.events[id].timer = 999.0
+	hd.event("solar_flare").force_active()
+	w.player.global_position = Vector3(shade.x, w.hf.height_at(shade.x, shade.y) + Player.CAPSULE_HALF_HEIGHT, shade.y)
+	GameState.suit = 100.0
+	for i in 10:
+		hd._process(0.1)
+	assert_near(GameState.suit, 100.0, 0.001, "no flare damage in the rock's shade")
+	assert_true(hd.status_text().contains("바위 그늘"), "the HUD says the rock shades you: " + hd.status_text())
+	w.player.global_position = Vector3(sunny.x, w.hf.height_at(sunny.x, sunny.y) + Player.CAPSULE_HALF_HEIGHT, sunny.y)
+	for i in 10:
+		hd._process(0.1)
+	assert_true(GameState.suit < 99.0, "the flare burns on the sunny side (suit %.1f)" % GameState.suit)
+	w.queue_free()
+	await tree.process_frame
+
+func test_rock_shade_only_blocks_sunlight() -> void:
+	var hd := HazardDirector.new()
+	hd.configure(Hazards.for_planet("pyro"), [])
+	hd.event("acid_rain").force_active()
+	assert_true(hd.exposure(Vector3.ZERO, false, true)["suit"] > 0.0, "shade is no roof: acid rain still falls")
+	hd.free()
+	var sd := HazardDirector.new()
+	sd.configure(Hazards.for_planet("terminus"), [])
+	sd.event("red_dwarf_flare").force_active()
+	assert_near(sd.exposure(Vector3.ZERO, false, true)["suit"], 0.0, 0.0001, "the red dwarf's flare is blocked by shade")
+	sd.free()
