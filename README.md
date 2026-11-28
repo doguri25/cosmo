@@ -8,6 +8,12 @@
 Gemini로 만든 단일 HTML(Three.js) 게임 `legacy/exo_lens_arcadia_v7.html`을 **Godot 4.7 + WebGL 2**로 다시 만든 리마스터입니다.
 3D 에셋은 **Blender(bpy) 스크립트**로 생성하고, 거점 도시 모델은 **3dassets.dev CC0** 모델을 사용합니다.
 
+| **v3.1 · 므네모시네-II 노을 (실행마다 무작위 시간)** | **v3.1 · 아에테르-IX의 밤 (달빛·별, 낮과 밤 과학 노트)** |
+|---|---|
+| ![dusk](docs/screenshots/v31-dusk.jpg) | ![night](docs/screenshots/v31-night.jpg) |
+| **v3.1 · 루멘-0 펄서 빛줄기 (저중력 노트)** | **v3.1 · H 조작법 — WASD 이동 · 화살표 시점 · Esc 없는 메뉴** |
+| ![pulsar](docs/screenshots/v31-pulsar.jpg) | ![help](docs/screenshots/v31-help.jpg) |
+
 | **v3 · 아비시아 — 하늘의 블랙홀** | **v3 · 아비시아 — 떠다니는 공허해파리** |
 |---|---|
 | ![blackhole](docs/screenshots/v3-abyssia-blackhole.jpg) | ![void jelly](docs/screenshots/v3-abyssia-void-jelly.jpg) |
