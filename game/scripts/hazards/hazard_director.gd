@@ -240,8 +240,6 @@ func _on_state(d: Dictionary, s: int) -> void:
 				world.player.add_impulse(Vector3(0, float(d["impulse_up"]), 0))
 		HazardEvent.COOLDOWN:
 			_prewarned[id] = false
-			if near:
-				Events.hazard_ended.emit(id)
 			if world.sky:
 				_restore_weather(id)
 

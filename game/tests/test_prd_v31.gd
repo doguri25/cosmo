@@ -270,3 +270,25 @@ func test_url_pose_param() -> void:
 	assert_true(Vector2(w.player.global_position.x, w.player.global_position.z).distance_to(Vector2(0, 40)) < 0.5, "player placed at the pose")
 	assert_near(w.player.yaw, deg_to_rad(180.0), 0.01, "facing the pose's yaw")
 	await _free(w)
+
+## Spec v3 §11 / v3.1 §7.2: no dead signals — every Events signal is emitted and listened to.
+func test_every_event_signal_is_used() -> void:
+	var src := ""
+	for dir in ["res://autoload", "res://scripts", "res://scripts/world", "res://scripts/ui", "res://scripts/player", "res://scripts/hazards",
+			"res://scripts/river", "res://scripts/cave", "res://scripts/creatures"]:
+		for f in DirAccess.get_files_at(dir):
+			if f.ends_with(".gd") and f != "events.gd":
+				src += FileAccess.get_file_as_string(dir + "/" + f)
+	var ev := FileAccess.get_file_as_string("res://autoload/events.gd")
+	var re := RegEx.create_from_string("(?m)^signal (\\w+)")
+	for m in re.search_all(ev):
+		var sig := m.get_string(1)
+		var emitted := src.contains("Events.%s.emit(" % sig) or ev.contains("%s.emit(" % sig)
+		var heard := src.contains("Events.%s.connect(" % sig)
+		assert_true(emitted, "Events.%s is emitted somewhere" % sig)
+		assert_true(heard, "Events.%s is listened to somewhere" % sig)
+
+func test_no_unused_leftovers() -> void:
+	assert_false(FileAccess.get_file_as_string("res://autoload/audio.gd").contains("func set_muted"), "unused Audio.set_muted removed")
+	assert_false(FileAccess.get_file_as_string("res://data/planets.gd").contains("galaxy_pos"), "unused galaxy_pos removed")
+	assert_false(FileAccess.get_file_as_string("res://data/hazards.gd").contains("\"fx\":"), "unused hazard fx field removed")

@@ -6,7 +6,6 @@ signal toast_icon(text: String, icon_path: String)   # a toast with a picture (p
 signal lens_say(text: String)                 # AI companion line in the HUD feed
 signal hazard_warning(id: String, seconds: float, text: String)
 signal hazard_started(id: String)
-signal hazard_ended(id: String)
 signal science_note(note_id: String)
 signal quest_changed
 signal planet_loaded(id: String)
@@ -19,7 +18,6 @@ signal info_card(title: String, body: String, image_path: String)   # mural / ve
 signal quiz_ready                              # a lens quiz waits (HUD notice with a button)
 signal screen_flash(color: Color, strength: float)
 signal hud_glitch(active: bool)
-signal visibility_scale(mult: float)          # >1 = thicker fog (storms, spores)
 
 func say(text: String) -> void:
 	lens_say.emit(text)

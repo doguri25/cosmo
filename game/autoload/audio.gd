@@ -89,11 +89,6 @@ func rocket(on: bool) -> void:
 	elif not on and _rocket.playing:
 		_rocket.stop()
 
-func set_muted(m: bool) -> void:
-	muted = m
-	if m:
-		stop_all()
-
 func _process(dt: float) -> void:
 	_alarm_cd -= dt
 	if GameState.oxygen < 25.0 and GameState.oxygen > 0.0 and _alarm_cd <= 0.0 and not GameState.dead:
