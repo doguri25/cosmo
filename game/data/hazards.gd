@@ -95,6 +95,8 @@ const DEFS := [
 		"warn_sec": 10.0, "active_sec": 20.0, "period_sec": 70.0, "note_id": "tidal_surge", "warn_text": "바닷물 유입 — 높은 통로로 대피", "fx": "surge"},
 	{"id": "cave_heat", "name": "용암동굴 고열", "planet": "cave", "theme": "pyro", "kind": "zone", "dmg": "heat", "suit": 4.0, "o2": 0.0,
 		"note_id": "lava_tube", "warn_text": "벽면 온도 300°C — 오래 머물지 마세요", "fx": "heat"},
+	{"id": "cave_gas", "name": "유독가스 주머니", "planet": "cave", "theme": "pyro", "kind": "zone", "dmg": "gas", "suit": 1.0, "o2": 4.5,
+		"note_id": "fumarole", "warn_text": "황화수소 가스 주머니 — 숨을 참고 빠르게 지나가세요", "fx": "steam"},
 	{"id": "icicles", "name": "고드름 낙하", "planet": "cave", "theme": "glacies", "kind": "event", "scope": "strikes", "dmg": "impact", "suit": 15.0, "o2": 0.0, "burst": true,
 		"strike_warn": 2.0, "strike_every": 4.0, "strike_radius": 3.0,
 		"warn_sec": 6.0, "active_sec": 18.0, "period_sec": 60.0, "note_id": "icicles", "warn_text": "빙하 균열음 — 천장을 주시하세요", "fx": "icicles"},

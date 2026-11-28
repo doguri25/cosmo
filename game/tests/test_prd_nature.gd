@@ -107,3 +107,34 @@ func test_volcanic_bombs_launch_from_the_volcano() -> void:
 	var half := Vector2(bomb.position.x, bomb.position.z).distance_to(Vector2(target.x, target.z))
 	assert_true(half < start.distance_to(Vector2(target.x, target.z)) * 0.6 and half > 5.0, "halfway along its arc (%.1f m to go)" % half)
 	w.queue_free()
+
+# ------------------------------------------------------------------ 4. lava tube gas
+## §4.7: Pyro's lava tube has heat AND toxic gas ("고열·가스(파이로)").
+func _cave_hazards(L: Dictionary) -> Dictionary:
+	var n := {}
+	for k in L["cells"]:
+		var hz: String = L["cells"][k]["hazard"]
+		n[hz] = n.get(hz, 0) + 1
+	return n
+
+func test_pyro_lava_tube_has_heat_and_gas_pockets() -> void:
+	for s in range(1, 41):
+		var L := CaveGenerator.generate(s, "pyro")
+		assert_true(_cave_hazards(L).get("cave_gas", 0) >= 1, "seed %d has a gas pocket: %s" % [s, _cave_hazards(L)])
+		for k in L["cells"]:
+			if L["cells"][k]["hazard"] == "cave_gas":
+				assert_false(k == L["entrance"] or k == L["sanctum"], "no gas at the entrance or the core")
+	var real := CaveGenerator.generate(int(Layout.get_planet("pyro")["seed"]) * 31 + 7, "pyro")
+	var n := _cave_hazards(real)
+	assert_true(n.get("cave_heat", 0) >= 1 and n.get("cave_gas", 0) >= 1, "Pyro's cave burns and chokes: %s" % [n])
+	for theme in ["aether", "verdant", "solaris", "glacies"]:
+		assert_eq(_cave_hazards(CaveGenerator.generate(7, theme)).get("cave_gas", 0), 0, theme + " caves have no lava-tube gas")
+	var ids := Hazards.for_cave("pyro").map(func(h): return h["id"])
+	assert_true(ids.has("cave_heat") and ids.has("cave_gas"), "both run in Pyro caves: %s" % [ids])
+	var hd := HazardDirector.new()
+	hd.configure(Hazards.for_cave("pyro"), [{"type": "cave_gas", "c": [10.0, 10.0], "r": 7.0}])
+	var fx: Dictionary = hd.exposure(Vector3(11, 0, 10), true)
+	assert_true(fx["o2"] > 2.0, "the gas pocket chokes (o2 %.1f/s)" % fx["o2"])
+	GameState.owned["gas_filter"] = true
+	assert_true(hd.exposure(Vector3(11, 0, 10), true)["o2"] < fx["o2"], "the gas filter helps")
+	hd.free()

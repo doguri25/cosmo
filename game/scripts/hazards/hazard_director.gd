@@ -526,6 +526,18 @@ func _build_zone_visuals() -> void:
 				add_child(disc)
 			"cave_spores":
 				add_child(_steam(Vector3(c.x, y + 2.0, c.y), Color(0.65, 0.95, 0.45, 0.35), float(z["r"]) * 0.8, true))
+			"cave_gas":
+				# a sulphur-yellow haze hugging the tube floor (H2S is heavier than air)
+				var haze := _steam(Vector3(c.x, y + 0.6, c.y), Color(0.9, 0.85, 0.35, 0.3), float(z["r"]) * 0.7, true)
+				haze.gravity = Vector3(0, -0.1, 0)
+				haze.initial_velocity_min = 0.1
+				haze.initial_velocity_max = 0.5
+				haze.lifetime = 4.0
+				add_child(haze)
+				var gtag := ModelLib.label3d("H₂S 가스", 30, Color("#fde68a"))
+				gtag.position = Vector3(c.x, y + 3.0, c.y)
+				gtag.visibility_range_end = 25.0
+				add_child(gtag)
 			"gravity_anomaly":
 				var motes := _steam(Vector3(c.x, y + 1.0, c.y), Color(0.75, 0.55, 1.0, 0.7), float(z["r"]) * 0.7, true)
 				motes.gravity = Vector3(0, 1.5, 0)
