@@ -1,0 +1,119 @@
+# EXO-LENS ARCADIA — 기술 문서
+
+이 문서는 게임의 실제 구조를 설명한다(설계 문서는 `docs/superpowers/specs/`의 v1·v2·v3·v3.1). 코드는 Godot 4.7.2 GDScript, 렌더러는 **Compatibility(WebGL 2)**, 배포 대상은 웹 브라우저(데스크톱·휴대폰)다.
+
+## 1. 한눈에 보기
+```
+boot.tscn ─ boot.gd (저장 불러오기 · URL 파라미터 · 휴대폰 UI 배율)
+   ├─ intro.tscn (처음 실행) → title.tscn (역할·시작 행성·학습 수준)
+   └─ world.tscn ─ planet_world.gd ──┬─ HeightField · TerrainChunks · 바다/강 · 하늘(SkyWeather)
+                                      ├─ PropsScatter · CreatureSpawner · Player · ExplorerTools
+                                      ├─ 월드 훅: RiverSystem · HazardDirector · NovaTerra(시장) · Ruins
+                                      └─ UI: HUD · Terminal · WorldMap · HelpPanel · TouchControls
+      cave.tscn ─ cave_world.gd (동굴 던전: CaveGenerator로 방·통로, 코어 제단)
+오토로드: GameState(상태·저장) · Events(신호) · Story(장 진행·보상) · Audio
+```
+- 장면은 대부분 코드로 만든다(`.tscn`은 진입점만). UI도 코드로 구성한다(`ui_style.gd`의 토큰과 헬퍼).
+- **데이터 주도**: 행성·성계·생물·재해·장비·역할·퀘스트·과학 노트·교육은 `game/data/*.gd`의 상수 테이블이다. 지형 배치는 `game/data/world_layout.json`(도구가 생성).
+
+## 2. 오토로드
+| 이름 | 파일 | 하는 일 |
+|---|---|---|
+| `GameState` | `autoload/game_state.gd` | 모든 진행 상태(자원, 도감, 코어, 장 보상, 장비, 노트, 퀴즈, 실험, 상식 카드), 저장·불러오기(`to_dict`/`from_dict`, 형식 버전 3, 옛 저장 이전), 피해·보급·사망. **실행 시드** `run_seed`(저장 안 함)와 `seed_for(key)` |
+| `Events` | `autoload/events.gd` | 시스템 사이 신호: 토스트, 렌즈 대사, 재해 경보, 과학 노트, 터미널/지도/도움말 열기, 정보 카드, 퀴즈 알림 등 |
+| `Story` | `autoload/story.gd` | `quest_changed`마다 `Progression.check()`로 완료된 장 보상을 주고 다음 장 무전을 띄움. 관문을 열면 관문 화면 |
+| `Audio` | `autoload/audio.gd` | 효과음·환경음 재생(합성음 `.ogg`), 로켓 분사 루프 |
+
+## 3. 데이터
+| 파일 | 내용 | 확장 |
+|---|---|---|
+| `planets.gd` | 행성 11개: 중력, 대기, 날씨 4종(하늘 색·빛·안개·기온), 하늘 천체(`sky`), 강·동굴 이름, 위험, 도착 대사, `times`(시간 고정), `landing_note` | `ALL`에 추가하고 `ORDER`에 넣음 |
+| `sectors.gd` | 성계(보레아스·코르비스·리라): 관문 행성, 상태(open/signal). `open_planets()`, `start_planets()`, `is_open()` | 새 성계 추가 |
+| `species.gd` | 생물 36종(행성·서식지·모형 원형·크기·공격성·`note`) | |
+| `hazards.gd` | 재해 정의(범위·피해 종류·주기·경보·플레어·날씨·바람·흔들림 등 공통 필드, 파일 머리 설명) | |
+| `items.gd` · `roles.gd` · `quests.gd` | 상점 장비, 역할 6종(배율), 장 문구 | |
+| `science_notes.gd` | 과학 노트(중등 본문 + 초등·고등 `levels`), `text(id, level)` | |
+| `education.gd` | 개념 카드 18 · 퀴즈 · 용어 사전 · 퀴즈 훅(`hazard:<id>`, `planet:<id>`, `species_first`, `time:night`) | |
+| `layout.gd` + `world_layout.json` | 행성별 착륙지·강·건널목·동굴·재해 구역·유적 후보 | `tools/terrain/make_layout.py` |
+
+새 행성은 데이터만으로 동작한다(장·코어 수·관문·워프가 따라옴). 행성별 모양 표(소품 종류·색 `PropsScatter.SETS/STYLE`, 동굴 바위 색, 동굴 재해 테마, 벽화 배정)는 코드에 있고 **선택적 덮어쓰기**다 — 없으면 기본값을 쓴다.
+
+## 4. 월드
+- `planet_world.gd`: `load_planet(id)`가 높이장(`HeightField.load_planet`, 베이킹된 `*_h.bin`·`*_biome.bin`) → 지형 청크 → 바다 → 하늘·날씨 → 시간대 → 소품·생물 → 장비 → 월드 훅 → 조명 → UI 순으로 만든다. `headless_fast`는 테스트용(UI·애니메이션 생략).
+- **월드 훅**(`HOOKS`): 각 스크립트가 `setup(world)`로 자기 행성에서만 동작한다 — `RiverSystem`(위험한 강과 건널목), `HazardDirector`(재해), `NovaTerra`(거점과 시장), `Ruins`(유적·화석·떠 있는 섬).
+- 높이장(`heightfield.gd`): 1,536 m 정사각형, 바이옴 코드(평원·해안·바다·호수·강·암석·고지대·분화구·동굴·착륙지·위험 구역).
+- 지형 청크(`terrain_chunks.gd`): 8×8 청크, 높이맵 충돌 하나.
+- 동굴(`cave_world.gd` + `cave_generator.gd`): 행성 테마별 방·통로·제단, 코어 회수 → 관문 판정.
+
+### 4.1 실행마다 무작위 (v3.1)
+- `GameState.run_seed`: 게임이 켜질 때 정함, 저장 안 함, `?seed=`로 고정. 같은 실행에서는 동굴에 다녀와도 같은 배치·시간.
+- `seed_for("<행성>:props" | ":creatures" | ":ruins" | ":time")`로 각 시스템의 RNG를 만든다.
+- `Placement.find_site()`: 유적·화석·떠 있는 섬의 자리를 고른다 — 월드 안, 착륙지 거리 범위, 동굴 입구·다른 자리와 간격, 강·바다·호수·분화구·동굴·착륙지·재해 구역이 아닌 마른 평지(발자국 원 위 9점의 높이 차). 못 찾으면 레이아웃의 원래 자리. `Ruins.plan_sites()`는 순수 함수(테스트 가능).
+- 보상 키는 위치가 아니라 **행성+번호**로 잡아 실행이 바뀌어도 한 번만 준다.
+
+### 4.2 시간대 (v3.1)
+- `TimeOfDay`: 새벽·오전·한낮·오후·노을·밤. 데이터의 `sun_az/sun_elev`가 한낮의 해이고, 해는 그 양옆 75°를 지난다. 밤에는 방향광이 달빛(푸른 빛 0.22)이 되고 하늘 셰이더의 해 원반이 꺼진다(`sun_disc`). `grade()`가 날씨 색·빛·기온을 시간대에 맞게 바꾼 사본을 만든다.
+- 처음 착륙은 낮 시간대. `times: ["fixed"]`인 행성(테르미누스-b 조석 고정, 아비시아 영원한 박명)은 데이터의 해 그대로.
+- `GameState.run_times`가 행성별 선택을 실행 동안 기억한다. `?time=<slot>`으로 강제(디버그).
+
+## 5. 렌더링
+- **하늘**(`shaders/sky.gdshader`, `SkyWeather`): 날씨별 3단 그라데이션, 해 원반·후광(`sun_disc`), 별·성운·오로라·고리, 천체 배열 3개(달·가스 행성: 빛 방향으로 위상, 고리), 두 번째 태양, 블랙홀(그림자·강착원반·별빛 굴절), 은하 띠. 하늘 균일변수는 15 Hz로 갱신(방사 조도 맵 갱신 비용).
+- **지형**(`shaders/terrain.gdshader`): 높이·경사·바이옴 색, 조석 고정 행성의 낮/밤 분할.
+- **물·강**(`water.gdshader`, `river.gdshader`): 강 종류별 색·흐름.
+- **조명**(`lighting.gd`): 빛기둥(탐사정·동굴·코어), 생물 림라이트, 발광 맥동, 렌즈 플레어(`lens_flare.gd`, 해 세기 0.55 미만이면 꺼짐), 후처리(`postfx.gdshader`: 비네트·색수차·보정·피격 테두리).
+- **품질 단계**: '높음'과 '낮음'(휴대폰 기본). 낮음은 3D 해상도 0.75배, 그림자·후처리·플레어·먼지·하늘 효과를 끄고, 시장 군중 30명, 소품 밀도를 줄인다.
+- **군중**(`crowd.gd`): 시민 종류·부위별 MultiMesh(약 20 드로 콜), 사람마다 둥근 모서리의 오프셋 루프를 걷고 120 m 밖에서는 갱신을 멈춘다.
+
+## 6. 입력 (v3.1)
+| 동작 | 키보드·마우스 | 터치 |
+|---|---|---|
+| 이동 / 시점 | WASD / 화살표(가속), 오른쪽 버튼 드래그 | 왼쪽 조이스틱 / 오른쪽 드래그 |
+| 마우스 시점 고정 | C(메뉴를 열면 풀리고 닫으면 다시 잠김, 브라우저 Esc로 풀리면 자유 커서) | — |
+| 장비 사용 | 게임 화면 왼쪽 클릭 유지, Q 유지(조준은 화면 가운데) | 사용 버튼 |
+| 메뉴 | M 지도, T/Tab 터미널, H 도움말, F 손전등, R 보급, E 상호작용 | 우측 상단 버튼 |
+- 액션은 `Controls.BINDINGS`에서 실행 중 등록한다(`ensure_actions()`, 터미널도 호출).
+- **커서는 기본 자유**: 화면을 클릭해도 잠그지 않으므로 Esc 없이 언제든 HUD·메뉴를 클릭할 수 있다. UI가 받은 클릭은 월드로 가지 않는다.
+- 메뉴 키: 터미널 Q/E 탭, ↑↓ 버튼 하이라이트(포커스), Enter 누르기, 1~4 답, 사망 화면 Enter, 타이틀 Enter, 렌즈 퀴즈 알림 Y. 메뉴가 열린 동안 월드는 입력을 무시한다(`world.ui_open`).
+- 터치 탭은 에뮬레이션 마우스(device −1)라 장비 사용 액션과 맞지 않는다(액션 이벤트는 device 0).
+
+## 7. UI
+- `ui_style.gd`: 색 토큰(대비 4.5:1 이상), 글꼴(Russo One · Chakra Petch · Pretendard SemiBold/Black 서브셋), 각진 판 스타일, 버튼(48 px 이상), 슬라이드·순차 등장(`STAGGER` 0.05초), 휴대폰 배율(`base_short_side`: 짧은 변이 500 CSS px 미만인 터치 화면은 540).
+- `hud.gd`: 상태·임무·레이더·나침반·장비 바·로켓 연료와 TWR·재해 띠·과학 노트 카드·정보 카드(벽화 그림, 상인 상식)·렌즈 퀴즈 알림·토스트·사망 화면. 넓음/좁음/세로 배치. 글자 정보는 4 Hz로 갱신.
+- `terminal.gd`: 상점·도감·임무·아카데미(개념·퀴즈·용어·상식 카드·실험)·행성 정보(몸무게·점프 높이)·워프·관문 화면·오벨리스크 퍼즐.
+- `world_map.gd`(`WorldMap`): 베이킹된 지도, 탐사정·동굴(오벨리스크가 있는 행성은 해독 전까지 "?")·건널목·위험 구역·웨이포인트, 닫기 버튼.
+- `help_panel.gd`: 모든 키.
+- 모든 게임 글자는 폰트 서브셋에 있어야 한다(`test_font_covers_all_game_text`). 새 글자를 쓰면 `tools/font/subset_font.py`를 다시 돌린다.
+
+## 8. 저장
+- `user://save.json`(웹은 IndexedDB). 형식 버전 3. 불러올 때 모든 값을 검사한다: 알 수 없는 id는 버림, 숫자가 아니면 기본값, v2 장 id(`ch2_core1`…)는 새 id로 이전.
+- 저장하지 않는 것: `run_seed`, `run_times`, `forced_time`, `puzzle_tries`(실행마다 새로움).
+
+## 9. 에셋 파이프라인
+| 도구 | 결과 |
+|---|---|
+| `tools/blender/*.py` (bpy 5.3, 헤드리스) | 소품·생물·동굴 키트·v3 모델(`gen_v3_assets.py`)·아이콘(Cycles)·인트로 스틸 |
+| `tools/terrain/make_layout.py` · `bake_planets.py` (numpy) | 레이아웃 JSON, 높이·바이옴·지도 베이킹 |
+| `tools/audio/synth.py` | 효과음·환경음 합성(`.ogg`) |
+| `tools/assets/fetch_3dassets.py` | 3dassets.dev CC0 모델 내려받기·변환(거점 도시) |
+| `tools/font/subset_font.py` | 게임 글자에 맞춘 Pretendard 서브셋 |
+| `web/` (Vite) | 웹 로딩 셸(WebGL2 GLSL 성운 + Canvas2D) → `game/web_shell.html` |
+
+## 10. 테스트
+- **Godot 헤드리스**: `tools/godot.sh --headless --path game -s res://tests/run_tests.gd [-- 파일[::메서드]]`. 엔진 오류는 실패(`expect_error`는 더미 렌더러 잡음에만). 러너가 `run_seed`를 1234로 고정한다. `fake_world.gd`는 플레이어·높이장만 있는 작은 월드.
+- **pytest**: `python3 -m pytest tools/terrain`(베이커·레이아웃).
+- **웹 스모크**(Playwright): `node tools/smoke_test.mjs <dir>` — 로딩 셸, 인트로·타이틀, 행성 11곳, 동굴, 시장, 밤·노을(고정 시드), 아카데미(데스크톱·휴대폰), 휴대폰 화면, 셸 오류 카드. `--shell-only`는 셸만.
+- 스크린샷: `tools/shot.gd`(행성·위치·시점·메뉴), `tools/ui_shot.gd`, `tools/gallery.gd`.
+
+## 11. 빌드·CI·릴리스
+- `tools/build_web.sh`: 가져오기 → 웹 내보내기(`build/web/`). 로컬 실행 `python3 tools/serve_web.py`.
+- GitHub Actions(`.github/workflows/web.yml`): 모든 푸시에서 Godot 테스트 → pytest → 웹 빌드 → 셸 스모크 → 아티팩트. `main`이면 GitHub Pages 배포와 **릴리스**(`tools/release.sh`: `VERSION`의 버전에 릴리스가 없으면 태그·릴리스 생성, 웹 빌드 zip 첨부, 노트는 `docs/releases/v<버전>.md`).
+
+## 12. URL 디버그 파라미터
+`?planet=<id>` `&skip_intro=1` `&cave=1` `&quality=low|high` `&role=<id>` `&terminal=<탭>` `&seed=<정수>` `&time=<dawn|morning|noon|afternoon|dusk|night>` `&pose=x,z,yaw,pitch`
+
+## 13. 확장 방법
+- **행성**: `planets.gd`(`ALL`·`ORDER`) → `make_layout.py`의 `PLANETS` → 베이킹 → 생물·재해(선택). 시간을 고정하려면 `"times": ["fixed"]`.
+- **성계**: `sectors.gd`의 `ORDER`/`ALL`(관문 지정). 장·코어 수·관문 화면이 따라온다.
+- **재해**: `hazards.gd`에 행을 추가(공통 필드), 과학 노트와 퀴즈 훅(`hazard:<id>`).
+- **퀴즈·개념**: `education.gd`(`CONCEPTS`, `QUIZ`, `HOOKS`). 수준별(초등·중등·고등)로 쓴다.
+- **유적**: `world_layout.json`의 `ruins` 종류·개수(자리는 실행마다 정해짐).
