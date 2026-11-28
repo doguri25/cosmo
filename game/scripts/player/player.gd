@@ -123,6 +123,13 @@ func _arrow_look(dt: float) -> void:
 func toggle_flashlight() -> void:
 	flashlight.visible = not flashlight.visible
 
+## What the boots are on (spec v3.2 §3.2): the world (planet or cave) decides.
+func surface() -> String:
+	var w := get_parent()
+	if w and w.has_method("footstep_surface"):
+		return w.footstep_surface(global_position - Vector3(0, CAPSULE_HALF_HEIGHT, 0))
+	return "rock"
+
 func forward() -> Vector3:
 	return -camera.global_transform.basis.z
 
@@ -182,6 +189,8 @@ func _physics_process(dt: float) -> void:
 	_push = Vector3.ZERO
 	slow_factor = 1.0
 	var on_floor := is_on_floor()
+	if on_floor and not _was_on_floor and _fall_speed > 3.0:
+		Audio.land(AudioRules.land_strength(_fall_speed), surface())   # spec v3.2 §3.2: louder the faster you fall
 	if on_floor and not _was_on_floor and _fall_speed > FALL_SAFE_SPEED:
 		landed_hard.emit(_fall_speed)
 	if on_floor:
@@ -199,7 +208,7 @@ func _physics_process(dt: float) -> void:
 		_step += dt * hv * cadence
 		if _step > 3.2:
 			_step = 0.0
-			Audio.play("step", -14.0)
+			Audio.footstep(surface(), clampf((hv - 7.0) / 4.0, 0.0, 1.0) * 3.0)   # sprinting lands harder
 	else:
 		_bob_y = move_toward(_bob_y, 0.0, dt * 0.2)
 	camera.position.y = EYE_HEIGHT + _bob_y - camera_sink

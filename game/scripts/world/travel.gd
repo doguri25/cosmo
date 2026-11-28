@@ -21,6 +21,7 @@ static func go(tree: SceneTree, target: String) -> bool:
 	if GameState.dead:
 		return false
 	if not can_go(target):
+		Audio.play("ui_error", -10.0)
 		if Planets.ALL.has(target):
 			var sec := Sectors.of_planet(target)
 			if not Sectors.is_open(sec):

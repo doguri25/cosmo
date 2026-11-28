@@ -60,6 +60,12 @@ func _initialize() -> void:
 				print("FAIL %s::%s" % [f, name])
 				for msg in inst.failures:
 					print("    ", msg)
+	# stop every sound and let the mixer thread release it: a stream still playing at quit is
+	# reported as a leak
+	var audio = root.get_node_or_null("Audio")
+	if audio and audio.has_method("silence"):
+		audio.silence()
+		await create_timer(0.25).timeout
 	DirAccess.remove_absolute("user://test_runner_save.json")
 	# drop static caches so the engine doesn't report them as leaks at exit
 	ModelLib._parts_cache.clear()

@@ -123,6 +123,7 @@ static func style_button(b: Button, col: Color = PRIMARY, size: int = FS_BODY) -
 	b.add_theme_font_size_override("font_size", maxi(size, FS_LABEL))
 	b.custom_minimum_size = b.custom_minimum_size.max(Vector2(TOUCH, TOUCH))
 	b.pressed.connect(func(): Audio.play("ui_click", -12.0))
+	b.mouse_entered.connect(func(): if not b.disabled: Audio.ui_hover())
 	return b
 
 ## Big solid call-to-action (dark text on the accent: contrast >= 4.5).

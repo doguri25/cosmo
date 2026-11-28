@@ -37,6 +37,7 @@ var _legs: Array = []        # Leg_0..Leg_5 of giant walkers
 var _pulse: Node3D = null    # flesh-tree pods
 var _flash := 0.0
 var leash := 0.0             # >0: never move further than this from home (cave guardians)
+var _call_cd := randf_range(4.0, 20.0)   # spec v3.2 §3.2: an occasional call when the player is near
 
 func setup(sp: Dictionary, pos: Vector3, field, wl: float, phase: float) -> void:
 	species = sp
@@ -157,6 +158,11 @@ func _process(dt: float) -> void:
 		dist_p = global_position.distance_to(player.global_position)
 		if dist_p > (GIANT_RANGE if is_giant() else ANIM_RANGE):
 			return   # far away: skip animation (giants stay alive on the horizon)
+	_call_cd -= dt
+	if _call_cd <= 0.0:
+		_call_cd = randf_range(10.0, 26.0)
+		if is_alive() and dist_p < (300.0 if is_giant() else 45.0):
+			Audio.creature_call(species, aim_point())
 	match species["move"]:
 		"static":
 			_model.rotation.z = sin(_t * 0.9 + _phase) * 0.04

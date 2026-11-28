@@ -104,7 +104,7 @@ func build(id: String) -> void:
 			touch = TouchScript.new()
 			touch.world = self
 			add_child(touch)
-		Audio.ambience(planet_id)
+		Audio.ambience(planet_id, true)   # cave ambience; sounds switch to their reverb versions
 		Events.say("%s 진입. 손전등을 켰습니다. 낮은 곳엔 이산화탄소가 고일 수 있으니 산소를 주시하세요." % planet["cave_name"])
 		GameState.died.connect(func(_c): player.controls_enabled = false)
 		WebHooks.mark("cave", id)
@@ -352,6 +352,10 @@ func exit_cave() -> void:
 
 func scan_targets() -> Array:
 	return [{"pos": _core_pos, "radius": 3.0, "title": "봉인 코어", "sub": "스캐너로 해독해 회수", "on_scan": func(): collect_core()}]
+
+## Footsteps in a cave: ice, sandstone or rock by planet (spec v3.2 §3.2).
+func footstep_surface(_feet: Vector3) -> String:
+	return AudioRules.surface(planet_id, HeightField.BIOME_CAVE, 0.0, false, false, true)
 
 func in_cave() -> bool:
 	return true

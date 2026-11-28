@@ -14,6 +14,8 @@ var level_buttons := {}
 var _bg: TextureRect
 var _t := 0.0
 var _quality_btn: Button
+var sound_button: Button           # spec v3.2 §3.3: opens the sound settings
+var _sound_panel: SoundPanel
 var _start_btn: Button
 var confirm_pending := false
 var _sections: Array = []
@@ -165,6 +167,10 @@ func _build() -> void:
 		GameState.quality = "low" if GameState.quality == "high" else "high"
 		_refresh())
 	actions.add_child(_quality_btn)
+	sound_button = UIStyle.style_button(Button.new(), UIStyle.MUTED)
+	sound_button.custom_minimum_size = Vector2(0, 56)
+	sound_button.pressed.connect(open_sound)
+	actions.add_child(sound_button)
 	var lv_row := HFlowContainer.new()
 	lv_row.add_theme_constant_override("h_separation", 8)
 	lv_row.add_theme_constant_override("v_separation", 8)
@@ -265,6 +271,16 @@ func _refresh() -> void:
 		level_buttons[id].set_pressed_no_signal(id == GameState.edu_level)
 	if _quality_btn:
 		_quality_btn.text = "그래픽 · %s" % ("높음" if GameState.quality == "high" else "낮음 (모바일)")
+	if sound_button:
+		sound_button.text = "소리 설정 · 음소거" if GameState.audio["muted"] == true else "소리 설정"
+
+## Sound settings over the title (saved when closed).
+func open_sound() -> void:
+	if is_instance_valid(_sound_panel):
+		return
+	_sound_panel = SoundPanel.new()
+	_sound_panel.closed.connect(_refresh)
+	add_child(_sound_panel)
 
 func _process(dt: float) -> void:
 	_t += dt

@@ -410,7 +410,7 @@ func explode(b: Dictionary) -> void:
 	var pl: Player = world.player
 	var d := pl.global_position.distance_to(p)
 	if d < 80.0:
-		Audio.play("hit", -2.0)
+		Audio.play_at("hit", p, 2.0, 120.0)
 	if d < BLAST_R:
 		var item := Items.resist_item_for("heat")
 		var resist := Items.RESIST_FACTOR if item != "" and GameState.has_item(item) else 1.0
@@ -442,6 +442,8 @@ func _physics_process(dt: float) -> void:
 	mat.set_shader_parameter("speed", sign(sp) * clampf(absf(sp) * 0.12, 0.15, 1.6))
 	var pl: Player = world.player
 	var feet := pl.global_position - Vector3(0, Player.CAPSULE_HALF_HEIGHT, 0)
+	if not river.is_dry():   # the river is heard along its whole bank, louder in a surge
+		Audio.spot("river", Audio.river_sound(river.kind), river.closest(feet)["point"], 6.0 * river.surge, 110.0, river.width * 0.5)
 	var inside := river.is_inside(feet)
 	var wading := inside and river.in_ford(feet)
 	if wading:

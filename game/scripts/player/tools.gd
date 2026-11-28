@@ -26,7 +26,6 @@ var resisting := false     # capture target too strong (aggressive, above half h
 var _beam: MeshInstance3D  # laser core (fx.beam)
 var _impact := {"to": Vector3.ZERO, "normal": Vector3.UP, "kind": "none", "creature": null}
 var _hit_cd := 0.0
-var _laser_cd := 0.0
 var muzzle_light: OmniLight3D      # laser flash at the emitter, flickers while firing
 var impact_light: OmniLight3D      # glow where the beam lands
 var scan_light: SpotLight3D        # cyan cone while the scanner is held
@@ -165,10 +164,8 @@ func _process(dt: float) -> void:
 	_beam.visible = holding and active == "laser"
 	_update_lights(cam, dt)
 	Audio.scanning(holding and active == "scanner" and target is Creature and not GameState.discovered.has(target.species["id"]))
-	_laser_cd -= dt
-	if _beam.visible and _laser_cd <= 0.0:
-		_laser_cd = 0.22
-		Audio.play("laser", -8.0)
+	Audio.capture_beam(holding and active == "capture" and target is Creature)
+	Audio.laser(holding and active == "laser", target is Creature)
 	if _beam.visible:
 		var from := cam.global_position + cam.global_transform.basis * Vector3(0.25, -0.2, -0.3)
 		var to: Vector3 = _impact["to"]   # creature surface, ground / rock hit, or 60 m ahead

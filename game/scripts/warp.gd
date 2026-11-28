@@ -72,7 +72,7 @@ func _ready() -> void:
 	_charge = minf(1.0, _dur * 0.3)
 	_arrive = _dur * 0.3
 	Audio.stop_all()
-	Audio.play("warp")
+	Audio.warp_sequence(_dur)   # charge, jump and arrival sounds on the warp's timeline
 	_build_scene()
 	_build_ui()
 	get_viewport().size_changed.connect(func(): _layout(get_viewport().get_visible_rect().size))
@@ -132,6 +132,7 @@ func skip() -> void:
 		_shake = 0.12
 		_phase = "arrival"
 		_show_phase("arrival")
+		Audio.warp_phase("arrive")   # the arrival sound now, not on the skipped timeline
 		if was == "charge":
 			_scroll += 200.0
 	else:

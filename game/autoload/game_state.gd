@@ -5,6 +5,7 @@ const Education = preload("res://data/education.gd")
 
 signal changed
 signal died(cause: String)
+signal audio_changed      # sound settings changed (Audio applies them to its buses)
 
 const Species = preload("res://data/species.gd")
 const Planets = preload("res://data/planets.gd")
@@ -47,6 +48,10 @@ const QUIZ_SP := 15
 const PENDING_MAX := 5
 var current_planet := "novaterra"
 var quality := "high"
+## Sound settings (spec v3.2 §3.3): slider values 0..1 and mute. A setting like quality: kept
+## by reset(), saved with the game, and an old save without it leaves the current values.
+const AUDIO_DEFAULTS := {"master": 0.9, "sfx": 1.0, "ambience": 0.8, "music": 0.7, "muted": false}
+var audio := AUDIO_DEFAULTS.duplicate()
 var intro_seen := false
 var dead := false
 var save_path := SAVE_PATH   # tests redirect this
@@ -142,6 +147,27 @@ func add_journal(title: String, body: String) -> void:
 	if journal.size() > JOURNAL_MAX:
 		journal.resize(JOURNAL_MAX)
 
+## Changes one sound setting (cleaned by parse_audio) and tells Audio.
+func set_audio(key: String, value) -> void:
+	var d := audio.duplicate()
+	d[key] = value
+	audio = parse_audio(d)
+	audio_changed.emit()
+
+## Safe parsing of saved sound settings: numbers clamped to 0..1, anything else falls back to
+## the default; only a real bool mutes.
+static func parse_audio(v) -> Dictionary:
+	var out := AUDIO_DEFAULTS.duplicate()
+	if not v is Dictionary:
+		return out
+	for k in ["master", "sfx", "ambience", "music"]:
+		var x = v.get(k)
+		if (x is float or x is int) and not is_nan(float(x)):
+			out[k] = clampf(float(x), 0.0, 1.0)
+	if v.get("muted") is bool:
+		out["muted"] = v["muted"]
+	return out
+
 func add_rewards(cr: int, sp: int) -> Vector2i:
 	var r := role()
 	var c := int(round(cr * float(r["credit_mult"])))
@@ -158,7 +184,7 @@ func to_dict() -> Dictionary:
 		"discovered": discovered.keys(), "captured": captured, "analyzed_count": analyzed_count,
 		"cores": cores.keys(), "visited": visited.keys(), "owned": owned.keys(), "claimed": claimed.keys(),
 		"journal": journal, "seen_notes": seen_notes.keys(), "current_planet": current_planet,
-		"quality": quality, "intro_seen": intro_seen, "experiments": experiments,
+		"quality": quality, "audio": audio.duplicate(), "intro_seen": intro_seen, "experiments": experiments,
 		"edu_level": edu_level, "quiz_done": quiz_done.keys(), "quiz_tried": quiz_tried.keys(), "facts": facts.keys(), "quiz_correct": quiz_correct, "pending_quiz": pending_quiz,
 	}
 
@@ -207,6 +233,9 @@ func from_dict(d: Dictionary) -> void:
 	if q is String and q in ["high", "low"]:
 		quality = q
 	intro_seen = d.get("intro_seen") == true
+	if d.has("audio"):
+		audio = parse_audio(d["audio"])
+		audio_changed.emit()
 	var lv = d.get("edu_level")
 	if lv is String and lv in ["elementary", "middle", "high"]:
 		edu_level = lv

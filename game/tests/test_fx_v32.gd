@@ -113,6 +113,7 @@ func test_warp_skip_loads_once() -> void:
 	ev.pressed = true
 	w._unhandled_input(ev)
 	assert_eq(w.phase(), "arrival", "skip jumps to the arrival")
+	assert_false(Audio._pending.any(func(e): return String(e["name"]).begins_with("warp")), "skipping drops the scheduled warp sounds (the arrival plays now)")
 	var tap := InputEventScreenTouch.new()
 	tap.pressed = true
 	w._unhandled_input(tap)
