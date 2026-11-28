@@ -7,6 +7,8 @@ const Items = preload("res://data/items.gd")
 
 const SURGE_HEIGHT := 2.5
 ## kind -> per-second effects inside the river. push = current speed (m/s) downstream.
+## suit/dmg = main damage channel; optional "extra" = {channel: suit damage/s} burns at the same
+## time, each part cut by its own resist gear (plasma: electric shock + radiation, spec §4.5).
 const KINDS := {
 	"tidal": {"push": 6.0, "surge_push": -9.0, "suit": 0.0, "o2": 0.0, "dmg": "push", "dry": false},
 	"blackwater": {"push": 2.0, "surge_push": 2.0, "suit": 0.0, "o2": 6.0, "dmg": "gas", "dry": false},
@@ -14,7 +16,7 @@ const KINDS := {
 	"lava": {"push": 1.0, "surge_push": 1.0, "suit": 35.0, "o2": 0.0, "dmg": "heat", "dry": false, "lift": 6.0},
 	"acid": {"push": 2.0, "surge_push": 2.0, "suit": 8.0, "o2": 0.0, "dmg": "acid", "dry": false},
 	"methane": {"push": 3.0, "surge_push": 3.0, "suit": 12.0, "o2": 2.0, "dmg": "cold", "dry": false},
-	"plasma": {"push": 4.0, "surge_push": 4.0, "suit": 10.0, "o2": 0.0, "dmg": "electric", "dry": false},
+	"plasma": {"push": 4.0, "surge_push": 4.0, "suit": 7.0, "o2": 0.0, "dmg": "electric", "dry": false, "extra": {"radiation": 3.0}},
 }
 
 var kind := "tidal"
@@ -82,14 +84,21 @@ func flow_force(pos: Vector3, _time: float = 0.0) -> Vector3:
 	var f: Vector3 = c["tangent"] * speed * mid
 	return f
 
-## Per-second effects for a point in the river, after resist gear: {suit, o2, push: Vector3, dmg}
+static func _resist(channel: String) -> float:
+	var item := Items.resist_item_for(channel)
+	return Items.RESIST_FACTOR if item != "" and GameState.has_item(item) else 1.0
+
+## Per-second effects for a point in the river, after resist gear:
+## {suit, o2, push: Vector3, dmg (main channel), dmgs (every channel that burns)}
 func effects(pos: Vector3) -> Dictionary:
 	var s := spec()
-	var resist := 1.0
-	var item := Items.resist_item_for(s["dmg"])
-	if item != "" and GameState.has_item(item):
-		resist = Items.RESIST_FACTOR
+	var resist := _resist(s["dmg"])
 	var suit := float(s["suit"]) * resist
+	var dmgs: Array = [s["dmg"]]
+	var extra: Dictionary = s.get("extra", {})
+	for ch in extra:
+		suit += float(extra[ch]) * _resist(ch)
+		dmgs.append(ch)
 	if kind == "flashflood":
 		suit *= surge
 	var push := flow_force(pos)
@@ -97,4 +106,4 @@ func effects(pos: Vector3) -> Dictionary:
 		push *= 0.6
 	elif s["dmg"] == "push":
 		push *= resist
-	return {"suit": suit, "o2": float(s["o2"]) * resist, "push": push, "dmg": s["dmg"]}
+	return {"suit": suit, "o2": float(s["o2"]) * resist, "push": push, "dmg": s["dmg"], "dmgs": dmgs}
