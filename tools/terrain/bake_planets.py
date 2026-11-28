@@ -230,6 +230,14 @@ def bake(pid, L=None):
         d = np.hypot(X - p["c"][0], Z - p["c"][1])
         h += p["h"] * np.exp(-(d / p["r"]) ** 2 * 2.2)
 
+    # v4 Thalassia: an archipelago — the sea covers everything but the islands
+    if L.get("archipelago"):
+        h = archipelago(h, X, Z, L, seed, wl)
+    # v4 Nyx: a fine network of low ridges, like veins under the skin of the living ground
+    if L.get("veins"):
+        vein = 1.0 - np.abs(fbm(X * 0.011, Z * 0.011, seed + 41, 4) * 2 - 1)
+        h += vein ** 7 * VEIN_H
+
     biome = np.zeros((N, N), dtype=np.uint8)
 
     for c in L.get("craters", []):
@@ -243,6 +251,8 @@ def bake(pid, L=None):
             rim = np.exp(-((d - r) / (r * 0.18)) ** 2) * c["depth"] * 0.6
             pit = smoothstep(r, 0, d) * c["depth"]
             h += rim - pit
+            if c.get("peak"):   # complex crater: the floor rebounds into a central peak
+                h += np.exp(-(d / (r * 0.16)) ** 2) * c["depth"] * 0.55
         biome[d < r * 1.1] = BIOME["crater"]
 
     # ocean and lake basins
@@ -320,6 +330,12 @@ def bake(pid, L=None):
     for _ in range(2):
         h[1:-1, 1:-1] = h[1:-1, 1:-1] * 0.6 + 0.1 * (h[:-2, 1:-1] + h[2:, 1:-1] + h[1:-1, :-2] + h[1:-1, 2:])
 
+    # v4 Nyx: tall hoodoo-like spires (steep sides, rounded tops), added after the smoothing so
+    # they keep their shape
+    for f in L.get("formations", []):
+        d = np.hypot(X - f["c"][0], Z - f["c"][1])
+        h += np.clip(1 - (d / f["r"]) ** 1.6, 0, 1) ** 0.8 * f["h"]
+
     # biomes from height / slope
     gz, gx = np.gradient(h, STEP)
     slope = np.hypot(gx, gz)
@@ -328,6 +344,8 @@ def bake(pid, L=None):
     sea = (d_oc < oc["r"] * 1.05) | bool(L.get("open_sea", False))
     biome[free & (h < wl - 0.3) & sea] = BIOME["ocean"]
     biome[free & (h < wl - 0.3) & (d_lk < lk["r"] * 1.05)] = BIOME["lake"]
+    if L.get("archipelago"):   # every flooded cell of an archipelago is open sea
+        biome[(biome == 0) & (h < wl - 0.3)] = BIOME["ocean"]
     free = biome == 0
     biome[free & (h < wl + 1.6)] = BIOME["beach"]
     biome[free & (h > wl + 22)] = BIOME["high"]
@@ -346,6 +364,26 @@ def bake(pid, L=None):
         x, z = (round(float(v), 3) for v in rng.uniform(-700, 700, 2))
         probe.append({"x": x, "z": z, "h": round(float(bilinear(hq, x, z)), 5)})
     return {"h": hq, "h16": h16, "biome": biome, "river_line": river_line, "creek_line": creek_line, "probe": probe, "water_level": wl}
+
+
+VEIN_H = 1.7   # Nyx vein ridges, metres
+
+
+def archipelago(h, X, Z, L, seed, wl):
+    """Keeps the ground where the island mask is up (noise islands, the layout's islands, a band
+    along the strait) and lowers the rest to an uneven sea floor; islands stand clear of the sea."""
+    a = L["archipelago"]
+    keep = smoothstep(a["noise_keep"], a["noise_keep"] + 0.08, fbm(X * 0.0062, Z * 0.0062, seed + 21, 4))
+    for isl in a["islands"]:
+        d = np.hypot(X - isl["c"][0], Z - isl["c"][1])
+        keep = np.maximum(keep, smoothstep(isl["r"], isl["r"] * 0.55, d))
+    R = L["river"]
+    if R["points"]:
+        dist, _ = polyline_distance(X, Z, catmull_rom(R["points"], spacing=6.0))
+        keep = np.maximum(keep, smoothstep(a["strait_band"], a["strait_band"] * 0.5, dist))
+    floor = a["sea_floor"] + (fbm(X * 0.01, Z * 0.01, seed + 23, 3) - 0.5) * 6.0
+    land = np.maximum(h, wl + 0.8 + 4.0 * fbm(X * 0.02, Z * 0.02, seed + 25, 3))
+    return floor * (1 - keep) + land * keep
 
 
 def bilinear(h, x, z):
@@ -407,7 +445,8 @@ def hex_rgb(s):
 
 PLAIN_COLOR = {"novaterra": "#4f7d52", "aether": "#2f5a52", "verdant": "#1f5c33", "solaris": "#c48a4c",
                "pyro": "#3f2420", "glacies": "#a9c4d8", "architect": "#3b2560",
-               "mnemosyne": "#a68b62", "abyssia": "#2a1f45", "terminus": "#8a6a52", "lumen": "#2f4f7f"}
+               "mnemosyne": "#a68b62", "abyssia": "#2a1f45", "terminus": "#8a6a52", "lumen": "#2f4f7f",
+               "thalassia": "#4f8f6a", "meteora": "#776a60", "nyx": "#3d2346"}
 
 
 def save(pid, res):

@@ -10,7 +10,8 @@ const TouchScript = preload("res://scripts/player/touch_controls.gd")
 const KIT := "res://assets/models/cave/"
 
 const ROCK := {"aether": "#4f7380", "verdant": "#5f7552", "solaris": "#9a6a48", "pyro": "#7a4434", "glacies": "#8fb5d6", "architect": "#5a4a80",
-	"mnemosyne": "#8a7456", "abyssia": "#2e2445", "terminus": "#5a4a46", "lumen": "#3b3f8a"}
+	"mnemosyne": "#8a7456", "abyssia": "#2e2445", "terminus": "#5a4a46", "lumen": "#3b3f8a",
+	"thalassia": "#3f5a5e", "meteora": "#5e544c", "nyx": "#2a1a34"}
 const CEIL_ROOM := 11.0
 const CEIL_CORRIDOR := 7.0
 

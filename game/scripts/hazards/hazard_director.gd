@@ -11,7 +11,8 @@ const Regions = preload("res://data/regions.gd")
 ## weather key a planet switches to while an event is active
 ## Zone types that reuse another zone's visuals.
 const ZONE_LOOK := {"gravity_anomaly_lumen": "gravity_anomaly", "ground_collapse": "sinkhole", "temple_collapse": "sinkhole",
-	"abyss_spores": "cave_spores", "lumen_radiation": "gravity_anomaly"}
+	"abyss_spores": "cave_spores", "lumen_radiation": "gravity_anomaly",
+	"sea_cave_surge": "cave_flood", "sanctum_hum": "gravity_anomaly"}
 ## Bombs thrown by a volcano farther than this come into view this far from their target, mid-flight.
 const BOMB_REACH := 110.0
 ## Rock shade (spec §4.6 "바위 그늘"): a scattered rock at least this big (collider radius, m)

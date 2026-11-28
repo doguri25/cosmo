@@ -6,7 +6,8 @@ import pytest
 
 import bake_planets as bp
 
-WILD = ["aether", "verdant", "solaris", "pyro", "glacies", "architect", "mnemosyne", "abyssia", "terminus", "lumen"]
+WILD = ["aether", "verdant", "solaris", "pyro", "glacies", "architect", "mnemosyne", "abyssia", "terminus", "lumen",
+        "thalassia", "meteora", "nyx"]
 
 
 @pytest.fixture(scope="module")
@@ -175,3 +176,72 @@ def test_fords_shallow(baked):
                 assert 0.05 < depth < 0.6, (pid, off, depth)
             checked += 1
     assert checked >= 2
+
+
+# ---------------------------------------------------------------- v4 Lyra (spec v4 §6)
+def _inner(res):
+    X, Z = bp.grid()
+    return (np.abs(X) < 640) & (np.abs(Z) < 640)
+
+
+def _cell(x, z):
+    return int(round((z + bp.HALF) / bp.STEP)), int(round((x + bp.HALF) / bp.STEP))
+
+
+def test_thalassia_is_an_archipelago(baked):
+    """Mostly sea with islands: the water level and the biome mix make the archipelago."""
+    res = baked["thalassia"]
+    m = _inner(res)
+    wet = float((res["h"][m] < res["water_level"]).mean())
+    assert wet > 0.55, wet
+    assert float((res["biome"][m] == bp.BIOME["ocean"]).mean()) > 0.45
+    for pid in WILD:
+        if pid != "thalassia":
+            assert float((baked[pid]["h"][_inner(baked[pid])] < baked[pid]["water_level"]).mean()) < 0.4, pid
+    # islands: several separate landmasses above the sea
+    from scipy import ndimage
+    land = (res["h"] > res["water_level"]) & m
+    _, n = ndimage.label(land)
+    assert n >= 8, n
+
+
+def test_thalassia_walk_reaches_the_cave(baked):
+    """The landing island reaches the cave over land and the strait's crossings (river cells count
+    as crossable: bridges, stepping stones and the ford span them)."""
+    res = baked["thalassia"]
+    L = bp.layout("thalassia")
+    ok = (res["h"] > res["water_level"] + 0.2) | (res["biome"] == bp.BIOME["river"])
+    from scipy import ndimage
+    lab, _ = ndimage.label(ok)
+    a = lab[_cell(*L["landing"])]
+    b = lab[_cell(*L["cave"]["entrance"])]
+    assert a != 0 and a == b
+
+
+def test_meteora_craters(baked):
+    """Full of craters: bowls below their rims, complex ones with a central peak."""
+    res = baked["meteora"]
+    L = bp.layout("meteora")
+    imp = [c for c in L["craters"] if c["depth"] > 0]
+    assert len(imp) >= 30
+    bowls = 0
+    for c in imp:
+        x, z, r = c["c"][0], c["c"][1], c["r"]
+        floor = sample(res, x + r * 0.45, z)
+        rim = max(sample(res, x + r * math.cos(a), z + r * math.sin(a)) for a in np.linspace(0, 2 * math.pi, 8, endpoint=False))
+        if rim > floor + c["depth"] * 0.5:
+            bowls += 1
+        if c.get("peak"):
+            assert sample(res, x, z) > floor + 1.0, ("central peak", c)
+    assert bowls >= len(imp) * 0.8, (bowls, len(imp))
+    assert any(c["depth"] < 0 for c in L["craters"]), "an impact-woken volcano"
+    assert float((res["biome"] == bp.BIOME["crater"]).mean()) > 0.05
+
+
+def test_nyx_formations_and_veins(baked):
+    res = baked["nyx"]
+    L = bp.layout("nyx")
+    assert L["veins"] and len(L["formations"]) >= 24
+    tall = sum(1 for f in L["formations"] if sample(res, *f["c"]) > sample(res, f["c"][0] + f["r"] * 2.5, f["c"][1]) + f["h"] * 0.6)
+    assert tall >= len(L["formations"]) * 0.7, tall   # neighbours in a cluster can stand on each other's flank
+    assert all(bp.layout(pid).get("formations") is None for pid in WILD if pid != "nyx")

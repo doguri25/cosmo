@@ -116,6 +116,46 @@ const DEFS := [
 		"warn_sec": 6.0, "active_sec": 18.0, "period_sec": 60.0, "note_id": "icicles", "warn_text": "빙하 균열음 — 천장을 주시하세요"},
 	{"id": "lumen_radiation", "name": "성소 방사선", "planet": "cave", "theme": "lumen", "kind": "zone", "dmg": "radiation", "suit": 3.0, "o2": 0.0,
 		"note_id": "radiation", "warn_text": "결정 방사선 — 오래 머물지 마세요"},
+	# v4 — Lyra (spec v4 §4, §6). "disaster" is the v4 disaster data (plan: shared interfaces); the other
+	# fields keep each entry valid for the v3 director (river surge, strikes with falling rocks, shake).
+	# 탈라시아-V
+	{"id": "tsunami_thalassia", "name": "쌍둥이 달 해일", "planet": "thalassia", "kind": "event", "scope": "river", "dmg": "push", "suit": 0.0, "o2": 0.0, "warn_shake": 0.02,
+		"warn_sec": 18.0, "active_sec": 26.0, "period_sec": 190.0, "note_id": "tsunami_drawback", "warn_text": "바닷물이 멀리 빠집니다 — 해일 전조! 해발이 높은 곳으로 오르세요",
+		"disaster": {"tsunami": {"flood_h": 6.0, "from_deg": 286.0}}},
+	{"id": "quake_thalassia", "name": "해저 지진", "planet": "thalassia", "kind": "event", "scope": "strikes", "dmg": "impact", "suit": 16.0, "o2": 0.0, "burst": true,
+		"shake": 0.08, "warn_shake": 0.03, "strike_warn": 2.5, "strike_every": 3.0, "strike_radius": 4.0,
+		"warn_sec": 8.0, "active_sec": 16.0, "period_sec": 170.0, "note_id": "quake_ps_waves", "warn_text": "P파 감지 — 곧 큰 흔들림(S파)이 옵니다. 절벽 아래에서 벗어나세요",
+		"disaster": {"quake": {"magnitude": 0.55, "rocks": 6}}},
+	# 메테오라-III
+	{"id": "meteor_meteora", "name": "고리 파편 운석", "planet": "meteora", "kind": "event", "scope": "strikes", "dmg": "impact", "suit": 24.0, "o2": 0.0, "burst": true,
+		"strike_warn": 3.0, "strike_every": 3.0, "strike_radius": 5.0,
+		"warn_sec": 8.0, "active_sec": 24.0, "period_sec": 120.0, "note_id": "meteor_shower", "warn_text": "하늘에 불꽃 꼬리 — 운석 낙하 표시를 피하세요",
+		"disaster": {"meteor": {"strike_every": 3.0, "strike_radius": 5.0, "crater_r": 6.0}}},
+	{"id": "eruption_meteora", "name": "충돌 화산 분화", "planet": "meteora", "kind": "event", "scope": "strikes", "dmg": "heat", "suit": 30.0, "o2": 0.0, "burst": true, "arc": true,
+		"warn_shake": 0.03, "strike_warn": 3.5, "strike_every": 3.0, "strike_radius": 5.0,
+		"warn_sec": 10.0, "active_sec": 22.0, "period_sec": 200.0, "note_id": "impact_volcanism", "warn_text": "지면 융기·가스 분출 — 화산 분화 임박, 붉은 표시에서 벗어나세요",
+		"disaster": {"eruption": {"flow_len": 240.0}}},
+	{"id": "quake_meteora", "name": "충돌구 지진", "planet": "meteora", "kind": "event", "scope": "strikes", "dmg": "impact", "suit": 14.0, "o2": 0.0, "burst": true,
+		"shake": 0.07, "warn_shake": 0.03, "strike_warn": 2.5, "strike_every": 3.5, "strike_radius": 4.0,
+		"warn_sec": 8.0, "active_sec": 15.0, "period_sec": 180.0, "note_id": "quake_ps_waves", "warn_text": "P파 감지 — 큰 흔들림이 옵니다. 충돌구 벽에서 떨어지세요",
+		"disaster": {"quake": {"magnitude": 0.45, "rocks": 5}}},
+	# 닉스-0
+	{"id": "quake_nyx", "name": "땅울림 지진", "planet": "nyx", "kind": "event", "scope": "strikes", "dmg": "impact", "suit": 18.0, "o2": 0.0, "burst": true,
+		"shake": 0.09, "warn_shake": 0.03, "strike_warn": 2.5, "strike_every": 3.0, "strike_radius": 4.0,
+		"warn_sec": 8.0, "active_sec": 16.0, "period_sec": 160.0, "note_id": "quake_ps_waves", "warn_text": "P파 감지 — 먼 곳의 거대한 걸음이 땅을 흔듭니다. 탁 트인 곳으로",
+		"disaster": {"quake": {"magnitude": 0.6, "rocks": 6}}},
+	{"id": "infrasound_nyx", "name": "초저주파 맥동", "planet": "nyx", "kind": "event", "scope": "global", "dmg": "none", "suit": 0.0, "o2": 0.7, "visibility": 1.5, "shake": 0.03,
+		"warn_sec": 8.0, "active_sec": 24.0, "period_sec": 130.0, "note_id": "infrasound", "warn_text": "땅 밑에서 낮은 맥동이 울립니다 — 침착하게 호흡하세요"},
+	{"id": "ground_heave", "name": "땅의 숨결", "planet": "nyx", "kind": "event", "scope": "zones", "dmg": "gas", "suit": 0.0, "o2": 5.0, "impulse_up": 9.0, "warn_shake": 0.06, "shake": 0.08,
+		"warn_sec": 7.0, "active_sec": 6.0, "period_sec": 42.0, "note_id": "living_ground", "warn_text": "발밑의 땅이 부풀어 오릅니다 — 메탄이 터지기 전에 빛나는 땅에서 벗어나세요"},
+	# 리라 동굴
+	{"id": "sea_cave_surge", "name": "해식 동굴 밀물", "planet": "cave", "theme": "thalassia", "kind": "event", "scope": "zones", "dmg": "none", "suit": 0.0, "o2": 4.0, "push": 4.0,
+		"warn_sec": 10.0, "active_sec": 18.0, "period_sec": 65.0, "note_id": "giant_tides", "warn_text": "밀물이 동굴로 밀려듭니다 — 높은 통로로 대피"},
+	{"id": "crater_shards", "name": "충격 유리 낙하", "planet": "cave", "theme": "meteora", "kind": "event", "scope": "strikes", "dmg": "impact", "suit": 16.0, "o2": 0.0, "burst": true,
+		"strike_warn": 2.0, "strike_every": 4.0, "strike_radius": 3.0,
+		"warn_sec": 6.0, "active_sec": 18.0, "period_sec": 70.0, "note_id": "impact_craters", "warn_text": "천장의 충격 유리에 금이 갑니다 — 머리 위를 주시하세요"},
+	{"id": "sanctum_hum", "name": "성소의 울림", "planet": "cave", "theme": "nyx", "kind": "zone", "dmg": "none", "suit": 0.0, "o2": 1.8, "visibility": 1.6,
+		"note_id": "infrasound", "warn_text": "벽이 낮게 울립니다 — 숨을 고르고 지나가세요"},
 ]
 
 static func for_planet(planet_id: String) -> Array:

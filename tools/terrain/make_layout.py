@@ -69,6 +69,117 @@ def floating_islands(seed, n=12):
     return out
 
 
+def _seg_dist(p, a, b):
+    ax, az = a
+    bx, bz = b
+    dx, dz = bx - ax, bz - az
+    l2 = dx * dx + dz * dz or 1.0
+    u = max(0.0, min(1.0, ((p[0] - ax) * dx + (p[1] - az) * dz) / l2))
+    return math.hypot(p[0] - ax - u * dx, p[1] - az - u * dz)
+
+
+def river_dist(p):
+    pts = TEMPLATE["river"]["points"]
+    return min(_seg_dist(p, pts[i], pts[i + 1]) for i in range(len(pts) - 1))
+
+
+def _clear_of_template(c, r, landing=70, cave=60, river=25):
+    """True when a feature of radius r at template point c keeps clear of the landing site, the
+    cave mouth and the river (so the pad stays flat and the channel stays carved)."""
+    return (math.hypot(*c) > r + landing and math.hypot(c[0] - TEMPLATE["cave"]["entrance"][0], c[1] - TEMPLATE["cave"]["entrance"][1]) > r + cave
+            and river_dist(c) > r + river and math.hypot(c[0], c[1]) < 640 - r)   # radial: stays inside after rotation
+
+
+# v4 — Lyra (spec v4 §6). Template coordinates; wild() rotates them with the planet.
+def archipelago(seed):
+    """Thalassia: the sea covers most of the map; islands rise where the noise is high and where
+    the game needs ground — the landing island, the cave island, a chain between them (the walk
+    to the cave crosses the strait on the template's stepping stones), both banks of the strait
+    (the river), the three peaks and every ruin. The rest sinks to the sea floor."""
+    import random
+    rnd = random.Random(seed)
+    cave = TEMPLATE["cave"]["entrance"]
+    islands = [{"c": [0, 0], "r": 175}, {"c": cave, "r": 120}]
+    a, b = [10, 215], [cave[0] - 40, cave[1] - 10]
+    for k in range(6):   # tombolo chain from the stepping stones to the cave island
+        t = k / 5
+        islands.append({"c": [round(a[0] + (b[0] - a[0]) * t, 1), round(a[1] + (b[1] - a[1]) * t, 1)], "r": 70})
+    for pk in TEMPLATE["peaks"]:
+        islands.append({"c": pk["c"], "r": round(pk["r"] * 0.85)})
+    for poi in TEMPLATE["pois"]:
+        islands.append({"c": poi["c"], "r": 48})
+    for _ in range(9):   # scattered islets
+        c = [round(rnd.uniform(-560, 560), 1), round(rnd.uniform(-560, 560), 1)]
+        islands.append({"c": c, "r": round(rnd.uniform(30, 70))})
+    return {"sea_floor": -9.0, "strait_band": 62, "noise_keep": 0.62, "islands": islands}
+
+
+def impact_craters(seed, n=16, small=28):
+    """Meteora: simple bowls and, above 60 m radius, complex craters with a central peak, then a
+    scatter of small fresh ones; none on the landing site, the cave mouth, the river, the sea or the
+    lake, and only light overlaps between the big ones."""
+    import random
+    rnd = random.Random(seed)
+    out = []
+    oc, lk = TEMPLATE["ocean"], TEMPLATE["lake"]
+    volcano = TEMPLATE["craters"][0]["c"]
+
+    def dry(c, r):
+        return (math.hypot(c[0] - oc["c"][0], c[1] - oc["c"][1]) > oc["r"] + r * 0.6
+                and math.hypot(c[0] - lk["c"][0], c[1] - lk["c"][1]) > lk["r"] + r * 0.8
+                and math.hypot(c[0] - volcano[0], c[1] - volcano[1]) > r + 150)
+    tries = 0
+    while len(out) < n and tries < 6000:
+        tries += 1
+        r = round(rnd.uniform(22, 85))
+        c = [round(rnd.uniform(-560, 560), 1), round(rnd.uniform(-560, 560), 1)]
+        if not _clear_of_template(c, r) or not dry(c, r):
+            continue
+        if any(math.hypot(c[0] - o["c"][0], c[1] - o["c"][1]) < (r + o["r"]) * 0.85 for o in out):
+            continue
+        cr = {"c": c, "r": r, "depth": round(r * rnd.uniform(0.2, 0.28), 1)}
+        if r > 60:
+            cr["peak"] = True
+        out.append(cr)
+    big = len(out)
+    tries = 0
+    while len(out) < big + small and tries < 6000:
+        tries += 1
+        r = round(rnd.uniform(8, 18))
+        c = [round(rnd.uniform(-580, 580), 1), round(rnd.uniform(-580, 580), 1)]
+        if not _clear_of_template(c, r, landing=55, cave=45, river=18) or not dry(c, r):
+            continue
+        if any(math.hypot(c[0] - o["c"][0], c[1] - o["c"][1]) < (r + o["r"]) * 1.05 for o in out):
+            continue
+        out.append({"c": c, "r": r, "depth": round(r * rnd.uniform(0.25, 0.35), 1)})
+    return out
+
+
+def formations(seed, groups=6, per=6):
+    """Nyx: clusters of tall, thin spires — the strange formations of the living ground."""
+    import random
+    rnd = random.Random(seed)
+    out = []
+    tries = 0
+    while len(out) < groups * per and tries < 4000:
+        tries += 1
+        g = [rnd.uniform(-520, 520), rnd.uniform(-520, 520)]
+        if not _clear_of_template(g, 45, landing=90, cave=80, river=40):
+            continue
+        for _ in range(per):
+            c = [round(g[0] + rnd.uniform(-38, 38), 1), round(g[1] + rnd.uniform(-38, 38), 1)]
+            r = round(rnd.uniform(7, 14), 1)
+            if _clear_of_template(c, r, landing=80, cave=70, river=30):
+                out.append({"c": c, "r": r, "h": round(rnd.uniform(14, 34), 1)})
+        if len(out) >= groups * per:
+            break
+    return out[:groups * per]
+
+
+HEAVE_NYX = [{"type": "ground_heave", "c": c, "r": r} for c, r in (([-230, -120], 42), ([220, -340], 38), ([-120, 380], 40),
+                                                                   ([420, 160], 36), ([-430, -330], 44))]
+
+
 PLANETS = {
     "aether": {"rot": 0, "seed": 101, "amp": 26, "water_level": -2.2, "crossings": [FORD],
                "zones": [{"type": "crystal_discharge", "c": [380, -380], "r": 90}, {"type": "crystal_discharge", "c": [-80, -450], "r": 60}]},
@@ -98,6 +209,13 @@ PLANETS = {
     "lumen": {"rot": 324, "seed": 1010, "amp": 32, "water_level": -2.5, "floating": floating_islands(1010),
               "zones": [{"type": "gravity_anomaly_lumen", "c": [200, -200], "r": 70}, {"type": "gravity_anomaly_lumen", "c": [-250, -150], "r": 60},
                         {"type": "gravity_anomaly_lumen", "c": [100, 430], "r": 55}]},
+    # v4 — Lyra sector
+    "thalassia": {"rot": 54, "seed": 1111, "amp": 24, "water_level": -2.4, "zones": [], "crossings": [FORD],
+                  "archipelago": archipelago(1111)},
+    "meteora": {"rot": 126, "seed": 1212, "amp": 20, "water_level": -3.5, "zones": [], "crossings": [ARCH], "volcano": True,
+                "impact_craters": impact_craters(1212)},
+    "nyx": {"rot": 198, "seed": 1313, "amp": 28, "water_level": -2.6, "zones": HEAVE_NYX, "crossings": [ARCH], "veins": True,
+            "formations": formations(1313)},
 }
 
 
@@ -140,9 +258,16 @@ def wild(pid, cfg):
         "volcano": cfg.get("volcano", False),
         "tidal_lock": cfg.get("tidal_lock", False),
     }
-    for key in ("ruins", "horror", "floating"):
+    for key in ("ruins", "horror", "floating", "formations"):
         if key in cfg:
             out[key] = [dict(x, c=rot(x["c"], r)) for x in cfg[key]]
+    if "impact_craters" in cfg:
+        out["craters"] += [dict(x, c=rot(x["c"], r)) for x in cfg["impact_craters"]]
+    if "archipelago" in cfg:
+        a = cfg["archipelago"]
+        out["archipelago"] = dict(a, islands=[dict(x, c=rot(x["c"], r)) for x in a["islands"]])
+    if cfg.get("veins"):
+        out["veins"] = True
     if "creek" in cfg:
         out["creek"] = dict(cfg["creek"], points=[rot(p, r) for p in cfg["creek"]["points"]])
     if out["tidal_lock"]:

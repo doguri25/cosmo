@@ -46,7 +46,7 @@ var _anim_acc := 0.0
 
 static func sky_fx(p: Dictionary) -> Dictionary:
 	var d := {"stars": 0.25, "nebula": "#8b5cf6", "nebula_amt": 0.2, "aurora": "#5eead4", "aurora_amt": 0.0,
-		"ring": "#e9d5ff", "ring_amt": 0.0, "sun_size": 1.0, "sun_halo": 0.6}
+		"ring": "#e9d5ff", "ring_amt": 0.0, "sun_size": 1.0, "sun_halo": 0.6, "meteors": 0.0}
 	d.merge(p.get("sky", {}), true)
 	return d
 
@@ -129,7 +129,7 @@ func setup(p: Dictionary, quality: String) -> void:
 	fog_quality = 1.0 if fx_on else FOG_LOW_MULT
 	draw_distance = FAR_HIGH if fx_on else FAR_LOW
 	if not fx_on:
-		for k in ["nebula_amt", "aurora_amt", "ring_amt", "stars"]:
+		for k in ["nebula_amt", "aurora_amt", "ring_amt", "stars", "meteors"]:
 			fx[k] = 0.0
 	sky_mat.set_shader_parameter("nebula_color", Color(fx["nebula"]))
 	sky_mat.set_shader_parameter("nebula", float(fx["nebula_amt"]))
@@ -139,6 +139,7 @@ func setup(p: Dictionary, quality: String) -> void:
 	sky_mat.set_shader_parameter("ring", float(fx["ring_amt"]))
 	sky_mat.set_shader_parameter("sun_size", float(fx["sun_size"]))
 	sky_mat.set_shader_parameter("sun_halo", float(fx["sun_halo"]))   # a distant sun: smaller, fainter glow
+	sky_mat.set_shader_parameter("meteors", float(fx["meteors"]))     # v4 Meteora: streaks from the broken ring
 	var bp := body_params(p.get("sky", {}))
 	if not fx_on:
 		bp["galaxy"] = 0.0
