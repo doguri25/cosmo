@@ -15,17 +15,17 @@ const CLOTH := ["#f43f5e", "#38e0f8", "#fbbf24", "#a78bfa", "#34d399", "#fb923c"
 ## name, goods, citizen type, tint, lines (the first one is the bubble text)
 const VENDORS := [
 	["미라", "베르단트 열매", "trader", "#c68642", ["베르단트 열매 사세요! 산소 29% 행성에서 자라 껍질이 두꺼워요.", "광합성은 빛 에너지로 이산화탄소와 물에서 당과 산소를 만드는 일이랍니다."]],
-	["오렌", "아에테르 수정", "colonist", "#93c5fd", ["아에테르 수정은 누르면 전기가 나요. 압전효과라고 하죠.", "손목시계 속 수정도 같은 원리로 1초를 정확히 셉니다."]],
+	["오렌", "아에테르 수정", "colonist", "#c68642", ["아에테르 수정은 누르면 전기가 나요. 압전효과라고 하죠.", "손목시계 속 수정도 같은 원리로 1초를 정확히 셉니다."]],
 	["카이", "메탄 얼음 과자", "alien", "#a7f3d0", ["글라시에스의 메탄은 영하 160도쯤에서야 액체예요.", "지구의 물이 0도에서 얼듯, 물질마다 녹는점과 끓는점이 달라요."]],
 	["루나", "화산 유리 공예", "trader", "#8d5524", ["파이로-IV 흑요석이에요. 용암이 아주 빨리 식으면 결정이 못 자라서 유리가 되지요."]],
 	["도브", "별지도", "colonist", "#e0ac69", ["밤하늘의 별빛은 아주 오래전에 출발한 빛이에요.", "광년은 시간이 아니라 빛이 1년 동안 가는 거리랍니다."]],
 	["하나", "쌍성 향신료", "fox", "#e0782f", ["솔라리스 사막 향신료! 두 태양 아래서 말려 향이 진해요.", "솔라리스엔 해가 둘이라 그림자도 두 개가 생긴답니다."]],
 	["보", "로봇 관절 수리", "raccoon", "#8a8d93", ["중력이 센 행성에선 관절 모터가 더 힘을 써요. 무게 = 질량 × 중력가속도!"]],
-	["세라", "오로라 사진관", "colonist", "#c4b5fd", ["오로라는 별에서 날아온 입자가 자기장을 따라 대기에 부딪혀 빛나는 거예요."]],
+	["세라", "오로라 사진관", "colonist", "#f1c27d", ["오로라는 별에서 날아온 입자가 자기장을 따라 대기에 부딪혀 빛나는 거예요."]],
 	["픽", "외계 기념품", "alien", "#fca5a5", ["우리 행성은 중력이 약해서 다들 키가 커요. 여긴 어깨가 무거워요!", "중력이 약하면 뼈와 근육이 덜 힘을 써도 돼요."]],
 	["노아", "중고 탐사 장비", "trader", "#e0ac69", ["로켓 슈트는 추력이 무게보다 커야 떠요. 추력 대 중량비가 1을 넘어야 하죠."], "shop"],
 	["이렌", "조석 시계", "rabbit", "#e9e1d4", ["달이 끌어당기는 힘 때문에 바다가 부풀어 밀물이 생겨요.", "달이 둘인 아에테르에선 조석이 훨씬 복잡하답니다."]],
-	["제로", "블랙홀 엽서", "porter", "#93c5fd", ["블랙홀 곁에선 빛도 휘어요. 그래서 뒤쪽 별이 고리처럼 보이죠."]],
+	["제로", "블랙홀 엽서", "porter", "#8d5524", ["블랙홀 곁에선 빛도 휘어요. 그래서 뒤쪽 별이 고리처럼 보이죠."]],
 ]
 
 var world: Node = null
@@ -35,7 +35,7 @@ var crowd: Crowd
 ## v3.2 §5.1: cargo drones wander between random points over the street (no more circles);
 ## shuttles cross the sky on random straight legs. Both seeded by the run seed.
 const DRONE_BOX := AABB(Vector3(-32, 10, 28), Vector3(64, 11, 68))
-const VENDOR_TAIL := 1.1          # rad: an animal-folk vendor's tail lies along the stall
+const VENDOR_TAIL := 1.45         # rad: an animal-folk vendor's tail lies along the stall (v4: longer brushes)
 const DRONE_ACCEL := 3.2
 const DRONE_BRAKE := 7.0
 const SHUTTLE_R := 460.0
@@ -136,6 +136,15 @@ func _vendor(i: int, pos: Vector3, side: int) -> void:
 	var path: String = C % d[2]
 	if ResourceLoader.exists(path):
 		body = ModelLib.instance_tinted(path, Color(d[3]), Color("#7dd3fc"))
+		_dress(body, d[2], i, Color(d[3]))
+		var up: Node3D = body.find_child("UpperArm_R*", true, false)
+		var fa: Node3D = body.find_child("Forearm_R*", true, false)
+		if up and fa:   # parts are siblings in the model: hang the forearm on the upper arm to gesture
+			var xf := fa.transform
+			fa.owner = null
+			fa.get_parent().remove_child(fa)
+			up.add_child(fa)
+			fa.transform = up.transform.affine_inverse() * xf
 		body.position = pos
 		body.rotation.y = -side * PI * 0.5   # models face +Z: turn toward the street (x = 0)
 		add_child(body)
@@ -152,12 +161,57 @@ func _vendor(i: int, pos: Vector3, side: int) -> void:
 	var tail: Node3D = body.find_child("Tail*", true, false) if body else null
 	if tail:
 		tail.rotation.y = VENDOR_TAIL   # swept along the stall, out of the walkway behind it
-	var v := {"node": body, "label": bubble, "lines": d[4], "i": 0, "data": d, "base_y": pos.y, "tail": tail}
+	var v := {"node": body, "label": bubble, "lines": d[4], "i": 0, "data": d, "base_y": pos.y, "tail": tail,
+		"head": body.find_child("Head*", true, false) if body else null,
+		"arm": body.find_child("Forearm_R*", true, false) if body else null,
+		"upper": body.find_child("UpperArm_R*", true, false) if body else null}
 	vendors.append(v)
 	var idx := vendors.size() - 1
 	var opens_shop: bool = d.size() > 5 and d[5] == "shop"
 	var prompt := "E · %s의 노점 (%s)" % [d[0], "상점 열기" if opens_shop else "상인 이야기"]
 	world.interactables.append({"pos": pos + Vector3(-side * 2.6, 0, 0), "r": 3.0, "prompt": prompt, "action": func(): talk(idx)})
+
+## v4: vendors wear clothes from their type's crowd palettes (Cloth, ClothB, Hair) so two
+## colonist vendors do not look like twins; lips are a shade darker than the skin.
+func _dress(body: Node3D, t: String, i: int, skin: Color) -> void:
+	var picks := {"Cloth": Crowd.CLOTH_A.get(t, Crowd.HAIR), "ClothB": Crowd.CLOTH_B.get(t, Crowd.HAIR), "Hair": Crowd.HAIR}
+	var cache := {}
+	for mi in body.find_children("*", "MeshInstance3D", true, false):
+		for s in mi.mesh.get_surface_count():
+			var base: Material = mi.mesh.surface_get_material(s)
+			var nm := base.resource_name if base else ""
+			var key := ""
+			if nm.begins_with("SkinLip"):
+				key = "SkinLip"
+			else:
+				for k in ["ClothB", "Cloth", "Hair"]:
+					if nm.begins_with(k):
+						key = k
+						break
+			if key == "":
+				continue
+			if not cache.has(nm):
+				var m := StandardMaterial3D.new()
+				m.roughness = 0.85
+				if key == "SkinLip":
+					m.albedo_color = skin.darkened(0.22).lerp(Color("#b5514a"), 0.25)
+				else:
+					var pal: Array = picks[key]
+					var c := Color(pal[(i * 3 + key.length()) % pal.size()])
+					m.albedo_color = c.darkened(0.38) if nm.contains("Dark") else c
+				cache[nm] = m
+			mi.set_surface_override_material(s, cache[nm])
+
+## Vendors look along the street and now and then lift a hand toward their goods.
+func _gesture(v: Dictionary, i: int) -> void:
+	if v["head"]:
+		(v["head"] as Node3D).rotation.y = sin(_t * 0.45 + i * 1.3) * 0.45
+	var wave := maxf(0.0, sin(_t * 0.7 + i * 2.1))
+	wave = wave * wave * wave
+	if v["upper"]:
+		(v["upper"] as Node3D).rotation.x = -0.55 * wave
+	if v["arm"]:
+		(v["arm"] as Node3D).rotation.x = -0.15 - 1.1 * wave
 
 ## Vendor i says the next line (the shop vendor also opens the shop).
 func talk(i: int) -> void:
@@ -260,6 +314,7 @@ func _process(dt: float) -> void:
 			(v["node"] as Node3D).position.y = float(v["base_y"]) + sin(_t * 2.0 + i) * 0.03
 		if v["tail"]:
 			(v["tail"] as Node3D).rotation.y = VENDOR_TAIL + sin(_t * 1.4 + i) * 0.25
+		_gesture(v, i)
 	if fmod(_t, 6.0) < dt and _t > 1.0:
 		for v in vendors:
 			var lines: Array = v["lines"]

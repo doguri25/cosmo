@@ -23,7 +23,7 @@ func _toes(t: String) -> Vector3:
 	var root: Node3D = (load(Crowd.MODEL % t) as PackedScene).instantiate()
 	var sum := Vector3.ZERO
 	var n := 0
-	for mi in root.find_children("Leg_*", "MeshInstance3D", true, false):
+	for mi in root.find_children("Shin_*", "MeshInstance3D", true, false):
 		var xf := Transform3D.IDENTITY
 		var node: Node = mi
 		while node != root and node is Node3D:

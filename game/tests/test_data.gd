@@ -18,10 +18,12 @@ func test_planets_v3() -> void:
 	assert_false(Planets.ALL["architect"]["unlocked_by_default"], "architect locked")
 
 func test_species_have_valid_planet() -> void:
-	assert_eq(Species.ALL.size(), 48, "species count (20 + 16 Corvus + 12 Lyra)")
+	assert_eq(Species.ALL.filter(func(s): return not s.get("colossal", false)).size(), 48, "species count (20 + 16 Corvus + 12 Lyra)")
+	assert_eq(Species.ALL.filter(func(s): return s.get("colossal", false)).size(), 3, "v4: three colossi")
+	var lyra := ["thalassia", "meteora", "nyx"]   # v4 Lyra planets
 	var ids := {}
 	for s in Species.ALL:
-		assert_true(Planets.ALL.has(s["planet"]), "species planet valid: " + s["id"])
+		assert_true(Planets.ALL.has(s["planet"]) or (s.get("colossal", false) and lyra.has(s["planet"])), "species planet valid: " + s["id"])
 		assert_false(ids.has(s["id"]), "unique id " + s["id"])
 		ids[s["id"]] = true
 		assert_true(Species.ARCHETYPES.has(s["archetype"]), "archetype valid: " + s["id"])

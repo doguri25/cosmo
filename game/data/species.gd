@@ -2,11 +2,16 @@ extends RefCounted
 ## Alien species: the original 20 (values ported unchanged from SPECIES_DB) + 16 Corvus species (v3) + 12 Lyra species (v4).
 ## Optional: "max" caps how many spawn, "hover" lifts fliers (m), "tremor" = shake radius of giants.
 ## archetype -> Blender model creature_<archetype>.glb, move: ground|fly|water|static|patrol.
+## v4 §5 colossi: "colossal": true, "height_m" (>= 175 m, 100x the explorer), "planets" (all
+## worlds it lives on; "planet" is the first one that exists in this build). They are not in the
+## ordinary spawn pool (for_planet); colossi_for() lists them and scripts/creatures/colossus.gd
+## drives them (move "colossal").
 
 const ARCHETYPES := ["jelly", "mantis", "beetle", "manta", "flower", "mushroom", "cactus", "worm", "ooze", "drake",
 	"leviathan", "eye_flower", "flesh_tree", "void_jelly", "sentinel",
 	# v4 — Lyra (tools/blender/gen_v4_lyra.py)
-	"lantern_crab", "sail_siphon", "spire_kelp", "reef_lancer", "crater_urchin", "shard_kite", "glass_bloom", "stilt_hunter", "dusk_lamp", "ground_maw", "veil_walker", "sanctum_hound"]
+	"lantern_crab", "sail_siphon", "spire_kelp", "reef_lancer", "crater_urchin", "shard_kite", "glass_bloom", "stilt_hunter", "dusk_lamp", "ground_maw", "veil_walker", "sanctum_hound",
+	"horizon_strider", "tide_chorister", "eye_cluster"]
 
 const ALL := [
 	{"id": "lumina_mycelia", "planet": "aether", "zone": "shore", "name": "루미나 버섯군체", "latin": "Mycelium luminosa", "biome": "바다 연안", "wavelength": "488nm", "biochem": "탄소 84%/규소 16%", "value_cr": 180, "value_sp": 120, "max_hp": 60, "color": "#22f2e0", "dna": "ATG-CGT-X9A-TTC-GGA", "desc": "바다 연안 습지에 군락을 이루는 대형 발광 균류.", "deep_note": "488nm 빛을 내며 연안 토양의 중금속을 분해한다.", "archetype": "mushroom", "move": "static", "aggressive": false, "scale": 1.6},
@@ -61,7 +66,10 @@ const ALL := [
 	{"id": "dusk_lamp", "note": "bioluminescence", "planet": "nyx", "zone": "plains", "name": "어스름 등불버섯", "latin": "Lampas crepuscularis", "biome": "맥동하는 들판", "wavelength": "495nm", "biochem": "탄소 80%/황 20%", "value_cr": 250, "value_sp": 180, "max_hp": 65, "color": "#c084fc", "dna": "ATX-GCA-TTC-X0G-GAT", "desc": "메탄이 새어 나오는 땅의 틈마다 무리 지어 자라는 발광 버섯.", "deep_note": "땅에서 새는 메탄을 몸속 세균이 산화하는 화학합성으로 자라고, 남는 에너지로 빛을 낸다.", "archetype": "dusk_lamp", "move": "static", "aggressive": false, "scale": 1.3},
 	{"id": "ground_maw", "planet": "nyx", "zone": "basin", "name": "땅 입", "latin": "Os terrae", "biome": "검은 맥동강 둔치", "wavelength": "430nm", "biochem": "탄소 82%/철 18%", "value_cr": 300, "value_sp": 210, "max_hp": 120, "color": "#f472b6", "dna": "GGX-XAT-CCA-X3T-TAA", "desc": "땅에 반쯤 묻힌 원반 모양 생물. 둘레의 더듬이가 숨 쉬듯 열렸다 닫혀, 땅이 살아 있는 것처럼 보인다.", "deep_note": "땅속 수맥의 떨림을 더듬이로 느끼며, 흘러드는 미생물 매트를 걸러 먹는다.", "archetype": "ground_maw", "move": "static", "aggressive": false, "scale": 1.5},
 	{"id": "veil_walker", "planet": "nyx", "zone": "canyon", "name": "장막 걸음꾼", "latin": "Velambulator nyctis", "biome": "땅의 숨결 지대", "wavelength": "520nm", "biochem": "탄소 77%/규소 23%", "value_cr": 330, "value_sp": 230, "max_hp": 95, "color": "#5eead4", "dna": "TXA-GGC-X6A-CTT-GXC", "desc": "가느다란 세 다리 위에 매달린 몸통에서 발광 실이 장막처럼 늘어진 생물.", "deep_note": "늘어진 실로 땅이 내뿜는 메탄 거품 속 미생물을 걸러 먹는다 — 땅의 숨결을 따라 걷는다.", "archetype": "veil_walker", "move": "ground", "aggressive": false, "scale": 1.2},
-	{"id": "sanctum_hound", "planet": "nyx", "zone": "cave", "name": "성소 사냥개", "latin": "Canis sanctuarii", "biome": "리라 성소 입구", "wavelength": "410nm", "biochem": "탄소 70%/규소 30%", "value_cr": 480, "value_sp": 300, "max_hp": 170, "color": "#e879f9", "dna": "X9X-ACT-GGX-X1A-TCG", "desc": "눈이 없는 대신 머리 전체가 소리를 듣는 판으로 된 사냥개. 성소 입구를 떠돈다.", "deep_note": "빛이 없는 곳에서 낮은 진동(초저주파)을 머리판으로 느껴 먹잇감이 있는 곳을 안다.", "archetype": "sanctum_hound", "move": "patrol", "aggressive": true, "scale": 1.3}
+	{"id": "sanctum_hound", "planet": "nyx", "zone": "cave", "name": "성소 사냥개", "latin": "Canis sanctuarii", "biome": "리라 성소 입구", "wavelength": "410nm", "biochem": "탄소 70%/규소 30%", "value_cr": 480, "value_sp": 300, "max_hp": 170, "color": "#e879f9", "dna": "X9X-ACT-GGX-X1A-TCG", "desc": "눈이 없는 대신 머리 전체가 소리를 듣는 판으로 된 사냥개. 성소 입구를 떠돈다.", "deep_note": "빛이 없는 곳에서 낮은 진동(초저주파)을 머리판으로 느껴 먹잇감이 있는 곳을 안다.", "archetype": "sanctum_hound", "move": "patrol", "aggressive": true, "scale": 1.3},
+	{"id": "horizon_strider", "note": "square_cube", "planet": "abyssia", "planets": ["nyx", "abyssia"], "zone": "edge", "name": "지평선 보행자", "latin": "Ambulator horizontis", "biome": "지평선 가장자리", "wavelength": "395nm", "biochem": "탄소 61%/규소 39%", "value_cr": 1600, "value_sp": 1400, "max_hp": 999999, "color": "#a5b4fc", "dna": "XXX-X0X-XXX-X0X-XXX", "desc": "바늘 같은 다리 여섯 개 위에 몸통을 매단 채 지평선을 따라 걷는 260 m의 존재. 머리는 구름 속에 있고, 발을 디딜 때마다 땅이 울린다.", "deep_note": "다리 속은 벌집처럼 비어 있어 가볍고 단단하다. 몸무게를 여섯 개의 긴 기둥으로 나누어 싣고, 아주 천천히 걸어 뼈에 걸리는 힘을 줄인다는 가설이 있다.", "archetype": "horizon_strider", "move": "colossal", "aggressive": false, "scale": 1.0, "max": 1, "colossal": true, "height_m": 260.0},
+	{"id": "tide_chorister", "note": "square_cube", "planet": "thalassia", "planets": ["thalassia"], "zone": "ocean", "name": "심연의 합창자", "latin": "Cantor abyssalis", "biome": "외해", "wavelength": "490nm", "biochem": "탄소 70%/칼슘 30%", "value_cr": 1500, "value_sp": 1300, "max_hp": 999999, "color": "#5eead4", "dna": "XGX-CXC-XGX-AXA-XGX", "desc": "정해진 때마다 바다에서 120 m 솟아올라 고래처럼 노래하는 210 m의 관 모양 존재. 몸에 난 수백 개의 구멍이 노래에 맞춰 빛난다.", "deep_note": "몸의 대부분을 물이 떠받쳐 주므로 뼈가 버텨야 할 무게가 줄어든다. 지구에서 가장 큰 동물인 대왕고래도 바다에 산다.", "archetype": "tide_chorister", "move": "colossal", "aggressive": false, "scale": 1.0, "max": 1, "colossal": true, "height_m": 210.0},
+	{"id": "eye_cluster", "note": "square_cube", "planet": "meteora", "planets": ["meteora", "nyx"], "zone": "sky", "name": "떠도는 눈의 성단", "latin": "Oculorum nubes", "biome": "구름 아래 하늘", "wavelength": "590nm", "biochem": "탄소 58%/규소 42%", "value_cr": 1700, "value_sp": 1500, "max_hp": 999999, "color": "#fca5a5", "dna": "OXO-XOX-OXO-XOX-OXO", "desc": "살덩이와 수정이 뭉친 지름 320 m의 덩어리가 구름 아래를 떠돈다. 수십 개의 눈이 탐사자를 따라 움직이고, 오래 바라보면 장비가 흔들린다.", "deep_note": "몸속 수소 주머니가 무게 대부분을 띄운다. 중력이 약한 곳일수록 같은 부피로 더 큰 몸을 띄울 수 있다.", "archetype": "eye_cluster", "move": "colossal", "aggressive": false, "scale": 1.0, "max": 1, "colossal": true, "height_m": 320.0},
 ]
 
 static func by_id(id: String) -> Dictionary:
@@ -75,10 +83,14 @@ static func codex() -> Array:
 	return ALL + load("res://data/regions.gd").variants()
 
 static func for_planet(planet_id: String) -> Array:
-	if planet_id == "architect":
-		return ALL.duplicate()
 	var out := []
 	for s in ALL:
-		if s["planet"] == planet_id:
+		if s.get("colossal", false):
+			continue   # v4 §5: colossi are spawned by Colossus, never in the ordinary pool or caves
+		if planet_id == "architect" or s["planet"] == planet_id:
 			out.append(s)
 	return out
+
+## v4 §5: the colossi that live on a planet (species "planets"), in ALL order.
+static func colossi_for(planet_id: String) -> Array:
+	return ALL.filter(func(s): return s.get("colossal", false) and planet_id in s.get("planets", [s["planet"]]))

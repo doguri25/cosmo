@@ -131,7 +131,12 @@ const CONCEPTS := [
 		"text": {
 			"elementary": "대부분의 생물은 햇빛으로 양분을 만드는 식물 덕분에 살아요. 하지만 햇빛이 없는 깊은 바닷속이나 닉스 같은 어두운 곳에서도 생물이 살아요. 그곳의 세균은 땅에서 나오는 가스를 이용해 양분을 만드는데, 이것을 화학합성이라고 해요. 어두운 곳의 생물은 스스로 빛을 내 짝을 찾거나 먹이를 꾀기도 해요.",
 			"middle": "광합성은 빛 에너지로, 화학합성은 화학 물질(황화수소·메탄·수소)이 산화될 때 나오는 에너지로 이산화탄소에서 양분을 만든다. 지구 심해 열수구의 관벌레와 조개는 몸속 화학합성 세균과 함께 살아간다. 파이로의 관벌레와 지구의 관벌레처럼 계통이 달라도 비슷한 환경에 적응하면 닮은 생활 방식을 갖게 되는데, 이것이 수렴 진화다. 닉스의 생태계는 땅에서 새어 나오는 메탄과 수소를 바탕으로 한다.",
-			"high": "화학합성 생물은 무기물이나 메탄 같은 전자 공여체를 산화해 얻은 에너지로 ATP를 만들고 CO₂를 고정한다. 황 산화 세균의 반응 CO₂ + 4H₂S + O₂ → CH₂O + 4S + 3H₂O에서 황화수소는 전자 공여체, 산소는 전자 수용체다. 산소가 없는 환경에서는 고세균이 메탄을 만들거나(메탄 생성) 세균과 함께 메탄을 혐기적으로 산화한다. 열수구 생태계의 발견은 햇빛 없는 얼음 위성의 지하 바다를 생명 탐사의 후보로 만들었다."
+			"high": "화학합성 생물은 무기물이나 메탄 같은 전자 공여체를 산화해 얻은 에너지로 ATP를 만들고 CO₂를 고정한다. 황 산화 세균의 반응 CO₂ + 4H₂S + O₂ → CH₂O + 4S + 3H₂O에서 황화수소는 전자 공여체, 산소는 전자 수용체다. 산소가 없는 환경에서는 고세균이 메탄을 만들거나(메탄 생성) 세균과 함께 메탄을 혐기적으로 산화한다. 열수구 생태계의 발견은 햇빛 없는 얼음 위성의 지하 바다를 생명 탐사의 후보로 만들었다.",
+	{"id": "square_cube", "title": "제곱-세제곱 법칙", "planets": ["abyssia", "thalassia", "meteora", "nyx"],
+		"text": {
+			"elementary": "몸이 2배 커지면 몸무게는 2×2×2 = 8배가 되지만 다리뼈의 굵기는 2×2 = 4배만 커져요. 그래서 아주 큰 생물일수록 다리가 굵어야 하고, 너무 크면 땅 위에서 몸을 버티기 어려워요. 중력이 약한 행성이나 물속에서는 더 큰 생물이 살 수 있어요.",
+			"middle": "물체의 길이가 k배가 되면 겉넓이와 단면적은 k²배, 부피와 질량은 k³배가 된다. 몸무게는 부피를 따라 빨리 늘지만 그것을 받치는 뼈의 단면은 느리게 늘어, 커질수록 뼈에 걸리는 부담이 커진다. 그래서 코끼리의 다리는 몸에 비해 굵고, 가장 큰 동물인 대왕고래는 물이 몸을 떠받쳐 주는 바다에 산다.",
+			"high": "질량 m은 k³에, 단면적 A는 k²에 비례하므로 뼈의 응력 σ = mg/A는 k·g에 비례한다. 몸집이 커질수록 같은 재료로는 응력 한계를 넘게 되므로 거대 생물은 저중력(작은 g), 부력(유체가 무게를 상쇄), 골격 구조 변화(관 구조, 기둥형 다리) 중 하나 이상이 필요하다. 반대로 작은 동물은 겉넓이 대 부피 비가 커서 열을 빨리 잃는다.",
 		}},
 ]
 
@@ -298,6 +303,9 @@ const QUIZ := [
 	{"id": "q_hydrate_e1", "concept": "states_of_matter", "level": "elementary", "q": "닉스의 땅이 풍선처럼 부풀어 오르는 까닭은 무엇일까요?", "choices": ["땅속에 갇혀 있던 메탄가스가 풀려나 밀어 올려서", "땅속에서 나무가 자라서", "비가 많이 와서", "땅이 거대한 동물이라서"], "answer": 0, "why": "얼음 속에 갇혀 있던 메탄이 풀려나 기체가 되면 부피가 아주 커져서 땅을 밀어 올려요. 결국 '펑' 하고 터질 수 있어요."},
 	{"id": "q_hydrate_m1", "concept": "states_of_matter", "level": "middle", "q": "'불타는 얼음'이라 불리는 메탄 하이드레이트가 분해되기 쉬운 조건은?", "choices": ["온도가 내려가고 압력이 높아질 때", "온도가 올라가거나 압력이 낮아질 때", "빛이 비칠 때만", "자기장이 셀 때"], "answer": 1, "why": "메탄 하이드레이트는 차갑고 압력이 높은 곳에서만 안정하다. 따뜻해지거나 압력이 낮아지면 메탄가스와 물로 분해된다."},
 	{"id": "q_hydrate_h1", "concept": "states_of_matter", "level": "high", "q": "메탄 하이드레이트 1 m³가 분해되면 표준 상태에서 메탄 약 164 m³가 나온다. 이것이 지반을 밀어 올리는 직접적인 까닭은?", "choices": ["고체가 기체로 바뀌며 부피가 크게 늘어나 압력이 쌓이므로", "메탄이 땅을 녹이므로", "메탄이 자석처럼 땅을 밀어내므로", "분해되며 땅이 얼어 부피가 줄므로"], "answer": 0, "why": "갇힌 공간에서 기체의 부피가 크게 늘면 압력이 쌓여 지반을 들어 올린다. 압력이 버티는 힘을 넘으면 터지며 구덩이를 남긴다."},
+	{"id": "q_square_cube_e1", "concept": "square_cube", "level": "elementary", "q": "몸이 10배 커지면 몸무게는 대략 몇 배가 될까요?", "choices": ["10배", "100배", "1000배", "그대로"], "answer": 2, "why": "몸무게는 가로·세로·높이가 모두 커진 만큼 늘어나서 10×10×10 = 1000배가 돼요. 다리뼈의 굵기는 100배만 커져서 뼈가 훨씬 힘들어져요."},
+	{"id": "q_square_cube_m1", "concept": "square_cube", "level": "middle", "q": "생물의 길이가 10배가 될 때 다리뼈 단면적과 몸무게는 각각 몇 배가 될까?", "choices": ["10배, 10배", "100배, 1000배", "1000배, 100배", "100배, 100배"], "answer": 1, "why": "단면적은 길이의 제곱(10² = 100배), 몸무게는 부피를 따라 세제곱(10³ = 1000배)으로 늘어난다. 그래서 큰 생물일수록 뼈 한 곳에 걸리는 무게가 커진다."},
+	{"id": "q_square_cube_h1", "concept": "square_cube", "level": "high", "q": "같은 골격 재료로 몸길이만 100배 키우면 뼈에 걸리는 응력은 어떻게 될까? 이를 줄이는 조건으로 알맞지 않은 것은?", "choices": ["응력 100배, 중력이 약한 행성", "응력 100배, 부력이 큰 바다", "응력 100배, 몸속 기체 주머니", "응력 100배, 중력이 더 강한 행성"], "answer": 3, "why": "σ = mg/A는 k³g/k² = k·g에 비례하므로 응력은 100배가 된다. 중력이 약하거나 부력이 무게를 상쇄하면 응력이 줄지만, 중력이 강해지면 오히려 더 커진다."},
 ]
 
 const GLOSSARY := [
@@ -384,7 +392,8 @@ const GLOSSARY := [
 ]
 
 ## In-field "lens quiz" hooks: event key -> quiz ids (any level; the game filters by the player's level).
-## Keys: "hazard:<hazard id>", "planet:<planet id>", "species_first" (any first scan), "time:night".
+## Keys: "hazard:<hazard id>", "planet:<planet id>", "species_first" (any first scan), "time:night",
+## "note:<science note id>" (a species note opened by its first scan, v4 colossi).
 const HOOKS := {
 	"time:night": ["q_daynight_e1", "q_daynight_m1", "q_daynight_h1"],
 	"hazard:crystal_discharge": ["q_electricity_e2", "q_electricity_m1", "q_electricity_h1"],
@@ -454,6 +463,7 @@ const HOOKS := {
 	"planet:thalassia": ["q_ocean_tides_e1", "q_ocean_tides_m1", "q_ocean_tides_h1"],
 	"planet:meteora": ["q_impact_cratering_e1", "q_impact_cratering_m2", "q_impact_cratering_h2"],
 	"planet:nyx": ["q_dark_life_e1", "q_dark_life_m1", "q_dark_life_h2"],
+	"note:square_cube": ["q_square_cube_e1", "q_square_cube_m1", "q_square_cube_h1"],
 }
 
 static func concept(id: String) -> Dictionary:
