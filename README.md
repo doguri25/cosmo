@@ -41,8 +41,15 @@ Gemini로 만든 단일 HTML(Three.js) 게임 `legacy/exo_lens_arcadia_v7.html`�
 (v2·v3 스크린샷은 Xvfb의 Godot OpenGL 렌더러로, 나머지는 헤드리스 Chromium의 소프트웨어 WebGL로 찍었습니다.)
 
 - **기술 문서**: [docs/technical.md](docs/technical.md) — 구조·데이터·렌더링·입력·저장·테스트·빌드·확장 방법
-- 설계 문서: [v1 리마스터](docs/superpowers/specs/2026-11-27-exolens-godot-remaster-design.md) · [v2 확장](docs/superpowers/specs/2026-11-27-exolens-v2-design.md) · [v3 코르비스](docs/superpowers/specs/2026-11-27-exolens-v3-design.md) · [v3.1 무작위·조작·마무리](docs/superpowers/specs/2026-11-28-exolens-v3.1-design.md)
-- 구현 계획: [v1](docs/superpowers/plans/2026-11-27-exolens-godot-remaster.md) · [v2](docs/superpowers/plans/2026-11-27-exolens-v2.md) · [v3](docs/superpowers/plans/2026-11-27-exolens-v3.md) · [v3.1](docs/superpowers/plans/2026-11-28-exolens-v3.1.md)
+- 설계 문서: [v1 리마스터](docs/superpowers/specs/2026-11-27-exolens-godot-remaster-design.md) · [v2 확장](docs/superpowers/specs/2026-11-27-exolens-v2-design.md) · [v3 코르비스](docs/superpowers/specs/2026-11-27-exolens-v3-design.md) · [v3.1 무작위·조작·마무리](docs/superpowers/specs/2026-11-28-exolens-v3.1-design.md) · [v3.2 그래픽·사운드·연출](docs/superpowers/specs/2026-11-28-exolens-v3.2-design.md)
+- 구현 계획: [v1](docs/superpowers/plans/2026-11-27-exolens-godot-remaster.md) · [v2](docs/superpowers/plans/2026-11-27-exolens-v2.md) · [v3](docs/superpowers/plans/2026-11-27-exolens-v3.md) · [v3.1](docs/superpowers/plans/2026-11-28-exolens-v3.1.md) · [v3.2](docs/superpowers/plans/2026-11-28-exolens-v3.2.md)
+
+## v3.2에서 달라진 것
+| | 내용 |
+|---|---|
+| 시장 생동감 | 드론이 원을 돌지 않고 시장 위를 무작위로 오가며 기울고 멈춰 선다. 셔틀은 하늘을 가로지르는 무작위 직선 항로. 시민·상인이 앞을 보고 걷는다(뒤로 걷던 문제 수정) |
+| 동물형 시민 | 너구리족 기술자·여우족 상인·토끼족 배달원(독자 디자인) — 군중의 약 30%, 걸을 때 꼬리가 흔들리고 상인 셋도 동물형 |
+| 미룬 문제 | 유적 대체 위치는 마른 땅에서, v3 화석 보상 중복 지급 방지, 조석 고정 행성 해 방위 한 곳에서, 해 높이에 따른 바위 그늘 길이, 16:9 화면 알림·카드 겹침 |
 
 ## v3.1에서 달라진 것
 | | 내용 |
