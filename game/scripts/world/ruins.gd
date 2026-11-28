@@ -159,7 +159,7 @@ func _prop(model: String, pos: Vector3, rot: float, s: float, box: Vector3, tag:
 		n.scale = Vector3.ONE * s
 		add_child(n)
 	if box != Vector3.ZERO:
-		world._static_box(pos + Vector3(0, box.y * 0.5, 0), box * s, rot)
+		world._static_box(pos + Vector3(0, box.y * s * 0.5, 0), box * s, rot)   # centre the scaled box on the prop
 	if tag != "":
 		var l := ModelLib.label3d(tag, 40, Color(style["glow"]).lightened(0.3))
 		l.position = pos + Vector3(0, box.y * s + 2.0, 0)
@@ -239,7 +239,7 @@ func _physics_process(dt: float) -> void:
 
 ## Pays a one-time reward and logs it; returns false when already done.
 func _once(key: String, sp: int, title: String, text: String) -> bool:
-	if GameState.claimed.has("poi:" + key) or GameState.seen_notes.has("poi:" + key):
+	if GameState.seen_notes.has("poi:" + key):
 		Events.say(text)
 		return false
 	GameState.seen_notes["poi:" + key] = true

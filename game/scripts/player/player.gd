@@ -39,6 +39,7 @@ var _push := Vector3.ZERO      # per-frame velocity offset (currents, lifts); ne
 var _impulse := Vector3.ZERO   # one-shot velocity change (geysers, blasts); retained
 var _was_on_floor := true
 var _look_v := Vector2.ZERO
+var _jump_latch := false
 var _fall_speed := 0.0
 var _bob := 0.0
 var _step := 0.0
@@ -156,9 +157,12 @@ func _physics_process(dt: float) -> void:
 	velocity.y -= gravity * external_gravity_scale * dt
 	var lift := rocket.step(dt, jump, is_on_floor())
 	if lift > 0.0:
+		_jump_latch = true   # landing with jump still held after thrusting does not jump again
 		velocity.y = minf(velocity.y + lift * dt, RocketSuit.MAX_RISE)
 		shake = maxf(shake, 0.03)   # plan W3: a slight rumble while the suit fires
-	if jump and is_on_floor():
+	if not jump:
+		_jump_latch = false
+	if jump and is_on_floor() and not _jump_latch:
 		velocity.y = jump_vel * (1.25 if GameState.has_item("jet_boots") else 1.0)
 		jump_count += 1
 		Audio.play("jump", -10.0)

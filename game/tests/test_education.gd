@@ -105,14 +105,11 @@ func test_obelisk_puzzle_view() -> void:
 
 func test_lens_quiz_queued() -> void:
 	GameState.reset()
-	var hud = load("res://scripts/ui/hud.gd").new()
-	tree.root.add_child(hud)
-	hud._on_note("fumarole")
-	hud._close_note()
+	var hz: Dictionary = load("res://data/hazards.gd").DEFS.filter(func(h): return h["note_id"] == "fumarole")[0]
+	HazardDirector.first_meet(hz["id"], hz["note_id"])   # what the director does when a hazard is first met
 	assert_true(GameState.pending_quiz.size() > 0, "a lens quiz waits in the academy after a new hazard")
 	var qid: String = GameState.pending_quiz[0]
 	assert_false(Education.question(qid).is_empty(), "queued quiz exists")
-	hud.queue_free()
 	GameState.reset()
 
 func test_title_level_select() -> void:

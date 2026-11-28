@@ -251,7 +251,7 @@ func select_role(id: String) -> void:
 	_refresh()
 
 func select_level(id: String) -> void:
-	GameState.edu_level = id
+	GameState.set_edu_level(id)
 	_refresh()
 
 func select_planet(id: String) -> void:

@@ -27,6 +27,7 @@ var _tab_buttons := {}
 var _planet_sel := ""
 var _narrow := false
 var academy_view := "concepts"
+var _last_tab := "shop"
 var _feedback := {}           # last quiz answer: {q, ok, reward}
 var _puzzle_key := ""
 var _puzzle_qs: Array = []
@@ -132,7 +133,9 @@ func _apply_layout() -> void:
 func open(t: String = "") -> void:
 	if t.begins_with("puzzle:"):
 		_puzzle_key = t.substr(7)
-		_puzzle_qs = Ruins.puzzle(GameState.edu_level, hash(_puzzle_key))
+		var tries: int = GameState.puzzle_tries.get(_puzzle_key, 0)
+		GameState.puzzle_tries[_puzzle_key] = tries + 1
+		_puzzle_qs = Ruins.puzzle(GameState.edu_level, hash([_puzzle_key, tries]))   # a retry asks new numerals
 		_puzzle_i = 0
 		_puzzle_ok = 0
 		_puzzle_note = ""
@@ -140,6 +143,8 @@ func open(t: String = "") -> void:
 		t = "puzzle"
 	if t != "":
 		tab = t
+	elif tab == "puzzle" or tab == "ending":
+		tab = _last_tab   # T/Tab reopens the last regular tab
 	visible = true
 	if world:
 		world.ui_open = true
@@ -216,6 +221,8 @@ func _focus_first() -> bool:
 
 func show_tab(t: String) -> void:
 	tab = t
+	if TABS.any(func(row): return row[0] == t):
+		_last_tab = t
 	for id in _tab_buttons:
 		_tab_buttons[id].set_pressed_no_signal(id == t)
 	for c in _content.get_children():
@@ -554,7 +561,7 @@ func _level_row() -> void:
 		b.focus_mode = Control.FOCUS_NONE
 		b.set_pressed_no_signal(GameState.edu_level == lv)
 		var l: String = lv
-		b.pressed.connect(func(): GameState.edu_level = l; GameState.save_game(); _feedback = {}; show_tab(tab))
+		b.pressed.connect(func(): GameState.set_edu_level(l); GameState.save_game(); _feedback = {}; show_tab(tab))
 		row.add_child(b)
 	_content.add_child(row)
 

@@ -8,7 +8,6 @@ const Planets = preload("res://data/planets.gd")
 const Species = preload("res://data/species.gd")
 const Items = preload("res://data/items.gd")
 const ScienceNotes = preload("res://data/science_notes.gd")
-const HazardDefs = preload("res://data/hazards.gd")
 const Minimap = preload("res://scripts/ui/minimap.gd")
 const Compass = preload("res://scripts/ui/compass.gd")
 
@@ -63,6 +62,7 @@ var _radar: PanelContainer
 var _stripes: Array = []
 var _mode := "wide"            # wide | cramped (short landscape, e.g. 4:3) | portrait
 var _toast_w := TOAST_W
+var _rocket_shown := Vector2i(-1, -1)
 var _info_t := 0.0             # world readouts refresh at 4 Hz (and at once on quest changes)
 var _tool_box := {}
 var _active_tool := ""
@@ -167,8 +167,12 @@ func _update_rocket() -> void:
 	var fuel: float = pl.rocket.fuel if pl else RocketSuit.FUEL_MAX
 	var g_acc: float = pl.gravity * pl.external_gravity_scale if pl else Player.G_UNITS
 	rocket_bar.value = fuel
-	(rocket_box.get_meta("num") as Label).text = "%d%%" % int(fuel)
 	var r := RocketSuit.twr(g_acc)
+	var key := Vector2i(int(fuel), int(r * 100.0))
+	if key == _rocket_shown:
+		return   # rewrite the labels only when a shown value changes
+	_rocket_shown = key
+	(rocket_box.get_meta("num") as Label).text = "%d%%" % int(fuel)
 	rocket_twr.text = "추력 대 중량비 %.2f · %s" % [r, "상승 가능" if r > 1.0 else "상승 불가 (낙하만 감속)"]
 
 func _layout_dynamic() -> void:
@@ -557,18 +561,19 @@ func _process(dt: float) -> void:
 	suit_label.text = "%d%%" % int(GameState.suit)
 	o2_label.add_theme_color_override("font_color", UIStyle.ACCENT if GameState.oxygen < 25 else UIStyle.TEXT)
 	suit_label.add_theme_color_override("font_color", UIStyle.ACCENT if GameState.suit < 25 else UIStyle.TEXT)
-	var p: Dictionary = Planets.get_planet(GameState.current_planet)
-	planet_label.text = p["short_name"]
 	_update_rocket()
-	var sec := Sectors.of_planet(GameState.current_planet)
-	counters.text = "도감 %d/%d · 코어 %d/%d\n%d CR · %d SP · 화물 %d" % [GameState.discovered.size(), Species.ALL.size(), Sectors.cores_collected(sec), Sectors.core_total(sec), GameState.credits, GameState.science, GameState.captured.size()]
 	_info_t -= dt
-	if world and world.has_method("telemetry_text") and _info_t <= 0.0:
+	if _info_t <= 0.0:   # 4 Hz: text that does not need every frame (spec v3.1 §6.6)
 		_info_t = 0.25
-		telemetry.text = world.telemetry_text()
-		biome_label.text = world.biome_label()
-		hazard_icons.text = world.active_hazard_text()
-		quest_label.text = world.quest_text()
+		var p: Dictionary = Planets.get_planet(GameState.current_planet)
+		planet_label.text = p["short_name"]
+		var sec := Sectors.of_planet(GameState.current_planet)
+		counters.text = "도감 %d/%d · 코어 %d/%d\n%d CR · %d SP · 화물 %d" % [GameState.discovered.size(), Species.ALL.size(), Sectors.cores_collected(sec), Sectors.core_total(sec), GameState.credits, GameState.science, GameState.captured.size()]
+		if world and world.has_method("telemetry_text"):
+			telemetry.text = world.telemetry_text()
+			biome_label.text = world.biome_label()
+			hazard_icons.text = world.active_hazard_text()
+			quest_label.text = world.quest_text()
 	if _warn_time > 0.0:
 		_warn_time -= dt
 		warn_band.modulate.a = 0.8 + 0.2 * sin(Time.get_ticks_msec() * 0.012)
@@ -680,12 +685,7 @@ func _auto_close(token: int) -> void:
 
 func _close_note() -> void:
 	science_card.visible = false
-	# an optional quiz about what was just met waits in the academy
-	for h in HazardDefs.DEFS:
-		if h["note_id"] == _note_id:
-			GameState.queue_quiz("hazard:" + h["id"])
-			break
-	_note_id = ""
+	_note_id = ""   # the hazard's lens quiz was queued when it was met (HazardDirector.first_meet)
 	if not _note_queue.is_empty():
 		_on_note(_note_queue.pop_front())
 

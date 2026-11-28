@@ -138,7 +138,7 @@ func _vendor(i: int, pos: Vector3, side: int) -> void:
 	bubble.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	bubble.visibility_range_end = 16.0
 	add_child(bubble)
-	var v := {"node": body, "label": bubble, "lines": d[4], "i": 0, "data": d}
+	var v := {"node": body, "label": bubble, "lines": d[4], "i": 0, "data": d, "base_y": pos.y}
 	vendors.append(v)
 	var idx := vendors.size() - 1
 	var opens_shop: bool = d.size() > 5 and d[5] == "shop"
@@ -160,7 +160,8 @@ func _drone(path: String, c: Vector2, r: float, h: float, speed: float, a: float
 	var n := _place(path, Vector3.ZERO, 0.0)
 	if n == null:
 		return
-	_drones.append({"node": n, "c": c, "r": r, "h": h, "speed": speed, "a": a})
+	_drones.append({"node": n, "c": c, "r": r, "h": h, "speed": speed, "a": a,
+		"rotors": n.find_children("Rotor_*", "Node3D", true, false)})
 
 func _process(dt: float) -> void:
 	_t += dt
@@ -170,11 +171,13 @@ func _process(dt: float) -> void:
 		var n: Node3D = d["node"]
 		n.position = Vector3(d["c"].x + cos(a) * d["r"], d["h"] + sin(_t * 1.3 + a) * 0.6, d["c"].y + sin(a) * d["r"])
 		n.rotation.y = -a
+		for rotor in d["rotors"]:
+			(rotor as Node3D).rotation.y += dt * 40.0
 	# vendors: idle bob, bubbles rotate every 6 s
 	for i in vendors.size():
 		var v: Dictionary = vendors[i]
 		if v["node"]:
-			(v["node"] as Node3D).position.y += sin(_t * 2.0 + i) * 0.0015
+			(v["node"] as Node3D).position.y = float(v["base_y"]) + sin(_t * 2.0 + i) * 0.03
 	if fmod(_t, 6.0) < dt and _t > 1.0:
 		for v in vendors:
 			var lines: Array = v["lines"]

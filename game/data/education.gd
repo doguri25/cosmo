@@ -402,5 +402,4 @@ static func grade(qid: String, choice: int) -> bool:
 ## Hooked quiz ids for an event at a level (falls back to any level if none match).
 static func hooked(key: String, level: String) -> Array:
 	var ids: Array = HOOKS.get(key, [])
-	var at_level := ids.filter(func(i): return question(i).get("level", "") == level)
-	return at_level if not at_level.is_empty() else ids
+	return ids.filter(func(i): return question(i).get("level", "") == level)   # spec v3.1 §6.8: this level only

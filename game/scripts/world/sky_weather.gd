@@ -230,6 +230,14 @@ func begin(first_landing: bool) -> void:
 	_next = pick_next(rng, weather)
 	_left = roll_duration(rng)
 
+## A hazard that held the weather has ended: the forecast weather follows (spec v3.1 §6.1).
+func resume_after_hazard() -> void:
+	locked = false
+	if _next != weather:
+		set_weather(_next)
+	_next = pick_next(rng, weather)
+	_left = roll_duration(rng)
+
 func forecast() -> Dictionary:
 	return {"key": _next, "label": planet["weather"][_next]["label"], "seconds": _left}
 
@@ -266,10 +274,13 @@ func _process(dt: float) -> void:
 	if not locked:
 		_left -= dt
 	if _left <= 0.0 and not locked:
-		set_weather(_next)
+		var changed := _next != weather
+		if changed:
+			set_weather(_next)
 		_next = pick_next(rng, weather)
 		_left = roll_duration(rng)
-		Events.notify("기상 변화: " + label())
+		if changed:
+			Events.notify("기상 변화: " + label())
 	_apply(clampf(dt * 0.6, 0.0, 1.0))
 	_anim += dt
 	_anim_acc += dt

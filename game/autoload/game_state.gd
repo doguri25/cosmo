@@ -21,6 +21,7 @@ const JOURNAL_MAX := 40
 var run_seed := 0
 var run_times := {}      # planet id -> TimeOfDay slot picked this run (not saved)
 var forced_time := ""    # debug ?time=<slot>
+var puzzle_tries := {}   # obelisk key -> times opened this run (new numerals each retry)
 var role_id := "researcher"
 var credits := 350
 var science := 100
@@ -82,6 +83,11 @@ func answer_quiz(qid: String, correct: bool) -> int:
 	if c != "":
 		quiz_correct[c] = int(quiz_correct.get(c, 0)) + 1
 	return add_rewards(0, QUIZ_SP).y
+
+## Changes the learning level; waiting lens quizzes of other levels are dropped.
+func set_edu_level(lv: String) -> void:
+	edu_level = lv
+	pending_quiz = pending_quiz.filter(func(q): return Education.question(q).get("level", "") == lv)
 
 ## Queues an optional lens quiz for an event ("hazard:<id>", "planet:<id>", "species_first").
 func queue_quiz(key: String) -> void:
@@ -201,18 +207,19 @@ func from_dict(d: Dictionary) -> void:
 	if qc is Dictionary:
 		for k in qc:
 			if k is String and not Education.concept(k).is_empty():
-				quiz_correct[k] = maxi(0, int(qc[k]))
+				quiz_correct[k] = _int_or(qc[k], 0, 0)
 	var pq = d.get("pending_quiz")
 	if pq is Array:
 		for id in pq:
-			if id is String and not Education.question(id).is_empty() and pending_quiz.size() < PENDING_MAX:
+			if id is String and not Education.question(id).is_empty() and pending_quiz.size() < PENDING_MAX \
+					and not quiz_done.has(id) and not quiz_tried.has(id):
 				pending_quiz.append(id)
 	var ex = d.get("experiments")
 	if ex is Dictionary:
 		for k in ex:
 			var e = ex[k]
 			if k is String and Planets.ALL.has(k) and e is Dictionary and (e.get("g") is float or e.get("g") is int):
-				experiments[k] = {"t": float(e.get("t", 0.0)), "g": float(e["g"])}
+				experiments[k] = {"t": _float_or(e.get("t"), 0.0), "g": float(e["g"])}
 
 func save_to(path: String) -> bool:
 	var f := FileAccess.open(path, FileAccess.WRITE)
@@ -241,6 +248,9 @@ func load_game() -> bool:
 
 func has_save() -> bool:
 	return FileAccess.file_exists(save_path)
+
+static func _float_or(v, fallback: float) -> float:
+	return float(v) if v is int or v is float else fallback
 
 static func _int_or(v, fallback: int, minimum: int) -> int:
 	if v is int or v is float:

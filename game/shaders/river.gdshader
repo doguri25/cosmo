@@ -13,7 +13,7 @@ uniform sampler2D noise_tex : filter_linear_mipmap, repeat_enable;
 void fragment() {
 	vec2 uv = vec2(UV.x * 0.6, UV.y - TIME * speed);
 	float n = texture(noise_tex, uv * vec2(1.0, 0.6)).r * 0.65 + texture(noise_tex, uv * 2.3 + vec2(0.3, -TIME * speed * 0.6)).r * 0.35;
-	float edge = smoothstep(0.0, 0.12, UV.x) * smoothstep(1.0, 0.88, UV.x);
+	float edge = smoothstep(0.0, 0.12, UV.x) * (1.0 - smoothstep(0.88, 1.0, UV.x));
 	vec3 c = liquid_color * (0.7 + n * 0.6);
 	vec3 e = emissive_color * emission_strength;
 	float streak = smoothstep(0.62, 0.78, n);

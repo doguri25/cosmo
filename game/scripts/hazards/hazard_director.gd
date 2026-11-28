@@ -146,7 +146,16 @@ func strike_damage(d: Dictionary, impact: Vector3, player_pos: Vector3) -> float
 		return 0.0
 	return float(d["suit"]) * resist(d["dmg"])
 
-func note_once(note_id: String) -> void:
+## The first time a hazard is met its own lens quiz waits in the academy, even when its
+## science note was already read for another hazard (spec v3.1 §6.7).
+static func first_meet(hazard_id: String, note_id: String) -> void:
+	if hazard_id == "" or GameState.seen_notes.has("met:" + hazard_id):
+		return
+	GameState.seen_notes["met:" + hazard_id] = true
+	GameState.queue_quiz("hazard:" + hazard_id)
+
+func note_once(note_id: String, hazard_id: String = "") -> void:
+	first_meet(hazard_id, note_id)
 	if GameState.seen_notes.has(note_id):
 		return
 	GameState.seen_notes[note_id] = true
@@ -163,7 +172,7 @@ func _on_state(d: Dictionary, s: int) -> void:
 			if near and not _prewarned.get(id, false):
 				Events.hazard_warning.emit(id, float(d["warn_sec"]), d["warn_text"])
 				Events.say(d["warn_text"])
-				note_once(d["note_id"])
+				note_once(d["note_id"], d["id"])
 		HazardEvent.ACTIVE:
 			if near:
 				Events.hazard_started.emit(id)
@@ -211,8 +220,7 @@ func _restore_weather(ended: String) -> void:
 	if still_weather != "":
 		sky.set_weather(still_weather)
 	else:
-		sky.locked = false
-		sky.set_weather("clear")
+		sky.resume_after_hazard()
 
 func _near_zone(id: String, pos: Vector3, margin: float) -> bool:
 	for z in zones:
@@ -235,7 +243,7 @@ func _process(dt: float) -> void:
 				if d["scope"] != "zones" or (world.player != null and _near_zone(id, world.player.global_position, 60.0)):
 					_prewarned[id] = true
 					Events.hazard_warning.emit(id, ev.timer + float(d["warn_sec"]), "조기 경보 · " + d["warn_text"])
-					note_once(d["note_id"])
+					note_once(d["note_id"], d["id"])
 	var pl: Player = world.player
 	var pos := pl.global_position
 	var feet := pos - Vector3(0, Player.CAPSULE_HALF_HEIGHT, 0)
@@ -297,7 +305,7 @@ func _process(dt: float) -> void:
 		var inside := zone_intensity(d["id"], feet) > 0.0
 		if inside and not _zone_inside.get(d["id"], false):
 			Events.notify("주의 · " + d["warn_text"])
-			note_once(d["note_id"])
+			note_once(d["note_id"], d["id"])
 		_zone_inside[d["id"]] = inside
 	_update_fx()
 	var scanning: bool = world.has_method("current_tool") and world.current_tool() == "scanner"
