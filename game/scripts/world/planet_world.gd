@@ -112,6 +112,7 @@ func load_planet(id: String) -> void:
 	add_child(player)
 	player.global_position = spawn
 	player.set_look(PI, -0.05)
+	player.camera.far = sky.draw_distance   # shorter at 'low' (v1 §4.11), hidden in the denser fog
 	player.landed_hard.connect(_on_landed_hard)
 	sky.follow = player
 

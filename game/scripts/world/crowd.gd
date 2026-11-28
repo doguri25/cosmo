@@ -1,7 +1,8 @@
 class_name Crowd
 extends Node3D
-## Market crowd (spec v3 §9): citizens walk closed paths, pause at stalls and wait for the
-## player. Drawn with one MultiMesh per citizen type and body part (Body, Leg_L, Leg_R,
+## Market crowd (spec v3 §9): citizens walk closed paths, pause at stalls and step aside
+## around the player (a smooth lateral dodge that never leaves the path band, then back).
+## Drawn with one MultiMesh per citizen type and body part (Body, Leg_L, Leg_R,
 ## Arm_L, Arm_R — origins at the joints, see tools/blender/gen_v3_assets.py), so 60 people
 ## cost ~20 draw calls. Limbs swing in code; Skin is tinted per person through instance colour.
 
@@ -12,10 +13,18 @@ const MODEL := "res://assets/models/citizens/citizen_%s.glb"
 const MAX_OFFSET := 1.4          # lateral spread around the path centre line (m)
 const UPDATE_RANGE := 120.0      # spec v3 §12: citizens only update within 120 m of the player
 const DRAW_RANGE := 160.0
+const CLEAR := 1.0               # lateral distance kept from the player's centre while passing (m)
+const LOOK_AHEAD := 3.2          # start stepping aside when the player stands this far ahead
+const BLOCK := 1.8               # closer than this and not yet clear: wait (old yield rule)
+const DODGE_SPEED := 1.1         # lateral speed of a sidestep (m/s)
+const DODGE_MARGIN := 0.15       # a dodge may reach MAX_OFFSET + this from the path centre line
+const DODGE_TURN := 1.6          # the dodge's side direction follows a turning lane at this rate (rad/s)
 const SKINS := ["#f1c27d", "#c68642", "#8d5524", "#e0ac69", "#a7f3d0", "#c4b5fd", "#93c5fd", "#fca5a5", "#fde68a"]
 
 var paths: Array = []            # Array of PackedVector2Array (closed loops)
-var people: Array = []           # {type, path, loop, len, s, speed, offset, pause, phase, pos, yaw, color}
+var people: Array = []           # {type, path, loop, len, s, speed, offset, pause, phase, pos, yaw, color,
+                                 #  dir (path heading), lat (own lane vs centre line),
+                                 #  side (dodge, m), n (dodge direction), dodge (= n * side)}
 var hf = null
 var player: Node3D = null
 var _len: Array = []             # path lengths
@@ -53,12 +62,43 @@ static func loop_length(loop: PackedVector2Array) -> float:
 	return L
 
 static func distance_to_path(p: Vector2, path: PackedVector2Array) -> float:
+	return p.distance_to(_closest_on(path, p))
+
+static func _closest_on(path: PackedVector2Array, p: Vector2) -> Vector2:
 	var best := INF
+	var out := p
 	for i in path.size():
-		var a := path[i]
-		var b := path[(i + 1) % path.size()]
-		best = minf(best, p.distance_to(Geometry2D.get_closest_point_to_segment(p, a, b)))
-	return best
+		var q := Geometry2D.get_closest_point_to_segment(p, path[i], path[(i + 1) % path.size()])
+		if p.distance_squared_to(q) < best:
+			best = p.distance_squared_to(q)
+			out = q
+	return out
+
+## Signed offset of a citizen's own loop from the path centre line, + = left of its walking
+## direction (measured at the middle of the loop's longest side, away from corners).
+static func lane_offset(path: PackedVector2Array, loop: PackedVector2Array) -> float:
+	var k := 0
+	for i in loop.size():
+		if loop[i].distance_squared_to(loop[(i + 1) % loop.size()]) > loop[k].distance_squared_to(loop[(k + 1) % loop.size()]):
+			k = i
+	var a := loop[k]
+	var b := loop[(k + 1) % loop.size()]
+	var m := (a + b) * 0.5
+	var d := (b - a).normalized()
+	return (m - _closest_on(path, m)).dot(Vector2(-d.y, d.x))
+
+## Lateral dodge (along the walking direction's left normal) that leaves the player at least
+## CLEAR to one side: away from the player's side if the path band allows, else the other
+## side when the player is far enough ahead to cross in front. lat_p / ahead: the player
+## relative to the citizen; cur: current dodge; lane: the citizen's own lane offset.
+static func dodge_target(lat_p: float, ahead: float, cur: float, lane: float) -> float:
+	var lim := MAX_OFFSET + DODGE_MARGIN
+	var away := cur + lat_p - CLEAR * signf(lat_p if absf(lat_p) > 0.01 else 1.0)
+	var across := cur + lat_p + CLEAR * signf(lat_p if absf(lat_p) > 0.01 else 1.0)
+	for t in [away, across]:
+		if absf(lane + t) <= lim and (t == away or ahead > CLEAR):
+			return t
+	return clampf(away, -lim - lane, lim - lane)   # cannot pass yet: lean aside and wait
 
 func setup(loops: Array, n: int, field, pl: Node3D, stops: Array = [], seed_value: int = 77) -> void:
 	paths = loops
@@ -85,7 +125,8 @@ func setup(loops: Array, n: int, field, pl: Node3D, stops: Array = [], seed_valu
 			"speed": rng.randf_range(1.0, 1.6) * (0.8 if t == "porter" else 1.0) * (1.15 if t == "alien" else 1.0),
 			"offset": off, "pause": 0.0, "phase": rng.randf() * TAU,
 			"pos": Vector3.ZERO, "yaw": 0.0, "color": Color(SKINS[rng.randi() % SKINS.size()]),
-			"rng": rng.randi()})
+			"rng": rng.randi(), "dir": Vector2(0, 1), "lat": 0.0, "side": 0.0, "n": Vector2(-1, 0), "dodge": Vector2.ZERO})
+		people[-1]["lat"] = lane_offset(paths[pi], loop)
 	for t in per_type:
 		_build_type(t, int(per_type[t]))
 	_process(0.0, true)
@@ -180,17 +221,26 @@ func _process(dt: float, force: bool = false) -> void:
 	var near := _area.grow(UPDATE_RANGE).has_point(Vector2(pp.x, pp.z))
 	if not near and not force:
 		return
+	var pl := Vector2(pp.x, pp.z)
 	for i in people.size():
 		var p: Dictionary = people[i]
 		var moving := true
 		if p["pause"] > 0.0:
 			p["pause"] = maxf(0.0, p["pause"] - dt)
 			moving = false
-		# wait for the player standing just ahead
-		var fwd := Vector3(sin(p["yaw"]), 0, cos(p["yaw"]))
-		var to_pl := Vector3(pp.x - p["pos"].x, 0, pp.z - p["pos"].z)
-		if to_pl.length() < 1.8 and to_pl.normalized().dot(fwd) > 0.3:
-			moving = false
+		# step aside for the player standing on (or near) the lane just ahead
+		var dir: Vector2 = p["dir"]
+		var nrm := Vector2(-dir.y, dir.x)
+		var side: float = p["side"]
+		var rp := pl - Vector2(p["pos"].x, p["pos"].z)
+		var ahead := rp.dot(dir)
+		var lat_p := rp.dot(nrm)
+		var want := 0.0
+		if rp.length() < LOOK_AHEAD + CLEAR and ahead > -0.8:
+			# in our lane ahead: pick a side; beside us: hold the side until we are past
+			want = dodge_target(lat_p, ahead, side, p["lat"]) if ahead < LOOK_AHEAD and absf(lat_p) < CLEAR else side
+			if ahead > 0.0 and ahead < BLOCK and absf(lat_p) < CLEAR - 0.02:
+				moving = false   # not clear yet: wait while sidestepping
 		if moving:
 			p["s"] = p["s"] + p["speed"] * dt
 			p["phase"] = p["phase"] + dt * p["speed"] * 4.2
@@ -200,10 +250,31 @@ func _process(dt: float, force: bool = false) -> void:
 					p["pause"] = 2.0 + float(p["rng"] % 4)
 					break
 		_walk(p["loop"], p["len"], p["s"])
-		var y: float = hf.height_at(_pt.x, _pt.y) if hf else 0.0
-		p["pos"] = Vector3(_pt.x, y, _pt.y)
-		p["yaw"] = lerp_angle(p["yaw"], atan2(_dir.x, _dir.y), clampf(dt * 6.0, 0.0, 1.0)) if dt > 0.0 else atan2(_dir.x, _dir.y)
-		_draw(i, p, moving)
+		nrm = Vector2(-_dir.y, _dir.x)
+		var n: Vector2 = p["n"]
+		var new_side := move_toward(side, want, DODGE_SPEED * dt)
+		if new_side == 0.0 and side == 0.0:
+			n = nrm
+		else:   # the side direction turns smoothly at lane corners: the dodge sweeps an arc
+			n = n.rotated(clampf(n.angle_to(nrm), -DODGE_TURN * dt, DODGE_TURN * dt))
+		var at := _pt + n * new_side
+		if new_side != 0.0:
+			var cp := _closest_on(paths[p["path"]], at)   # keep the dodge inside the path band
+			var lim := MAX_OFFSET + DODGE_MARGIN
+			if at.distance_to(cp) > lim:
+				at = cp + (at - cp).normalized() * lim
+			if not moving:
+				p["phase"] = p["phase"] + dt * 4.2   # shuffling sideways
+		var side_v := (new_side - side) / maxf(dt, 0.001)
+		p["side"] = new_side
+		p["n"] = n
+		p["dodge"] = at - _pt
+		p["dir"] = _dir
+		var y: float = hf.height_at(at.x, at.y) if hf else 0.0
+		p["pos"] = Vector3(at.x, y, at.y)
+		var head := atan2(_dir.x, _dir.y) - clampf(side_v * 0.35, -0.45, 0.45)   # lean into the sidestep
+		p["yaw"] = lerp_angle(p["yaw"], head, clampf(dt * 6.0, 0.0, 1.0)) if dt > 0.0 else head
+		_draw(i, p, moving or absf(side_v) > 0.05)
 
 func _draw(i: int, p: Dictionary, moving: bool) -> void:
 	var t: String = p["type"]

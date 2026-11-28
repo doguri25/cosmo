@@ -7,6 +7,10 @@ extends Node3D
 signal removed(c: Creature)
 
 const HEAD_TURN_MAX := deg_to_rad(70.0)   # walking creatures turn their head at most this far
+const DRAW_RANGE := 240.0          # ordinary creatures: drawn to 240 m, animated to 260 m
+const ANIM_RANGE := 260.0
+const GIANT_SCALE := 3.0           # leviathan, void jelly: seen from afar (spec v3 §12)
+const GIANT_RANGE := 600.0         # giants are drawn and keep walking / bobbing to 600 m
 
 const MODEL_DIR := "res://assets/models/creatures/creature_%s.glb"
 
@@ -59,13 +63,17 @@ func setup(sp: Dictionary, pos: Vector3, field, wl: float, phase: float) -> void
 		if leg:
 			_legs.append(leg)
 	for mi in _model.find_children("*", "MeshInstance3D", true, false):
-		mi.visibility_range_end = 240.0
+		mi.visibility_range_end = GIANT_RANGE if is_giant() else DRAW_RANGE
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_label = ModelLib.label3d("", 36, Color(0.75, 1.0, 0.9))
 	_label.position.y = 2.6 * s + 0.6
 	_label.visibility_range_end = 32.0
 	add_child(_label)
 	refresh_label()
+
+## Huge species (scale >= 3: leviathan, void jelly) are landmarks seen across the plains.
+func is_giant() -> bool:
+	return float(species.get("scale", 1.0)) >= GIANT_SCALE
 
 func refresh_label() -> void:
 	if GameState.discovered.has(species["id"]):
@@ -128,8 +136,8 @@ func _process(dt: float) -> void:
 	var dist_p := 9999.0
 	if player:
 		dist_p = global_position.distance_to(player.global_position)
-		if dist_p > 260.0:
-			return   # far away: skip animation
+		if dist_p > (GIANT_RANGE if is_giant() else ANIM_RANGE):
+			return   # far away: skip animation (giants stay alive on the horizon)
 	match species["move"]:
 		"static":
 			_model.rotation.z = sin(_t * 0.9 + _phase) * 0.04

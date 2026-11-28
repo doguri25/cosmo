@@ -3,7 +3,10 @@ extends Node3D
 ## Builds the planet terrain as 8x8 chunks of 192 m from a HeightField.
 ## All chunks are built once (no streaming), nearest-first, within a per-frame
 ## time budget so loading stays responsive. Collision is one HeightMapShape3D.
-## quality "high": 3 m vertex spacing (65x65 per chunk); "low": 6 m (33x33).
+## Each chunk has two LODs (v1 §4.4) switched by GeometryInstance3D visibility ranges:
+## near = full resolution up to LOD_DISTANCE from the chunk centre, far = every 2nd vertex
+## beyond it, with a skirt hanging from its edges to hide the seams to full-detail neighbours.
+## quality "high": 3 m vertex spacing (65x65 per chunk, far 33x33); "low": 6 m (33x33, far 17x17).
 
 signal chunk_built(cx: int, cz: int)
 signal finished
@@ -11,15 +14,19 @@ signal finished
 const CHUNKS := 8
 const CHUNK_CELLS := 64           # grid cells per chunk edge (64 * 3 m = 192 m)
 const CHUNK_SIZE := CHUNK_CELLS * HeightField.STEP
+const LOD_DISTANCE := 300.0       # chunk-centre distance where the far mesh takes over (> 1.5 chunks)
+const SKIRT := 16.0               # depth of the far mesh's edge skirt (m), > any seam (test_terrain)
 
 var chunk_budget_ms := 4.0
 var hf: HeightField
 var material: Material
 var quality := "high"
 var _queue: Array[Vector2i] = []
-var _built := {}
+var _built := {}                 # Vector2i -> near MeshInstance3D
+var _far := {}                   # Vector2i -> far MeshInstance3D
 var _focus := Vector3.ZERO
 var _indices := PackedInt32Array()
+var _indices_far := PackedInt32Array()
 var _stride := 1
 var _body: StaticBody3D
 var _shape: HeightMapShape3D
@@ -29,8 +36,8 @@ func setup(field: HeightField, mat: Material, q: String = "high") -> void:
 	material = mat
 	quality = q
 	_stride = 1 if quality == "high" else 2
-	var verts_per_edge := CHUNK_CELLS / _stride + 1
-	_indices = _grid_indices(verts_per_edge)
+	_indices = _grid_indices(CHUNK_CELLS / _stride + 1)
+	_indices_far = _grid_indices(CHUNK_CELLS / (_stride * 2) + 1)
 	_queue.clear()
 	for cz in CHUNKS:
 		for cx in CHUNKS:
@@ -80,6 +87,10 @@ func chunk_count() -> int:
 func collision_shape() -> HeightMapShape3D:
 	return _shape
 
+## [near, far] MeshInstance3D of a built chunk ([] if not built yet).
+func lods(c: Vector2i) -> Array:
+	return [_built[c], _far[c]] if _built.has(c) else []
+
 func _chunk_center(c: Vector2i) -> Vector2:
 	return Vector2(-HeightField.HALF + (c.x + 0.5) * CHUNK_SIZE, -HeightField.HALF + (c.y + 0.5) * CHUNK_SIZE)
 
@@ -96,7 +107,32 @@ static func _grid_indices(n: int) -> PackedInt32Array:
 	return idx
 
 func _build_chunk(c: Vector2i) -> void:
-	var n := CHUNK_CELLS / _stride + 1
+	var near := _chunk_mesh(c, _stride, _indices, false)
+	var box := near.get_aabb()
+	var mi := _instance(near, "Chunk_%d_%d" % [c.x, c.y], box)
+	mi.visibility_range_end = LOD_DISTANCE
+	var far := _instance(_chunk_mesh(c, _stride * 2, _indices_far, true), "Chunk_%d_%d_far" % [c.x, c.y], box)
+	far.visibility_range_begin = LOD_DISTANCE
+	_built[c] = mi
+	_far[c] = far
+	chunk_built.emit(c.x, c.y)
+
+## Both LODs share `box` as custom AABB so their visibility ranges are measured from the
+## same centre: exactly one of them is drawn at any distance.
+func _instance(mesh: ArrayMesh, n: String, box: AABB) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.name = n
+	mi.custom_aabb = box
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+	add_child(mi)
+	return mi
+
+## Grid mesh of chunk c sampling every `stride` height cells; `skirt` adds a strip hanging
+## SKIRT m below each edge (facing outward) that covers cracks to a finer neighbour.
+func _chunk_mesh(c: Vector2i, stride: int, indices: PackedInt32Array, skirt: bool) -> ArrayMesh:
+	var n := CHUNK_CELLS / stride + 1
 	var verts := PackedVector3Array()
 	var norms := PackedVector3Array()
 	verts.resize(n * n)
@@ -106,9 +142,9 @@ func _build_chunk(c: Vector2i) -> void:
 	var step := HeightField.STEP
 	var k := 0
 	for vz in n:
-		var gz := gz0 + vz * _stride
+		var gz := gz0 + vz * stride
 		for vx in n:
-			var gx := gx0 + vx * _stride
+			var gx := gx0 + vx * stride
 			var h := hf.sample(gx, gz)
 			verts[k] = Vector3(-HeightField.HALF + gx * step, h, -HeightField.HALF + gz * step)
 			var hl := hf.sample(gx - 1, gz)
@@ -117,21 +153,43 @@ func _build_chunk(c: Vector2i) -> void:
 			var hu := hf.sample(gx, gz + 1)
 			norms[k] = Vector3(hl - hr, 2.0 * step, hd - hu).normalized()
 			k += 1
+	if skirt:
+		indices = indices.duplicate()
+		var centre := verts[(n / 2) * n + n / 2]
+		# edges as runs of grid indices: -Z, +X, +Z, -X sides
+		for side in 4:
+			var base := verts.size()
+			var run := PackedInt32Array()
+			for i in n:
+				match side:
+					0: run.append(i)
+					1: run.append(i * n + n - 1)
+					2: run.append((n - 1) * n + i)
+					3: run.append(i * n)
+			for i in run:
+				verts.append(verts[i] - Vector3(0, SKIRT, 0))
+				norms.append(norms[i])
+			for i in n - 1:
+				var a := run[i]
+				var b := run[i + 1]
+				var qa := base + i
+				var qb := base + i + 1
+				# front faces wind clockwise: flip if the strip would face the chunk centre
+				var out := verts[a] - centre
+				var face := (verts[b] - verts[a]).cross(verts[qa] - verts[a])
+				if face.dot(Vector3(out.x, 0, out.z)) > 0.0:
+					indices.append_array(PackedInt32Array([a, qa, b, b, qa, qb]))
+				else:
+					indices.append_array(PackedInt32Array([a, b, qa, b, qb, qa]))
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts
 	arrays[Mesh.ARRAY_NORMAL] = norms
-	arrays[Mesh.ARRAY_INDEX] = _indices
+	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	mesh.surface_set_material(0, material)
-	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
-	mi.name = "Chunk_%d_%d" % [c.x, c.y]
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mi)
-	_built[c] = mi
-	chunk_built.emit(c.x, c.y)
+	return mesh
 
 func _build_collision() -> void:
 	_shape = HeightMapShape3D.new()

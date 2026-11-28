@@ -135,3 +135,40 @@ func test_walking_creature_head_turn_is_limited() -> void:
 		assert_true(worst <= deg_to_rad(70.0) + 0.01, "head turned at most 70° (%.0f°)" % rad_to_deg(worst))
 	w.queue_free()
 	await tree.process_frame
+
+## v3 §12: giants (leviathan, void jelly) are seen from afar — drawn and animated to ~600 m;
+## ordinary creatures keep the short ranges.
+func test_giants_seen_and_animated_from_afar() -> void:
+	var w = await _world("abyssia")
+	var giants: Array = w.creatures.filter(func(c): return c.is_giant())
+	var ids := {}
+	for g in giants:
+		ids[g.species["id"]] = true
+	assert_true(ids.has("leviathan") and ids.has("void_jelly"), "leviathans and void jellies are giants: %s" % [ids.keys()])
+	var small: Array = w.creatures.filter(func(c): return not c.is_giant())
+	assert_true(small.size() > 0, "ordinary creatures too")
+	for g in giants:
+		for mi in g.find_children("*", "MeshInstance3D", true, false):
+			if mi.visibility_range_end > 0.0 and mi.visibility_range_end < 100.0:
+				continue   # name label
+			assert_true(mi.visibility_range_end >= 580.0, "%s drawn to ~600 m (%.0f)" % [g.species["id"], mi.visibility_range_end])
+	for c in small:
+		for mi in c.find_children("*", "MeshInstance3D", true, false):
+			assert_true(mi.visibility_range_end <= 260.0, "%s keeps the short range (%.0f)" % [c.species["id"], mi.visibility_range_end])
+	# keep walking / bobbing 500 m away
+	for id in ["leviathan", "void_jelly"]:
+		var g: Creature = giants.filter(func(c): return c.species["id"] == id)[0]
+		var p0: Vector3 = g.position
+		w.player.global_position = g.global_position + Vector3(500, 0, 0)
+		for i in 30:
+			g._process(0.1)
+		assert_true(g.position.distance_to(p0) > 0.3, "%s keeps moving 500 m away (%.2f m)" % [id, g.position.distance_to(p0)])
+	var c0: Creature = small.filter(func(c): return c.species["move"] != "static")[0] if small.any(func(c): return c.species["move"] != "static") else small[0]
+	var q0: Vector3 = c0.position
+	var r0: Vector3 = c0.rotation
+	w.player.global_position = c0.global_position + Vector3(500, 0, 0)
+	for i in 30:
+		c0._process(0.1)
+	assert_true(c0.position.is_equal_approx(q0) and c0.rotation.is_equal_approx(r0), "an ordinary creature 500 m away stays idle")
+	w.queue_free()
+	await tree.process_frame

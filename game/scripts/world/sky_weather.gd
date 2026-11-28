@@ -6,12 +6,15 @@ extends Node3D
 ## come from the planet's optional "sky" entry (sky_fx() fills defaults).
 
 const MAX_BODIES := 3
-const KIND := {"none": 0, "moon": 1, "giant": 2}
+const KIND := {"none": 0, "moon": 1, "giant": 2, "lattice": 3}   # lattice: Architect satellite (glowing grid)
 const DEFAULT_WEIGHTS := {"clear": 0.4, "rain": 0.2, "dust": 0.2, "spore": 0.2}
 const MIN_SEC := 60.0               # random weather lasts 60..150 s (spec v3 §8)
 const MAX_SEC := 150.0
 const SKY_SHADER := preload("res://shaders/sky.gdshader")
 const ANIM_HZ := 15.0               # sky uniforms update rate (each update dirties the radiance map)
+const FAR_HIGH := 1400.0            # camera far plane (m)
+const FAR_LOW := 1000.0             # v1 §4.11 'low': shorter draw distance…
+const FOG_LOW_MULT := 1.8           # …hidden by denser fog (shorter fog distance)
 
 var planet: Dictionary
 var env: Environment
@@ -23,6 +26,8 @@ var fx_on := true                   # spec §1: sky effects (stars, nebula, auro
 var weather := "clear"
 var time_slot := "fixed"            # spec v3.1 §3: TimeOfDay slot ("fixed" = the data sun)
 var visibility_mult := 1.0          # hazards raise this (thicker fog)
+var fog_quality := 1.0              # FOG_LOW_MULT at 'low'
+var draw_distance := FAR_HIGH       # planet_world puts this on the player's camera
 var sun_boost := 1.0                 # flares brighten the sun
 var locked := false                  # an active hazard event holds the weather
 var particles: CPUParticles3D
@@ -41,7 +46,7 @@ var _anim_acc := 0.0
 
 static func sky_fx(p: Dictionary) -> Dictionary:
 	var d := {"stars": 0.25, "nebula": "#8b5cf6", "nebula_amt": 0.2, "aurora": "#5eead4", "aurora_amt": 0.0,
-		"ring": "#e9d5ff", "ring_amt": 0.0, "sun_size": 1.0}
+		"ring": "#e9d5ff", "ring_amt": 0.0, "sun_size": 1.0, "sun_halo": 0.6}
 	d.merge(p.get("sky", {}), true)
 	return d
 
@@ -56,8 +61,10 @@ static func _d4(az: float, el: float, size_deg: float) -> Vector4:
 	return Vector4(d.x, d.y, d.z, deg_to_rad(size_deg))
 
 ## Shader arrays/vectors for the planet's celestial bodies (spec v3 §5).
-## bodies: [{kind moon|giant, az, el, size (angular radius, deg), color, bands, ring, tilt, atmo}]
+## bodies: [{kind moon|giant|lattice, az, el, size (angular radius, deg), color, bands, ring, tilt, atmo}]
+##   (lattice: "bands" = grid cells around the disc)
 ## sun2: {az, el, size, color} · black_hole: {az, el, size, disk_tilt} · galaxy: 0..1
+## pulsar: {az, el, period (s per beam turn), color} — a small star with two sweeping beams
 static func body_params(sky: Dictionary) -> Dictionary:
 	var dirs := []
 	var cols := []
@@ -77,11 +84,17 @@ static func body_params(sky: Dictionary) -> Dictionary:
 	var out := {"body_dir": dirs, "body_color": cols, "body_extra": extra,
 		"sun2": Vector4(0, 1, 0, 0), "sun2_color": Color(1, 0.7, 0.4), "black_hole": Vector4(0, 1, 0, 0),
 		"bh_disk_normal": Vector3.UP, "galaxy": float(sky.get("galaxy", 0.0)),
+		"pulsar": Vector4(0, 1, 0, 0), "pulsar_color": Color(0.75, 0.9, 1.0),
 		"galaxy_axis": dir_from(float(sky.get("galaxy_az", 60.0)), float(sky.get("galaxy_el", 35.0)))}
 	if sky.has("sun2"):
 		var s: Dictionary = sky["sun2"]
 		out["sun2"] = _d4(float(s["az"]), float(s["el"]), float(s.get("size", 1.0)))
 		out["sun2_color"] = Color(s.get("color", "#ffb36b"))
+	if sky.has("pulsar"):
+		var ps: Dictionary = sky["pulsar"]
+		var pd := dir_from(float(ps["az"]), float(ps["el"]))
+		out["pulsar"] = Vector4(pd.x, pd.y, pd.z, maxf(float(ps.get("period", 18.0)), 1.0))
+		out["pulsar_color"] = Color(ps.get("color", "#bae6fd"))
 	if sky.has("black_hole"):
 		var h: Dictionary = sky["black_hole"]
 		out["black_hole"] = _d4(float(h["az"]), float(h["el"]), float(h.get("size", 3.0)))
@@ -113,6 +126,8 @@ func setup(p: Dictionary, quality: String) -> void:
 	sky.radiance_size = Sky.RADIANCE_SIZE_64
 	fx = sky_fx(p)
 	fx_on = quality != "low"
+	fog_quality = 1.0 if fx_on else FOG_LOW_MULT
+	draw_distance = FAR_HIGH if fx_on else FAR_LOW
 	if not fx_on:
 		for k in ["nebula_amt", "aurora_amt", "ring_amt", "stars"]:
 			fx[k] = 0.0
@@ -123,9 +138,11 @@ func setup(p: Dictionary, quality: String) -> void:
 	sky_mat.set_shader_parameter("ring_color", Color(fx["ring"]))
 	sky_mat.set_shader_parameter("ring", float(fx["ring_amt"]))
 	sky_mat.set_shader_parameter("sun_size", float(fx["sun_size"]))
+	sky_mat.set_shader_parameter("sun_halo", float(fx["sun_halo"]))   # a distant sun: smaller, fainter glow
 	var bp := body_params(p.get("sky", {}))
 	if not fx_on:
 		bp["galaxy"] = 0.0
+		bp["pulsar"] = Vector4(0, 1, 0, 0)   # beams are an effect like the galaxy band
 	for k in bp:
 		sky_mat.set_shader_parameter(k, bp[k])
 	env.sky = sky
@@ -260,7 +277,7 @@ func _apply(t: float) -> void:
 	sun.light_energy = lerpf(sun.light_energy, float(w["sun"]) * sun_boost, t)
 	env.ambient_light_energy = lerpf(env.ambient_light_energy, float(w["ambient"]), t)
 	env.fog_light_color = env.fog_light_color.lerp(Color(w["fog"]), t)
-	env.fog_density = lerpf(env.fog_density, _fog_base * visibility_mult, t)
+	env.fog_density = lerpf(env.fog_density, _fog_base * visibility_mult * fog_quality, t)
 
 func _push_sky() -> void:
 	sky_mat.set_shader_parameter("top_color", _top)

@@ -137,3 +137,21 @@ func test_tool_lights() -> void:
 	t._process(0.016)
 	assert_true(not t.scan_light.visible, "scanner light off when idle")
 	await _free(w)
+
+## v1 §4.11 mobile quality: 'low' has denser fog (shorter fog distance) and a shorter draw distance.
+func test_low_quality_fog_and_draw_distance() -> void:
+	var hi = await _load_world("aether", "high")
+	var fog_hi: float = hi.sky.env.fog_density
+	var far_hi: float = hi.player.camera.far
+	await _free(hi)
+	var lo = await _load_world("aether", "low")
+	var fog_lo: float = lo.sky.env.fog_density
+	var far_lo: float = lo.player.camera.far
+	assert_true(fog_lo >= fog_hi * 1.5, "denser fog at low (%.4f vs %.4f)" % [fog_lo, fog_hi])
+	assert_true(far_lo <= far_hi * 0.75, "shorter draw distance at low (%.0f m vs %.0f m)" % [far_lo, far_hi])
+	# the far plane sits deep in the fog, so the cut-off edge is hidden
+	assert_true(1.0 - exp(-fog_lo * far_lo) > 0.95, "fog hides the low-quality far plane (%.3f)" % (1.0 - exp(-fog_lo * far_lo)))
+	lo.sky.visibility_mult = 2.0
+	lo.sky._apply(1.0)
+	assert_true(lo.sky.env.fog_density > fog_lo * 1.9, "hazard fog still thickens on top of the low-quality fog")
+	await _free(lo)

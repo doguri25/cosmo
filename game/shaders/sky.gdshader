@@ -1,7 +1,8 @@
 shader_type sky;
 // Alien planet sky (spec v2 §3, v3 §5). Layers, back to front:
 //   gradient → sun + second sun → stars / galaxy band / nebula → aurora → ring arc
-//   → moons & gas giants (lit by the sun, so they show phases; rings in front/behind)
+//   → pulsar (small star, two opposite beams sweeping with anim_time)
+//   → moons, gas giants & lattice satellites (lit by the sun, so they show phases; rings in front/behind)
 //   → black hole (shadow, photon ring, accretion disk, bent star light).
 // Animated parts read `anim_time` (set by SkyWeather at 15 Hz) instead of TIME so the
 // radiance map is not forced into real-time updates; the cubemap pass (ambient light)
@@ -22,8 +23,8 @@ uniform float aurora = 0.0;
 uniform vec3 ring_color : source_color = vec3(0.9, 0.85, 1.0);
 uniform float ring = 0.0;
 uniform float anim_time = 0.0;
-// bodies: dir.xyz + angular radius (rad); colour.rgb + kind (0 none, 1 moon, 2 giant);
-// extra: ring amount, ring tilt (rad), atmosphere glow, band frequency
+// bodies: dir.xyz + angular radius (rad); colour.rgb + kind (0 none, 1 moon, 2 giant, 3 lattice);
+// extra: ring amount, ring tilt (rad), atmosphere glow, band frequency (lattice: grid cells around)
 uniform vec4 body_dir[3];
 uniform vec4 body_color[3];
 uniform vec4 body_extra[3];
@@ -31,6 +32,8 @@ uniform vec4 sun2 = vec4(0.0, 1.0, 0.0, 0.0);         // dir + angular radius (0
 uniform vec3 sun2_color : source_color = vec3(1.0, 0.7, 0.4);
 uniform vec4 black_hole = vec4(0.0, 1.0, 0.0, 0.0);   // dir + shadow angular radius (0 = none)
 uniform vec3 bh_disk_normal = vec3(0.0, 1.0, 0.0);
+uniform vec4 pulsar = vec4(0.0, 1.0, 0.0, 0.0);      // dir + seconds per beam turn (0 = none)
+uniform vec3 pulsar_color : source_color = vec3(0.75, 0.9, 1.0);
 uniform float galaxy = 0.0;
 uniform vec3 galaxy_axis = vec3(0.3, 0.8, 0.5);
 
@@ -75,12 +78,36 @@ void tangents(vec3 n, out vec3 t, out vec3 b) {
 
 // Glow (and disc) of a star of angular radius r seen at angle ang from its centre.
 vec3 star_disc(float ang, float r, vec3 c, float e, bool disc) {
-	float g = exp(-ang * 5.0) * sun_halo + exp(-ang * 28.0) * 0.6;
+	float g = (exp(-ang * 5.0) + exp(-ang * 28.0)) * sun_halo;
 	vec3 o = c * g * e * 0.45;
 	if (disc) {
 		o += c * (1.0 - smoothstep(r * 0.75, r, ang)) * e * 3.5;
 	}
 	return o;
+}
+
+// Pulsar: a tiny hot star and two opposite beams (one line through the star) turning once
+// every pulsar.w seconds; beams widen and fade away from the star like a lighthouse's.
+vec3 draw_pulsar(vec3 dir) {
+	vec3 pn = normalize(pulsar.xyz);
+	float c = dot(dir, pn);
+	if (c <= 0.0) {
+		return vec3(0.0);
+	}
+	vec3 t;
+	vec3 b;
+	tangents(pn, t, b);
+	vec2 p = vec2(dot(dir, t), dot(dir, b));
+	float r = length(p);
+	float a = anim_time * 6.2831853 / pulsar.w;
+	vec2 ax = vec2(cos(a), sin(a));
+	float along = abs(dot(p, ax));
+	float across = abs(dot(p, vec2(-ax.y, ax.x)));
+	float w = 0.0035 + along * 0.07;
+	float beam = exp(-across * across / (w * w)) * exp(-along * 2.2) * smoothstep(0.0, 0.015, along);
+	float core = exp(-r * 420.0) * 3.0 + exp(-r * 70.0) * 0.35;
+	float tw = 0.85 + 0.15 * sin(anim_time * 4.7);
+	return pulsar_color * (core * tw + beam * 0.5) * c;
 }
 
 // Moon / gas giant i drawn over `col`. sun = direction toward the sun.
@@ -130,7 +157,24 @@ vec3 draw_body(vec3 col, vec3 dir, int i, vec3 sun, float sun_e) {
 		vec3 nw = normalize(t * p.x + b * p.y - n * z);   // surface normal facing us
 		float lit = max(dot(nw, sun), 0.0);
 		vec3 base = bc.rgb;
-		if (bc.a > 1.5) {
+		vec3 glow = vec3(0.0);
+		if (bc.a > 2.5) {
+			// lattice satellite: dark plates held in a glowing grid that lights the night side too
+			vec3 ax = normalize(b * cos(0.42) + t * sin(0.42));
+			vec3 e1 = normalize(cross(ax, n));
+			vec3 e2 = cross(e1, ax);
+			float lon = atan(dot(nw, e1), dot(nw, e2)) / 6.2831853 + anim_time * 0.004;
+			float lat = asin(clamp(dot(nw, ax), -1.0, 1.0)) / 3.1415927 + 0.5;
+			vec2 g = vec2(lon * bx.w, lat * bx.w * 0.5);
+			vec2 gd = abs(fract(g) - 0.5);
+			vec2 gw = fwidth(g) * 1.2 + 0.035;
+			float line = max(smoothstep(0.5 - gw.x, 0.5, gd.x), smoothstep(0.5 - gw.y, 0.5, gd.y));
+			float node = smoothstep(0.5 - gw.x * 2.2, 0.5, gd.x) * smoothstep(0.5 - gw.y * 2.2, 0.5, gd.y);
+			float cell = hash31(floor(vec3(g, 3.0)));
+			base = bc.rgb * (0.16 + 0.14 * cell);
+			float pulse = 0.75 + 0.25 * sin(anim_time * 0.9 + cell * 6.0);
+			glow = mix(bc.rgb, vec3(1.0), 0.35) * (line * 0.9 + node * 1.4) * pulse * (0.35 + 0.65 * z);
+		} else if (bc.a > 1.5) {
 			vec3 axis = normalize(b * cos(0.35) + t * sin(0.35));
 			float bnd = sin(dot(nw, axis) * bx.w + noise3(nw * 2.5) * 1.6);
 			base = mix(base * 0.68, base * 1.12 + 0.04, 0.5 + 0.5 * bnd);
@@ -140,6 +184,7 @@ vec3 draw_body(vec3 col, vec3 dir, int i, vec3 sun, float sun_e) {
 		}
 		vec3 c = base * (0.045 + lit * 1.05 * light);
 		c += bc.rgb * pow(1.0 - z, 3.0) * bx.z * (0.25 + lit);   // atmosphere rim
+		c += glow;
 		col = mix(col, c, (1.0 - smoothstep(0.94, 1.0, d2)) * 0.97);
 	}
 	if (ring_front) {
@@ -158,7 +203,7 @@ void sky() {
 		sun = LIGHT0_DIRECTION;
 		float ang = acos(clamp(dot(dir, sun), -1.0, 1.0));
 		e = clamp(LIGHT0_ENERGY, 0.0, 2.5);
-		sun_glow = (exp(-ang * 5.0) * sun_halo + exp(-ang * 28.0) * 0.6) * sun_disc;
+		sun_glow = (exp(-ang * 5.0) + exp(-ang * 28.0)) * sun_halo * sun_disc;
 		col += star_disc(ang, 0.03 * sun_size, LIGHT0_COLOR, e, !AT_CUBEMAP_PASS) * sun_disc;
 	}
 	if (sun2.w > 0.0) {
@@ -210,6 +255,9 @@ void sky() {
 			float rays = 0.45 + 0.55 * noise3(vec3(az * 14.0, anim_time * 0.35, 0.0));
 			vec3 ac = mix(aurora_color, aurora_color.bgr, smoothstep(0.0, 0.22, dy));
 			col += ac * curtain * rays * aurora * dark * 0.9;
+		}
+		if (pulsar.w > 0.0) {
+			col += draw_pulsar(dir) * above * mix(1.0, dark, 0.6);
 		}
 		if (ring > 0.0) {
 			float rd = dot(dir, normalize(vec3(0.2, 0.42, 1.0)));

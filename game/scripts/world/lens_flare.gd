@@ -21,6 +21,12 @@ var _occluded := false
 var _ray_timer := 0.0
 var _glow: GradientTexture2D
 var _ghost: GradientTexture2D
+var _scale := 1.0
+
+## Size of the sun glow for a sky: a small, distant sun (sky "sun_size" < 1, e.g. Glacies-VII)
+## gets a smaller glow; big suns keep the normal one (their discs already read as big).
+static func glow_scale(fx: Dictionary) -> float:
+	return clampf(float(fx.get("sun_size", 1.0)), 0.5, 1.0)
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -49,6 +55,7 @@ func _process(dt: float) -> void:
 					var sun_k := clampf((sun.light_energy - 0.55) / 1.0, 0.0, 1.0)
 					target = (0.35 + 0.65 * centre_k) * sun_k
 		_sun_col = sun.light_color
+		_scale = glow_scale(world.sky.fx)
 	_alpha = move_toward(_alpha, target, dt * 2.5)
 	queue_redraw()
 
@@ -85,8 +92,8 @@ func _draw() -> void:
 		_ghost = _radial([[0.0, 0.18], [0.7, 0.3], [0.86, 0.7], [1.0, 0.0]])
 	var a := _alpha
 	var sc := _sun_col.lerp(Color.WHITE, 0.4)
-	_soft(_glow, _sun_px, Vector2(380, 380), Color(sc, 0.5 * a))
-	_soft(_glow, _sun_px, Vector2(90, 90), Color(1, 1, 1, 0.8 * a))
+	_soft(_glow, _sun_px, Vector2(380, 380) * _scale, Color(sc, 0.5 * a))
+	_soft(_glow, _sun_px, Vector2(90, 90) * _scale, Color(1, 1, 1, 0.8 * a))
 	# anamorphic streak in the primary accent
 	_soft(_glow, _sun_px, Vector2(760, 14), Color(TINTS[0], 0.35 * a))
 	var centre := get_viewport_rect().size * 0.5
