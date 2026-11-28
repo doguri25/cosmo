@@ -103,3 +103,14 @@ func test_lod_draws_fewer_vertices() -> void:
 	assert_true(near_chunks >= 4 and near_chunks <= 16, "a ring of full-detail chunks around the player (%d)" % near_chunks)
 	assert_true(drawn * 2 < all_near, "far LODs at least halve the vertices drawn (%d vs %d)" % [drawn, all_near])
 	tc.free()
+
+## v1 §4.4: rock detail on slopes is projected triplanarly (no stretched streaks on cliffs),
+## the planar biome / height colouring and the tidal-lock day/night uniforms stay.
+func test_terrain_shader_triplanar_rock() -> void:
+	var code: String = load("res://shaders/terrain.gdshader").code
+	assert_false(code.contains("triplanar-free"), "header no longer says triplanar-free")
+	assert_true(code.contains("float triplanar(") and code.contains(".zy).r") and code.contains(".xy).r"), "rock noise sampled on the YZ and XY planes too")
+	assert_true(code.contains("pow(abs(wnorm)"), "blend weights from the world normal")
+	for u in ["biome_tex", "col_rock", "side_dir", "side_strength", "day_col", "night_col", "water_level"]:
+		assert_true(code.contains("uniform") and code.contains(u), "keeps uniform " + u)
+	assert_false(code.contains("textureGrad") or code.contains("for ("), "cheap: no loops, plain texture() fetches for WebGL 2")
