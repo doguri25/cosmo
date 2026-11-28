@@ -28,7 +28,12 @@ HALF = SIZE / 2
 STEP = SIZE / (N - 1)
 
 BIOME = {"plain": 0, "beach": 1, "ocean": 2, "lake": 3, "river": 4, "rock": 5, "high": 6,
-         "crater": 7, "cave": 8, "landing": 9, "zone": 10}
+         "crater": 7, "cave": 8, "landing": 9, "zone": 10, "day": 11, "night": 12}
+# tidally locked worlds: open ground farther than this (fraction of the shader's side scale,
+# SIZE * 0.42) toward the fixed sun is scorched desert ("day"), away from it ice ("night");
+# between lies the habitable terminator belt (plain)
+TIDAL_BAND = 0.35
+TIDAL_SIDE_SCALE = SIZE * 0.42   # = terrain.gdshader: dot(xz, side_dir) / (world_size * 0.42)
 RIVER_BANK_ABOVE = 0.6   # bank height above water level at the mouth
 RIVER_SURFACE_BELOW_BANK = 0.9
 # crossing type -> (radius fully shallow, radius where the shallow bed ends), metres
@@ -182,6 +187,18 @@ def carve_channel(h, biome, X, Z, R, wl, ocean_mask, bank_lift=3.0, valley_mult=
     return river_h, out
 
 
+def tidal_bands(biome, X, Z, sun_az):
+    """Day side / terminator belt / night side on open ground (plain, highland) of a tidally
+    locked world whose fixed sun stands at azimuth sun_az (0 = -Z, 90 = +X, as SkyWeather)."""
+    a = math.radians(sun_az)
+    side = (X * math.sin(a) - Z * math.cos(a)) / TIDAL_SIDE_SCALE
+    open_ground = (biome == BIOME["plain"]) | (biome == BIOME["high"])
+    out = biome.copy()
+    out[open_ground & (side > TIDAL_BAND)] = BIOME["day"]
+    out[open_ground & (side < -TIDAL_BAND)] = BIOME["night"]
+    return out
+
+
 # ---------------------------------------------------------------- bake
 def grid():
     coords = np.linspace(-HALF, HALF, N)
@@ -310,6 +327,8 @@ def bake(pid):
     biome[free & (h < wl + 1.6)] = BIOME["beach"]
     biome[free & (h > wl + 22)] = BIOME["high"]
     biome[(biome == 0) | (biome == BIOME["high"])] = np.where(slope[(biome == 0) | (biome == BIOME["high"])] > 0.75, BIOME["rock"], biome[(biome == 0) | (biome == BIOME["high"])])
+    if L.get("tidal_lock"):
+        biome = tidal_bands(biome, X, Z, float(L["sun_az"]))
     for zdef in L.get("hazard_zones", []):
         d = np.hypot(X - zdef["c"][0], Z - zdef["c"][1])
         biome[(d < zdef["r"]) & (biome != BIOME["river"])] = BIOME["zone"]
@@ -346,6 +365,7 @@ def height_at(h, x, z):
 MAP_COLORS = {
     0: (90, 120, 95), 1: (190, 180, 140), 2: (30, 70, 110), 3: (50, 110, 150), 4: (70, 170, 220),
     5: (110, 105, 100), 6: (150, 150, 145), 7: (120, 80, 70), 8: (170, 120, 230), 9: (220, 220, 230), 10: (240, 120, 80),
+    11: (192, 112, 63), 12: (223, 232, 239),
 }
 
 

@@ -94,7 +94,7 @@ PLANETS = {
                   "zones": [{"type": "ground_collapse", "c": [-40, -200], "r": 30}, {"type": "ground_collapse", "c": [-200, 10], "r": 35},
                             {"type": "ground_collapse", "c": [100, -380], "r": 30}]},
     "abyssia": {"rot": 180, "seed": 808, "amp": 26, "water_level": -2.6, "zones": [], "crossings": [FORD], "horror": FOSSILS_ABYSSIA},
-    "terminus": {"rot": 252, "seed": 909, "amp": 24, "water_level": -3.0, "tidal_lock": True, "zones": [], "crossings": [ARCH]},
+    "terminus": {"rot": 252, "seed": 909, "amp": 24, "water_level": -3.0, "tidal_lock": True, "sun_az": 180, "zones": [], "crossings": [ARCH]},
     "lumen": {"rot": 324, "seed": 1010, "amp": 32, "water_level": -2.5, "floating": floating_islands(1010),
               "zones": [{"type": "gravity_anomaly_lumen", "c": [200, -200], "r": 70}, {"type": "gravity_anomaly_lumen", "c": [-250, -150], "r": 60},
                         {"type": "gravity_anomaly_lumen", "c": [100, 430], "r": 55}]},
@@ -145,6 +145,10 @@ def wild(pid, cfg):
             out[key] = [dict(x, c=rot(x["c"], r)) for x in cfg[key]]
     if "creek" in cfg:
         out["creek"] = dict(cfg["creek"], points=[rot(p, r) for p in cfg["creek"]["points"]])
+    if out["tidal_lock"]:
+        # the fixed sun's azimuth (same as the planet's sky "sun_az" in game/data/planets.gd):
+        # the baker bands the biomes into day side / terminator belt / night side along it
+        out["sun_az"] = cfg["sun_az"]
     if out["volcano"]:
         out["craters"][0]["r"] = 110
         out["craters"][0]["depth"] = -40  # negative depth = cone with caldera

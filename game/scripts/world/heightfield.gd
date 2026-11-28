@@ -19,6 +19,10 @@ const BIOME_CRATER := 7
 const BIOME_CAVE := 8
 const BIOME_LANDING := 9
 const BIOME_ZONE := 10
+## tidally locked worlds (Terminus): scorched desert on the day side, ice on the night side;
+## the habitable terminator belt between them stays BIOME_PLAIN (tools/terrain bake tidal_bands)
+const BIOME_DAY := 11
+const BIOME_NIGHT := 12
 
 var planet_id := ""
 var heights := PackedFloat32Array()

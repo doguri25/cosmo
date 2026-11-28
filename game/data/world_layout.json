@@ -1943,7 +1943,8 @@
    "hazard_zones": [],
    "dunes": false,
    "volcano": false,
-   "tidal_lock": true
+   "tidal_lock": true,
+   "sun_az": 180
   },
   "lumen": {
    "seed": 1010,

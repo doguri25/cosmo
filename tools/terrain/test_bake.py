@@ -125,6 +125,38 @@ def test_creek_carved(baked):
             assert baked[pid]["creek_line"] == []
 
 
+def _band(res, sun, d):
+    """Biome counts on open ground along a line across the map, d metres toward the sun."""
+    dx, dz = sun
+    counts = {}
+    for t in range(-500, 501, 10):
+        x, z = d * dx - t * dz, d * dz + t * dx
+        b = int(res["biome"][int(round((z + bp.HALF) / bp.STEP)), int(round((x + bp.HALF) / bp.STEP))])
+        if b in (bp.BIOME["plain"], bp.BIOME["high"], bp.BIOME["day"], bp.BIOME["night"]):
+            counts[b] = counts.get(b, 0) + 1
+    return counts
+
+
+def test_tidal_lock_bands(baked):
+    """Terminus (tidally locked, spec v3 §2): scorched desert on the day side, ice on the night
+    side, a habitable belt along the terminator — baked into the biome map."""
+    L = bp.layout("terminus")
+    assert L["tidal_lock"]
+    az = math.radians(L["sun_az"])
+    sun = (math.sin(az), -math.cos(az))   # SkyWeather.dir_from(az, 0) on x/z
+    res = baked["terminus"]
+    day, night, belt = _band(res, sun, 450), _band(res, sun, -450), _band(res, sun, 60)
+    belt2 = _band(res, sun, -60)
+    assert day.get(bp.BIOME["day"], 0) >= 0.9 * sum(day.values()), day
+    assert night.get(bp.BIOME["night"], 0) >= 0.9 * sum(night.values()), night
+    for b in (belt, belt2):
+        assert b.get(bp.BIOME["day"], 0) == 0 and b.get(bp.BIOME["night"], 0) == 0, b
+        assert b.get(bp.BIOME["plain"], 0) > 20, b
+    for pid in ["novaterra"] + WILD:
+        if pid != "terminus":
+            assert not np.isin(baked[pid]["biome"], [bp.BIOME["day"], bp.BIOME["night"]]).any(), pid
+
+
 def test_fords_shallow(baked):
     """Ford crossings (spec §4.5 '좁은 여울') are carved as shallow water across the channel."""
     checked = 0

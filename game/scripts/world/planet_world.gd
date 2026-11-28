@@ -549,13 +549,20 @@ func telemetry_text() -> String:
 	var g := float(planet["gravity_g"])
 	return "좌표 %d, %d · 고도 %.0fm\n중력 %.2fG · 몸무게 %d kg 상당 (지구 70 kg)\n%.1f°C · %.2fμSv · %sμT\n대기 %s" % [p.x, p.z, p.y - hf.water_level, g, GravityLab.weight_kg(g), temp, rad, str(planet["base_magnetic"]), planet["atmosphere"]]
 
-const BIOME_NAMES := {0: "평원", 1: "해안", 2: "바다", 3: "호수", 4: "강", 5: "암석 절벽", 6: "고지대", 7: "분화구", 8: "동굴 입구", 9: "착륙지", 10: "위험 지대"}
+const BIOME_NAMES := {0: "평원", 1: "해안", 2: "바다", 3: "호수", 4: "강", 5: "암석 절벽", 6: "고지대", 7: "분화구", 8: "동굴 입구", 9: "착륙지", 10: "위험 지대",
+	11: "그을린 사막 (낮 쪽)", 12: "얼음 벌판 (밤 쪽)"}
+
+## HUD name of a biome; on a tidally locked world the plain is the habitable terminator belt.
+static func biome_name(b: int, tidal_lock: bool) -> String:
+	if tidal_lock and b == HeightField.BIOME_PLAIN:
+		return "경계 생명대 (노을 지대)"
+	return BIOME_NAMES.get(b, "외계 지형")
 
 func biome_label() -> String:
 	var p := player.global_position
 	var f := sky.forecast()
 	var fc := "예보 불가 (재해 중)" if sky.locked else "예보 %s %d:%02d" % [f["label"], int(f["seconds"]) / 60, int(f["seconds"]) % 60]
-	return "%s · %s · %s" % [BIOME_NAMES.get(hf.biome_at(p.x, p.z), "외계 지형"), sky.label(), fc]
+	return "%s · %s · %s" % [biome_name(hf.biome_at(p.x, p.z), layout.get("tidal_lock", false)), sky.label(), fc]
 
 func active_hazard_text() -> String:
 	return hazard_status

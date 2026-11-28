@@ -519,6 +519,41 @@ func test_pyro_acid_creek() -> void:
 	assert_near(100.0 - GameState.suit, bare * Items.RESIST_FACTOR, 0.01, "the acid seal cuts it")
 	w.queue_free()
 
+# ------------------------------------------------------------------ 10. tidal-lock bands
+func _band(hf: HeightField, to_sun: Vector3, d: float) -> Dictionary:
+	var dir := Vector2(to_sun.x, to_sun.z).normalized()
+	var counts := {}
+	for i in 101:
+		var t := -500.0 + i * 10.0
+		var p := dir * d + dir.orthogonal() * t
+		var b := hf.biome_at(p.x, p.y)
+		counts[b] = counts.get(b, 0) + 1
+	return counts
+
+## v3 §2 Terminus: "낮 쪽은 그을린 사막, 밤 쪽은 얼음 벌판, 그 경계에서만 생명이 산다" — baked biomes.
+func test_tidal_lock_biome_bands() -> void:
+	var L: Dictionary = Layout.get_planet("terminus")
+	assert_true(L.get("tidal_lock", false), "Terminus is tidally locked")
+	assert_near(float(L.get("sun_az", -1.0)), float(Planets.ALL["terminus"]["sky"]["sun_az"]), 0.001, "the baker's fixed sun is the sky's sun")
+	var hf := HeightField.load_planet("terminus")
+	var to_sun := SkyWeather.dir_from(float(Planets.ALL["terminus"]["sky"]["sun_az"]), 0.0)
+	var day := _band(hf, to_sun, 450.0)
+	var night := _band(hf, to_sun, -450.0)
+	var belt := _band(hf, to_sun, 60.0)
+	assert_true(day.get(HeightField.BIOME_DAY, 0) > 50, "scorched desert on the day side: %s" % [day])
+	assert_eq(day.get(HeightField.BIOME_NIGHT, 0), 0, "no ice under the sun")
+	assert_true(night.get(HeightField.BIOME_NIGHT, 0) > 50, "ice on the night side: %s" % [night])
+	assert_eq(night.get(HeightField.BIOME_DAY, 0), 0, "no desert in the dark")
+	assert_eq(belt.get(HeightField.BIOME_DAY, 0) + belt.get(HeightField.BIOME_NIGHT, 0), 0, "the terminator belt is neither: %s" % [belt])
+	assert_true(belt.get(HeightField.BIOME_PLAIN, 0) > 20, "the habitable belt is open plain")
+	var aether := HeightField.load_planet("aether")
+	assert_false(aether.biome.has(HeightField.BIOME_DAY) or aether.biome.has(HeightField.BIOME_NIGHT), "only tidally locked worlds get the bands")
+	var PW = load("res://scripts/world/planet_world.gd")
+	assert_true(PW.biome_name(HeightField.BIOME_DAY, true).contains("사막"), "the HUD names the day side")
+	assert_true(PW.biome_name(HeightField.BIOME_NIGHT, true).contains("얼음"), "and the night side")
+	assert_true(PW.biome_name(HeightField.BIOME_PLAIN, true).contains("경계"), "and the terminator belt")
+	assert_eq(PW.biome_name(HeightField.BIOME_PLAIN, false), "평원", "plains elsewhere stay plains")
+
 func test_world_knows_its_giant_trees() -> void:
 	expect_error("material_get_instance_shader_parameters")
 	var w = await _world("verdant")
