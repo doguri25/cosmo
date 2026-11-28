@@ -225,6 +225,9 @@ static func muzzle(cam: Camera3D) -> Vector3:
 func _laser_impact(cam: Camera3D) -> Dictionary:
 	var origin := cam.global_position
 	var fwd := -cam.global_transform.basis.z
+	if target is Colossus:   # v4: the beam stops on the giant's skin under the reticle and does nothing
+		var at := _colossus_point(target, origin, fwd)
+		return {"to": at, "mark": at, "normal": -fwd, "kind": "surface", "creature": null}
 	if target is Creature:
 		var c: Creature = target
 		var aim := c.aim_point()
@@ -237,6 +240,11 @@ func _laser_impact(cam: Camera3D) -> Dictionary:
 	if not hit.is_empty():
 		return {"to": hit["position"], "mark": hit["position"], "normal": hit["normal"], "kind": "surface", "creature": null}
 	return {"to": origin + fwd * 60.0, "mark": origin + fwd * 60.0, "normal": -fwd, "kind": "none", "creature": null}
+
+## Where the view ray meets a colossus (its body is far bigger than its aim point suggests).
+static func _colossus_point(c: Colossus, origin: Vector3, fwd: Vector3) -> Vector3:
+	var hit := c.hit_distance(origin, fwd, Colossus.SCAN_RANGE * 2.0)
+	return origin + fwd * hit if hit >= 0.0 else c.aim_point()
 
 func _update_fx(cam: Camera3D, dt: float) -> void:
 	var firing := _beam.visible
@@ -251,12 +259,15 @@ func _update_fx(cam: Camera3D, dt: float) -> void:
 	var from := muzzle(cam)
 	fx.update_laser({"firing": firing, "from": from, "to": _impact["to"], "mark": _impact.get("mark", _impact["to"]), "normal": _impact["normal"],
 		"kind": _impact["kind"] if firing else "none", "creature": _impact["creature"]}, cam, dt)
-	var c: Creature = target if target is Creature else null
+	var c: Creature = target if (target is Creature and not (target is Colossus)) else null
 	fx.update_capture({"on": holding and active == "capture" and c != null, "from": from, "creature": c,
 		"progress": c.capture_progress if c else 0.0, "resist": resisting}, cam, dt)
 	var scan_to := Vector3.ZERO
 	var scan_r := 1.0
-	if c != null:
+	if target is Colossus:
+		scan_to = _colossus_point(target, cam.global_position, -cam.global_transform.basis.z)
+		scan_r = 12.0
+	elif c != null:
 		scan_to = c.aim_point()
 		scan_r = c.radius
 	elif target is Dictionary:

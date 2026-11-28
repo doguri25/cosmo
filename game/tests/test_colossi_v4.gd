@@ -162,6 +162,11 @@ func test_scanner_reaches_colossi_only() -> void:
 	assert_true(c.hit_distance(eye, Vector3.UP, 1500.0) < 0.0, "looking up misses")
 	tools.active = "scanner"
 	assert_true(tools._find_target() == c, "the scanner locks on from 1.2 km")
+	tools.target = c
+	var imp: Dictionary = tools._laser_impact(cam)
+	var hit := c.hit_distance(eye, -cam.global_transform.basis.z, 1500.0)
+	assert_true(absf((imp["to"] as Vector3).distance_to(eye) - hit) < 1.0, "a beam would stop on its skin, not at its centre")
+	assert_true(imp["kind"] != "creature", "and scores no hits")
 	tools.active = "laser"
 	assert_true(tools._find_target() != c, "the laser does not reach 1.2 km")
 	tools.queue_free()
