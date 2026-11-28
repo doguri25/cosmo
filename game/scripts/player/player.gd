@@ -9,6 +9,9 @@ const CAPSULE_RADIUS := 0.4
 const CAPSULE_HALF_HEIGHT := 0.9      # half of total height (1.8 m), origin at capsule centre
 const EYE_HEIGHT := 0.65              # camera above origin
 const WORLD_LIMIT := 740.0
+const LOOK_YAW_DEG := 120.0      # arrow-key turn speed (degrees per second)
+const LOOK_PITCH_DEG := 75.0
+const LOOK_EASE := 0.15
 const FALL_SAFE_SPEED := 15.0
 const G_UNITS := 22.0                 # game gravity for 1 G (snappier than 9.81 m/s²)
 const JUMP_VEL := 9.0                 # same leg push everywhere: jump height ~ 1/g (spec v3 §6)
@@ -35,6 +38,7 @@ var flashlight: SpotLight3D
 var _push := Vector3.ZERO      # per-frame velocity offset (currents, lifts); never retained
 var _impulse := Vector3.ZERO   # one-shot velocity change (geysers, blasts); retained
 var _was_on_floor := true
+var _look_v := Vector2.ZERO
 var _fall_speed := 0.0
 var _bob := 0.0
 var _step := 0.0
@@ -106,6 +110,15 @@ func set_look(yaw_rad: float, pitch_rad: float) -> void:
 func add_look(dx: float, dy: float) -> void:
 	set_look(yaw - dx, pitch - dy)
 
+## Arrow keys turn the view (spec v3.1 §4), easing in over LOOK_EASE seconds.
+func _arrow_look(dt: float) -> void:
+	var want := Vector2.ZERO
+	if controls_enabled:
+		want = Input.get_vector("look_left", "look_right", "look_down", "look_up")
+	_look_v = _look_v.move_toward(want, dt / LOOK_EASE)
+	if _look_v.length() > 0.001:
+		add_look(deg_to_rad(LOOK_YAW_DEG) * _look_v.x * dt, -deg_to_rad(LOOK_PITCH_DEG) * _look_v.y * dt)
+
 func toggle_flashlight() -> void:
 	flashlight.visible = not flashlight.visible
 
@@ -115,7 +128,8 @@ func forward() -> Vector3:
 func _unhandled_input(event: InputEvent) -> void:
 	if not controls_enabled:
 		return
-	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+	# mouse look: with the pointer locked (C), or while dragging with the right button
+	if event is InputEventMouseMotion and (Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or (event.button_mask & MOUSE_BUTTON_MASK_RIGHT) != 0):
 		add_look(event.relative.x * mouse_sensitivity, event.relative.y * mouse_sensitivity)
 
 func _physics_process(dt: float) -> void:
@@ -128,6 +142,7 @@ func _physics_process(dt: float) -> void:
 			mv = input_move
 		jump = Input.is_action_pressed("jump") or touch_jump or touch_jump_held
 		sprint = Input.is_action_pressed("sprint")
+	_arrow_look(dt)
 	var basis_y := Basis(Vector3.UP, yaw)
 	var dir := (basis_y * Vector3(mv.x, 0, -mv.y))
 	if dir.length() > 1.0:

@@ -29,6 +29,8 @@ var lighting: Lighting
 var creatures: Array = []
 var interactables: Array = []
 var ui_open := false
+var mouse_locked := false   # spec v3.1 §4: C locks mouse look; the cursor is free by default
+var _ui_was_open := false
 var hazard_status := ""
 var sky = null
 var waypoint = null
@@ -384,11 +386,11 @@ func refresh_creature_labels(species_id: String) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if player == null or GameState.dead:
 		return
-	if event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not ui_open and InputMode.is_real_mouse(event):
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-		get_viewport().set_input_as_handled()
-		return
 	if ui_open:
+		return
+	if event.is_action_pressed("mouse_lock"):
+		set_mouse_locked(not mouse_locked)
+		get_viewport().set_input_as_handled()
 		return
 	if event.is_action_pressed("tool_1"): select_tool("scanner")
 	elif event.is_action_pressed("tool_2"): select_tool("capture")
@@ -396,12 +398,26 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("interact"): interact()
 	elif event.is_action_pressed("flashlight"): player.toggle_flashlight()
 	elif event.is_action_pressed("terminal"): Events.open_terminal.emit("")
-	if event.is_action("use_tool"):
-		tools.holding = event.is_pressed() and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	elif event.is_action_pressed("help"): Events.open_help.emit()
+	if event.is_action("use_tool") and (not event is InputEventMouse or InputMode.is_real_mouse(event)):   # left click on the game view or Q (spec v3.1 §4)
+		tools.holding = event.is_pressed()
+
+func set_mouse_locked(on: bool) -> void:
+	mouse_locked = on
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if on else Input.MOUSE_MODE_VISIBLE
+
+func _sync_mouse_lock() -> void:
+	if ui_open != _ui_was_open:
+		_ui_was_open = ui_open
+		if not ui_open and mouse_locked:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	elif mouse_locked and not ui_open and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		mouse_locked = false
 
 func _process(_dt: float) -> void:
 	if player == null or headless_fast:
 		return
+	_sync_mouse_lock()
 	player.controls_enabled = not ui_open and not GameState.dead
 	var near := ""
 	for it in interactables:

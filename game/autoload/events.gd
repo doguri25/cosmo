@@ -14,6 +14,7 @@ signal interact_prompt(text: String)          # empty string hides the prompt
 signal target_info(title: String, sub: String, progress: float)  # reticle readout; empty title hides
 signal open_terminal(tab: String)
 signal open_map
+signal open_help                               # controls overlay (H), spec v3.1 §5
 signal screen_flash(color: Color, strength: float)
 signal hud_glitch(active: bool)
 signal visibility_scale(mult: float)          # >1 = thicker fog (storms, spores)
