@@ -21,6 +21,7 @@ var sky_mat: ShaderMaterial
 var fx := {}
 var fx_on := true                   # spec §1: sky effects (stars, nebula, aurora, ring) off at 'low'
 var weather := "clear"
+var time_slot := "fixed"            # spec v3.1 §3: TimeOfDay slot ("fixed" = the data sun)
 var visibility_mult := 1.0          # hazards raise this (thicker fog)
 var sun_boost := 1.0                 # flares brighten the sun
 var locked := false                  # an active hazard event holds the weather
@@ -169,9 +170,20 @@ func setup(p: Dictionary, quality: String) -> void:
 	add_child(particles)
 	set_weather("clear", true)
 
+## Moves the sun (or the moon at night) and regrades the sky for a TimeOfDay slot.
+func set_time(slot: String) -> void:
+	time_slot = slot
+	var d := TimeOfDay.sun_dir(planet, slot)
+	sun.rotation_degrees = Vector3(-d.y, 180.0 - d.x, 0)
+	sky_mat.set_shader_parameter("sun_disc", 0.0 if TimeOfDay.is_night(slot) else 1.0)
+	set_weather(weather, true)
+
+func time_name() -> String:
+	return TimeOfDay.name_of(time_slot)
+
 func set_weather(key: String, instant: bool = false) -> void:
 	weather = key
-	var w: Dictionary = planet["weather"].get(key, planet["weather"]["clear"])
+	var w: Dictionary = TimeOfDay.grade(planet["weather"].get(key, planet["weather"]["clear"]), time_slot)
 	_target = w
 	_fog_base = float(w["fog_density"])
 	if instant:
@@ -228,7 +240,7 @@ func label() -> String:
 	return planet["weather"][weather]["label"]
 
 func temperature() -> float:
-	return float(planet["weather"][weather]["temp"])
+	return float(planet["weather"][weather]["temp"]) + float(TimeOfDay.TEMP.get(time_slot, 0.0))
 
 func _apply(t: float) -> void:
 	var w := _target

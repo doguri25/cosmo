@@ -111,3 +111,27 @@ func test_url_seed_param() -> void:
 	Boot.apply_args({"seed": "abc"})
 	assert_eq(GameState.run_seed, 42, "a bad seed is ignored")
 	GameState.run_seed = keep
+
+## Rewards must not depend on where a run put the site: a fossil scanned in one run pays
+## nothing in the next run, even though it stands somewhere else.
+func test_fossil_reward_once_across_runs() -> void:
+	var w1 = await _world("abyssia", 601)
+	var f1: Array = w1.scan_targets().filter(func(t): return String(t.get("title", "")).contains("늑골"))
+	assert_true(f1.size() >= 1, "fossils to scan")
+	var sp := GameState.science
+	f1[0]["on_scan"].call()
+	assert_true(GameState.science > sp, "first scan pays")
+	var d := GameState.to_dict()
+	await _free(w1)
+	GameState.run_seed = 602
+	var w2 = load("res://scripts/world/planet_world.gd").new()
+	w2.headless_fast = true
+	GameState.from_dict(d)
+	tree.root.add_child(w2)
+	await tree.process_frame
+	await w2.load_planet("abyssia")
+	var f2: Array = w2.scan_targets().filter(func(t): return String(t.get("title", "")).contains("늑골"))
+	var sp2 := GameState.science
+	f2[0]["on_scan"].call()
+	assert_eq(GameState.science, sp2, "the same fossil in a new run pays nothing")
+	await _free(w2)

@@ -1,7 +1,7 @@
 extends Node
 ## Entry point: loads the save, reads debug/URL parameters, then shows the intro
 ## (first run), the title, or jumps straight to a planet.
-## Web: index.html?planet=pyro&skip_intro=1&cave=1&quality=low&role=explorer&terminal=academy&seed=42
+## Web: index.html?planet=pyro&skip_intro=1&cave=1&quality=low&role=explorer&terminal=academy&seed=42&time=night
 ## Desktop: godot --path game -- planet=pyro cave=1
 
 const Planets = preload("res://data/planets.gd")
@@ -24,6 +24,8 @@ static func apply_args(args: Dictionary) -> void:
 		GameState.role_id = args["role"]
 	if args.has("seed") and String(args["seed"]).is_valid_int():
 		GameState.run_seed = int(args["seed"])
+	if args.has("time") and TimeOfDay.SLOTS.has(args["time"]):
+		GameState.forced_time = args["time"]
 	if args.get("skip_intro", "") == "1":
 		GameState.intro_seen = true
 

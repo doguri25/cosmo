@@ -129,6 +129,9 @@ const QUIZ := [
 	{"id": "q_states_of_matter_e2", "concept": "states_of_matter", "level": "elementary", "q": "아주 추운 글라시에스-VII의 강에 흐르는 것은 무엇일까요?", "choices": ["뜨거운 용암", "바닷물", "녹은 초콜릿", "액체 메탄"], "answer": 3, "why": "아주아주 추운 곳에서는 지구에서 기체인 메탄도 액체가 돼요. 토성의 위성 타이탄에도 진짜 메탄 강과 바다가 있어요."},
 	{"id": "q_states_of_matter_e3", "concept": "states_of_matter", "level": "elementary", "q": "물에 흠뻑 젖은 모래가 물처럼 변한 유사에 빠졌을 때 알맞은 행동은 무엇일까요?", "choices": ["힘껏 발버둥 친다", "더 깊이 들어가 본다", "천천히 움직이며 몸을 넓게 펴서 빠져나온다", "모래를 더 퍼 넣는다"], "answer": 2, "why": "허우적댈수록 모래가 더 단단히 붙잡아요. 천천히 움직여 다리 주변에 물이 스며들게 하고, 몸을 넓게 펴면 쉽게 빠져나올 수 있어요."},
 	{"id": "q_tides_e1", "concept": "tides", "level": "elementary", "q": "바다에 밀물과 썰물이 생기는 가장 큰 까닭은 무엇일까요?", "choices": ["바람이 바닷물을 밀어서", "물고기가 한꺼번에 헤엄쳐서", "달 같은 천체가 바닷물을 끌어당겨서", "비가 많이 와서"], "answer": 2, "why": "달(위성)의 중력이 바닷물을 끌어당겨 바닷물이 부풀어 올라요. 달이 두 개인 아에테르는 밀물과 썰물이 훨씬 커요."},
+	{"id": "q_daynight_e1", "concept": "planet_sky", "level": "elementary", "q": "낮과 밤이 생기는 까닭은 무엇일까요?", "choices": ["해가 밤마다 꺼지기 때문에", "행성이 스스로 돌면서 해를 보는 쪽이 바뀌기 때문에", "구름이 해를 가리기 때문에", "달이 해를 밀어내기 때문에"], "answer": 1, "why": "행성이 팽이처럼 스스로 도는 것을 자전이라고 해요. 해를 바라보는 쪽은 낮, 반대쪽은 밤이 돼요."},
+	{"id": "q_daynight_m1", "concept": "planet_sky", "level": "middle", "q": "맑은 날 밤에 흐린 날 밤보다 기온이 더 많이 내려가는 까닭은?", "choices": ["맑은 날에는 달빛이 땅을 식혀서", "구름이 없으면 땅의 열(적외선)이 우주로 더 많이 빠져나가서", "맑은 날에는 바람이 불지 않아서", "흐린 날에는 해가 밤에도 떠 있어서"], "answer": 1, "why": "밤에는 땅이 적외선으로 열을 내보내며 식어요(복사 냉각). 구름은 그 열을 다시 땅으로 돌려보내 덮개처럼 냉각을 늦춰요."},
+	{"id": "q_daynight_h1", "concept": "planet_sky", "level": "high", "q": "대기가 매우 옅은 행성의 일교차가 큰 주된 까닭으로 가장 알맞은 것은?", "choices": ["중력이 약해서 열이 위로 빠져나가므로", "온실 기체가 적어 밤의 복사 냉각을 늦추지 못하고, 낮에는 열을 저장할 대기도 적으므로", "자전 속도가 반드시 느리기 때문에", "옅은 대기는 햇빛을 모두 반사하므로"], "answer": 1, "why": "지표는 절대온도의 네제곱에 비례해 복사로 열을 잃는다. 대기가 옅으면 적외선을 흡수해 되돌려 보내는 온실 효과와 열 저장이 약해 낮에는 빨리 달궈지고 밤에는 빨리 식는다. 화성이 좋은 예다."},
 	{"id": "q_tides_e2", "concept": "tides", "level": "elementary", "q": "아에테르-IX에 밀물이 들어오면 강물은 어떻게 될까요?", "choices": ["강물이 모두 얼어붙는다", "바닷물이 강을 거슬러 올라와 물이 거꾸로 흐른다", "강물이 하늘로 솟아오른다", "아무 변화가 없다"], "answer": 1, "why": "밀물이 좁은 강으로 밀려 들어오면 물의 벽이 강을 거슬러 올라가요. 이것을 조석 보어라고 해요."},
 	{"id": "q_tides_e3", "concept": "tides", "level": "elementary", "q": "테르미누스-b는 한쪽은 늘 낮이고 반대쪽은 늘 밤이에요. 왜 그럴까요?", "choices": ["별이 꺼졌다 켜졌다 해서", "밤 쪽에 두꺼운 구름이 있어서", "행성이 전혀 움직이지 않아서", "행성이 언제나 같은 쪽 얼굴만 별을 향한 채 돌아서"], "answer": 3, "why": "달이 늘 같은 얼굴만 지구에 보여 주듯, 테르미누스도 별을 한 바퀴 도는 동안 딱 한 바퀴 자전해서 같은 면만 별을 봐요. 이것을 조석 고정이라고 해요."},
 	{"id": "q_photosynthesis_e1", "concept": "photosynthesis", "level": "elementary", "q": "식물이 햇빛을 받아 양분을 만들 때 공기 중으로 내보내는 기체는 무엇일까요?", "choices": ["산소", "질소", "메탄", "헬륨"], "answer": 0, "why": "식물은 광합성으로 양분을 만들면서 산소를 내보내요. 우리가 숨 쉬는 산소도 식물과 바다의 작은 플랑크톤 덕분이에요."},
@@ -320,8 +323,9 @@ const GLOSSARY := [
 ]
 
 ## In-field "lens quiz" hooks: event key -> quiz ids (any level; the game filters by the player's level).
-## Keys: "hazard:<hazard id>", "planet:<planet id>", "species_first" (any first scan).
+## Keys: "hazard:<hazard id>", "planet:<planet id>", "species_first" (any first scan), "time:night".
 const HOOKS := {
+	"time:night": ["q_daynight_e1", "q_daynight_m1", "q_daynight_h1"],
 	"hazard:crystal_discharge": ["q_electricity_e2", "q_electricity_m1", "q_electricity_h1"],
 	"hazard:tidal_surge": ["q_tides_e2", "q_tides_m1", "q_tides_h1"],
 	"hazard:lightning": ["q_electricity_e1", "q_atmosphere_m2", "q_electricity_h3"],

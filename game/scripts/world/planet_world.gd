@@ -76,6 +76,7 @@ func load_planet(id: String) -> void:
 	add_child(sky)
 	sky.setup(planet, quality)
 	sky.begin(first_landing)
+	sky.set_time(time_slot_for(id))
 
 	terrain = TerrainChunks.new()
 	terrain.name = "Terrain"
@@ -151,6 +152,10 @@ func load_planet(id: String) -> void:
 		Events.say(planet["arrival"] if first_landing else "%s 재착륙. 탐사정 보급 가능." % planet["name"])
 		if first_landing:
 			GameState.queue_quiz("planet:" + id)
+		if TimeOfDay.is_night(sky.time_slot) and not GameState.seen_notes.has("day_night"):
+			GameState.seen_notes["day_night"] = true   # spec v3.1 §3.5: the first night landing
+			Events.science_note.emit("day_night")
+			GameState.queue_quiz("time:night")
 		Events.planet_loaded.emit(id)
 		GameState.died.connect(func(_c): player.controls_enabled = false)
 	GameState.save_game()
@@ -538,7 +543,24 @@ func biome_label() -> String:
 	var p := player.global_position
 	var f := sky.forecast()
 	var fc := "예보 불가 (재해 중)" if sky.locked else "예보 %s %d:%02d" % [f["label"], int(f["seconds"]) / 60, int(f["seconds"]) % 60]
-	return "%s · %s · %s" % [BIOME_NAMES.get(hf.biome_at(p.x, p.z), "외계 지형"), sky.label(), fc]
+	var parts := [BIOME_NAMES.get(hf.biome_at(p.x, p.z), "외계 지형")]
+	if sky.time_name() != "":
+		parts.append(sky.time_name())
+	parts.append_array([sky.label(), fc])
+	return " · ".join(parts)
+
+## The time of day for this planet in this run (spec v3.1 §3): picked once, kept until the
+## game is closed; the first landing is in daylight. ?time=<slot> forces it (debug).
+func time_slot_for(id: String) -> String:
+	if TimeOfDay.allowed(planet).has("fixed"):
+		return "fixed"
+	if GameState.forced_time != "":
+		return GameState.forced_time
+	if not GameState.run_times.has(id):
+		var rng := RandomNumberGenerator.new()
+		rng.seed = GameState.seed_for("%s:time" % id)
+		GameState.run_times[id] = TimeOfDay.pick(planet, rng, first_landing)
+	return GameState.run_times[id]
 
 func active_hazard_text() -> String:
 	return hazard_status

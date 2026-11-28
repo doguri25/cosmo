@@ -81,7 +81,7 @@ func test_floating_islands_solid() -> void:
 func get_tree_nodes(root: Node, group: String) -> Array:
 	return root.get_tree().get_nodes_in_group(group).filter(func(n): return root.is_ancestor_of(n))
 
-## Final review: the observatory's open slot must face the sun (the lesson says so).
+## The observatory's open slot must face sunrise (the lesson says so).
 func test_observatory_gap_faces_sun() -> void:
 	var w = await _world("mnemosyne")
 	var r: Ruins = w.find_child("Ruins", true, false)
@@ -103,9 +103,9 @@ func test_observatory_gap_faces_sun() -> void:
 		if b - a > best:
 			best = b - a
 			mid = fposmod((a + b) * 0.5, 360.0)
-	var sun := float(w.planet["sky"]["sun_az"])
+	var sun := TimeOfDay.sunrise_az(w.planet)   # spec v3.1 §3.3: the gap marks sunrise
 	var off := absf(wrapf(mid - sun, -180.0, 180.0))
-	assert_true(off < 2.0, "the open slot faces the sun (gap centre %.1f°, sun %.1f°)" % [mid, sun])
+	assert_true(off < 2.0, "the open slot faces sunrise (gap centre %.1f°, sunrise %.1f°)" % [mid, sun])
 	w.queue_free()
 	await tree.process_frame
 

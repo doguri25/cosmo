@@ -12,6 +12,7 @@ uniform vec3 mid_color : source_color = vec3(0.1, 0.3, 0.45);
 uniform vec3 horizon_color : source_color = vec3(0.4, 0.6, 0.7);
 uniform vec3 ground_color : source_color = vec3(0.05, 0.06, 0.08);
 uniform float sun_size = 1.0;
+uniform float sun_disc = 1.0;   // 0 at night: the directional light is the moon (spec v3.1 §3)
 uniform float sun_halo = 0.6;
 uniform float stars = 0.2;
 uniform vec3 nebula_color : source_color = vec3(0.45, 0.25, 0.85);
@@ -157,8 +158,8 @@ void sky() {
 		sun = LIGHT0_DIRECTION;
 		float ang = acos(clamp(dot(dir, sun), -1.0, 1.0));
 		e = clamp(LIGHT0_ENERGY, 0.0, 2.5);
-		sun_glow = exp(-ang * 5.0) * sun_halo + exp(-ang * 28.0) * 0.6;
-		col += star_disc(ang, 0.03 * sun_size, LIGHT0_COLOR, e, !AT_CUBEMAP_PASS);
+		sun_glow = (exp(-ang * 5.0) * sun_halo + exp(-ang * 28.0) * 0.6) * sun_disc;
+		col += star_disc(ang, 0.03 * sun_size, LIGHT0_COLOR, e, !AT_CUBEMAP_PASS) * sun_disc;
 	}
 	if (sun2.w > 0.0) {
 		float a2 = acos(clamp(dot(dir, normalize(sun2.xyz)), -1.0, 1.0));

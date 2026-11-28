@@ -19,6 +19,8 @@ const JOURNAL_MAX := 40
 ## Spec v3.1 §2: one random seed per run (not saved) — props, creatures, ruins and the time of
 ## day differ every time the game starts, but stay the same within a run (caves and back).
 var run_seed := 0
+var run_times := {}      # planet id -> TimeOfDay slot picked this run (not saved)
+var forced_time := ""    # debug ?time=<slot>
 var role_id := "researcher"
 var credits := 350
 var science := 100

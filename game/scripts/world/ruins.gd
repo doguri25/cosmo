@@ -116,6 +116,7 @@ func setup(w: Node) -> void:
 		murals.shuffle()   # which mural stands where also changes each run
 	var mural_i := 0
 	var obelisk_i := 0
+	var fossil_i := 0
 	for s in sites:
 		var c: Vector2 = s["c"]
 		var y: float = w.hf.height_at(c.x, c.y)
@@ -137,7 +138,8 @@ func setup(w: Node) -> void:
 					_prop("aqueduct_arch", Vector3(p.x, w.hf.height_at(p.x, p.y) - 0.3, p.y), face + PI * 0.5, 1.0, Vector3(10, 10, 2), "")
 			"rib_fossil":
 				_prop("rib_fossil", Vector3(c.x, y - 0.4, c.y), c.angle(), 1.2, Vector3(6, 9, 18), "거대 늑골 화석")
-				var key := "fossil_%d_%d" % [int(c.x), int(c.y)]
+				var key := "fossil_%s_%d" % [w.planet_id, fossil_i]   # by index: sites move every run
+				fossil_i += 1
 				w.poi_targets.append({"pos": Vector3(c.x, y + 5.0, c.y), "radius": 8.0, "title": "거대 늑골 화석", "sub": "스캔하여 기록",
 					"on_scan": func(): _once(key, 50, "거대 늑골 화석", "늑골 하나가 집채만 하다. 아비시아의 거신은 아주 오래전부터 이곳을 걸었다.")})
 			"floating_rock":
@@ -197,10 +199,9 @@ func _obelisk(c: Vector2, y: float, face: float, i: int) -> void:
 	world.interactables.append({"pos": Vector3(c.x, y, c.y), "r": 5.0, "prompt": "E · 6진법 오벨리스크 해독",
 		"action": func(): Events.open_terminal.emit("puzzle:" + key)})
 
-## Eight standing stones in a ring; the gap lines up with the sun (a sunrise sight line).
+## Eight standing stones in a ring; the gap lines up with sunrise (a sunrise sight line).
 func _observatory(c: Vector2, y: float) -> void:
-	var sun_az := float(world.planet.get("sky", {}).get("sun_az", 215.0))
-	var gap := deg_to_rad(sun_az)
+	var gap := deg_to_rad(TimeOfDay.sunrise_az(world.planet))   # spec v3.1 §3.3
 	for k in range(1, 9):   # slot 0 (at the sun's azimuth) stays open
 		var a := gap + k / 9.0 * TAU
 		var p := c + Vector2(sin(a), -cos(a)) * 14.0
