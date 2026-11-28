@@ -45,7 +45,7 @@ func test_disaster_fields_on_the_planets() -> void:
 		if k == "quake":
 			assert_true(float(d["magnitude"]) >= 0.0 and float(d["magnitude"]) <= 1.0, d["id"] + " magnitude 0..1")
 		if k == "meteor":
-			assert_eq(d["scope"], "strikes", d["id"] + ": meteors fall as marked strikes")
+			assert_true(HazardDirector.is_strikes(d), d["id"] + ": meteors fall as marked strikes")
 		assert_true(ScienceNotes.ALL.has(d["note_id"]), d["id"] + " note")
 		assert_true(float(d["warn_sec"]) >= 5.0, d["id"] + " warns for 5 s or more")
 		assert_true(Education.HOOKS.has("hazard:" + d["id"]) or d["id"] in ["volcanic_bombs", "tidal_quake", "micrometeorites", "meteor_architect"], d["id"] + " has a lens quiz")
@@ -389,6 +389,9 @@ func test_disasters_work_from_data_alone() -> void:
 			"disaster": "eruption", "flow_len": 150.0, "warn_sec": 6.0, "active_sec": 10.0, "period_sec": 100.0, "note_id": "plate_volcano", "warn_text": "분화"},
 		{"id": "test_tsunami", "name": "해일", "planet": "glacies", "kind": "event", "scope": "global", "dmg": "push", "suit": 0.0, "o2": 0.0,
 			"disaster": "tsunami", "flood_h": 6.0, "warn_sec": 10.0, "active_sec": 20.0, "period_sec": 200.0, "note_id": "tsunami_recede", "warn_text": "해일"},
+		{"id": "test_meteor", "name": "운석", "planet": "glacies", "kind": "event", "scope": "global", "dmg": "impact", "suit": 20.0, "o2": 0.0, "burst": true,
+			"disaster": "meteor", "strike_every": 1.0, "strike_radius": 4.0, "crater_r": 4.0,
+			"warn_sec": 6.0, "active_sec": 20.0, "period_sec": 100.0, "note_id": "meteor_terms", "warn_text": "운석"},
 	]
 	hd.configure(defs, [])
 	var er: Eruption = hd.disaster("test_eruption")
@@ -405,4 +408,10 @@ func test_disasters_work_from_data_alone() -> void:
 	hd.event("test_eruption").force_active()
 	_run(hd, 2.0)
 	assert_true(er.flow.covered() > 0, "and its lava flows")
+	var before: float = hd.exposure(w.player.global_position, false)["suit"]
+	hd.event("test_meteor").force_active()
+	assert_near(hd.exposure(w.player.global_position, false)["suit"], before, 0.0001, "a meteor shower is no global damage")
+	_run(hd, 4.0)
+	var m: MeteorShower = hd.disaster("test_meteor")
+	assert_true(m.craters.size() > 0, "a meteor entry without strike scope still drops marked impacts (%d craters)" % m.craters.size())
 	w.queue_free()

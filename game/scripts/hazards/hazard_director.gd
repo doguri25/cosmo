@@ -51,6 +51,7 @@ var trees: Array = []                 # Vector2 xz of giant trees (alien_tree_* 
 var fires: Array = []                 # [{pos: Vector3, t, light: OmniLight3D, fx: [CPUParticles3D]}]
 var _far_thunder := 4.0               # seconds to the next distant lightning while a storm is on
 var disasters := {}                   # event id -> Disaster (v4 natural disasters, spec §4)
+const STRIKE_WARN := 2.5              # s an impact is marked when the data gives no strike_warn
 
 # ------------------------------------------------------------------ configuration
 func configure(def_list: Array, zone_list: Array) -> void:
@@ -93,6 +94,11 @@ func setup(w: Node) -> void:
 		for c in props.colliders:
 			if String(c.get("model", "")).begins_with("alien_tree"):
 				trees.append(Vector2(c["x"], c["z"]))
+
+## Events that drop marked impacts near the player: scope "strikes", and meteor disasters
+## whatever their scope (a Lyra entry may give a meteor shower only its strike fields).
+static func is_strikes(d: Dictionary) -> bool:
+	return d.get("scope", "") == "strikes" or d.get("disaster", "") == "meteor"
 
 ## The disaster module of an event (null when it has no "disaster" field).
 func disaster(id: String) -> Disaster:
@@ -211,7 +217,7 @@ func exposure(pos: Vector3, sheltered: bool, shaded: bool = false) -> Dictionary
 			if not ev.is_active():
 				continue
 			var scope: String = d["scope"]
-			if scope == "strikes" or scope == "river":
+			if is_strikes(d) or scope == "river":
 				continue
 			if d.has("visibility"):
 				res["visibility"] = maxf(res["visibility"], float(d["visibility"]))
@@ -281,7 +287,7 @@ func _on_state(d: Dictionary, s: int) -> void:
 			if d.get("flare", false) and world.sky:
 				world.sky.sun_boost = 2.2
 				Events.screen_flash.emit(Color(1.0, 0.7, 0.3) if d["dmg"] == "radiation" and id != "radiation_burst" and id != "pulsar_burst" else Color(0.8, 0.5, 1.0), 0.5)
-			if d["scope"] == "strikes":
+			if is_strikes(d):
 				_strike_timer[id] = 0.5
 			if d.has("impulse_up") and world.player and zone_intensity(id, world.player.global_position) > 0.0:
 				world.player.add_impulse(Vector3(0, float(d["impulse_up"]), 0))
@@ -367,7 +373,7 @@ func _process(dt: float) -> void:
 				river.surge = move_toward(river.surge, events[d["id"]].intensity(), dt * 0.35)
 	# strikes
 	for d in defs:
-		if d["kind"] == "event" and d["scope"] == "strikes" and events[d["id"]].is_active():
+		if d["kind"] == "event" and is_strikes(d) and events[d["id"]].is_active():
 			_strike_timer[d["id"]] = _strike_timer.get(d["id"], 0.0) - dt
 			if _strike_timer[d["id"]] <= 0.0:
 				_strike_timer[d["id"]] = float(d["strike_every"]) * randf_range(0.7, 1.3)
@@ -377,7 +383,7 @@ func _process(dt: float) -> void:
 		var ring: Node3D = s["marker"]
 		ring.scale = Vector3.ONE * (1.0 + 0.15 * sin(_t * 18.0))
 		if s.has("bomb"):
-			var warn := float(s["def"]["strike_warn"])
+			var warn := float(s["def"].get("strike_warn", STRIKE_WARN))
 			var te := clampf(warn - s["t"], 0.0, warn)
 			if s.has("line"):   # a meteor: straight in on its slanted path
 				(s["bomb"] as Node3D).position = (s["from"] as Vector3).lerp(s["pos"], te / warn)
@@ -870,7 +876,7 @@ func _spawn_strike(d: Dictionary, ppos: Vector3, pl: Player) -> void:
 	ring.mesh = tm
 	ring.position = Vector3(x, y + 0.25, z)
 	add_child(ring)
-	var s := {"def": d, "pos": Vector3(x, y, z), "t": float(d["strike_warn"]), "marker": ring}
+	var s := {"def": d, "pos": Vector3(x, y, z), "t": float(d.get("strike_warn", STRIKE_WARN)), "marker": ring}
 	if d["id"] != "lightning":
 		# a visible rock/bomb falling under this planet's gravity, landing when the warning ends
 		var bomb := MeshInstance3D.new()
@@ -886,7 +892,7 @@ func _spawn_strike(d: Dictionary, ppos: Vector3, pl: Player) -> void:
 		bomb.mesh = sm
 		add_child(bomb)
 		s["bomb"] = bomb
-		s["h0"] = minf(drop_height(pl.gravity * pl.external_gravity_scale, float(d["strike_warn"])), 160.0)
+		s["h0"] = minf(drop_height(pl.gravity * pl.external_gravity_scale, float(d.get("strike_warn", STRIKE_WARN))), 160.0)
 		bomb.position = Vector3(x, y + s["h0"], z)
 		if d.get("arc", false):
 			s["from"] = bomb_launch(s["pos"])

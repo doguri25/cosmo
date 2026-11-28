@@ -452,3 +452,33 @@ func test_boulders_respect_the_cap_and_hit_the_explorer() -> void:
 	if is_instance_valid(bo):
 		bo.queue_free()
 	w.queue_free()
+
+## Sunk in a methane sea on a seabed steeper than 35° you can still climb out (no slide underwater).
+func test_never_trapped_on_a_steep_seabed() -> void:
+	var w = await _fake("glacies")
+	w.use_liquid = true
+	var hf: HeightField = w.hf
+	var spot := {}
+	for r in range(200, 760, 6):
+		for k in 64:
+			var p := Vector2(cos(TAU * k / 64.0), sin(TAU * k / 64.0)) * r
+			var h := hf.height_at(p.x, p.y)
+			var n := hf.normal_at(p.x, p.y)
+			var deg := PlayerPhysics.slope_deg(n)
+			if h < hf.water_level - 3.0 and deg > 37.0 and deg < 50.0:
+				spot = {"p": p, "down": PlayerPhysics.downhill(n)}
+				break
+		if not spot.is_empty():
+			break
+	assert_false(spot.is_empty(), "found a steep methane seabed")
+	var pl: Player = w.player
+	_put(w, spot["p"])
+	_face(pl, -spot["down"])
+	_steps(pl, 30)
+	var y0 := pl.global_position.y
+	pl.input_move = Vector2(0, 1)
+	_steps(pl, 120)
+	pl.input_move = Vector2.ZERO
+	assert_false(pl.sliding, "no too-steep slide under the liquid")
+	assert_true(pl.global_position.y > y0 + 0.5, "walking up the steep seabed works (%.2f m)" % (pl.global_position.y - y0))
+	w.queue_free()

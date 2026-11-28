@@ -32,7 +32,8 @@ extends RefCounted
 ##       open sea (0 = north / -z, clockwise; default: toward the layout's ocean). Warning: the
 ##       sea draws back; active: a wave wall runs in, then the sea stands flood_h higher (push,
 ##       burst damage below that height, "dmg": "push"); only height is shelter.
-##   "disaster": "meteor" — on a "strikes" event: "strike_every", "strike_radius", "crater_r".
+##   "disaster": "meteor" — "strike_every", "strike_radius", "crater_r" (optional "strike_warn",
+##       default 2.5 s); it falls as marked strikes whatever its scope ("strikes" is clearest).
 ##       Warning: far fireballs with delayed sonic booms; each strike is a fireball on a slanted
 ##       path; impact: flash, shockwave shove (3 × strike_radius), a new crater, debris, boom.
 ## Disaster events with "scope": "global" carry suit/o2 0: their damage comes from the module.

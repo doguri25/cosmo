@@ -223,7 +223,9 @@ func _physics_process(dt: float) -> void:
 		var a_max := PlayerPhysics.traction(float(surf["mu"]), g)
 		move_factor = float(surf["speed"]) * (PlayerPhysics.SEABED_SPEED / float(surf["speed"]) if sinking else 1.0)
 		var deg := PlayerPhysics.slope_deg(ground_normal) if on_terrain else 0.0
-		sliding = on_terrain and PlayerPhysics.too_steep(deg, surface_id, was_steep)
+		# under a liquid the slope rule is off: a sunken explorer can always scramble back up the
+		# seabed (a methane sea burns; it must never also trap)
+		sliding = on_terrain and sub < 0.5 and PlayerPhysics.too_steep(deg, surface_id, was_steep)
 		if sliding:
 			# no footing: the uphill part of the stick is lost, the slope pulls you down
 			var down := PlayerPhysics.downhill(ground_normal)
