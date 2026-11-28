@@ -345,7 +345,7 @@ func _build_pod() -> void:
 	var beacon: Node3D = load("res://assets/thirdparty/beacon.glb").instantiate()
 	beacon.position = _pod_pos + Vector3(7, hf.height_at(l.x + 7, l.y + 3) - _pod_pos.y, 3)
 	add_child(beacon)
-	var tag := ModelLib.label3d("탐사정 · 보급 / 워프", 40, Color("#7dd3fc"))
+	var tag := ModelLib.label3d("탐사정 · 보급 / 워프 / 지역 이동", 40, Color("#7dd3fc"))
 	tag.position = _pod_pos + Vector3(0, 9.0, 0)
 	tag.visibility_range_end = 120.0
 	add_child(tag)
@@ -358,7 +358,7 @@ func _build_pod() -> void:
 	body.add_child(cs)
 	body.position = _pod_pos + Vector3(0, 3.5, 0)
 	add_child(body)
-	interactables.append({"pos": _pod_pos, "r": INTERACT_R + 3.0, "prompt": "E · 탐사정 (보급 · 행성 이동)", "action": func(): open_pod_menu()})
+	interactables.append({"pos": _pod_pos, "r": INTERACT_R + 3.0, "prompt": "E · 탐사정 (보급 · 행성·지역 이동)", "action": func(): open_pod_menu()})
 
 func _build_cave_mouth() -> void:
 	var e := Layout.v2(layout["cave"]["entrance"])

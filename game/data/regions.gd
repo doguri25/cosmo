@@ -389,13 +389,17 @@ static func species_for(pid: String, rid: String) -> Array:
 
 ## Hazards of a region: all of the planet's in "main"; else the listed ids plus the planet's v4
 ## disasters of the listed kinds (a region without a list keeps every non-disaster hazard).
+## Hazards bound to zones (kind "zone", scope "zones") need zones of their type on the region map.
 static func hazards_for(pid: String, rid: String) -> Array:
 	var all := Hazards.for_planet(pid)
 	var r := get_region(pid, rid)
 	if rid == MAIN or r.is_empty():
 		return all
 	var kinds: Array = r.get("disasters", [])
+	var zone_types: Array = Layout.get_region(pid, rid).get("hazard_zones", []).map(func(z): return z["type"])
 	return all.filter(func(h):
+		if (h["kind"] == "zone" or h.get("scope", "") == "zones") and not zone_types.has(h["id"]):
+			return false
 		var dk: String = h.get("disaster", "")
 		if dk != "":
 			return kinds.has(dk) or (r.has("hazards") and r["hazards"].has(h["id"]))

@@ -117,6 +117,8 @@ func test_region_hazards_and_species_are_valid_subsets() -> void:
 			for id in r.get("hazards", []):
 				assert_true(planet_haz.has(id), "%s:%s hazard %s belongs to the planet" % [pid, rid, id])
 			var haz := Regions.hazards_for(pid, rid)
+			for id in r.get("hazards", []):
+				assert_true(haz.any(func(h): return h["id"] == id), "%s:%s listed hazard %s runs (zone hazards need zones)" % [pid, rid, id])
 			var lay := Layout.get_region(pid, rid)
 			var zone_types: Array = lay["hazard_zones"].map(func(z): return z["type"])
 			for h in haz:
@@ -226,6 +228,32 @@ func test_world_loads_a_region() -> void:
 	assert_eq(m.region_id, "main", "main by default")
 	assert_true(m.get_node("HazardDirector").events.size() == 2, "main runs every hazard")
 	await _free(m)
+
+func test_scene_change_reads_next_region() -> void:
+	expect_error("material_get_instance_shader_parameters")
+	GameState.reset()
+	tree.set_meta("next_planet", "lumen")
+	tree.set_meta("next_region", "pulsar")
+	tree.set_meta("spawn_at", "")
+	var w = load("res://scripts/world/planet_world.gd").new()
+	w.headless_fast = true
+	w.auto_load = true
+	tree.root.add_child(w)   # headless_fast: the planet loads inside _ready
+	await tree.process_frame
+	assert_eq([w.planet_id, w.region_id], ["lumen", "pulsar"], "the world lands in next_region")
+	await _free(w)
+	tree.set_meta("next_planet", "pyro")
+	tree.set_meta("next_region", "caldera")
+	tree.set_meta("spawn_at", "cave")   # back from the cave: always the main region
+	var c = load("res://scripts/world/planet_world.gd").new()
+	c.headless_fast = true
+	c.auto_load = true
+	tree.root.add_child(c)
+	await tree.process_frame
+	assert_eq(c.region_id, "main", "leaving a cave lands in the main region")
+	await _free(c)
+	tree.remove_meta("next_region")
+	tree.remove_meta("next_planet")
 
 func test_region_props_and_ruins_follow_the_region() -> void:
 	expect_error("material_get_instance_shader_parameters")

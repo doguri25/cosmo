@@ -255,7 +255,8 @@ def region_layout(pid, rid, cfg):
     ps = cfg.get("peak_scale", 1.0)
     peaks = [{"c": tf(p["c"], cfg), "r": p["r"], "h": round(p["h"] * ps, 1)} for p in t["peaks"]]
     peaks += [{"c": tf(p["c"], cfg), "r": p["r"], "h": p["h"]} for p in cfg.get("extra_peaks", [])]
-    craters = [{"c": tf(c["c"], cfg), "r": c["r"], "depth": c["depth"]} for c in t["craters"] + cfg.get("extra_craters", []) + cfg.get("volcanoes", [])]
+    # volcanoes first: creatures of the "volcano" zone gather around the first crater (CreatureSpawner)
+    craters = [{"c": tf(c["c"], cfg), "r": c["r"], "depth": c["depth"]} for c in cfg.get("volcanoes", []) + t["craters"] + cfg.get("extra_craters", [])]
     out = {
         "region": rid, "template": cfg["template"], "rot": r, "mirror": mirror,
         "seed": cfg["seed"], "amp": cfg["amp"], "water_level": cfg["water_level"],

@@ -175,4 +175,4 @@ def test_region_character():
     assert share("verdant__swamp", "ocean") > 0.1, "flooded ground is open water on the map"
     for stem in ("pyro__caldera", "meteora__vents"):
         lay = json.loads(mr.OUT.read_text(encoding="utf-8"))["regions"][stem.split("__")[0]][stem.split("__")[1]]
-        assert any(c["depth"] < 0 for c in lay["craters"]), stem + " has a volcano"
+        assert lay["craters"][0]["depth"] < 0, stem + " has a volcano, listed first (volcano-zone creatures gather there)"

@@ -36,9 +36,7 @@ func test_icons_differ_between_planets() -> void:
 	for pid in Planets.ALL:
 		var img: Image = load(PlanetIcon.path(pid)).get_image()
 		img.convert(Image.FORMAT_RGBA8)
-		var c := img.get_pixel(128, 128)
-		var key := "%d,%d,%d" % [int(c.r * 20), int(c.g * 20), int(c.b * 20)]
-		seen[pid] = c
+		seen[pid] = img.get_pixel(128, 128)
 	var same := 0
 	var ids := seen.keys()
 	for i in ids.size():
