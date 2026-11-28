@@ -1,5 +1,5 @@
 extends SceneTree
-## Screenshot a planet: xvfb-run -a tools/godot.sh --path game --rendering-driver opengl3 -s res://tools/shot.gd -- <planet> <out.png> [x z yaw_deg pitch_deg height [menu|- [time]]]
+## Screenshot a planet: xvfb-run -a tools/godot.sh --path game --rendering-driver opengl3 -s res://tools/shot.gd -- <planet> <out.png> [x z yaw_deg pitch_deg height [menu|- [time]]]  (env SHOT_HUD=0 hides the HUD, SHOT_QUALITY=low|high)
 
 func _initialize() -> void:
 	var a := OS.get_cmdline_user_args()
@@ -7,6 +7,8 @@ func _initialize() -> void:
 	var out := a[1] if a.size() > 1 else "user://shot.png"
 	root.size = Vector2i(1280, 720)
 	root.get_node("GameState").reset()
+	if OS.get_environment("SHOT_QUALITY") in ["high", "low"]:   # SHOT_QUALITY=low: the phone settings
+		root.get_node("GameState").quality = OS.get_environment("SHOT_QUALITY")
 	if a.size() > 8 and a[8] != "":
 		root.get_node("GameState").forced_time = a[8]   # arg 9: time of day (dawn ... night)
 	var w
@@ -35,6 +37,8 @@ func _initialize() -> void:
 			root.get_node("Events").open_terminal.emit(a[7])
 	w.player.controls_enabled = false
 	w.player.set_physics_process(false)
+	if OS.get_environment("SHOT_HUD") == "0" and w.get("hud") != null:   # SHOT_HUD=0: the view without the HUD
+		w.hud.visible = false
 	for i in 30:
 		await process_frame
 	root.get_texture().get_image().save_png(out)

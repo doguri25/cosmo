@@ -7,6 +7,8 @@ extends Node3D
 ## near = full resolution up to LOD_DISTANCE from the chunk centre, far = every 2nd vertex
 ## beyond it, with a skirt hanging from its edges to hide the seams to full-detail neighbours.
 ## quality "high": 3 m vertex spacing (65x65 per chunk, far 33x33); "low": 6 m (33x33, far 17x17).
+## v3.2 §2.3: every vertex carries ambient occlusion (TerrainAO.color) in COLOR; the planet's
+## AO grid is computed first, in rows within the same time budget, and cached per planet.
 
 signal chunk_built(cx: int, cz: int)
 signal finished
@@ -30,6 +32,8 @@ var _indices_far := PackedInt32Array()
 var _stride := 1
 var _body: StaticBody3D
 var _shape: HeightMapShape3D
+var _ao := PackedFloat32Array()
+var _ao_row := 0                 # AO grid rows computed so far (TerrainAO.M = done)
 
 func setup(field: HeightField, mat: Material, q: String = "high") -> void:
 	hf = field
@@ -38,6 +42,11 @@ func setup(field: HeightField, mat: Material, q: String = "high") -> void:
 	_stride = 1 if quality == "high" else 2
 	_indices = _grid_indices(CHUNK_CELLS / _stride + 1)
 	_indices_far = _grid_indices(CHUNK_CELLS / (_stride * 2) + 1)
+	_ao = TerrainAO.cached_grid(hf)
+	_ao_row = TerrainAO.M
+	if _ao.is_empty():
+		_ao = TerrainAO.new_grid()
+		_ao_row = 0
 	_queue.clear()
 	for cz in CHUNKS:
 		for cx in CHUNKS:
@@ -53,9 +62,17 @@ func _process(_dt: float) -> void:
 	if not _queue.is_empty():
 		build_step()
 
-## Builds chunks until the time budget is spent. Returns true when everything is built.
+## Builds chunks until the time budget is spent (the AO grid rows first). Returns true when
+## everything is built.
 func build_step() -> bool:
 	var t0 := Time.get_ticks_usec()
+	while _ao_row < TerrainAO.M:
+		TerrainAO.compute_row(hf, _ao, _ao_row)
+		_ao_row += 1
+		if _ao_row == TerrainAO.M:
+			TerrainAO.remember(hf, _ao)
+		elif (Time.get_ticks_usec() - t0) / 1000.0 > chunk_budget_ms:
+			return false
 	while not _queue.is_empty():
 		var c: Vector2i = _queue.pop_front()
 		_build_chunk(c)
@@ -79,7 +96,10 @@ func is_ready_around(pos: Vector3, radius: float = 200.0) -> bool:
 	return true
 
 func progress() -> float:
-	return float(_built.size()) / float(CHUNKS * CHUNKS)
+	return 0.25 * float(_ao_row) / TerrainAO.M + 0.75 * float(_built.size()) / float(CHUNKS * CHUNKS)
+
+func ao_ready() -> bool:
+	return _ao_row >= TerrainAO.M
 
 func chunk_count() -> int:
 	return _built.size()
@@ -135,8 +155,10 @@ func _chunk_mesh(c: Vector2i, stride: int, indices: PackedInt32Array, skirt: boo
 	var n := CHUNK_CELLS / stride + 1
 	var verts := PackedVector3Array()
 	var norms := PackedVector3Array()
+	var cols := PackedColorArray()
 	verts.resize(n * n)
 	norms.resize(n * n)
+	cols.resize(n * n)
 	var gx0 := c.x * CHUNK_CELLS
 	var gz0 := c.y * CHUNK_CELLS
 	var step := HeightField.STEP
@@ -152,6 +174,7 @@ func _chunk_mesh(c: Vector2i, stride: int, indices: PackedInt32Array, skirt: boo
 			var hd := hf.sample(gx, gz - 1)
 			var hu := hf.sample(gx, gz + 1)
 			norms[k] = Vector3(hl - hr, 2.0 * step, hd - hu).normalized()
+			cols[k] = TerrainAO.color(TerrainAO.sample(_ao, gx, gz))
 			k += 1
 	if skirt:
 		indices = indices.duplicate()
@@ -169,6 +192,7 @@ func _chunk_mesh(c: Vector2i, stride: int, indices: PackedInt32Array, skirt: boo
 			for i in run:
 				verts.append(verts[i] - Vector3(0, SKIRT, 0))
 				norms.append(norms[i])
+				cols.append(cols[i])
 			for i in n - 1:
 				var a := run[i]
 				var b := run[i + 1]
@@ -185,6 +209,7 @@ func _chunk_mesh(c: Vector2i, stride: int, indices: PackedInt32Array, skirt: boo
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts
 	arrays[Mesh.ARRAY_NORMAL] = norms
+	arrays[Mesh.ARRAY_COLOR] = cols
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)

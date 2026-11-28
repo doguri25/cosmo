@@ -109,7 +109,7 @@ func test_lod_draws_fewer_vertices() -> void:
 func test_terrain_shader_triplanar_rock() -> void:
 	var code: String = load("res://shaders/terrain.gdshader").code
 	assert_false(code.contains("triplanar-free"), "header no longer says triplanar-free")
-	assert_true(code.contains("float triplanar(") and code.contains(".zy).r") and code.contains(".xy).r"), "rock noise sampled on the YZ and XY planes too")
+	assert_true(code.contains("triplanar_rock(") and code.contains("vec3(p.zy, layer)") and code.contains("vec3(p.xy, layer)"), "rock sampled on the YZ and XY planes too (v3.2: from the material array)")
 	assert_true(code.contains("pow(abs(wnorm)"), "blend weights from the world normal")
 	for u in ["biome_tex", "col_rock", "side_dir", "side_strength", "day_col", "night_col", "water_level"]:
 		assert_true(code.contains("uniform") and code.contains(u), "keeps uniform " + u)
