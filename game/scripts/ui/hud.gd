@@ -75,6 +75,16 @@ var _rocket_shown := Vector2i(-1, -1)
 var _info_t := 0.0             # world readouts refresh at 4 Hz (and at once on quest changes)
 var _tool_box := {}
 var _active_tool := ""
+var reticle: Reticle              # tool modes (spec v3.2 §4)
+var edge_tint: EdgeTint           # faint red screen edge while the laser fires
+var capture_card: PanelContainer  # "포획 완료" (spec v3.2 §4.3), head of the toast column
+var capture_swatch: Swatch
+var capture_name: Label
+var capture_hint: Label
+var _capture_token := 0
+var _target_on := false
+var _target_prog := 0.0
+var _bar_fills := {}
 
 func _ready() -> void:
 	layer = 10
@@ -210,6 +220,7 @@ func _layout_dynamic() -> void:
 			toast_box.offset_top = (below + warn_band.size.y + 12.0) if warn_band.visible else below
 			toast_box.offset_bottom = -BOTTOM_CLEAR
 	_place_quiz_toast(get_viewport().get_visible_rect().size)
+	_place_capture_card(get_viewport().get_visible_rect().size)
 
 ## The lens-quiz notice (v3.1 review: at a fixed top-centre spot it covered the status panel on
 ## 4:3 and portrait screens). Wide layout: top of the centre column, under the hazard band.
@@ -231,6 +242,21 @@ func _place_quiz_toast(sz: Vector2) -> void:
 	if quiz_toast.visible and _mode != "wide":
 		toast_box.offset_top += qh + 8.0
 
+## The capture card takes the head of the toast column (below the quiz notice outside the wide
+## layout); the toasts glide down under it. The column is kept clear of every panel by layout.
+func _place_capture_card(sz: Vector2) -> void:
+	if capture_card == null or not capture_card.visible:
+		return
+	var w := _toast_w
+	var x := sz.x - 16.0 - TOAST_W if _mode == "wide" else toast_box.offset_left
+	capture_card.custom_minimum_size.x = w
+	capture_name.custom_minimum_size.x = w - 84.0
+	capture_hint.custom_minimum_size.x = w - 40.0
+	var ch := capture_card.get_combined_minimum_size().y
+	capture_card.position = Vector2(x, toast_box.offset_top)
+	capture_card.size = Vector2(w, ch)
+	toast_box.offset_top += ch + 8.0
+
 func bind(w: Node) -> void:
 	world = w
 	minimap.world = w
@@ -248,6 +274,9 @@ func _build() -> void:
 	flash.color = Color(1, 1, 1, 0)
 	flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(flash)
+	edge_tint = EdgeTint.new()
+	edge_tint.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.add_child(edge_tint)
 
 	_left = VBoxContainer.new()
 	_left.name = "LeftColumn"
@@ -399,13 +428,13 @@ func _build_centre() -> void:
 	compass.offset_bottom = 58
 	root.add_child(compass)
 
-	var ret := Reticle.new()
-	ret.set_anchors_preset(Control.PRESET_CENTER)
-	ret.offset_left = -18
-	ret.offset_right = 18
-	ret.offset_top = -18
-	ret.offset_bottom = 18
-	root.add_child(ret)
+	reticle = Reticle.new()
+	reticle.set_anchors_preset(Control.PRESET_CENTER)
+	reticle.offset_left = -18
+	reticle.offset_right = 18
+	reticle.offset_top = -18
+	reticle.offset_bottom = 18
+	root.add_child(reticle)
 	var tv := VBoxContainer.new()
 	tv.set_anchors_preset(Control.PRESET_CENTER)
 	tv.offset_left = 34
@@ -527,6 +556,7 @@ func _build_warning() -> void:
 
 func _build_cards() -> void:
 	_build_info_cards()
+	_build_capture_card()
 	science_card = PanelContainer.new()
 	science_card.name = "ScienceCard"
 	science_card.add_theme_stylebox_override("panel", UIStyle.panel(0.95, UIStyle.HIGHLIGHT))
@@ -637,6 +667,8 @@ func _process(dt: float) -> void:
 			var on: bool = b.name == cur
 			b.add_theme_stylebox_override("normal", _tool_box[String(b.name)][1 if on else 0])
 			b.modulate = Color.WHITE if on else Color(1, 1, 1, 0.72)
+		target_bar.add_theme_stylebox_override("fill", _bar_fill(UIStyle.ROSE if cur == "laser" else (UIStyle.PRIMARY if cur != "" else UIStyle.GREEN)))
+	_update_reticle(cur, dt)
 	_layout_dynamic()
 	_stack_toasts(dt)
 
@@ -770,7 +802,79 @@ func _on_warning(_id: String, seconds: float, text: String) -> void:
 	warn_band.visible = true
 	_warn_time = maxf(4.0, seconds)
 
+## Reticle mode = the world's tool; heat, hits and resistance come from its ExplorerTools.
+func _update_reticle(cur: String, dt: float) -> void:
+	var tl = world.get("tools") if world != null else null
+	var fire := false
+	var heat := 0.0
+	var resist := false
+	if tl is ExplorerTools:
+		fire = tl.firing()
+		heat = tl.heat
+		resist = tl.resisting
+		reticle.note_hits(tl.hits)
+	reticle.set_state(cur, _target_on, _target_prog, resist, fire, heat)
+	edge_tint.set_active(fire, dt)
+
+## Same fill as UIStyle.bar, in another colour (the target bar is rose in laser mode).
+func _bar_fill(col: Color) -> StyleBoxFlat:
+	if not _bar_fills.has(col):
+		var fg := UIStyle.slant(col, col.lightened(0.35), 0, 0.0, 0.0)
+		fg.shadow_color = Color(col, 0.4)
+		fg.shadow_size = 6
+		_bar_fills[col] = fg
+	return _bar_fills[col]
+
+func _build_capture_card() -> void:
+	capture_card = PanelContainer.new()
+	capture_card.name = "CaptureCard"
+	capture_card.add_theme_stylebox_override("panel", UIStyle.panel(0.95, UIStyle.PRIMARY))
+	capture_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	capture_card.set_anchors_preset(Control.PRESET_TOP_LEFT)   # placed by _place_capture_card
+	capture_card.visible = false
+	root.add_child(capture_card)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 6)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	capture_card.add_child(v)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 10)
+	head.add_child(UIStyle.plate("포획 완료", UIStyle.PRIMARY, 20))
+	var k := UIStyle.kicker("CAPTURED", UIStyle.PRIMARY)
+	k.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(k)
+	v.add_child(head)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	capture_swatch = Swatch.new()
+	capture_swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(capture_swatch)
+	capture_name = UIStyle.label("", 20, UIStyle.TEXT, "heavy")
+	capture_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	row.add_child(capture_name)
+	v.add_child(row)
+	capture_hint = UIStyle.label("", 16, UIStyle.MUTED)
+	capture_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(capture_hint)
+	Events.captured.connect(_on_captured)
+
+func _on_captured(species_id: String) -> void:
+	var sp: Dictionary = Species.by_id(species_id)
+	if sp.is_empty():
+		return
+	capture_name.text = sp["name"]
+	capture_swatch.color = Color(sp["color"])
+	capture_hint.text = "노바 테라 분석소에서 분석하세요 · 화물 %d" % GameState.captured.size()
+	capture_card.visible = true
+	_layout_dynamic()
+	UIStyle.slide_in(capture_card, 0.0, Vector2.ZERO)   # fade: the layout places it every frame
+	_capture_token += 1
+	var token := _capture_token
+	get_tree().create_timer(5.0).timeout.connect(func(): if token == _capture_token: capture_card.visible = false)
+
 func _on_target(title: String, sub: String, progress: float) -> void:
+	_target_on = title != ""
+	_target_prog = progress
 	target_title.text = title
 	target_sub.text = sub
 	target_bar.value = progress * 100.0
@@ -831,15 +935,71 @@ func _respawn() -> void:
 	if world and world.has_method("respawn_player"):
 		world.respawn_player()
 
-## Corner-bracket reticle with a centre dot.
+## Tool reticle (spec v3.2 §4): corner brackets and a centre dot, plus a mode per tool —
+## scanner: thin cyan segmented ring that fills with scan progress;
+## capture: thick cyan segmented ring (capture progress), red warning glyph while the target resists;
+## laser: rose ring of three rotating arcs, a heat arc on the left while firing, hit-marker ticks.
+## Draws outside its 36 px box; redraws only when its state changes or while something moves.
 class Reticle extends Control:
+	const R_RING := 24.0
+	const R_HEAT := 31.0
+	const HIT_TIME := 0.18
+	const SHADOW := Color(0.0, 0.02, 0.06, 0.45)
+	var mode := ""
+	var has_target := false
+	var progress := 0.0
+	var resist := false
+	var firing := false
+	var heat := 0.0
+	var hit_flash := 0.0
+	var redraws := 0
+	var _spin := 0.0
+	var _blink := 0.0
+	var _hits_seen := 0
+	var _was_animating := false
+
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func set_state(m: String, target: bool, p: float, res: bool, fire: bool, h: float) -> void:
+		if m == mode and target == has_target and absf(p - progress) < 0.004 and res == resist and fire == firing and absf(h - heat) < 0.01:
+			return
+		mode = m
+		has_target = target
+		progress = p
+		resist = res
+		firing = fire
+		heat = h
+		_redraw()
+
+	## A new damage tick since the last call flashes the hit marker.
+	func note_hits(n: int) -> void:
+		if n > _hits_seen:
+			hit_flash = HIT_TIME
+			_redraw()
+		_hits_seen = n
+
+	func animating() -> bool:
+		return hit_flash > 0.0 or (resist and has_target) or (mode == "laser" and (firing or has_target))
+
+	func _process(dt: float) -> void:
+		hit_flash = maxf(0.0, hit_flash - dt)
+		if mode == "laser":
+			_spin += dt * (6.0 if firing else 1.4)
+		_blink += dt
+		var anim := animating()
+		if anim or _was_animating:
+			_redraw()
+		_was_animating = anim
+
+	func _redraw() -> void:
+		redraws += 1
+		queue_redraw()
 
 	func _draw() -> void:
 		var s := size
 		var c := s * 0.5
-		var col := Color(UIStyle.PRIMARY, 0.9)
+		var col := Color(UIStyle.ROSE if mode == "laser" else UIStyle.PRIMARY, 0.9)
 		var k := 8.0
 		for corner in [Vector2(0, 0), Vector2(s.x, 0), Vector2(0, s.y), s]:
 			var dx := k if corner.x == 0.0 else -k
@@ -847,3 +1007,103 @@ class Reticle extends Control:
 			draw_line(corner, corner + Vector2(dx, 0), col, 2.0)
 			draw_line(corner, corner + Vector2(0, dy), col, 2.0)
 		draw_circle(c, 2.5, Color(UIStyle.TEXT, 0.95))
+		match mode:
+			"scanner":
+				_segments(c, 16, progress if has_target else 0.0, UIStyle.PRIMARY, 2.0, 0.6 if has_target else 0.25)
+			"capture":
+				_segments(c, 10, progress if has_target else 0.0, UIStyle.ROSE if resist else UIStyle.PRIMARY, 3.5, 0.6 if has_target else 0.25)
+				if resist and has_target:
+					_resist_glyph(c)
+			"laser":
+				_laser(c)
+		if hit_flash > 0.0:
+			var a := hit_flash / HIT_TIME
+			for i in 4:
+				var d := Vector2.from_angle(PI / 4.0 + i * PI / 2.0)
+				draw_line(c + d * 7.0, c + d * 15.0, Color(1, 1, 1, a), 2.5, true)
+
+	## n arcs around the ring from 12 o'clock; filled ones bright, the rest faint.
+	func _segments(c: Vector2, n: int, p: float, col: Color, w: float, base_a: float) -> void:
+		var step := TAU / n
+		var gap := 0.12
+		var fill := p * n
+		for i in n:
+			var a0 := -PI / 2.0 + i * step + gap * 0.5
+			var a1 := a0 + step - gap
+			draw_arc(c, R_RING, a0, a1, 6, SHADOW, w + 3.0, true)   # readable over bright fields
+			draw_arc(c, R_RING, a0, a1, 6, Color(col, base_a * 0.5), w, true)
+			var f := clampf(fill - i, 0.0, 1.0)
+			if f > 0.0:
+				draw_arc(c, R_RING, a0, lerpf(a0, a1, f), 6, Color(col, 0.95), w + 0.5, true)
+
+	func _laser(c: Vector2) -> void:
+		var a := 0.95 if (firing or has_target) else 0.5
+		for i in 3:
+			var a0 := _spin + i * TAU / 3.0
+			draw_arc(c, R_RING, a0, a0 + TAU / 3.0 - 0.75, 10, SHADOW, 5.5, true)
+			draw_arc(c, R_RING, a0, a0 + TAU / 3.0 - 0.75, 10, Color(UIStyle.ROSE, a), 2.5, true)
+		for i in 4:
+			var d := Vector2.from_angle(i * PI / 2.0)
+			draw_line(c + d * 17.0, c + d * 20.0, Color(UIStyle.ROSE, a * 0.8), 2.0)
+		if heat > 0.01:   # heat arc on the left, filling from the bottom (visual only)
+			var start := deg_to_rad(130.0)
+			var span := deg_to_rad(100.0)
+			draw_arc(c, R_HEAT, start, start + span, 16, SHADOW, 6.0, true)
+			draw_arc(c, R_HEAT, start, start + span, 16, Color(1, 1, 1, 0.14), 3.0, true)
+			draw_arc(c, R_HEAT, start, start + span * heat, 16, Color(UIStyle.HIGHLIGHT.lerp(UIStyle.ROSE, heat), 0.95), 3.5, true)
+
+	## Red warning triangle above the reticle: the target must be weakened first.
+	func _resist_glyph(c: Vector2) -> void:
+		var g := c + Vector2(0, -48)
+		var a := 0.8 + 0.2 * sin(_blink * 12.0)
+		var tri := PackedVector2Array([g + Vector2(0, -13), g + Vector2(14, 10), g + Vector2(-14, 10)])
+		draw_polyline(tri + PackedVector2Array([tri[0]]), SHADOW, 5.0, true)
+		draw_colored_polygon(tri, Color(UIStyle.ROSE, a))
+		draw_line(g + Vector2(0, -6), g + Vector2(0, 2), UIStyle.BG, 2.5)
+		draw_circle(g + Vector2(0, 6), 1.6, UIStyle.BG)
+
+## Faint rose glow on the screen edges while the laser fires (4 gradient quads, no shader pass).
+class EdgeTint extends Control:
+	var _t := 0.0
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		visible = false
+
+	func set_active(on: bool, dt: float) -> void:
+		visible = on
+		if on:
+			_t += dt
+			modulate.a = 0.8 + 0.2 * sin(_t * 13.0)
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_RESIZED:
+			queue_redraw()
+
+	func _draw() -> void:
+		var s := size
+		var e := minf(s.x, s.y) * 0.17
+		var o := Color(UIStyle.ROSE, 0.24)
+		var i := Color(UIStyle.ROSE, 0.0)
+		draw_polygon(PackedVector2Array([Vector2.ZERO, Vector2(s.x, 0), Vector2(s.x - e, e), Vector2(e, e)]), PackedColorArray([o, o, i, i]))
+		draw_polygon(PackedVector2Array([Vector2(0, s.y), Vector2(e, s.y - e), Vector2(s.x - e, s.y - e), s]), PackedColorArray([o, i, i, o]))
+		draw_polygon(PackedVector2Array([Vector2.ZERO, Vector2(e, e), Vector2(e, s.y - e), Vector2(0, s.y)]), PackedColorArray([o, i, i, o]))
+		draw_polygon(PackedVector2Array([Vector2(s.x, 0), s, Vector2(s.x - e, s.y - e), Vector2(s.x - e, e)]), PackedColorArray([o, o, i, i]))
+
+## Slanted colour chip (species colour on the capture card).
+class Swatch extends Control:
+	var color := Color.WHITE:
+		set(v):
+			color = v
+			queue_redraw()
+
+	func _init() -> void:
+		custom_minimum_size = Vector2(34, 26)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var s := size
+		var k := 7.0
+		var poly := PackedVector2Array([Vector2(k, 0), Vector2(s.x, 0), Vector2(s.x - k, s.y), Vector2(0, s.y)])
+		draw_colored_polygon(poly, color)
+		draw_polyline(poly + PackedVector2Array([poly[0]]), Color(UIStyle.TEXT, 0.85), 1.5, true)

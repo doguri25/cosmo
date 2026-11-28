@@ -93,9 +93,12 @@ func receive_scan(amount: float) -> bool:
 	scan_progress = minf(1.0, scan_progress + amount)
 	return scan_progress >= 1.0
 
+## Predators must be weakened first: aggressive and above half health.
+func resists_capture() -> bool:
+	return species["aggressive"] and hp > float(species["max_hp"]) * 0.5
+
 func receive_capture(amount: float) -> bool:
-	# predators must be weakened first
-	if species["aggressive"] and hp > float(species["max_hp"]) * 0.5:
+	if resists_capture():
 		return false
 	capture_progress = minf(1.0, capture_progress + amount)
 	if capture_progress >= 1.0:
@@ -116,8 +119,24 @@ func receive_laser(dmg: float) -> bool:
 	return false
 
 func _vanish() -> void:
+	if state == "captured":
+		_dissolve()
+		return
 	var tw := create_tween()
 	tw.tween_property(self, "scale", Vector3.ONE * 0.05, 0.4)
+	tw.tween_callback(func(): visible = false; removed.emit(self))
+
+## Captured (spec v3.2 §4.3): the body breaks into particles drawn into the capture device
+## in front of the explorer's eye, while the model shrinks away.
+func _dissolve() -> void:
+	var sink := Callable()
+	var cam = player.get("camera") if player != null else null
+	if cam is Camera3D:
+		sink = func() -> Vector3: return ExplorerTools.muzzle(cam) if is_instance_valid(cam) else global_position
+	if get_parent() != null:
+		ToolFX.dissolve(get_parent(), self, Color(species["color"]), sink)
+	var tw := create_tween()
+	tw.tween_property(self, "scale", Vector3.ONE * 0.05, 0.3).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tw.tween_callback(func(): visible = false; removed.emit(self))
 
 func revive() -> void:
