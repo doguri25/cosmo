@@ -22,7 +22,9 @@ const SFX := ["ui_click", "ui_hover", "ui_open", "ui_close", "ui_error", "jump",
 	"laser_start", "laser_stop", "scan_done", "capture_start", "capture_stop", "capture",
 	"warp_charge", "warp_jump", "warp_arrive", "warp", "thunder_near", "thunder_far", "geyser", "lava_burst",
 	"hit", "warn_siren", "alarm_low_o2", "core_get",
-	"creature_chirp", "creature_trill", "creature_growl", "creature_screech", "creature_rumble", "creature_shimmer", "creature_gurgle"]
+	"creature_chirp", "creature_trill", "creature_growl", "creature_screech", "creature_rumble", "creature_shimmer", "creature_gurgle",
+	"step_gravel", "step_mud", "step_ash", "step_ice",   # v4 surfaces
+	"eruption_roar", "quake_rumble", "ground_crack", "wave_crash", "meteor_boom"]   # v4 disasters (boulder_roll is a loop)
 const BUSES := ["SFX", "Ambience", "Music", "UI"]
 const STREAM_CACHE := 64            # decoded one-shots kept ready (web sample playback decodes on first use)
 const RIVER_SOUND := {"lava": "lava_loop", "plasma": "plasma_loop"}   # other river kinds are water
@@ -240,6 +242,17 @@ func thunder_at(pos: Vector3) -> void:
 	var d := lt.origin.distance_to(pos)
 	_pending.append({"t": AudioRules.thunder_delay(d), "name": AudioRules.thunder_variant(d),
 		"db": AudioRules.thunder_db(d) - 1.0, "pan": AudioRules.pan_for(lt, pos)})
+
+## A loud far-carrying sound (sonic boom, eruption, quake) at a world position: like thunder,
+## it reaches you d / 343 m/s after the light (spec v4 §4: "빛 먼저, 소리 나중"), quieter and
+## panned by distance; max_dist: beyond this it is not heard at all.
+func boom_at(name: String, pos: Vector3, db: float = 0.0, max_dist: float = 3000.0) -> void:
+	var lt := listener_transform()
+	var d := lt.origin.distance_to(pos)
+	if d >= max_dist:
+		return
+	_pending.append({"t": AudioRules.thunder_delay(d), "name": name,
+		"db": db + AudioRules.thunder_db(d), "pan": AudioRules.pan_for(lt, pos)})
 
 ## A creature's call (rate-limited across all creatures). Big animals sound deeper.
 func creature_call(species: Dictionary, pos: Vector3) -> void:

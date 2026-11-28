@@ -139,6 +139,18 @@ const CONCEPTS := [
 			"middle": "물체의 길이가 k배가 되면 겉넓이와 단면적은 k²배, 부피와 질량은 k³배가 된다. 몸무게는 부피를 따라 빨리 늘지만 그것을 받치는 뼈의 단면은 느리게 늘어, 커질수록 뼈에 걸리는 부담이 커진다. 그래서 코끼리의 다리는 몸에 비해 굵고, 가장 큰 동물인 대왕고래는 물이 몸을 떠받쳐 주는 바다에 산다.",
 			"high": "질량 m은 k³에, 단면적 A는 k²에 비례하므로 뼈의 응력 σ = mg/A는 k·g에 비례한다. 몸집이 커질수록 같은 재료로는 응력 한계를 넘게 되므로 거대 생물은 저중력(작은 g), 부력(유체가 무게를 상쇄), 골격 구조 변화(관 구조, 기둥형 다리) 중 하나 이상이 필요하다. 반대로 작은 동물은 겉넓이 대 부피 비가 커서 열을 빨리 잃는다.",
 		}},
+	{"id": "forces_motion", "title": "힘과 운동 — 마찰·빗면·공기·물", "planets": ["glacies", "terminus", "pyro", "lumen", "aether"],
+		"text": {
+			"elementary": "땅이 발을 붙잡는 힘(마찰)이 작은 얼음에서는 미끄러지고, 가파른 비탈은 오르기 어려워요. 떨어질 때는 공기가 몸을 받쳐 주고, 물속에서는 물이 몸을 떠받쳐요(부력). 무겁고 빠르게 굴러오는 바위는 세게 밀치니 피해야 해요.",
+			"middle": "마찰력은 마찰계수 × 바닥을 누르는 힘이라 얼음(μ 0.08)에서는 출발과 제동이 어렵다. 빗면에서는 tanθ가 μ보다 크면 미끄러진다. 떨어지는 물체는 공기 저항이 무게와 같아지는 종단 속도에서 더 빨라지지 않으며, 공기가 짙을수록 그 속도가 느리다. 액체에 잠긴 물체는 밀어낸 액체의 무게만큼 부력을 받고, 굴러오는 바위의 위력은 운동량(질량 × 속도)으로 나타낸다.",
+			"high": "평면에서 발이 낼 수 있는 최대 가속도는 a = μg, 빗면에서 미끄러지는 가속도는 a = g(sinθ − μk cosθ)다. 공기 저항 F = ½ρC_dAv²에서 종단 속도 v_t = √(2mg/(ρC_dA))가 나온다. 부력 F_b = ρ_액체 V g에서 떠 있는 물체의 잠긴 비율은 ρ_물체/ρ_액체이고, 충돌에서는 운동량 p = mv가 보존되어 완전 비탄성 충돌 뒤 속도는 mv/(m+M)이다."
+		}},
+	{"id": "earth_hazards", "title": "행성의 재해 — 화산·지진·해일·운석", "planets": ["pyro", "abyssia", "mnemosyne", "aether", "glacies", "architect"],
+		"text": {
+			"elementary": "땅이 부풀고 가스가 나오고 땅이 떨리면 화산이 터질 수 있어요. 지진이 나면 작은 떨림 뒤에 큰 흔들림이 오고, 바닷물이 갑자기 빠지면 큰 파도가 와요. 하늘의 불덩이(운석)가 떨어지면 빛이 먼저, 소리는 나중에 와요. 늘 미리 피할 곳을 생각해 두세요.",
+			"middle": "판 경계에서 생긴 마그마가 올라오면 지면 융기·가스·미진 같은 전조가 나타난 뒤 분화한다. 지진의 P파와 S파 도착 시간 차에 약 8.4 km/s를 곱하면 진앙 거리다. 해저 지진으로 생긴 쓰나미는 파도의 골이 먼저 와 바닷물이 빠지는 경우가 많다. 유성체가 대기에서 타면 유성, 땅에 떨어지면 운석이며 큰 운석은 충돌구를 남긴다.",
+			"high": "화산의 전조는 마그마 축적에 따른 지표 변형(경사계·GNSS), 화산 가스(SO₂) 방출량, 마그마 이동이 만드는 화산성 지진으로 감시한다. 진앙 거리는 d = Δt/(1/v_S − 1/v_P)이며, S파 그림자로 외핵이 액체임을 안다. 쓰나미는 천해파라 v = √(gh)로 움직이고 얕은 해안에서 파고가 커진다. 충돌구는 충돌체 운동 에너지 ½mv²의 순간 방출로 거의 원형으로 생긴다."
+		}},
 ]
 
 ## Quiz bank. level: elementary|middle|high. answer: index 0..3 into choices. why: short explanation shown after answering.
@@ -307,6 +319,34 @@ const QUIZ := [
 	{"id": "q_square_cube_e1", "concept": "square_cube", "level": "elementary", "q": "몸이 10배 커지면 몸무게는 대략 몇 배가 될까요?", "choices": ["10배", "100배", "1000배", "그대로"], "answer": 2, "why": "몸무게는 가로·세로·높이가 모두 커진 만큼 늘어나서 10×10×10 = 1000배가 돼요. 다리뼈의 굵기는 100배만 커져서 뼈가 훨씬 힘들어져요."},
 	{"id": "q_square_cube_m1", "concept": "square_cube", "level": "middle", "q": "생물의 길이가 10배가 될 때 다리뼈 단면적과 몸무게는 각각 몇 배가 될까?", "choices": ["10배, 10배", "100배, 1000배", "1000배, 100배", "100배, 100배"], "answer": 1, "why": "단면적은 길이의 제곱(10² = 100배), 몸무게는 부피를 따라 세제곱(10³ = 1000배)으로 늘어난다. 그래서 큰 생물일수록 뼈 한 곳에 걸리는 무게가 커진다."},
 	{"id": "q_square_cube_h1", "concept": "square_cube", "level": "high", "q": "같은 골격 재료로 몸길이만 100배 키우면 뼈에 걸리는 응력은 어떻게 될까? 이를 줄이는 조건으로 알맞지 않은 것은?", "choices": ["응력 100배, 중력이 약한 행성", "응력 100배, 부력이 큰 바다", "응력 100배, 몸속 기체 주머니", "응력 100배, 중력이 더 강한 행성"], "answer": 3, "why": "σ = mg/A는 k³g/k² = k·g에 비례하므로 응력은 100배가 된다. 중력이 약하거나 부력이 무게를 상쇄하면 응력이 줄지만, 중력이 강해지면 오히려 더 커진다."},
+	# --- v4 힘과 운동 · 행성의 재해 ---
+	{"id": "q_friction_e1", "concept": "forces_motion", "level": "elementary", "q": "얼음 위에서 달리다 멈추려고 할 때 일어나는 일은?", "choices": ["바로 멈춘다", "미끄러져서 한참 뒤에 멈춘다", "뒤로 튕겨 나간다", "하늘로 떠오른다"], "answer": 1, "why": "얼음은 매끄러워 발이 바닥을 붙잡는 힘(마찰)이 아주 작아요. 그래서 멈추는 데 오래 걸려요."},
+	{"id": "q_friction_m1", "concept": "forces_motion", "level": "middle", "q": "마찰계수가 0.8인 바위와 0.08인 얼음에서, 같은 탐사대원이 낼 수 있는 가장 큰 제동력의 비(바위 : 얼음)는?", "choices": ["1 : 1", "10 : 1", "1 : 10", "100 : 1"], "answer": 1, "why": "마찰력 = 마찰계수 × 바닥을 누르는 힘이다. 무게가 같으므로 0.8 : 0.08 = 10 : 1이다."},
+	{"id": "q_friction_h1", "concept": "forces_motion", "level": "high", "q": "μ = 0.1인 얼음판 위를 초속 6 m로 미끄러지는 물체가 멈출 때까지 가는 거리는? (g = 10 m/s²)", "choices": ["1.8 m", "6 m", "18 m", "36 m"], "answer": 2, "why": "감속도 a = μg = 1 m/s²이고 정지 거리 = v²/(2a) = 36/2 = 18 m다."},
+	{"id": "q_incline_e1", "concept": "forces_motion", "level": "elementary", "q": "가파른 비탈을 오를 때 맞는 것은?", "choices": ["비탈이 가파를수록 오르기 쉽다", "비탈이 너무 가파르면 미끄러져 내려온다", "비탈에서는 중력이 사라진다", "얼음 비탈이 바위 비탈보다 오르기 쉽다"], "answer": 1, "why": "가파를수록 몸을 아래로 끌어내리는 힘이 커져요. 발이 버티지 못하면 미끄러져 내려와요."},
+	{"id": "q_incline_m1", "concept": "forces_motion", "level": "middle", "q": "빗면에서 물체가 미끄러지기 시작하는 조건으로 알맞은 것은? (θ: 경사각, μ: 마찰계수)", "choices": ["sinθ < μ", "tanθ > μ", "cosθ > μ", "θ > 90°"], "answer": 1, "why": "빗면 방향 힘 mg sinθ가 최대 마찰력 μmg cosθ보다 크면 미끄러진다. 정리하면 tanθ > μ다."},
+	{"id": "q_incline_h1", "concept": "forces_motion", "level": "high", "q": "경사 30°, 운동 마찰계수 0.2인 빗면을 미끄러져 내려가는 물체의 가속도는? (g = 10 m/s², cos30° ≈ 0.87)", "choices": ["약 1.5 m/s²", "약 3.3 m/s²", "약 5.0 m/s²", "약 8.7 m/s²"], "answer": 1, "why": "a = g(sinθ − μcosθ) = 10 × (0.5 − 0.2 × 0.87) ≈ 3.3 m/s²다."},
+	{"id": "q_drag_e1", "concept": "forces_motion", "level": "elementary", "q": "공기가 아주 두꺼운 행성에서 높은 곳에서 떨어지면 지구와 비교해 어떻게 될까요?", "choices": ["더 빨리 떨어진다", "더 천천히 떨어진다", "떨어지지 않는다", "똑같다"], "answer": 1, "why": "공기가 몸을 받치는 힘(공기 저항)이 커서 천천히 떨어져요. 낙하산이 천천히 내려오는 것과 같아요."},
+	{"id": "q_drag_m1", "concept": "forces_motion", "level": "middle", "q": "떨어지는 물체가 '종단 속도'에 이르렀을 때의 상태는?", "choices": ["무게가 0이 된다", "공기 저항과 무게가 같아져 더 빨라지지 않는다", "속도가 0이 된다", "공기 저항이 사라진다"], "answer": 1, "why": "속도가 커질수록 공기 저항이 커지다가 무게와 같아지면 알짜힘이 0이 되어 일정한 속도로 떨어진다."},
+	{"id": "q_drag_h1", "concept": "forces_motion", "level": "high", "q": "중력은 같고 공기 밀도만 4배인 행성에서 같은 물체의 종단 속도는 지구의 몇 배일까?", "choices": ["4배", "2배", "1/2배", "1/4배"], "answer": 2, "why": "v_t = √(2mg/(ρC_dA))이므로 밀도가 4배면 종단 속도는 1/√4 = 1/2배다."},
+	{"id": "q_buoyancy_e1", "concept": "forces_motion", "level": "elementary", "q": "물에 들어가면 몸이 위로 떠오르는 까닭은?", "choices": ["물이 몸을 위로 밀어 올리는 힘(부력) 때문에", "물이 차가워서", "바람이 불어서", "몸무게가 사라져서"], "answer": 0, "why": "물에 잠긴 만큼 물이 몸을 위로 떠받쳐요. 이 힘을 부력이라고 해요."},
+	{"id": "q_buoyancy_m1", "concept": "forces_motion", "level": "middle", "q": "평균 밀도가 0.95인 우주복을 입고 밀도 0.42인 액체 메탄 바다에 들어가면?", "choices": ["물 위처럼 뜬다", "가라앉아 바닥에 닿는다", "하늘로 날아간다", "메탄이 얼어 버린다"], "answer": 1, "why": "물체의 밀도가 액체보다 크면 가라앉는다. 0.95 > 0.42이므로 메탄 바다에서는 바닥까지 가라앉는다."},
+	{"id": "q_buoyancy_h1", "concept": "forces_motion", "level": "high", "q": "밀도 0.9인 물체가 밀도 1.2인 액체에 떠 있을 때, 액체 속에 잠긴 부피의 비율은?", "choices": ["25%", "50%", "75%", "90%"], "answer": 2, "why": "떠 있으면 부력 = 무게이므로 ρ_액체 × V_잠김 = ρ_물체 × V, 잠긴 비율 = 0.9 ÷ 1.2 = 0.75다."},
+	{"id": "q_momentum_e1", "concept": "forces_motion", "level": "elementary", "q": "같은 빠르기로 굴러오는 공과 커다란 바위 중 부딪혔을 때 더 세게 미는 것은?", "choices": ["공", "바위", "둘이 같다", "아무것도 밀지 않는다"], "answer": 1, "why": "무거울수록 운동량이 커서 부딪힐 때 더 세게 밀어요."},
+	{"id": "q_momentum_m1", "concept": "forces_motion", "level": "middle", "q": "운동량을 구하는 식은?", "choices": ["질량 + 속도", "질량 × 속도", "질량 ÷ 속도", "속도 × 속도"], "answer": 1, "why": "운동량 = 질량 × 속도다. 무겁거나 빠를수록 크다."},
+	{"id": "q_momentum_h1", "concept": "forces_motion", "level": "high", "q": "2,000 kg의 바위가 5 m/s로 굴러와 정지해 있던 100 kg 탐사대원과 붙어서 함께 움직이면, 충돌 직후 속도는?", "choices": ["약 2.4 m/s", "약 4.8 m/s", "5 m/s", "약 10 m/s"], "answer": 1, "why": "운동량 보존: 2,000 × 5 = (2,000 + 100) × v에서 v = 10,000 ÷ 2,100 ≈ 4.8 m/s다."},
+	{"id": "q_plates_e1", "concept": "earth_hazards", "level": "elementary", "q": "화산이 곧 터질 수 있다는 신호가 아닌 것은?", "choices": ["땅이 부풀어 오른다", "화산 가스가 많아진다", "작은 지진이 자주 난다", "밤하늘에 별이 많이 보인다"], "answer": 3, "why": "땅이 부풀고, 가스가 나오고, 작은 지진이 잦아지는 것은 마그마가 올라온다는 신호예요."},
+	{"id": "q_plates_m1", "concept": "earth_hazards", "level": "middle", "q": "판과 판이 만나거나 갈라지는 경계에 화산이 많은 까닭은?", "choices": ["바람이 세서", "그곳에서 암석이 녹아 마그마가 잘 생기고 올라오기 때문에", "바다가 없어서", "중력이 약해서"], "answer": 1, "why": "판이 갈라지면 압력이 낮아지고, 판이 섭입하면 물이 공급되어 암석이 녹는다. 생긴 마그마는 틈을 따라 올라온다."},
+	{"id": "q_plates_h1", "concept": "earth_hazards", "level": "high", "q": "점성이 낮은 현무암질 용암에 대한 설명으로 옳은 것은?", "choices": ["폭발적으로 분화해 용암이 거의 흐르지 않는다", "경사를 따라 멀리 흐르고, 식으면서 점성이 커져 앞부분부터 멈춘다", "식을수록 점성이 작아진다", "물보다 밀도가 작다"], "answer": 1, "why": "현무암질 용암은 SiO₂가 적어 점성이 낮아 멀리 흐른다. 식으면 점성이 커져 멈추며, 밀도는 약 2.6~3.1 g/cm³로 물보다 크다."},
+	{"id": "q_pswave_e1", "concept": "earth_hazards", "level": "elementary", "q": "지진이 났을 때 먼저 느껴지는 것은?", "choices": ["큰 흔들림(S파)", "작은 떨림(P파)", "아무것도 느껴지지 않는다", "바람"], "answer": 1, "why": "빠른 P파가 먼저 와서 작게 떨리고, 느린 S파가 나중에 와서 크게 흔들어요."},
+	{"id": "q_pswave_m1", "concept": "earth_hazards", "level": "middle", "q": "P–S 시간이 10초였다. P파가 6 km/s, S파가 3.5 km/s라면 진앙까지의 거리는 약 얼마일까?", "choices": ["약 10 km", "약 35 km", "약 84 km", "약 600 km"], "answer": 2, "why": "거리 ≈ 8.4 km/s × P–S 시간 = 8.4 × 10 ≈ 84 km다."},
+	{"id": "q_pswave_h1", "concept": "earth_hazards", "level": "high", "q": "S파가 지구의 외핵을 통과하지 못한다는 관측에서 알 수 있는 것은?", "choices": ["외핵은 고체다", "외핵은 액체다", "외핵은 비어 있다", "외핵은 기체다"], "answer": 1, "why": "S파(횡파)는 고체만 통과하므로, S파가 외핵을 지나지 못해 생기는 그림자 지역은 외핵이 액체라는 증거다."},
+	{"id": "q_tsunami_e1", "concept": "earth_hazards", "level": "elementary", "q": "바닷가에서 바닷물이 갑자기 멀리 빠져나가면 어떻게 해야 할까요?", "choices": ["조개를 주우러 간다", "바로 높은 곳으로 올라간다", "바다로 헤엄쳐 간다", "모래성을 쌓는다"], "answer": 1, "why": "바닷물이 빠지는 것은 큰 파도(쓰나미)가 곧 온다는 신호예요. 바로 높은 곳으로 피하세요."},
+	{"id": "q_tsunami_m1", "concept": "earth_hazards", "level": "middle", "q": "쓰나미가 오기 전 바닷물이 빠지는 까닭으로 알맞은 것은?", "choices": ["달이 바닷물을 끌어가서", "파도의 골(낮은 부분)이 마루보다 먼저 해안에 닿아서", "물이 증발해서", "바람이 바다 쪽으로 불어서"], "answer": 1, "why": "해저 지진으로 생긴 긴 파동의 골이 먼저 도착하면 해수면이 내려가 바닷물이 빠진다. 곧 마루가 밀려온다."},
+	{"id": "q_tsunami_h1", "concept": "earth_hazards", "level": "high", "q": "깊이 4,000 m인 바다에서 쓰나미의 속도는 약 얼마일까? (v = √(gh), g = 10 m/s²)", "choices": ["20 m/s", "200 m/s", "2,000 m/s", "40,000 m/s"], "answer": 1, "why": "v = √(10 × 4,000) = 200 m/s(시속 720 km)다. 해안에 가까워져 얕아지면 느려지면서 파고가 높아진다."},
+	{"id": "q_meteor_e1", "concept": "earth_hazards", "level": "elementary", "q": "다 타지 않고 땅에 떨어진 우주의 돌을 무엇이라고 할까요?", "choices": ["유성", "운석", "혜성", "위성"], "answer": 1, "why": "하늘에서 빛나며 타는 것은 유성(별똥별), 땅에 떨어진 돌은 운석이에요."},
+	{"id": "q_meteor_m1", "concept": "earth_hazards", "level": "middle", "q": "1.7 km 떨어진 곳에 운석이 떨어졌다. 섬광을 본 뒤 폭음이 들리기까지 약 몇 초가 걸릴까? (음속 340 m/s)", "choices": ["약 0.5초", "약 5초", "약 50초", "바로 들린다"], "answer": 1, "why": "빛은 거의 즉시 오고 소리는 1,700 ÷ 340 = 5초 뒤에 온다."},
+	{"id": "q_meteor_h1", "concept": "earth_hazards", "level": "high", "q": "충돌구가 충돌체보다 훨씬 크고 대개 둥근 까닭으로 가장 알맞은 것은?", "choices": ["충돌체가 늘 둥글어서", "충돌체의 운동 에너지가 순간적으로 풀려 폭발처럼 사방으로 퍼지기 때문에", "땅이 물처럼 녹아 있어서", "중력이 충돌구를 둥글게 당겨서"], "answer": 1, "why": "초속 수십 km로 부딪히면 운동 에너지 ½mv²가 한꺼번에 열과 충격파로 풀려, 들어온 방향과 상관없이 거의 둥근 구덩이가 파인다."},
 ]
 
 const GLOSSARY := [
@@ -390,6 +430,16 @@ const GLOSSARY := [
 	{"term": "화학합성", "desc": "빛 대신 화학 물질이 산화될 때 나오는 에너지로 이산화탄소에서 양분을 만드는 일."},
 	{"term": "메탄 하이드레이트", "desc": "낮은 온도와 높은 압력에서 물 분자가 메탄을 가둔 채 언 고체. '불타는 얼음'이라고도 한다."},
 	{"term": "갈색왜성", "desc": "별이 되기에는 질량이 모자라 수소 핵융합을 오래 하지 못하고 희미하게 빛나는 천체."},
+	{"term": "마찰계수", "desc": "두 물체 사이에서 마찰력이 누르는 힘의 몇 배인지 나타내는 수. 바위는 0.8쯤, 얼음은 0.1보다 작다."},
+	{"term": "종단 속도", "desc": "떨어지는 물체의 공기 저항이 무게와 같아져 더 빨라지지 않게 된 속도. 공기가 짙을수록 느리다."},
+	{"term": "부력", "desc": "액체나 기체에 잠긴 물체를 밀어낸 유체의 무게만큼 위로 떠받치는 힘."},
+	{"term": "운동량", "desc": "질량과 속도를 곱한 양. 충돌 전후에 보존되며, 클수록 멈추게 하기 어렵다."},
+	{"term": "진앙", "desc": "지진이 처음 시작된 땅속 지점(진원) 바로 위의 지표 지점."},
+	{"term": "P파", "desc": "지진 때 가장 먼저 도착하는 빠른 파동(종파). 고체·액체·기체를 모두 지난다."},
+	{"term": "S파", "desc": "P파 뒤에 오는 느린 파동(횡파). 고체만 지나며 더 크게 흔든다."},
+	{"term": "쓰나미", "desc": "해저 지진이나 화산·산사태로 바닷물 전체가 움직여 생기는, 파장이 아주 긴 파도."},
+	{"term": "운석", "desc": "유성체가 대기에서 다 타지 않고 땅에 떨어진 것."},
+	{"term": "충돌구", "desc": "운석이 부딪히며 순간적으로 풀린 에너지로 파인 둥근 구덩이."},
 ]
 
 ## In-field "lens quiz" hooks: event key -> quiz ids (any level; the game filters by the player's level).
@@ -448,6 +498,19 @@ const HOOKS := {
 	"planet:abyssia": ["q_black_hole_e1", "q_black_hole_m2", "q_black_hole_h1"],
 	"planet:terminus": ["q_tides_e3", "q_rocket_m2", "q_rocket_h1"],
 	"planet:lumen": ["q_star_life_e3", "q_gravity_m3", "q_gravity_h2"],
+	"hazard:mnemosyne_quake": ["q_pswave_e1", "q_pswave_m1", "q_pswave_h1"],
+	"hazard:aether_tsunami": ["q_tsunami_e1", "q_tsunami_m1", "q_tsunami_h1"],
+	"hazard:mnemosyne_tsunami": ["q_tsunami_e1", "q_tsunami_m1", "q_tsunami_h1"],
+	"disaster:eruption": ["q_plates_e1", "q_plates_m1", "q_plates_h1"],
+	"disaster:quake": ["q_pswave_e1", "q_pswave_m1", "q_pswave_h1"],
+	"disaster:tsunami": ["q_tsunami_e1", "q_tsunami_m1", "q_tsunami_h1"],
+	"disaster:meteor": ["q_meteor_e1", "q_meteor_m1", "q_meteor_h1"],
+	"first:ice_slide": ["q_friction_e1", "q_friction_m1", "q_friction_h1"],
+	"first:steep_slope": ["q_incline_e1", "q_incline_m1", "q_incline_h1"],
+	"first:swim": ["q_buoyancy_e1", "q_buoyancy_m1", "q_buoyancy_h1"],
+	"first:sink": ["q_buoyancy_e1", "q_buoyancy_m1", "q_buoyancy_h1"],
+	"first:terminal": ["q_drag_e1", "q_drag_m1", "q_drag_h1"],
+	"first:boulder": ["q_momentum_e1", "q_momentum_m1", "q_momentum_h1"],
 	"species_first": ["q_classification_e1", "q_classification_e2", "q_classification_m1", "q_classification_m2", "q_classification_h1", "q_classification_h2"],
 	# v4 — Lyra
 	"hazard:tsunami_thalassia": ["q_ocean_tides_e3", "q_ocean_tides_m3", "q_ocean_tides_h3"],

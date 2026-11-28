@@ -29,7 +29,9 @@ const BLAST_PUSH := 12.0
 const ARCH_WIDTH := 5.0
 const ARCH_MAX_SLOPE := 0.9    # steepest walkway (rise/run), under the player's 52° floor limit
 const ARCH_CLEARANCE := 3.0    # m above the flood level
-const FORD_SLOW := 0.5         # wading speed factor
+const FORD_SLOW := 0.85        # extra wading slow-down in a ford; the "shallow" surface (v4) adds × 0.6
+const WATER_RIVER_SLOW := 1.0  # v4: water-like rivers slow you through their "shallow" surface (× 0.6)
+const HOT_RIVER_SLOW := 0.6    # lava and plasma are no surface you wade on: they slow you here
 
 var world: Node = null
 var river: River
@@ -457,7 +459,7 @@ func _physics_process(dt: float) -> void:
 	if inside:
 		var fx := river.effects(feet)
 		pl.push(fx["push"])
-		pl.slow_factor = minf(pl.slow_factor, 0.6)
+		pl.slow_factor = minf(pl.slow_factor, HOT_RIVER_SLOW if river.kind in ["lava", "plasma"] else WATER_RIVER_SLOW)
 		var drown := 0.0
 		if pl.camera.global_position.y < river.surface_at(feet) and river.kind in ["tidal", "blackwater", "flashflood"]:
 			drown = 8.0
@@ -480,7 +482,7 @@ func _apply_creek(pl: Player, feet: Vector3, dt: float) -> void:
 	if in_creek:
 		var fx := creek.effects(feet)
 		pl.push(fx["push"])
-		pl.slow_factor = minf(pl.slow_factor, 0.7)
+		pl.slow_factor = minf(pl.slow_factor, HOT_RIVER_SLOW if creek.kind in ["lava", "plasma"] else WATER_RIVER_SLOW)
 		GameState.apply_damage(fx["suit"] * dt, fx["o2"] * dt, creek_name)
 		if not _in_creek:
 			Events.notify("%s 진입 — 슈트 부식!" % creek_name)

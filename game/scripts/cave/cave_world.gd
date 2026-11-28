@@ -359,6 +359,10 @@ func scan_targets() -> Array:
 func footstep_surface(_feet: Vector3) -> String:
 	return AudioRules.surface(planet_id, HeightField.BIOME_CAVE, 0.0, false, false, true)
 
+## The cave floor (spec v4 §1): no slope rules underground, grip by the cave's ground.
+func surface_at(_feet: Vector3) -> String:
+	return TerrainSurface.cave_ground(planet_id)
+
 func in_cave() -> bool:
 	return true
 

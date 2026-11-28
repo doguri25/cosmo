@@ -52,6 +52,8 @@ var _shaded := false
 var trees: Array = []                 # Vector2 xz of giant trees (alien_tree_* props)
 var fires: Array = []                 # [{pos: Vector3, t, light: OmniLight3D, fx: [CPUParticles3D]}]
 var _far_thunder := 4.0               # seconds to the next distant lightning while a storm is on
+var disasters := {}                   # event id -> Disaster (v4 natural disasters, spec §4)
+const STRIKE_WARN := 2.5              # s an impact is marked when the data gives no strike_warn
 
 # ------------------------------------------------------------------ configuration
 func configure(def_list: Array, zone_list: Array) -> void:
@@ -62,12 +64,22 @@ func configure(def_list: Array, zone_list: Array) -> void:
 		zz["c"] = Vector2(float(z["c"][0]), float(z["c"][1]))
 		zones.append(zz)
 	events.clear()
+	for id in disasters:
+		disasters[id].queue_free()
+	disasters.clear()
 	var i := 0
 	for d in defs:
 		if d["kind"] == "event":
 			var ev := HazardEvent.new(d, hash(d["id"]) + i)
 			ev.state_changed.connect(func(s): _on_state(d, s))
 			events[d["id"]] = ev
+			if d.has("disaster"):   # v4 natural disasters (spec §4): a module per event
+				var dis := Disaster.make(d)
+				if dis != null:
+					add_child(dis)
+					disasters[d["id"]] = dis
+					if world != null:
+						dis.setup(self, world)
 		i += 1
 
 func setup(w: Node) -> void:
@@ -84,6 +96,25 @@ func setup(w: Node) -> void:
 		for c in props.colliders:
 			if String(c.get("model", "")).begins_with("alien_tree"):
 				trees.append(Vector2(c["x"], c["z"]))
+
+## Events that drop marked impacts near the player: scope "strikes", and meteor disasters
+## whatever their scope (a Lyra entry may give a meteor shower only its strike fields).
+static func is_strikes(d: Dictionary) -> bool:
+	return d.get("scope", "") == "strikes" or d.get("disaster", "") == "meteor"
+
+## The disaster module of an event (null when it has no "disaster" field).
+func disaster(id: String) -> Disaster:
+	return disasters.get(id)
+
+## Ground changed by a hazard at pos (TerrainSurface): thin ice is ice, ash fall coats with ash.
+func surface_override(pos: Vector3) -> String:
+	if _ice_body != null and zone_intensity("thin_ice", pos) > 0.0 and world != null and absf(pos.y - world.hf.water_level) < 1.2:
+		return "ice"
+	for id in disasters:
+		var s: String = disasters[id].surface_override(pos)
+		if s != "":
+			return s
+	return ""
 
 ## Extra seconds of warning: archaeologists sense hazards 50% earlier, the AI radar adds 5 s.
 static func warning_lead(warn_sec: float) -> float:
@@ -188,7 +219,7 @@ func exposure(pos: Vector3, sheltered: bool, shaded: bool = false) -> Dictionary
 			if not ev.is_active():
 				continue
 			var scope: String = d["scope"]
-			if scope == "strikes" or scope == "river":
+			if is_strikes(d) or scope == "river":
 				continue
 			if d.has("visibility"):
 				res["visibility"] = maxf(res["visibility"], float(d["visibility"]))
@@ -205,6 +236,12 @@ func exposure(pos: Vector3, sheltered: bool, shaded: bool = false) -> Dictionary
 		res["o2"] += float(d["o2"]) * r
 		if float(d["suit"]) > 0.0 or float(d["o2"]) > 0.0:
 			res["causes"].append(d["name"])
+	for id in disasters:   # v4: ash fall and the like (resistances already applied)
+		var e: Dictionary = disasters[id].exposure(pos, sheltered)
+		res["suit"] += float(e.get("suit", 0.0))
+		res["o2"] += float(e.get("o2", 0.0))
+		res["visibility"] = maxf(res["visibility"], float(e.get("visibility", 1.0)))
+		res["causes"].append_array(e.get("causes", []))
 	return res
 
 func strike_damage(d: Dictionary, impact: Vector3, player_pos: Vector3) -> float:
@@ -233,11 +270,15 @@ func _on_state(d: Dictionary, s: int) -> void:
 		return
 	var id: String = d["id"]
 	var near: bool = d["scope"] != "zones" or (world.player != null and _near_zone(id, world.player.global_position, 60.0))
+	var dis: Disaster = disasters.get(id)
+	if dis != null:
+		dis.on_state(s)   # first: a quake sets the warning to its P–S gap
 	match s:
 		HazardEvent.WARNING:
 			if near and not _prewarned.get(id, false):
-				Events.hazard_warning.emit(id, float(d["warn_sec"]), d["warn_text"])
-				Events.say(d["warn_text"])
+				var text: String = dis.warn_text(d["warn_text"]) if dis != null else d["warn_text"]
+				Events.hazard_warning.emit(id, events[id].timer if dis != null else float(d["warn_sec"]), text)
+				Events.say(text)
 				note_once(d["note_id"], d["id"])
 		HazardEvent.ACTIVE:
 			if near:
@@ -248,7 +289,7 @@ func _on_state(d: Dictionary, s: int) -> void:
 			if d.get("flare", false) and world.sky:
 				world.sky.sun_boost = 2.2
 				Events.screen_flash.emit(Color(1.0, 0.7, 0.3) if d["dmg"] == "radiation" and id != "radiation_burst" and id != "pulsar_burst" else Color(0.8, 0.5, 1.0), 0.5)
-			if d["scope"] == "strikes":
+			if is_strikes(d):
 				_strike_timer[id] = 0.5
 			if d.has("impulse_up") and world.player and zone_intensity(id, world.player.global_position) > 0.0:
 				world.player.add_impulse(Vector3(0, float(d["impulse_up"]), 0))
@@ -334,7 +375,7 @@ func _process(dt: float) -> void:
 				river.surge = move_toward(river.surge, events[d["id"]].intensity(), dt * 0.35)
 	# strikes
 	for d in defs:
-		if d["kind"] == "event" and d["scope"] == "strikes" and events[d["id"]].is_active():
+		if d["kind"] == "event" and is_strikes(d) and events[d["id"]].is_active():
 			_strike_timer[d["id"]] = _strike_timer.get(d["id"], 0.0) - dt
 			if _strike_timer[d["id"]] <= 0.0:
 				_strike_timer[d["id"]] = float(d["strike_every"]) * randf_range(0.7, 1.3)
@@ -344,15 +385,20 @@ func _process(dt: float) -> void:
 		var ring: Node3D = s["marker"]
 		ring.scale = Vector3.ONE * (1.0 + 0.15 * sin(_t * 18.0))
 		if s.has("bomb"):
-			var warn := float(s["def"]["strike_warn"])
+			var warn := float(s["def"].get("strike_warn", STRIKE_WARN))
 			var te := clampf(warn - s["t"], 0.0, warn)
-			if s.has("from"):
+			if s.has("line"):   # a meteor: straight in on its slanted path
+				(s["bomb"] as Node3D).position = (s["from"] as Vector3).lerp(s["pos"], te / warn)
+			elif s.has("from"):
 				(s["bomb"] as Node3D).position = bomb_arc(s["from"], s["pos"], float(s["g"]), warn, te)
 			else:
 				(s["bomb"] as Node3D).position.y = s["pos"].y + float(s["h0"]) * (1.0 - (te / warn) * (te / warn))
 		if s["t"] <= 0.0:
 			_impact(s, pos, sheltered)
 			_strikes.erase(s)
+	# v4 natural disasters: phases, effects and their own damage (lava, waves, rockfall)
+	for id in disasters:
+		disasters[id].tick(dt, pl, sheltered)
 	# exposure
 	_shaded = not sheltered and _sun_hazard_active() and world.has_method("rock_shade_at") and world.rock_shade_at(pos)
 	var res := exposure(feet, sheltered, _shaded)
@@ -374,6 +420,8 @@ func _process(dt: float) -> void:
 			_wind += Vector3(float(wd[0]), float(wd[1]), float(wd[2])).normalized() * float(d["wind"]) * events[d["id"]].intensity()
 	if _wind.length() > 0.0:
 		pl.push(_wind)
+	for id in disasters:
+		shake = maxf(shake, disasters[id].shake())
 	pl.shake = maxf(pl.shake, shake)
 	_update_sink(pl, res, dt)
 	_update_thin_ice(pl, dt)
@@ -415,6 +463,8 @@ func status_text() -> String:
 	for id in _zone_inside:
 		if _zone_inside[id]:
 			lines.append("■ 구역 %s" % Hazards.by_id(id)["name"])
+	for id in disasters:   # v4: precursors, P–S gap, height to reach, lava distance
+		lines.append_array(disasters[id].status_lines())
 	return "\n".join(lines)
 
 func _update_sink(pl: Player, res: Dictionary, dt: float) -> void:
@@ -811,6 +861,11 @@ func _spawn_strike(d: Dictionary, ppos: Vector3, pl: Player) -> void:
 		if tr != null:
 			x = tr.x + randf_range(-1.5, 1.5)
 			z = tr.y + randf_range(-1.5, 1.5)
+	var dis: Disaster = disasters.get(d["id"])
+	if dis != null:   # meteors keep clear of the pod and the cave mouth
+		var q := dis.place_strike(Vector2(x, z))
+		x = q.x
+		z = q.y
 	var y: float = world.hf.height_at(x, z)
 	var ring := MeshInstance3D.new()
 	var tm := TorusMesh.new()
@@ -823,7 +878,7 @@ func _spawn_strike(d: Dictionary, ppos: Vector3, pl: Player) -> void:
 	ring.mesh = tm
 	ring.position = Vector3(x, y + 0.25, z)
 	add_child(ring)
-	var s := {"def": d, "pos": Vector3(x, y, z), "t": float(d["strike_warn"]), "marker": ring}
+	var s := {"def": d, "pos": Vector3(x, y, z), "t": float(d.get("strike_warn", STRIKE_WARN)), "marker": ring}
 	if d["id"] != "lightning":
 		# a visible rock/bomb falling under this planet's gravity, landing when the warning ends
 		var bomb := MeshInstance3D.new()
@@ -839,12 +894,14 @@ func _spawn_strike(d: Dictionary, ppos: Vector3, pl: Player) -> void:
 		bomb.mesh = sm
 		add_child(bomb)
 		s["bomb"] = bomb
-		s["h0"] = minf(drop_height(pl.gravity * pl.external_gravity_scale, float(d["strike_warn"])), 160.0)
+		s["h0"] = minf(drop_height(pl.gravity * pl.external_gravity_scale, float(d.get("strike_warn", STRIKE_WARN))), 160.0)
 		bomb.position = Vector3(x, y + s["h0"], z)
 		if d.get("arc", false):
 			s["from"] = bomb_launch(s["pos"])
 			s["g"] = pl.gravity * pl.external_gravity_scale
 			bomb.position = s["from"]
+	if dis != null:
+		dis.dress_strike(s)   # a meteor's fireball on its slanted entry path
 	_strikes.append(s)
 
 func _impact(s: Dictionary, ppos: Vector3, sheltered: bool) -> void:
@@ -885,6 +942,9 @@ func _impact(s: Dictionary, ppos: Vector3, sheltered: bool) -> void:
 		var tr = nearest_tree(Vector2(at.x, at.z), TREE_IGNITE_R)
 		if tr != null:
 			ignite(tr)
+	var dis: Disaster = disasters.get(d["id"])
+	if dis != null:
+		dis.on_impact(s, ppos, sheltered)   # crater, shockwave, debris, delayed boom
 	if sheltered and d["id"] != "icicles":
 		return
 	var dmg := strike_damage(d, at, ppos)

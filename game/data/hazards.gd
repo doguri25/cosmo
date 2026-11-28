@@ -13,6 +13,30 @@ extends RefCounted
 ## Strikes with "ignites" seek giant trees (alien_tree_* props) near the player and set a tree
 ## they hit burning for a few seconds (HazardDirector.FIRE_SEC).
 ## "source": "star" marks a flare from the planet's own star: it cannot reach the night side.
+##
+## Natural disasters (v4 §4, scripts/hazards/disasters/): an event with an optional "disaster"
+## field gets a module that shows science precursors in its warning and its own effects. The
+## common fields stay as above (id, name, planet, kind="event", scope, dmg, suit, o2, warn_sec,
+## active_sec, period_sec, note_id, warn_text). Any planet works from these fields alone:
+##   "disaster": "eruption" — "flow_len": m the lava may run; optional "vent": [x, z] (default:
+##       the layout's volcano = crater with negative depth, else its highest peak) and
+##       "crater_r" with a given vent. Warning: ground bulge, volcanic gas, micro-tremors
+##       ("warn_shake"); active: ash column, ash fall (visibility, suit wear outside shelter, the
+##       ground turns to ash), a downhill lava flow (64×64 cells) that burns; bombs come from the
+##       event's own strikes ("scope": "strikes", "arc": true).
+##   "disaster": "quake" — "magnitude": 0..1 (shaking), "rocks": boulders shaken loose from
+##       slopes above the explorer. The warning lasts the P–S gap of a random epicentre (its
+##       banner gives seconds and km); active = S wave: cracks, rockfall, cave mouth blocked.
+##       May also use "scope": "strikes" for marked falling rocks (Abyssia's tidal quake).
+##   "disaster": "tsunami" — "flood_h": m above the sea that floods; "from_deg": bearing of the
+##       open sea (0 = north / -z, clockwise; default: toward the layout's ocean). Warning: the
+##       sea draws back; active: a wave wall runs in, then the sea stands flood_h higher (push,
+##       burst damage below that height, "dmg": "push"); only height is shelter.
+##   "disaster": "meteor" — "strike_every", "strike_radius", "crater_r" (optional "strike_warn",
+##       default 2.5 s); it falls as marked strikes whatever its scope ("strikes" is clearest).
+##       Warning: far fireballs with delayed sonic booms; each strike is a fireball on a slanted
+##       path; impact: flash, shockwave shove (3 × strike_radius), a new crater, debris, boom.
+## Disaster events with "scope": "global" carry suit/o2 0: their damage comes from the module.
 
 const DEFS := [
 	# 아에테르-IX
@@ -40,9 +64,10 @@ const DEFS := [
 		"note_id": "fumarole", "warn_text": "이산화황·황화수소 농도 위험"},
 	{"id": "acid_pool", "name": "황산 온천", "planet": "pyro", "kind": "zone", "dmg": "acid", "suit": 8.0, "o2": 0.0,
 		"note_id": "acid", "warn_text": "pH 1 강산성 — 슈트 부식 중"},
-	{"id": "volcanic_bombs", "name": "화산탄", "planet": "pyro", "kind": "event", "scope": "strikes", "dmg": "heat", "suit": 35.0, "o2": 0.0, "burst": true, "arc": true,
-		"strike_warn": 3.0, "strike_every": 2.5, "strike_radius": 5.0,
-		"warn_sec": 6.0, "active_sec": 25.0, "period_sec": 120.0, "note_id": "volcanic_bombs", "warn_text": "화산 분화 감지 — 붉은 표시에서 벗어나세요"},
+	{"id": "volcanic_bombs", "name": "화산 분화", "planet": "pyro", "kind": "event", "scope": "strikes", "dmg": "heat", "suit": 35.0, "o2": 0.0, "burst": true, "arc": true,
+		"strike_warn": 3.0, "strike_every": 2.5, "strike_radius": 5.0, "warn_shake": 0.05,
+		"disaster": "eruption", "flow_len": 280.0,
+		"warn_sec": 10.0, "active_sec": 35.0, "period_sec": 170.0, "note_id": "volcanic_bombs", "warn_text": "지면 융기·화산 가스·미진 — 분화 임박! 용암류 경로 밖 고지대나 동굴로"},
 	{"id": "acid_rain", "name": "산성비", "planet": "pyro", "kind": "event", "scope": "global", "dmg": "acid", "suit": 2.2, "o2": 0.0,
 		"warn_sec": 10.0, "active_sec": 30.0, "period_sec": 170.0, "note_id": "acid_rain", "warn_text": "황산 구름 응결 — 유적·동굴 입구·탐사정으로 대피"},
 	# 글라시에스-VII
@@ -54,17 +79,17 @@ const DEFS := [
 		"note_id": "thin_ice", "warn_text": "얼음에 금이 갑니다 — 멈추지 마세요"},
 	{"id": "magnetic_storm", "name": "자기폭풍", "planet": "glacies", "kind": "event", "scope": "global", "dmg": "none", "suit": 0.0, "o2": 0.0, "hud_glitch": true,
 		"warn_sec": 10.0, "active_sec": 30.0, "period_sec": 150.0, "note_id": "magnetic_storm", "warn_text": "자기폭풍 — 레이더·나침반이 교란됩니다"},
-	{"id": "micrometeorites", "name": "미소운석 낙하", "planet": "glacies", "kind": "event", "scope": "strikes", "dmg": "impact", "suit": 22.0, "o2": 0.0, "burst": true,
-		"strike_warn": 2.5, "strike_every": 3.5, "strike_radius": 4.0,
-		"warn_sec": 8.0, "active_sec": 20.0, "period_sec": 180.0, "note_id": "micrometeorites", "warn_text": "유성우 진입 — 낙하 표시를 피하세요"},
+	{"id": "micrometeorites", "name": "운석 낙하", "planet": "glacies", "kind": "event", "scope": "strikes", "dmg": "impact", "suit": 22.0, "o2": 0.0, "burst": true,
+		"strike_warn": 2.5, "strike_every": 3.5, "strike_radius": 5.0, "disaster": "meteor", "crater_r": 5.0,
+		"warn_sec": 8.0, "active_sec": 20.0, "period_sec": 180.0, "note_id": "micrometeorites", "warn_text": "하늘에 화구 — 폭음은 뒤따라옵니다. 붉은 원을 피하세요"},
 	# 아키텍트-0
 	{"id": "gravity_anomaly", "name": "중력 이상 지대", "planet": "architect", "kind": "zone", "dmg": "none", "suit": 0.0, "o2": 0.0, "gravity_min": 0.35, "gravity_max": 1.9,
 		"note_id": "gravity_anomaly", "warn_text": "국소 중력 변동 — 점프에 주의"},
 	{"id": "radiation_burst", "name": "방사선 폭발", "planet": "architect", "kind": "event", "scope": "global", "dmg": "radiation", "suit": 4.5, "o2": 0.0, "flare": true,
 		"warn_sec": 10.0, "active_sec": 15.0, "period_sec": 130.0, "note_id": "radiation", "warn_text": "설계자 장치 과부하 — 방사선 증가"},
-	{"id": "meteor_architect", "name": "미소운석 낙하", "planet": "architect", "kind": "event", "scope": "strikes", "dmg": "impact", "suit": 22.0, "o2": 0.0, "burst": true,
-		"strike_warn": 2.5, "strike_every": 3.5, "strike_radius": 4.0,
-		"warn_sec": 8.0, "active_sec": 20.0, "period_sec": 200.0, "note_id": "micrometeorites", "warn_text": "유성우 진입 — 낙하 표시를 피하세요"},
+	{"id": "meteor_architect", "name": "운석 낙하", "planet": "architect", "kind": "event", "scope": "strikes", "dmg": "impact", "suit": 22.0, "o2": 0.0, "burst": true,
+		"strike_warn": 2.5, "strike_every": 3.0, "strike_radius": 5.0, "disaster": "meteor", "crater_r": 5.5,
+		"warn_sec": 8.0, "active_sec": 22.0, "period_sec": 200.0, "note_id": "micrometeorites", "warn_text": "하늘에 화구 — 폭음은 뒤따라옵니다. 붉은 원을 피하세요"},
 	# 므네모시네-II
 	{"id": "static_storm", "name": "정전기 먼지폭풍", "planet": "mnemosyne", "kind": "event", "scope": "global", "dmg": "electric", "suit": 1.8, "o2": 0.0, "visibility": 3.0, "hud_glitch": true, "weather": "dust",
 		"warn_sec": 10.0, "active_sec": 30.0, "period_sec": 170.0, "note_id": "static_storm", "warn_text": "정전기 먼지폭풍 접근 — 유적 안으로 대피"},
@@ -76,7 +101,7 @@ const DEFS := [
 	{"id": "infrasound", "name": "초저주파 공명", "planet": "abyssia", "kind": "event", "scope": "global", "dmg": "none", "suit": 0.0, "o2": 0.6, "visibility": 1.4, "shake": 0.035,
 		"warn_sec": 8.0, "active_sec": 25.0, "period_sec": 120.0, "note_id": "infrasound", "warn_text": "낮은 울림 감지 — 침착하게 호흡하세요"},
 	{"id": "tidal_quake", "name": "조석 지진", "planet": "abyssia", "kind": "event", "scope": "strikes", "dmg": "impact", "suit": 18.0, "o2": 0.0, "burst": true, "shake": 0.09,
-		"strike_warn": 2.5, "strike_every": 3.0, "strike_radius": 4.0,
+		"strike_warn": 2.5, "strike_every": 3.0, "strike_radius": 4.0, "disaster": "quake", "magnitude": 0.75, "rocks": 6,
 		"warn_sec": 8.0, "active_sec": 18.0, "period_sec": 150.0, "note_id": "tidal_quake", "warn_text": "조석 지진 — 낙석 표시를 피하세요"},
 	# 테르미누스-b
 	{"id": "red_dwarf_flare", "name": "적색왜성 플레어", "planet": "terminus", "kind": "event", "scope": "global", "dmg": "radiation", "suit": 3.5, "o2": 0.0, "flare": true,
@@ -156,6 +181,16 @@ const DEFS := [
 		"warn_sec": 6.0, "active_sec": 18.0, "period_sec": 70.0, "note_id": "impact_craters", "warn_text": "천장의 충격 유리에 금이 갑니다 — 머리 위를 주시하세요"},
 	{"id": "sanctum_hum", "name": "성소의 울림", "planet": "cave", "theme": "nyx", "kind": "zone", "dmg": "none", "suit": 0.0, "o2": 1.8, "visibility": 1.6,
 		"note_id": "infrasound", "warn_text": "벽이 낮게 울립니다 — 숨을 고르고 지나가세요"},
+	# v4 자연재해 (spec §4) — 기존 행성에 더한 지진·해일 (리라 행성 항목은 이 뒤에 덧붙인다)
+	{"id": "mnemosyne_quake", "name": "지진", "planet": "mnemosyne", "kind": "event", "scope": "global", "dmg": "impact", "suit": 0.0, "o2": 0.0,
+		"disaster": "quake", "magnitude": 0.55, "rocks": 5,
+		"warn_sec": 6.0, "active_sec": 14.0, "period_sec": 210.0, "note_id": "ps_waves", "warn_text": "P파 감지 — 곧 S파가 옵니다. 절벽 아래를 피해 평지로"},
+	{"id": "aether_tsunami", "name": "해일", "planet": "aether", "kind": "event", "scope": "global", "dmg": "push", "suit": 0.0, "o2": 0.0,
+		"disaster": "tsunami", "flood_h": 9.0, "from_deg": 232.0,
+		"warn_sec": 16.0, "active_sec": 30.0, "period_sec": 260.0, "note_id": "tsunami_recede", "warn_text": "앞바다 지진 — 바닷물이 빠집니다! 높은 곳으로"},
+	{"id": "mnemosyne_tsunami", "name": "해일", "planet": "mnemosyne", "kind": "event", "scope": "global", "dmg": "push", "suit": 0.0, "o2": 0.0,
+		"disaster": "tsunami", "flood_h": 7.0, "from_deg": 340.0,
+		"warn_sec": 16.0, "active_sec": 30.0, "period_sec": 300.0, "note_id": "tsunami_recede", "warn_text": "앞바다 지진 — 바닷물이 빠집니다! 높은 곳으로"},
 ]
 
 static func for_planet(planet_id: String) -> Array:

@@ -19,6 +19,7 @@ func setup(id: String) -> void:
 	planet = load("res://data/planets.gd").get_planet(id)
 	layout = Layout.get_planet(id)
 	hf = HeightField.load_planet(id)
+	base_water_level = hf.water_level
 	var tc := TerrainChunks.new()
 	tc.setup(hf, StandardMaterial3D.new(), "low")
 	tc.set_process(false)
@@ -26,6 +27,36 @@ func setup(id: String) -> void:
 	player = Player.new()
 	player.configure(planet)
 	add_child(player)
+
+## v4 physics: the surface under the feet (force_surface pins one for a test) and, when a test
+## turns use_liquid on, the sea at the feet (buoyancy, swimming).
+var force_surface := ""
+var use_liquid := false
+var base_water_level := 0.0
+
+func surface_at(feet: Vector3) -> String:
+	return force_surface if force_surface != "" else TerrainSurface.at(self, feet)
+
+func surface_override(feet: Vector3) -> String:
+	var hd := get_node_or_null("HazardDirector")
+	return hd.surface_override(feet) if hd != null and hd.has_method("surface_override") else ""
+
+func liquid_at(feet: Vector3) -> Dictionary:
+	var depth: float = hf.water_level - feet.y
+	if not use_liquid or depth <= 0.0:
+		return {"kind": "", "depth": 0.0}
+	return {"kind": planet["liquid"]["kind"], "depth": depth}
+
+func set_sea_level(y: float) -> void:
+	hf.water_level = y
+
+func in_shallow_river(feet: Vector3) -> bool:
+	for key in ["river", "creek"]:
+		if has_meta(key):
+			var r: River = get_meta(key)
+			if not r.kind in ["lava", "plasma"] and r.is_inside(feet):
+				return true
+	return false
 
 func place_player(x: float, z: float) -> void:
 	player.global_position = Vector3(x, hf.height_at(x, z) + Player.CAPSULE_HALF_HEIGHT + 0.05, z)

@@ -7,6 +7,7 @@ const Species = preload("res://data/species.gd")
 const Regions = preload("res://data/regions.gd")
 const HUDScript = preload("res://scripts/ui/hud.gd")
 const TouchScript = preload("res://scripts/player/touch_controls.gd")
+const Surfaces = preload("res://data/surfaces.gd")
 
 const POD_SHELTER_R := 8.0
 const HOOKS := ["res://scripts/river/river_system.gd", "res://scripts/hazards/hazard_director.gd", "res://scripts/world/novaterra.gd",
@@ -85,6 +86,7 @@ func load_planet(id: String, region: String = "main") -> void:
 	if not headless_fast:
 		_show_loading()
 	hf = HeightField.load_planet(id, region_id)
+	base_water_level = hf.water_level
 
 	sky = SkyWeather.new()
 	sky.name = "Sky"
@@ -464,6 +466,9 @@ func open_pod_menu() -> void:
 	Events.open_terminal.emit("warp")
 
 func enter_cave() -> void:
+	if get_meta("cave_blocked", false):   # v4 quake: the mouth may collapse while the S wave shakes
+		Events.notify("흔들림 때문에 동굴 입구가 무너지고 있습니다 — 멎은 뒤에 들어가세요")
+		return
 	if has_method("_enter_cave_impl"):
 		call("_enter_cave_impl")
 		return
@@ -590,11 +595,9 @@ func _apply_sea(dt: float) -> void:
 	var fx := PlanetLiquid.effects(kind, depth, player.camera.global_position.y < hf.water_level)
 	var inside := depth > 0.2
 	if inside:
-		player.slow_factor = minf(player.slow_factor, 0.6)
+		# v4: wading speed, swimming and floating (even on lava) come from the player's physics
 		if fx["suit"] > 0.0 or fx["o2"] > 0.0:
 			GameState.apply_damage(fx["suit"] * dt, fx["o2"] * dt, planet["liquid"]["name"])
-		if fx["lift"] > 0.0:
-			player.push(Vector3(0, fx["lift"], 0))
 		if not _in_sea and kind != "water":
 			Events.notify("%s — 즉시 벗어나세요!" % planet["liquid"]["name"])
 			if fx["note"] != "" and not GameState.seen_notes.has(fx["note"]):
@@ -602,25 +605,57 @@ func _apply_sea(dt: float) -> void:
 				Events.science_note.emit(fx["note"])
 	_in_sea = inside
 
-## Footstep surface under the explorer (spec v3.2 §3.2): biome, slope, shallow liquid, the hub's
-## metal market deck, and props underfoot (the landing pod is metal, rocks and ruins are rock).
+## Footstep sound under the explorer (spec v3.2 §3.2): the sound of the v4 surface below.
 func footstep_surface(feet: Vector3) -> String:
-	var ground := hf.height_at(feet.x, feet.z)
-	var d := 1.5
-	var slope := Vector2(hf.height_at(feet.x + d, feet.z) - hf.height_at(feet.x - d, feet.z),
-		hf.height_at(feet.x, feet.z + d) - hf.height_at(feet.x, feet.z - d)).length() / (2.0 * d)
-	var on_prop := feet.y > ground + 0.4
-	var metal := on_market_deck(feet) or (on_prop and Vector2(feet.x - _pod_pos.x, feet.z - _pod_pos.z).length() < POD_SHELTER_R)
-	if on_prop and not metal:
-		return "rock"
-	var wet: bool = (feet.y < hf.water_level + 0.05 and planet["liquid"]["kind"] in ["water", "methane"]) or _in_shallow_river(feet)
-	return AudioRules.surface(planet_id, hf.biome_at(feet.x, feet.z), slope, wet, metal)
+	return Surfaces.sound(surface_at(feet))
+
+## The surface under the feet (spec v4 §1, TerrainSurface): the hub's metal deck, the pod, hazard
+## overrides, props underfoot (rock), shallow liquid, then the ground the terrain shader paints.
+func surface_at(feet: Vector3) -> String:
+	return TerrainSurface.at(self, feet)
+
+## Hazards can change the ground for a while (thin ice, volcanic ash fall).
+func surface_override(feet: Vector3) -> String:
+	var hd := get_node_or_null("HazardDirector")
+	return hd.surface_override(feet) if hd != null and hd.has_method("surface_override") else ""
+
+## Sea / lake liquid at the feet, for buoyancy (rivers keep their own currents and depth rules).
+func liquid_at(feet: Vector3) -> Dictionary:
+	var depth := hf.water_level - feet.y
+	if depth <= 0.0 or _in_any_river(feet):
+		return {"kind": "", "depth": 0.0}
+	return {"kind": planet["liquid"]["kind"], "depth": depth}
+
+## The sea surface as baked; set_sea_level() moves it (tsunami recession and flood) and every
+## system that reads hf.water_level (wading, swimming, drowning, surfaces) follows.
+var base_water_level := 0.0
+
+func set_sea_level(y: float) -> void:
+	hf.water_level = y
+	var sea := get_node_or_null("Sea")
+	if sea:
+		sea.position.y = y
+
+## Status-panel line (spec v4 §1): the surface and the move factor, or swimming / sinking.
+func surface_text() -> String:
+	if player == null:
+		return ""
+	if player.liquid_kind in ["lava", "plasma"] and player.liquid_depth > 0.2:
+		return "%s — 즉시 벗어나세요" % planet["liquid"]["name"]   # you float on lava, but it burns
+	if player.swimming:
+		return "수영 · 이동 %d%% · Space 위로" % int(round(Surfaces.SWIM_SPEED * 100.0))
+	if player.sinking:
+		return "%s 바닥 · 이동 %d%% · 산소 소모" % [planet["liquid"]["name"], int(round(PlayerPhysics.SEABED_SPEED * 100.0))]
+	if player.sliding:
+		return "%s · 비탈 미끄러짐" % Surfaces.get_surface(player.surface_id)["name"]
+	return Surfaces.hud_text(player.surface_id, player.move_factor)
 
 ## The hub's market street, plaza and landing pad are a metal deck.
 func on_market_deck(feet: Vector3) -> bool:
 	return planet_id == "novaterra" and region_id == "main" and absf(feet.x) < 22.0 and feet.z > 24.0 and feet.z < 102.0
 
-func _in_shallow_river(feet: Vector3) -> bool:
+## Wading in a river ford or a shallow creek (water-like rivers only: lava and plasma burn).
+func in_shallow_river(feet: Vector3) -> bool:
 	for key in ["river", "creek"]:
 		if has_meta(key):
 			var r: River = get_meta(key)
@@ -628,12 +663,14 @@ func _in_shallow_river(feet: Vector3) -> bool:
 				return true
 	return false
 
-func world_has_river_here() -> bool:
-	var feet := player.global_position - Vector3(0, Player.CAPSULE_HALF_HEIGHT, 0)
+func _in_any_river(feet: Vector3) -> bool:
 	for key in ["river", "creek"]:
 		if has_meta(key) and (get_meta(key) as River).is_inside(feet):
 			return true
 	return false
+
+func world_has_river_here() -> bool:
+	return _in_any_river(player.global_position - Vector3(0, Player.CAPSULE_HALF_HEIGHT, 0))
 
 func _on_landed_hard(speed: float) -> void:
 	var dmg := (speed - Player.FALL_SAFE_SPEED) * 3.0
