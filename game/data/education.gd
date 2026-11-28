@@ -114,6 +114,12 @@ const CONCEPTS := [
 			"middle": "서로 다른 물체가 마찰하면 전자가 옮겨 가 한쪽은 (+), 다른 쪽은 (−) 전기를 띠는데, 이것이 정전기다. 구름 속 얼음 알갱이나 먼지폭풍의 모래가 부딪히며 쌓인 전하가 공기를 뚫고 한꺼번에 흐르면 번개나 방전이 일어난다. 석영 같은 결정은 누르거나 비틀면 전압이 생기는 압전효과를 보여, 라이터 점화 장치와 시계에 쓰인다.",
 			"high": "번개는 분리된 전하가 만든 전기장이 공기를 절연 파괴할 만큼 커질 때 일어나는 방전으로, 번개 통로의 공기는 순간적으로 약 3만 도의 플라즈마가 된다. 빛은 거의 즉시 도착하지만 천둥소리는 약 340 m/s로 오므로, 번개와 천둥 사이의 시간으로 거리를 잴 수 있다. 압전효과는 대칭 중심이 없는 석영 같은 결정이 변형될 때 양전하와 음전하의 중심이 어긋나 표면에 전압이 생기는 현상이다. 반대로 전압을 걸면 결정이 일정한 진동수로 떨리는데, 석영 시계는 1초에 32,768번 떨리는 진동자를 쓴다."
 		}},
+	{"id": "square_cube", "title": "제곱-세제곱 법칙", "planets": ["abyssia", "thalassia", "meteora", "nyx"],
+		"text": {
+			"elementary": "몸이 2배 커지면 몸무게는 2×2×2 = 8배가 되지만 다리뼈의 굵기는 2×2 = 4배만 커져요. 그래서 아주 큰 생물일수록 다리가 굵어야 하고, 너무 크면 땅 위에서 몸을 버티기 어려워요. 중력이 약한 행성이나 물속에서는 더 큰 생물이 살 수 있어요.",
+			"middle": "물체의 길이가 k배가 되면 겉넓이와 단면적은 k²배, 부피와 질량은 k³배가 된다. 몸무게는 부피를 따라 빨리 늘지만 그것을 받치는 뼈의 단면은 느리게 늘어, 커질수록 뼈에 걸리는 부담이 커진다. 그래서 코끼리의 다리는 몸에 비해 굵고, 가장 큰 동물인 대왕고래는 물이 몸을 떠받쳐 주는 바다에 산다.",
+			"high": "질량 m은 k³에, 단면적 A는 k²에 비례하므로 뼈의 응력 σ = mg/A는 k·g에 비례한다. 몸집이 커질수록 같은 재료로는 응력 한계를 넘게 되므로 거대 생물은 저중력(작은 g), 부력(유체가 무게를 상쇄), 골격 구조 변화(관 구조, 기둥형 다리) 중 하나 이상이 필요하다. 반대로 작은 동물은 겉넓이 대 부피 비가 커서 열을 빨리 잃는다.",
+		}},
 ]
 
 ## Quiz bank. level: elementary|middle|high. answer: index 0..3 into choices. why: short explanation shown after answering.
@@ -251,6 +257,9 @@ const QUIZ := [
 	{"id": "q_electricity_h1", "concept": "electricity", "level": "high", "q": "석영 시계가 정확하게 시간을 재는 원리와 가장 관계 깊은 현상은?", "choices": ["석영이 빛을 저장하는 성질", "석영이 자석처럼 북쪽을 가리키는 성질", "전압을 걸면 석영 결정이 일정한 진동수로 떨리는 압전효과", "석영이 열을 받으면 녹는 성질"], "answer": 2, "why": "압전효과는 거꾸로도 일어나, 전압을 걸면 결정이 변형된다. 석영 진동자는 1초에 32,768번 매우 일정하게 떨려 시간의 기준이 된다."},
 	{"id": "q_electricity_h2", "concept": "electricity", "level": "high", "q": "먼지폭풍에서 강한 전기장이 생기는 과정으로 가장 알맞은 것은?", "choices": ["햇빛이 모래를 녹여 전류가 흘러서", "모래에 금속이 많아 전류가 저절로 흘러서", "기압이 높아져 전자가 생겨서", "알갱이끼리 부딪히며 전하를 주고받고, 크기에 따라 다르게 대전된 알갱이가 바람에 의해 높이별로 나뉘어서"], "answer": 3, "why": "작은 알갱이는 주로 음전하를 띠고 높이 떠오르며, 큰 알갱이는 땅 가까이 남는다. 이렇게 전하가 분리되면 강한 전기장이 생겨 방전이 일어난다."},
 	{"id": "q_electricity_h3", "concept": "electricity", "level": "high", "q": "번개를 보고 6초 뒤에 천둥소리를 들었다. 소리의 속력이 340 m/s라면 번개까지의 거리는 약 얼마일까?", "choices": ["약 6 km", "약 2 km", "약 340 m", "약 57 m"], "answer": 1, "why": "빛은 거의 즉시 도착하므로 거리 ≈ 340 × 6 = 2,040 m, 약 2 km다."},
+	{"id": "q_square_cube_e1", "concept": "square_cube", "level": "elementary", "q": "몸이 10배 커지면 몸무게는 대략 몇 배가 될까요?", "choices": ["10배", "100배", "1000배", "그대로"], "answer": 2, "why": "몸무게는 가로·세로·높이가 모두 커진 만큼 늘어나서 10×10×10 = 1000배가 돼요. 다리뼈의 굵기는 100배만 커져서 뼈가 훨씬 힘들어져요."},
+	{"id": "q_square_cube_m1", "concept": "square_cube", "level": "middle", "q": "생물의 길이가 10배가 될 때 다리뼈 단면적과 몸무게는 각각 몇 배가 될까?", "choices": ["10배, 10배", "100배, 1000배", "1000배, 100배", "100배, 100배"], "answer": 1, "why": "단면적은 길이의 제곱(10² = 100배), 몸무게는 부피를 따라 세제곱(10³ = 1000배)으로 늘어난다. 그래서 큰 생물일수록 뼈 한 곳에 걸리는 무게가 커진다."},
+	{"id": "q_square_cube_h1", "concept": "square_cube", "level": "high", "q": "같은 골격 재료로 몸길이만 100배 키우면 뼈에 걸리는 응력은 어떻게 될까? 이를 줄이는 조건으로 알맞지 않은 것은?", "choices": ["응력 100배, 중력이 약한 행성", "응력 100배, 부력이 큰 바다", "응력 100배, 몸속 기체 주머니", "응력 100배, 중력이 더 강한 행성"], "answer": 3, "why": "σ = mg/A는 k³g/k² = k·g에 비례하므로 응력은 100배가 된다. 중력이 약하거나 부력이 무게를 상쇄하면 응력이 줄지만, 중력이 강해지면 오히려 더 커진다."},
 ]
 
 const GLOSSARY := [
@@ -323,7 +332,8 @@ const GLOSSARY := [
 ]
 
 ## In-field "lens quiz" hooks: event key -> quiz ids (any level; the game filters by the player's level).
-## Keys: "hazard:<hazard id>", "planet:<planet id>", "species_first" (any first scan), "time:night".
+## Keys: "hazard:<hazard id>", "planet:<planet id>", "species_first" (any first scan), "time:night",
+## "note:<science note id>" (a species note opened by its first scan, v4 colossi).
 const HOOKS := {
 	"time:night": ["q_daynight_e1", "q_daynight_m1", "q_daynight_h1"],
 	"hazard:crystal_discharge": ["q_electricity_e2", "q_electricity_m1", "q_electricity_h1"],
@@ -378,6 +388,7 @@ const HOOKS := {
 	"planet:terminus": ["q_tides_e3", "q_rocket_m2", "q_rocket_h1"],
 	"planet:lumen": ["q_star_life_e3", "q_gravity_m3", "q_gravity_h2"],
 	"species_first": ["q_classification_e1", "q_classification_e2", "q_classification_m1", "q_classification_m2", "q_classification_h1", "q_classification_h2"],
+	"note:square_cube": ["q_square_cube_e1", "q_square_cube_m1", "q_square_cube_h1"],
 }
 
 static func concept(id: String) -> Dictionary:

@@ -2,9 +2,14 @@ extends RefCounted
 ## Alien species: the original 20 (values ported unchanged from SPECIES_DB) + 16 Corvus species (v3).
 ## Optional: "max" caps how many spawn, "hover" lifts fliers (m), "tremor" = shake radius of giants.
 ## archetype -> Blender model creature_<archetype>.glb, move: ground|fly|water|static|patrol.
+## v4 §5 colossi: "colossal": true, "height_m" (>= 175 m, 100x the explorer), "planets" (all
+## worlds it lives on; "planet" is the first one that exists in this build). They are not in the
+## ordinary spawn pool (for_planet); colossi_for() lists them and scripts/creatures/colossus.gd
+## drives them (move "colossal").
 
 const ARCHETYPES := ["jelly", "mantis", "beetle", "manta", "flower", "mushroom", "cactus", "worm", "ooze", "drake",
-	"leviathan", "eye_flower", "flesh_tree", "void_jelly", "sentinel"]
+	"leviathan", "eye_flower", "flesh_tree", "void_jelly", "sentinel",
+	"horizon_strider", "tide_chorister", "eye_cluster"]
 
 const ALL := [
 	{"id": "lumina_mycelia", "planet": "aether", "zone": "shore", "name": "루미나 버섯군체", "latin": "Mycelium luminosa", "biome": "바다 연안", "wavelength": "488nm", "biochem": "탄소 84%/규소 16%", "value_cr": 180, "value_sp": 120, "max_hp": 60, "color": "#22f2e0", "dna": "ATG-CGT-X9A-TTC-GGA", "desc": "바다 연안 습지에 군락을 이루는 대형 발광 균류.", "deep_note": "488nm 빛을 내며 연안 토양의 중금속을 분해한다.", "archetype": "mushroom", "move": "static", "aggressive": false, "scale": 1.6},
@@ -46,7 +51,10 @@ const ALL := [
 	{"id": "prism_jelly", "planet": "lumen", "zone": "plains", "name": "프리즘 해파리", "latin": "Medusa prismatica", "biome": "부유 섬 사이", "wavelength": "400~700nm", "biochem": "규소 58%/탄소 42%", "value_cr": 260, "value_sp": 180, "max_hp": 60, "color": "#a5b4fc", "dna": "GCG-X2X-TAT-CCG-X4A", "desc": "몸을 통과한 빛을 무지개로 나누는 해파리.", "deep_note": "규소 결정으로 된 몸이 프리즘처럼 빛을 굴절시킨다.", "archetype": "jelly", "move": "fly", "aggressive": false, "scale": 1.4},
 	{"id": "lattice_worm", "planet": "lumen", "zone": "basin", "name": "격자 벌레", "latin": "Vermis reticulatus", "biome": "수정 평원", "wavelength": "480nm", "biochem": "규소 64%/탄소 36%", "value_cr": 210, "value_sp": 140, "max_hp": 70, "color": "#38bdf8", "dna": "ATG-X6A-GCT-TTG-X1C", "desc": "수정 지각에 격자 모양 굴을 파는 벌레.", "deep_note": "저중력이라 굴이 무너지지 않아 정교한 격자를 만든다.", "archetype": "worm", "move": "ground", "aggressive": false, "scale": 1.3},
 	{"id": "crystal_bloom", "planet": "lumen", "zone": "plains", "name": "수정 선인장", "latin": "Cactus crystallinus", "biome": "수정 평원", "wavelength": "520nm", "biochem": "규소 70%/탄소 30%", "value_cr": 200, "value_sp": 140, "max_hp": 55, "color": "#c4b5fd", "dna": "CCG-X9A-TTA-GCA-ATC", "desc": "펄서 빛을 저장했다가 밤에 빛을 내는 수정 식물.", "deep_note": "규칙적인 펄서 빛을 시계처럼 써서 꽃 피울 때를 맞춘다.", "archetype": "cactus", "move": "static", "aggressive": false, "scale": 1.5},
-	{"id": "halo_drake", "planet": "lumen", "zone": "cave", "name": "광륜 비룡", "latin": "Halodraco lucidus", "biome": "루멘 성소 입구", "wavelength": "440nm", "biochem": "탄소 66%/규소 34%", "value_cr": 460, "value_sp": 290, "max_hp": 160, "color": "#e0f2fe", "dna": "X3X-GGT-CAT-X7X-TGA", "desc": "성소 입구를 맴도는 빛나는 비룡.", "deep_note": "저중력 덕분에 작은 날개로도 오래 떠 있을 수 있다.", "archetype": "drake", "move": "fly", "aggressive": true, "scale": 1.3}
+	{"id": "halo_drake", "planet": "lumen", "zone": "cave", "name": "광륜 비룡", "latin": "Halodraco lucidus", "biome": "루멘 성소 입구", "wavelength": "440nm", "biochem": "탄소 66%/규소 34%", "value_cr": 460, "value_sp": 290, "max_hp": 160, "color": "#e0f2fe", "dna": "X3X-GGT-CAT-X7X-TGA", "desc": "성소 입구를 맴도는 빛나는 비룡.", "deep_note": "저중력 덕분에 작은 날개로도 오래 떠 있을 수 있다.", "archetype": "drake", "move": "fly", "aggressive": true, "scale": 1.3},
+	{"id": "horizon_strider", "note": "square_cube", "planet": "abyssia", "planets": ["nyx", "abyssia"], "zone": "edge", "name": "지평선 보행자", "latin": "Ambulator horizontis", "biome": "지평선 가장자리", "wavelength": "395nm", "biochem": "탄소 61%/규소 39%", "value_cr": 1600, "value_sp": 1400, "max_hp": 999999, "color": "#a5b4fc", "dna": "XXX-X0X-XXX-X0X-XXX", "desc": "바늘 같은 다리 여섯 개 위에 몸통을 매단 채 지평선을 따라 걷는 260 m의 존재. 머리는 구름 속에 있고, 발을 디딜 때마다 땅이 울린다.", "deep_note": "다리 속은 벌집처럼 비어 있어 가볍고 단단하다. 몸무게를 여섯 개의 긴 기둥으로 나누어 싣고, 아주 천천히 걸어 뼈에 걸리는 힘을 줄인다는 가설이 있다.", "archetype": "horizon_strider", "move": "colossal", "aggressive": false, "scale": 1.0, "max": 1, "colossal": true, "height_m": 260.0},
+	{"id": "tide_chorister", "note": "square_cube", "planet": "thalassia", "planets": ["thalassia"], "zone": "ocean", "name": "심연의 합창자", "latin": "Cantor abyssalis", "biome": "외해", "wavelength": "490nm", "biochem": "탄소 70%/칼슘 30%", "value_cr": 1500, "value_sp": 1300, "max_hp": 999999, "color": "#5eead4", "dna": "XGX-CXC-XGX-AXA-XGX", "desc": "정해진 때마다 바다에서 120 m 솟아올라 고래처럼 노래하는 210 m의 관 모양 존재. 몸에 난 수백 개의 구멍이 노래에 맞춰 빛난다.", "deep_note": "몸의 대부분을 물이 떠받쳐 주므로 뼈가 버텨야 할 무게가 줄어든다. 지구에서 가장 큰 동물인 대왕고래도 바다에 산다.", "archetype": "tide_chorister", "move": "colossal", "aggressive": false, "scale": 1.0, "max": 1, "colossal": true, "height_m": 210.0},
+	{"id": "eye_cluster", "note": "square_cube", "planet": "meteora", "planets": ["meteora", "nyx"], "zone": "sky", "name": "떠도는 눈의 성단", "latin": "Oculorum nubes", "biome": "구름 아래 하늘", "wavelength": "590nm", "biochem": "탄소 58%/규소 42%", "value_cr": 1700, "value_sp": 1500, "max_hp": 999999, "color": "#fca5a5", "dna": "OXO-XOX-OXO-XOX-OXO", "desc": "살덩이와 수정이 뭉친 지름 320 m의 덩어리가 구름 아래를 떠돈다. 수십 개의 눈이 탐사자를 따라 움직이고, 오래 바라보면 장비가 흔들린다.", "deep_note": "몸속 수소 주머니가 무게 대부분을 띄운다. 중력이 약한 곳일수록 같은 부피로 더 큰 몸을 띄울 수 있다.", "archetype": "eye_cluster", "move": "colossal", "aggressive": false, "scale": 1.0, "max": 1, "colossal": true, "height_m": 320.0},
 ]
 
 static func by_id(id: String) -> Dictionary:
@@ -56,10 +64,14 @@ static func by_id(id: String) -> Dictionary:
 	return {}
 
 static func for_planet(planet_id: String) -> Array:
-	if planet_id == "architect":
-		return ALL.duplicate()
 	var out := []
 	for s in ALL:
-		if s["planet"] == planet_id:
+		if s.get("colossal", false):
+			continue   # v4 §5: colossi are spawned by Colossus, never in the ordinary pool or caves
+		if planet_id == "architect" or s["planet"] == planet_id:
 			out.append(s)
 	return out
+
+## v4 §5: the colossi that live on a planet (species "planets"), in ALL order.
+static func colossi_for(planet_id: String) -> Array:
+	return ALL.filter(func(s): return s.get("colossal", false) and planet_id in s.get("planets", [s["planet"]]))

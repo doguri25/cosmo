@@ -119,7 +119,7 @@ class Fig:
             (0.660, 0.090 * sh - 0.004 * f, 0.064 + 0.004 * f, -0.004),
             (0.715, 0.102 * sh - 0.006 * f, 0.070 + 0.006 * f, -0.008),
             (0.765, 0.106 * sh - 0.008 * f, 0.066, -0.004),
-            (0.803, 0.099 * sh - 0.010 * f, 0.054, 0.004),
+            (0.803, 0.104 * sh - 0.010 * f, 0.056, 0.004),
             (0.822, 0.052 * sh, 0.038, 0.010),
         ]
         out = []
@@ -361,6 +361,14 @@ def hair(mb, F, S, M, c, R, shape):
     seg = Q.n(16, 10)
     shell(mb, c, R, hm, seg, Q.n(4, 3), shape=hshape, bottom_fn=edge, a0=math.radians(0), cap0=False)
     top = c + Vector((0, 0, R.z)) + Vector((0, 0, thick))
+    if Q.k > 1.2 and style in ("crop", "bun", "pony", "swept", "curly"):   # protagonists: locks over the hairline
+        for i in range(7):
+            a = math.radians(-90 + (i - 3) * 22)
+            p0 = c + shape(Vector((math.cos(a) * 0.3 * R.x, math.sin(a) * 0.3 * R.y, R.z * 0.95))) * 1.05
+            p2 = c + shape(Vector((math.cos(a) * R.x * 0.9, math.sin(a) * R.y * 0.9, R.z * 0.42))) + Vector(
+                (math.cos(a), math.sin(a), 0)) * thick * 0.6
+            p1 = (p0 + p2) * 0.5 + (p0 + p2 - 2 * c).normalized() * thick * 0.9
+            V.tube(mb, V.smooth([p0, p1, p2], 2), [thick * 0.5, thick * 0.65, thick * 0.6, thick * 0.4, 0.0], hm, n=Q.n(4, 4))
     if style == "swept":   # a forelock swept to the side
         V.tube(mb, V.smooth([top + Vector((-0.2 * F.hh, -0.32 * F.hh, -0.05 * F.hh)),
                              top + Vector((0.0, -0.3 * F.hh, 0.0)), top + Vector((0.22 * F.hh, -0.15 * F.hh, -0.02 * F.hh))], 2),
@@ -378,13 +386,23 @@ def beard(mb, F, S, M, surf):
     hm = M["hair"]
     hh = F.hh
     if S.beard in ("full", "stubble"):
-        k = 0.035 if S.beard == "full" else 0.01
-        pts = [surf(-90 + a, h, k * hh) for a, h in ((-75, 0.36), (-55, 0.18), (-25, 0.04), (0, 0.0))]
-        pts += [surf(-90 - a, h, k * hh) for a, h in ((25, 0.04), (55, 0.18), (75, 0.36))]
-        for p0, p1 in zip(pts, pts[1:]):
-            V.tube(mb, [p0, p1], [0.06 * hh, 0.06 * hh], hm, n=Q.n(5, 4))
-        for p in pts[1:-1]:
-            ell(mb, p, 0.062 * hh, hm, seg=6, rings=4)
+        # a hair layer over the jaw and chin: thick at the chin, thinning up the cheeks, open at the lips
+        k = 0.05 if S.beard == "full" else 0.012
+        rows, cols = Q.n(5, 4), Q.n(10, 6)
+        verts, faces = [], []
+        for i in range(rows + 1):
+            h = 0.36 * i / rows
+            for j in range(cols + 1):
+                az = -90 + (j / cols - 0.5) * 190
+                f = abs(az + 90) / 95.0
+                lips = math.exp(-((az + 90) / 28) ** 2 - ((h - 0.18) / 0.06) ** 2)
+                t = k * hh * (1.0 - 0.6 * f) * (1.0 - smoothstep(0.24, 0.36, h) * (1 - f)) * (1.0 - 0.95 * lips) + 0.002
+                verts.append(surf(az, h, t))
+        for i in range(rows):
+            for j in range(cols):
+                a0 = i * (cols + 1) + j
+                faces.append((a0, a0 + 1, a0 + cols + 2, a0 + cols + 1))
+        mb.add(verts, faces, hm)
     if S.beard in ("full", "moustache"):
         m = surf(-90, 0.235, 0.012 * hh)
         V.tube(mb, V.smooth([m + Vector((0.12 * hh, 0.01 * hh, -0.03 * hh)), m, m + Vector((-0.12 * hh, 0.01 * hh, -0.03 * hh))], 2),
@@ -517,7 +535,7 @@ def upper_arm(mb, F, s, mat, girth=1.0, deltoid=None):
     sh = F.side(F.sh, s)
     el = F.side(F.el, s)
     mid = sh * 0.5 + el * 0.5 + Vector((s * 0.004 * H, 0, 0))
-    ell(mb, sh + Vector((s * 0.002 * H, 0, -0.012 * H)), (0.031 * H * girth, 0.033 * H * girth, 0.033 * H * girth),
+    ell(mb, sh + Vector((s * 0.0 * H, 0, -0.018 * H)), (0.03 * H * girth, 0.033 * H * girth, 0.03 * H * girth),
         deltoid or mat, seg=9, rings=5)
     limb(mb, [sh, mid, el], [0.031 * H * girth, 0.029 * H * girth, 0.024 * H * girth], mat, n=10)
     return sh, el

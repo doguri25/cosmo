@@ -1668,7 +1668,76 @@ def prune():
             print("removed", f.name)
 
 
+# ====================================================================== v4 colossi (spec v4 §5)
+def v4_colossi():
+    """The colossi: deep calls carried for kilometres, footfall thuds that shake the ground, an
+    infrasound drone near the strider and the eye cluster, and the tide chorister's whale-like song."""
+
+    @sound("colossus_call", (4.0, 12.0), variants=3)
+    def colossus_call(r, v):
+        sec = r.uniform(4.5, 6.0)
+        n = n_of(sec)
+        f0 = contour(r, n, r.uniform(16, 20), r.uniform(26, 34), r.uniform(14, 18))
+        src = glottal(f0, r, 0.03, 0.15)
+        x = formants(src, [110, 260, 620], [40, 80, 160], [1.0, 0.7, 0.3])
+        ph = TAU * np.cumsum(f0) / SR
+        x = x / (np.max(np.abs(x)) + 1e-9) + np.sin(2 * ph) * 0.45 + np.sin(3 * ph + 0.4) * 0.2   # the audible octaves
+        x = lp(x, 900) * env_ar(n, 1.0, 1.8)
+        x += lp(white(r, n), 160) * env_ar(n, 1.2, 1.5) * 0.08
+        ir = make_ir(r, t60=3.5, predelay=0.06, early=6, early_span=0.25, hf_damp=0.7, sec=3.5)
+        return mono(reverb(x, ir, 0.6))
+
+    @sound("colossus_step", (1.5, 7.0), variants=3)
+    def colossus_step(r, v):
+        n = n_of(4.0)
+        t = tt(n)
+        f = 34 * np.exp(-t / 0.5) + r.uniform(20, 26)    # the impact sinks in pitch as the ground rings
+        thud = np.sin(TAU * np.cumsum(f) / SR) * env_exp(n, 0.004, 0.9)
+        crack = lp(white(r, n), 1800) * env_exp(n, 0.002, 0.07) * 0.45
+        rumble = lp(brown(r, n), 110) * env_exp(n, 0.25, 1.3) * 0.7
+        x = thud + crack + rumble
+        for _ in range(r.integers(6, 12)):                # debris settling
+            m = n_of(r.uniform(0.04, 0.12))
+            add(x, lp(white(r, m), r.uniform(300, 900)) * env_exp(m, 0.002, 0.03) * r.uniform(0.05, 0.2), n_of(r.uniform(0.2, 2.2)))
+        return x
+
+    @sound("colossus_drone_loop", (8.0, 12.5), loop=True, stereo=True)
+    def colossus_drone_loop(r, v):
+        n = n_of(10.0)
+        L = n / SR
+        x = _drone(n, [17.0, 23.0, 31.0, 46.0, 62.0], 0.6, r, wob=0.35)
+        x += cfilt(brown(r, n, 2), "lowpass", 90) * 0.25
+        t = tt(n)
+        throb = 0.7 + 0.3 * np.sin(TAU * round(0.4 * L) / L * t)   # a slow periodic swell
+        return x * throb[:, None]
+
+    @sound("chorister_song", (6.0, 16.0), variants=3, stereo=True)
+    def chorister_song(r, v):
+        sec = r.uniform(7.0, 9.0)
+        n = n_of(sec)
+        k = r.integers(3, 6)
+        bounds = np.sort(r.uniform(0.05, 0.95, k * 2))
+        f = np.full(n, 120.0)
+        amp = np.zeros(n)
+        for i in range(k):                                  # gliding notes with gaps between them
+            a, b = n_of(bounds[2 * i] * sec), n_of(bounds[2 * i + 1] * sec)
+            if b - a < n_of(0.3):
+                continue
+            seg = np.linspace(0, 1, b - a)
+            lo, hi = r.uniform(70, 160), r.uniform(180, 420)
+            f[a:b] = lo + (hi - lo) * (np.sin(np.pi * seg * r.uniform(0.6, 1.4) + r.uniform(0, 1.5)) * 0.5 + 0.5)
+            amp[a:b] = np.sin(np.pi * seg) ** 0.6
+        f = lp(f, 6, 1) * (1 + 0.012 * np.sin(TAU * 5.5 * tt(n)))
+        ph = TAU * np.cumsum(f) / SR
+        x = sum(np.sin(h * ph + r.uniform(0, TAU)) / h ** 1.2 for h in range(1, 7))
+        x = 0.5 * x + 0.5 * formants(x, [320, 950, 2300], [90, 160, 300], [1.0, 0.6, 0.25])
+        x = x * lp(amp, 20, 1) + bp(white(r, n), 300, 1800) * lp(amp, 8, 1) * 0.04
+        ir = make_ir(r, t60=5.0, predelay=0.08, early=10, early_span=0.3, hf_damp=0.6, sec=4.5, width=1.0)
+        return reverb(x, ir, 0.9)
+
+
 if __name__ == "__main__":
+    v4_colossi()
     only = set(sys.argv[1:])
     names = selected(only)
     failed = []

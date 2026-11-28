@@ -72,6 +72,12 @@ func range_of(tool_id: String) -> float:
 		r *= 1.5
 	return r
 
+## Reach of a tool against a target: v4 §5 the scanner reaches colossi up to Colossus.SCAN_RANGE.
+func range_for(tool_id: String, c) -> float:
+	if c is Colossus and tool_id == "scanner":
+		return Colossus.SCAN_RANGE
+	return range_of(tool_id)
+
 func rate(tool_id: String) -> float:
 	var role := GameState.role()
 	match tool_id:
@@ -99,6 +105,7 @@ func apply_tool_to(tool_id: String, c: Creature, dt: float) -> bool:
 				if note != "" and not GameState.seen_notes.has(note):   # giants, glowing species
 					GameState.seen_notes[note] = true
 					Events.science_note.emit(note)
+					GameState.queue_quiz("note:" + note)   # v4: notes with a quiz (square_cube)
 				var gain := GameState.add_rewards(int(c.species["value_cr"]) / 4, int(c.species["value_sp"]))
 				GameState.add_journal("생물 등록: " + c.species["name"], c.species["desc"] + " " + c.species["deep_note"])
 				Events.notify("도감 등록: %s (+%d SP)" % [c.species["name"], gain.y])
@@ -134,24 +141,7 @@ func _process(dt: float) -> void:
 	var cam: Camera3D = world.player.camera
 	if target is Creature:
 		var c: Creature = target
-		var known: bool = GameState.discovered.has(c.species["id"])
-		var title: String = c.species["name"] if known else "미확인 생체 신호"
-		var dist := cam.global_position.distance_to(c.aim_point())
-		var prog := 0.0
-		var sub := "거리 %.1fm" % dist
-		match active:
-			"scanner":
-				prog = 1.0 if known else c.scan_progress
-				sub += " · 스캔 %d%%" % int(prog * 100) if not known else " · 등록됨 (%s)" % c.species["biome"]
-			"capture":
-				prog = c.capture_progress
-				if c.resists_capture():
-					resisting = true
-					sub += " · 저항 중 — 먼저 약화시키세요"
-			"laser":
-				prog = c.hp / float(c.species["max_hp"])
-				sub += " · 체력 %d%%" % int(prog * 100)
-		Events.target_info.emit(title, sub, prog)
+		_readout(c)
 		if holding:
 			apply_tool_to(active, c, dt)
 	elif target is Dictionary:
@@ -172,6 +162,37 @@ func _process(dt: float) -> void:
 		ToolFX.span(_beam, from, to)   # stretched from the emitter to the impact (scale set last)
 		if world.has_method("on_laser"):
 			world.on_laser(to)
+
+## The reticle readout for a creature (name, distance, scan / capture / health).
+## v4 §5: a colossus cannot be ranged by the laser or the capture tool ("거리 측정 불가").
+func _readout(c: Creature) -> void:
+	var cam: Camera3D = world.player.camera
+	var known: bool = GameState.discovered.has(c.species["id"])
+	var title: String = c.species["name"] if known else "미확인 생체 신호"
+	var dist := cam.global_position.distance_to(c.aim_point())
+	if c is Colossus:
+		var hit: float = (c as Colossus).hit_distance(cam.global_position, -cam.global_transform.basis.z, Colossus.SCAN_RANGE * 2.0)
+		dist = hit if hit >= 0.0 else dist
+	var prog := 0.0
+	var sub := "거리 %.1fm" % dist
+	match active:
+		"scanner":
+			prog = 1.0 if known else c.scan_progress
+			sub += " · 스캔 %d%%" % int(prog * 100) if not known else " · 등록됨 (%s)" % c.species["biome"]
+		"capture":
+			prog = c.capture_progress
+			if c is Colossus:
+				sub = Colossus.LASER_TEXT + " · 포획할 수 없는 크기"
+			elif c.resists_capture():
+				resisting = true
+				sub += " · 저항 중 — 먼저 약화시키세요"
+		"laser":
+			prog = c.hp / float(c.species["max_hp"])
+			if c is Colossus:
+				sub = Colossus.LASER_TEXT + " · 레이저가 닿지 않습니다"
+			else:
+				sub += " · 체력 %d%%" % int(prog * 100)
+	Events.target_info.emit(title, sub, prog)
 
 func _update_lights(cam: Camera3D, dt: float) -> void:
 	var firing := _beam.visible
@@ -248,9 +269,14 @@ func _find_target():
 	var origin := cam.global_position
 	var fwd := -cam.global_transform.basis.z
 	var r := range_of(active)
-	var candidates := []   # [along, target]
+	var candidates := []   # [along, target, point to check the line of sight to]
 	for c in world.creatures:
 		if not c.is_alive() or not c.visible:
+			continue
+		if c is Colossus:   # v4 §5: hit test against its body, scanner reach 1.5 km
+			var hit: float = (c as Colossus).hit_distance(origin, fwd, range_for(active, c))
+			if hit >= 0.0:
+				candidates.append([hit, c, origin + fwd * hit])
 			continue
 		var to: Vector3 = c.aim_point() - origin
 		var d := to.length()
@@ -261,10 +287,10 @@ func _find_target():
 			continue
 		var perp := (to - fwd * along).length()
 		if perp < c.radius + 0.6 + d * 0.035:
-			candidates.append([along, c])
+			candidates.append([along, c, c.aim_point()])
 	candidates.sort_custom(func(a, b): return a[0] < b[0])
 	for cand in candidates:
-		if _line_of_sight(origin, cand[1].aim_point()):
+		if _line_of_sight(origin, cand[2]):
 			return cand[1]
 	if world.has_method("scan_targets"):
 		for t in world.scan_targets():

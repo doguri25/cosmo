@@ -2,6 +2,7 @@ class_name CreatureSpawner
 extends RefCounted
 ## Places creatures by habitat zone (species "zone": shore, ocean, canyon, cave, basin,
 ## plains, volcano). Random per run (GameState.seed_for), the same within a run.
+## v4: colossi come first (Colossus, see _spawn_colossi), then the ordinary pool.
 
 const COUNT := 96
 
@@ -9,6 +10,7 @@ static func spawn(parent: Node3D, planet_id: String, hf: HeightField, layout: Di
 	var Species = load("res://data/species.gd")
 	var pool: Array = Species.for_planet(planet_id)
 	var out: Array = []
+	_spawn_colossi(parent, planet_id, hf, layout, player, out)
 	if pool.is_empty():
 		return out
 	var rng := RandomNumberGenerator.new()
@@ -29,6 +31,17 @@ static func spawn(parent: Node3D, planet_id: String, hf: HeightField, layout: Di
 		out.append(c)
 		spawned[sp["id"]] = spawned.get(sp["id"], 0) + 1
 	return out
+
+## v4 §5: the planet's colossi (species "colossal"), one each, driven by Colossus.
+static func _spawn_colossi(parent: Node3D, planet_id: String, hf: HeightField, layout: Dictionary, player: Node3D, out: Array) -> void:
+	var Species = load("res://data/species.gd")
+	for sp in Species.colossi_for(planet_id):
+		var c := Colossus.new()
+		c.name = "Colossus_" + String(sp["id"])
+		c.player = player
+		parent.add_child(c)
+		c.setup(sp, Colossus.start_position(sp, hf, layout), hf, hf.water_level, float(out.size()))
+		out.append(c)
 
 static func _find_spot(sp: Dictionary, hf: HeightField, L: Dictionary, rng: RandomNumberGenerator):
 	var zone: String = sp["zone"]
