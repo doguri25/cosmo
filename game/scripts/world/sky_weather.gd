@@ -12,6 +12,9 @@ const MIN_SEC := 60.0               # random weather lasts 60..150 s (spec v3 §
 const MAX_SEC := 150.0
 const SKY_SHADER := preload("res://shaders/sky.gdshader")
 const ANIM_HZ := 15.0               # sky uniforms update rate (each update dirties the radiance map)
+const FAR_HIGH := 1400.0            # camera far plane (m)
+const FAR_LOW := 1000.0             # v1 §4.11 'low': shorter draw distance…
+const FOG_LOW_MULT := 1.8           # …hidden by denser fog (shorter fog distance)
 
 var planet: Dictionary
 var env: Environment
@@ -22,6 +25,8 @@ var fx := {}
 var fx_on := true                   # spec §1: sky effects (stars, nebula, aurora, ring) off at 'low'
 var weather := "clear"
 var visibility_mult := 1.0          # hazards raise this (thicker fog)
+var fog_quality := 1.0              # FOG_LOW_MULT at 'low'
+var draw_distance := FAR_HIGH       # planet_world puts this on the player's camera
 var sun_boost := 1.0                 # flares brighten the sun
 var locked := false                  # an active hazard event holds the weather
 var particles: CPUParticles3D
@@ -120,6 +125,8 @@ func setup(p: Dictionary, quality: String) -> void:
 	sky.radiance_size = Sky.RADIANCE_SIZE_64
 	fx = sky_fx(p)
 	fx_on = quality != "low"
+	fog_quality = 1.0 if fx_on else FOG_LOW_MULT
+	draw_distance = FAR_HIGH if fx_on else FAR_LOW
 	if not fx_on:
 		for k in ["nebula_amt", "aurora_amt", "ring_amt", "stars"]:
 			fx[k] = 0.0
@@ -250,7 +257,7 @@ func _apply(t: float) -> void:
 	sun.light_energy = lerpf(sun.light_energy, float(w["sun"]) * sun_boost, t)
 	env.ambient_light_energy = lerpf(env.ambient_light_energy, float(w["ambient"]), t)
 	env.fog_light_color = env.fog_light_color.lerp(Color(w["fog"]), t)
-	env.fog_density = lerpf(env.fog_density, _fog_base * visibility_mult, t)
+	env.fog_density = lerpf(env.fog_density, _fog_base * visibility_mult * fog_quality, t)
 
 func _push_sky() -> void:
 	sky_mat.set_shader_parameter("top_color", _top)
