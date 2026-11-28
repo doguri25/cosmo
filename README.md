@@ -8,6 +8,18 @@
 Gemini로 만든 단일 HTML(Three.js) 게임 `legacy/exo_lens_arcadia_v7.html`을 **Godot 4.7 + WebGL 2**로 다시 만든 리마스터입니다.
 3D 에셋은 **Blender(bpy) 스크립트**로 생성하고, 거점 도시 모델은 **3dassets.dev CC0** 모델을 사용합니다.
 
+| **v4 · 탈라시아-V 군도 (리라 성계)** | **v4 · 닉스-0 영원한 어스름** |
+|---|---|
+| ![thalassia](docs/screenshots/v4-thalassia.jpg) | ![nyx](docs/screenshots/v4-nyx.jpg) |
+| **v4 · 화산 폭발 (분연주·용암류)** | **v4 · 해일 (파도 벽)** |
+| ![eruption](docs/screenshots/v4-eruption.jpg) | ![tsunami](docs/screenshots/v4-tsunami.jpg) |
+| **v4 · 지평선 보행자 (키 260 m)** | **v4 · 운석 충돌** |
+| ![colossus](docs/screenshots/v4-colossus.jpg) | ![meteor](docs/screenshots/v4-meteor.jpg) |
+| **v4 · 다시 만든 시민 (6.5등신)** | **v4 · 직업별 주인공 6명** |
+| ![citizens](docs/screenshots/v4-citizens.jpg) | ![protagonists](docs/screenshots/v4-protagonists.jpg) |
+| **v4 · 스토리 모드 대화** | **v4 · 행성 아이콘과 지역 선택** |
+| ![story](docs/screenshots/v4-story.jpg) | ![icons](docs/screenshots/v4-icons.jpg) |
+
 | **v3.2 · 지형 고도화 전 (베르단트-III)** | **v3.2 · 지형 고도화 후 — 재질·주변광 차폐·풀** |
 |---|---|
 | ![before](docs/screenshots/v32-terrain-verdant-before.jpg) | ![after](docs/screenshots/v32-terrain-verdant-after.jpg) |
@@ -49,8 +61,20 @@ Gemini로 만든 단일 HTML(Three.js) 게임 `legacy/exo_lens_arcadia_v7.html`�
 (v2·v3 스크린샷은 Xvfb의 Godot OpenGL 렌더러로, 나머지는 헤드리스 Chromium의 소프트웨어 WebGL로 찍었습니다.)
 
 - **기술 문서**: [docs/technical.md](docs/technical.md) — 구조·데이터·렌더링·입력·저장·테스트·빌드·확장 방법
-- 설계 문서: [v1 리마스터](docs/superpowers/specs/2026-11-27-exolens-godot-remaster-design.md) · [v2 확장](docs/superpowers/specs/2026-11-27-exolens-v2-design.md) · [v3 코르비스](docs/superpowers/specs/2026-11-27-exolens-v3-design.md) · [v3.1 무작위·조작·마무리](docs/superpowers/specs/2026-11-28-exolens-v3.1-design.md) · [v3.2 그래픽·사운드·연출](docs/superpowers/specs/2026-11-28-exolens-v3.2-design.md)
-- 구현 계획: [v1](docs/superpowers/plans/2026-11-27-exolens-godot-remaster.md) · [v2](docs/superpowers/plans/2026-11-27-exolens-v2.md) · [v3](docs/superpowers/plans/2026-11-27-exolens-v3.md) · [v3.1](docs/superpowers/plans/2026-11-28-exolens-v3.1.md) · [v3.2](docs/superpowers/plans/2026-11-28-exolens-v3.2.md)
+- 설계 문서: [v1 리마스터](docs/superpowers/specs/2026-11-27-exolens-godot-remaster-design.md) · [v2 확장](docs/superpowers/specs/2026-11-27-exolens-v2-design.md) · [v3 코르비스](docs/superpowers/specs/2026-11-27-exolens-v3-design.md) · [v3.1 무작위·조작·마무리](docs/superpowers/specs/2026-11-28-exolens-v3.1-design.md) · [v3.2 그래픽·사운드·연출](docs/superpowers/specs/2026-11-28-exolens-v3.2-design.md) · [v4 물리·재해·리라·스토리](docs/superpowers/specs/2026-11-28-exolens-v4-design.md)
+- 구현 계획: [v1](docs/superpowers/plans/2026-11-27-exolens-godot-remaster.md) · [v2](docs/superpowers/plans/2026-11-27-exolens-v2.md) · [v3](docs/superpowers/plans/2026-11-27-exolens-v3.md) · [v3.1](docs/superpowers/plans/2026-11-28-exolens-v3.1.md) · [v3.2](docs/superpowers/plans/2026-11-28-exolens-v3.2.md) · [v4](docs/superpowers/plans/2026-11-28-exolens-v4.md)
+
+## v4에서 달라진 것
+| | 내용 |
+|---|---|
+| 지형별 이동·물리 | 표면 10종(모래·눈·진흙·얼음·자갈·재·얕은 물…)마다 속도와 마찰이 다르다. 얼음은 미끄럽고, 35°(얼음 15°)를 넘는 비탈은 오를 수 없이 미끄러진다. 대기 밀도에 따른 공기 저항과 종단 속도, 물에서는 뜨고 헤엄치며 메탄 바다에서는 가라앉는다. 굴러떨어지는 바위(운동량만큼 피해) |
+| 자연재해 | 화산 폭발(분연주·화산재·용암류), 지진(P파로 미리 알고 S파·낙석), 해일(바닷물이 빠진 뒤 파도 벽·침수), 운석(화구·충돌구·늦게 오는 폭음) — 모두 과학적 전조와 대피 규칙, 과학 노트·퀴즈 |
+| 초거대 코스믹 호러 | 기본 캐릭터의 100배가 넘는 3종 — 지평선 보행자(260 m), 심연의 합창자(210 m), 떠도는 눈의 성단(지름 320 m). 수 km 밖에서도 보이고, 걸음마다 땅이 울린다. 제곱-세제곱 법칙 노트 |
+| 리라 성계 | 신규 행성 3개 — 탈라시아-V(바다·군도), 메테오라-III(충돌구·저중력), 닉스-0(어스름의 마지막 성소), 새 생물 12종, 새 결말 |
+| 지역 | 행성마다 지역 3곳(총 41곳) — 지형·날씨·재해·생물이 다르고 지역 전용 생물 28종, 지역 탐사 기록, 탐사정으로 지역 이동 |
+| 행성 아이콘 | 타이틀·워프·행성 정보·지도에 행성 아이콘과 지역 썸네일 |
+| 캐릭터 | 시민 7종을 6.5등신 사람다운 모습(얼굴·손·옷·관절)으로 다시 만들고 무릎·팔꿈치가 굽는 걸음, 직업별 주인공 6명과 조연 4명의 모델·초상화 |
+| 스토리 모드 | 타이틀에서 스토리/자유 탐사 선택. 직업마다 주인공의 서사(프롤로그 → 보레아스 → 코르비스 → 리라 → 결말), 고유 임무, 선택지에 따라 갈리는 결말 2갈래 |
 
 ## v3.2에서 달라진 것
 | | 내용 |
