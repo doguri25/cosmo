@@ -530,11 +530,11 @@ func _apply_sea(dt: float) -> void:
 	_in_sea = inside
 
 func world_has_river_here() -> bool:
-	if not has_meta("river"):
-		return false
-	var r: River = get_meta("river")
 	var feet := player.global_position - Vector3(0, Player.CAPSULE_HALF_HEIGHT, 0)
-	return r.is_inside(feet)
+	for key in ["river", "creek"]:
+		if has_meta(key) and (get_meta(key) as River).is_inside(feet):
+			return true
+	return false
 
 func _on_landed_hard(speed: float) -> void:
 	var dmg := (speed - Player.FALL_SAFE_SPEED) * 3.0

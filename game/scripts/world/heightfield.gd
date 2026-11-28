@@ -25,6 +25,7 @@ var heights := PackedFloat32Array()
 var biome := PackedByteArray()
 var water_level := 0.0
 var river_line: Array = []   # [[x, z, surface_h], ...] source -> mouth
+var creek_line: Array = []   # second, small river (layout "creek", e.g. Pyro's acid creek); same format
 var meta: Dictionary = {}
 
 static func load_planet(id: String) -> HeightField:
@@ -42,6 +43,7 @@ static func load_planet(id: String) -> HeightField:
 	hf.meta = parsed if typeof(parsed) == TYPE_DICTIONARY else {}
 	hf.water_level = float(hf.meta.get("water_level", 0.0))
 	hf.river_line = hf.meta.get("river_line", [])
+	hf.creek_line = hf.meta.get("creek_line", [])
 	return hf
 
 func sample(ix: int, iz: int) -> float:

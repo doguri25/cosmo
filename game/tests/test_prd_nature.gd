@@ -478,6 +478,47 @@ func test_arch_has_a_walkable_top() -> void:
 	assert_true(low > centre.y + 1.0, "and stays above the river bed on the way (lowest %.1f, surface %.1f)" % [low, centre.y])
 	w.queue_free()
 
+# ------------------------------------------------------------------ 9. acid creek
+## §4.5: "용암 강 / 황산 개울(파이로)" — Pyro has a second, small river of pH 1 acid.
+func test_pyro_acid_creek() -> void:
+	var hf := HeightField.load_planet("pyro")
+	assert_true(hf.creek_line.size() >= 15, "Pyro's terrain carries its acid creek (%d pts)" % hf.creek_line.size())
+	assert_eq(HeightField.load_planet("aether").creek_line.size(), 0, "other worlds have one river")
+	var w = await _fake("pyro")
+	var rs := _river_system(w)
+	var creek: River = rs.creek
+	assert_true(creek != null and creek.kind == "acid", "a second river, of acid")
+	if creek == null:
+		w.queue_free()
+		return
+	assert_true(creek.width < rs.river.width * 0.5, "a narrow creek (%.0f m)" % creek.width)
+	assert_true(w.get_meta("creek", null) == creek, "the world knows its creek")
+	var cm: MeshInstance3D = rs.find_child("CreekMesh", true, false)
+	assert_true(cm != null, "the creek is drawn")
+	if cm:
+		var m: ShaderMaterial = cm.mesh.surface_get_material(0)
+		assert_eq(m.shader, load("res://shaders/river.gdshader"), "with the river shader")
+		assert_eq(int(m.get_shader_parameter("kind")), RiverSystem.SHADER_KIND["acid"], "in its acid look")
+		assert_true((m.get_shader_parameter("liquid_color") as Color).is_equal_approx(Color(RiverSystem.LIQUID["acid"][0])), "acid colours")
+	var mid: Array = hf.creek_line[hf.creek_line.size() / 2]
+	w.place_player(float(mid[0]), float(mid[1]))
+	var feet: Vector3 = w.player.global_position - Vector3(0, Player.CAPSULE_HALF_HEIGHT, 0)
+	assert_true(creek.is_inside(feet), "standing in the creek")
+	assert_false(rs.river.is_inside(feet), "not in the lava river")
+	var notes := []
+	var cb := func(id): notes.append(id)
+	Events.science_note.connect(cb)
+	rs._physics_process(1.0)
+	var bare := 100.0 - GameState.suit
+	assert_true(bare > 4.0, "pH 1 acid corrodes the suit (%.1f in 1 s)" % bare)
+	assert_true(notes.has("acid"), "the acid science note: %s" % [notes])
+	Events.science_note.disconnect(cb)
+	GameState.suit = 100.0
+	GameState.owned["acid_seal"] = true
+	rs._physics_process(1.0)
+	assert_near(100.0 - GameState.suit, bare * Items.RESIST_FACTOR, 0.01, "the acid seal cuts it")
+	w.queue_free()
+
 func test_world_knows_its_giant_trees() -> void:
 	expect_error("material_get_instance_shader_parameters")
 	var w = await _world("verdant")

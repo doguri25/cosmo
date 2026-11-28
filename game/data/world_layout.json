@@ -844,7 +844,36 @@
    ],
    "dunes": false,
    "volcano": true,
-   "tidal_lock": false
+   "tidal_lock": false,
+   "creek": {
+    "points": [
+     [
+      336.4,
+      234.5
+     ],
+     [
+      353.6,
+      207.5
+     ],
+     [
+      368.8,
+      181.4
+     ],
+     [
+      384.8,
+      156.0
+     ],
+     [
+      397.7,
+      133.2
+     ]
+    ],
+    "width": 7,
+    "depth": 1.4,
+    "kind": "acid",
+    "name": "황산 개울",
+    "note": "acid"
+   }
   },
   "glacies": {
    "seed": 505,

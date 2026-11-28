@@ -95,6 +95,36 @@ def test_crevasse_has_walkable_exit(baked):
         assert rim - hs[0] < 13.0
 
 
+def test_creek_carved(baked):
+    """Pyro's second river (spec §4.5 '황산 개울'): a narrow, shallow channel cut into the terrain."""
+    res = baked["pyro"]
+    cr = bp.layout("pyro")["creek"]
+    line = res["creek_line"]
+    assert len(line) >= 15
+    w = cr["width"]
+    checked = 0
+    for i in range(len(line) // 10, int(len(line) * 0.8), 2):
+        x, z, surface = line[i]
+        x2, z2, _ = line[i + 1]
+        n = math.hypot(x2 - x, z2 - z) or 1.0
+        nx, nz = -(z2 - z) / n, (x2 - x) / n
+        centre = sample(res, x, z)
+        bank_l = sample(res, x + nx * w * 1.5, z + nz * w * 1.5)
+        bank_r = sample(res, x - nx * w * 1.5, z - nz * w * 1.5)
+        assert centre < surface, ("liquid over the bed", i, centre, surface)
+        assert surface - centre < cr["depth"] + 0.3, ("shallow", i, surface - centre)
+        assert centre <= min(bank_l, bank_r) - 0.8, ("cut below both banks", i, centre, bank_l, bank_r)
+        assert surface < min(bank_l, bank_r), ("the acid stays in its channel", i, surface, bank_l, bank_r)
+        assert res["biome"][int(round((z + bp.HALF) / bp.STEP)), int(round((x + bp.HALF) / bp.STEP))] == bp.BIOME["river"]
+        checked += 1
+    assert checked >= 5
+    surfs = [p[2] for p in line]
+    assert all(b <= a + 1e-6 for a, b in zip(surfs, surfs[1:])), "the creek never flows uphill"
+    for pid in WILD:
+        if pid != "pyro":
+            assert baked[pid]["creek_line"] == []
+
+
 def test_fords_shallow(baked):
     """Ford crossings (spec §4.5 '좁은 여울') are carved as shallow water across the channel."""
     checked = 0

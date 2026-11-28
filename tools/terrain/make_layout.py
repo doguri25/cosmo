@@ -50,6 +50,12 @@ FOSSILS_ABYSSIA = [{"type": "rib_fossil", "c": c} for c in ([-200, -100], [180, 
 ARCH = [400, -260, "arch"]
 FORD = [170, 110, "ford"]
 
+# A second, small river (spec §4.5 '용암 강 / 황산 개울(파이로)'): a pH 1 volcanic spring on the
+# western ridge running down its valley to the lava sea (like Ijen's acid river), west of the
+# pillars. Narrow and shallow; template coords, source -> mouth, downhill all the way.
+PYRO_ACID_CREEK = {"points": [[-410, 8], [-408, 40], [-405, 70], [-403, 100], [-400, 126]],
+                   "width": 7, "depth": 1.4, "kind": "acid", "name": "황산 개울", "note": "acid"}
+
 
 def floating_islands(seed, n=12):
     import random
@@ -72,7 +78,8 @@ PLANETS = {
                           {"type": "quicksand", "c": [-420, -60], "r": 45}], "ruins": [{"type": "mural", "c": [60, -200]}]},
     "pyro": {"rot": 216, "seed": 404, "amp": 34, "water_level": -2.8, "volcano": True,
              "zones": [{"type": "fumarole", "c": [200, -250], "r": 30}, {"type": "fumarole", "c": [-150, -300], "r": 25},
-                       {"type": "fumarole", "c": [380, 60], "r": 28}, {"type": "acid_pool", "c": [-250, -120], "r": 35}]},
+                       {"type": "fumarole", "c": [380, 60], "r": 28}, {"type": "acid_pool", "c": [-250, -120], "r": 35}],
+             "creek": PYRO_ACID_CREEK},
     "glacies": {"rot": 288, "seed": 505, "amp": 30, "water_level": -2.2,
                 "zones": [{"type": "geyser", "c": [220, -260], "r": 20}, {"type": "geyser", "c": [-120, -330], "r": 18},
                           {"type": "geyser", "c": [330, 40], "r": 22},
@@ -136,6 +143,8 @@ def wild(pid, cfg):
     for key in ("ruins", "horror", "floating"):
         if key in cfg:
             out[key] = [dict(x, c=rot(x["c"], r)) for x in cfg[key]]
+    if "creek" in cfg:
+        out["creek"] = dict(cfg["creek"], points=[rot(p, r) for p in cfg["creek"]["points"]])
     if out["volcano"]:
         out["craters"][0]["r"] = 110
         out["craters"][0]["depth"] = -40  # negative depth = cone with caldera
