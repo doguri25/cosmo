@@ -155,3 +155,46 @@ func test_crowd_idles_when_player_far() -> void:
 	assert_true(moved > c.people.size() / 2, "the crowd walks again near the player (%d moved)" % moved)
 	w.queue_free()
 	await tree.process_frame
+
+## v3 §9: a citizen steps aside around a player standing on its path and then returns to its
+## lane — never through the player, never off the market paths, never into a stall.
+func test_crowd_steps_aside_for_player() -> void:
+	var w = await _hub()
+	var c: Crowd = w.find_child("Crowd", true, false)
+	var rects := _ground_rects(w, c, Rect2(-30, 10, 60, 90))
+	for idx in [0, 6, 12, 18, 24, 40, 46, 53]:   # each of the five loops, and lanes at the band edge
+		var p: Dictionary = c.people[idx]
+		p["pause"] = 0.0
+		c._process(0.05)
+		c._walk(p["loop"], p["len"], p["s"] + 2.5)   # stand on its own line, 2.5 m ahead
+		var spot := Vector2(c._pt.x, c._pt.y)
+		w.player.global_position = Vector3(spot.x, w.hf.height_at(spot.x, spot.y) + 0.9, spot.y)
+		var s0: float = p["s"]
+		var closest := INF
+		var worst_off := 0.0
+		var worst_step := 0.0
+		var hit := ""
+		var max_dodge := 0.0
+		var last := Vector2(p["pos"].x, p["pos"].z)
+		for i in 80:   # 8 s
+			p["pause"] = 0.0   # no browsing stops during the test
+			c._process(0.1)
+			var pos := Vector2(p["pos"].x, p["pos"].z)
+			closest = minf(closest, pos.distance_to(spot))
+			worst_off = maxf(worst_off, Crowd.distance_to_path(pos, c.paths[p["path"]]))
+			worst_step = maxf(worst_step, pos.distance_to(last))
+			last = pos
+			max_dodge = maxf(max_dodge, (p.get("dodge", Vector2.ZERO) as Vector2).length())
+			for r in rects:
+				if r.grow(0.1).has_point(pos):
+					hit = "at (%.1f, %.1f) inside %s" % [pos.x, pos.y, r]
+		var tag := "citizen %d (loop %d)" % [idx, p["path"]]
+		assert_true(p["s"] - s0 > 4.0, "%s walks on past the player (%.1f m)" % [tag, p["s"] - s0])
+		assert_true(max_dodge > 0.5, "%s steps aside (%.2f m)" % [tag, max_dodge])
+		assert_true(closest >= 0.8, "%s never walks through the player (closest %.2f m)" % [tag, closest])
+		assert_true(worst_off <= Crowd.MAX_OFFSET + 0.3, "%s stays on the market path (%.2f m off)" % [tag, worst_off])
+		assert_eq(hit, "", tag + " keeps clear of the stalls")
+		assert_true(worst_step <= 0.35, "%s moves smoothly (worst step %.2f m in 0.1 s)" % [tag, worst_step])
+		assert_true((p.get("dodge", Vector2.ONE) as Vector2).length() < 0.05, "%s is back on its own line" % tag)
+	w.queue_free()
+	await tree.process_frame
