@@ -3,8 +3,8 @@ extends SceneTree
 ##   xvfb-run -a tools/godot.sh --path game --rendering-driver opengl3 -s res://tools/fx_shot.gd -- <mode> <out.png> [args]
 ## modes:
 ##   warp <target> <seconds> [from] [WxH]      the warp scene at that time (charge < 1 s, then jump, arrival)
-##   laser <planet> <species> <dist> [WxH]     firing at a creature placed ahead of the explorer
-##   capture <planet> <species> <progress> [WxH]  capture field + spiral at that progress
+##   laser <planet> <species|-> <dist> [WxH]   firing at a creature placed ahead ("-": at the ground, dist 1 = released)
+##   capture <planet> <species> <progress|resist> [WxH]  capture field + spiral at that progress
 ##   captured <planet> <species> [frames]      right after a capture: dissolve particles + HUD card
 ##   scan <planet> <species> <dist> [WxH]      scanner cone and segmented ring
 
@@ -58,6 +58,19 @@ func _initialize() -> void:
 	w.sky.set_weather("clear", true)
 	for i in 20:
 		await process_frame
+	if a[3] == "-":   # laser at the ground: sparks and scorch marks
+		w.player.set_look(w.player.yaw, -0.42)
+		w.select_tool("laser")
+		w.tools.holding = true
+		for i in 30:
+			if i == 15:
+				w.player.set_look(w.player.yaw + 0.12, -0.42)   # sweep: a trail of marks
+			await process_frame
+		if a[4] == "1":   # release: the scorch marks alone
+			w.tools.holding = false
+			await create_timer(1.6).timeout   # the embers cool to dark marks
+		_save(out)
+		return
 	var c = load("res://scripts/creatures/creature.gd").new()
 	c.player = w.player
 	w.add_child(c)
@@ -88,10 +101,11 @@ func _initialize() -> void:
 			for i in 30:
 				await process_frame
 		"capture":
-			c.hp = float(sp["max_hp"]) * 0.3
+			if a[4] != "resist":
+				c.hp = float(sp["max_hp"]) * 0.3
 			w.select_tool("capture")
 			t.holding = true
-			c.capture_progress = float(a[4])
+			c.capture_progress = 0.0 if a[4] == "resist" else float(a[4])
 			var keep: float = c.capture_progress
 			for i in 30:
 				c.capture_progress = keep   # hold the shot at this progress

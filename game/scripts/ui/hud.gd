@@ -1050,13 +1050,13 @@ class Reticle extends Control:
 
 	## Red warning triangle above the reticle: the target must be weakened first.
 	func _resist_glyph(c: Vector2) -> void:
-		var g := c + Vector2(0, -46)
-		var a := 0.65 + 0.35 * sin(_blink * 12.0)
-		var tri := PackedVector2Array([g + Vector2(0, -11), g + Vector2(12, 9), g + Vector2(-12, 9)])
-		draw_colored_polygon(tri, Color(UIStyle.ROSE, 0.3 * a))
-		draw_polyline(tri + PackedVector2Array([tri[0]]), Color(UIStyle.ROSE, a), 2.0, true)
-		draw_line(g + Vector2(0, -5), g + Vector2(0, 2), Color(UIStyle.TEXT, a), 2.0)
-		draw_circle(g + Vector2(0, 5.5), 1.4, Color(UIStyle.TEXT, a))
+		var g := c + Vector2(0, -48)
+		var a := 0.8 + 0.2 * sin(_blink * 12.0)
+		var tri := PackedVector2Array([g + Vector2(0, -13), g + Vector2(14, 10), g + Vector2(-14, 10)])
+		draw_polyline(tri + PackedVector2Array([tri[0]]), SHADOW, 5.0, true)
+		draw_colored_polygon(tri, Color(UIStyle.ROSE, a))
+		draw_line(g + Vector2(0, -6), g + Vector2(0, 2), UIStyle.BG, 2.5)
+		draw_circle(g + Vector2(0, 6), 1.6, UIStyle.BG)
 
 ## Faint rose glow on the screen edges while the laser fires (4 gradient quads, no shader pass).
 class EdgeTint extends Control:

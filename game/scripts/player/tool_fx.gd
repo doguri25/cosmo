@@ -47,7 +47,7 @@ func _init() -> void:
 	_build_cone()
 	for c in get_children():
 		c.top_level = true
-		c.visible = false
+		c.visible = c == sparks   # sparks stay visible; `emitting` turns them on and off
 		if c is GeometryInstance3D:
 			c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
@@ -131,25 +131,29 @@ func _build_flare() -> void:
 func _build_sparks() -> void:
 	sparks = CPUParticles3D.new()
 	sparks.name = "ImpactSparks"
-	sparks.amount = 16 if low else 56
-	sparks.lifetime = 0.5
+	sparks.amount = 14 if low else 42
+	sparks.lifetime = 0.38
 	sparks.emitting = false
 	sparks.local_coords = false
 	sparks.direction = Vector3.UP
-	sparks.spread = 62.0
-	sparks.initial_velocity_min = 3.0
-	sparks.initial_velocity_max = 9.0
-	sparks.gravity = Vector3(0, -9.8, 0)
-	sparks.damping_min = 1.0
-	sparks.damping_max = 3.0
+	sparks.spread = 55.0
+	sparks.initial_velocity_min = 2.5
+	sparks.initial_velocity_max = 6.5
+	sparks.gravity = Vector3(0, -16.0, 0)
+	sparks.damping_min = 1.5
+	sparks.damping_max = 4.0
 	sparks.scale_amount_min = 0.5
-	sparks.scale_amount_max = 1.2
+	sparks.scale_amount_max = 1.1
+	var shrink := Curve.new()
+	shrink.add_point(Vector2(0.0, 1.0))
+	shrink.add_point(Vector2(1.0, 0.15))
+	sparks.scale_amount_curve = shrink
 	var ramp := Gradient.new()
-	ramp.offsets = PackedFloat32Array([0.0, 0.35, 1.0])
-	ramp.colors = PackedColorArray([Color(1, 0.95, 0.85, 1), Color("#FB7185"), Color(0.6, 0.05, 0.15, 0)])
+	ramp.offsets = PackedFloat32Array([0.0, 0.3, 0.65, 1.0])
+	ramp.colors = PackedColorArray([Color(1, 1, 0.9, 1), Color("#FFC36B"), Color("#FB7185"), Color(0.6, 0.05, 0.15, 0)])
 	sparks.color_ramp = ramp
 	var q := QuadMesh.new()
-	q.size = Vector2(0.22, 0.22)
+	q.size = Vector2(0.11, 0.11)
 	var m := sprite_material(Color("#FFE7B0"), Color("#FB7185"))
 	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
 	q.material = m
@@ -167,6 +171,7 @@ func _build_scorch() -> void:
 	tex.fill_to = Vector2(0.5, 0.0)
 	tex.width = 64
 	tex.height = 64
+	var ember_tex := radial_texture(Color("#FFB070"), Color("#FF5A2A"), 32)
 	for i in (5 if low else 10):
 		var mi := MeshInstance3D.new()
 		mi.name = "Scorch%d" % i
@@ -177,13 +182,27 @@ func _build_scorch() -> void:
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		m.albedo_texture = tex
 		m.roughness = 1.0
-		m.emission_enabled = true
-		m.emission = Color("#FF6A3D")
-		m.emission_texture = tex
 		m.cull_mode = BaseMaterial3D.CULL_DISABLED
 		mi.material_override = m
 		add_child(mi)
-		_scorch.append({"node": mi, "mat": m, "age": SCORCH_LIFE, "creature": null, "local": Vector3.ZERO})
+		# the hot centre: an unshaded additive glow that cools first (unshaded, so the world's
+		# emissive pulse leaves it alone)
+		var em := MeshInstance3D.new()
+		var ep := PlaneMesh.new()
+		ep.size = Vector2(0.32, 0.32)
+		em.mesh = ep
+		var emat := StandardMaterial3D.new()
+		emat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		emat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		emat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		emat.albedo_texture = ember_tex
+		emat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		emat.disable_fog = true
+		em.material_override = emat
+		em.position.y = 0.01
+		em.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.add_child(em)
+		_scorch.append({"node": mi, "mat": m, "ember": emat, "age": SCORCH_LIFE, "creature": null, "local": Vector3.ZERO})
 
 func _build_field() -> void:
 	field = MeshInstance3D.new()
@@ -292,7 +311,8 @@ func _leave_scorch(s: Dictionary) -> void:
 	var x := y.cross(Vector3.FORWARD if absf(y.z) < 0.9 else Vector3.RIGHT).normalized()
 	var b := Basis(x, y, x.cross(y)).rotated(y, randf() * TAU)
 	var size := 0.6 + randf() * 0.5
-	mi.global_transform = Transform3D(b.scaled(Vector3(size, 1, size)), p + y * 0.04)
+	# lifted off the surface: the visible terrain mesh can sit a little above its collider
+	mi.global_transform = Transform3D(b.scaled(Vector3(size, 1, size)), p + y * 0.08)
 	mi.visible = true
 	e["age"] = 0.0
 	e["creature"] = s["creature"]
@@ -317,7 +337,7 @@ func _age_scorch(dt: float) -> void:
 			continue
 		var m: StandardMaterial3D = e["mat"]
 		m.albedo_color.a = clampf((SCORCH_LIFE - age) / SCORCH_FADE, 0.0, 1.0)
-		m.emission_energy_multiplier = 2.5 * clampf(1.0 - age / 0.9, 0.0, 1.0)   # the ember cools first
+		(e["ember"] as StandardMaterial3D).albedo_color.a = clampf(1.0 - age / 0.8, 0.0, 1.0)   # the ember cools first
 
 ## Visible scorch marks (tests).
 func scorch_count() -> int:

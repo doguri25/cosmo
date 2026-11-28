@@ -203,7 +203,7 @@ func test_laser_beam_sparks_and_scorch() -> void:
 	assert_true(fx.beam.visible and fx.glow.visible, "beam core and outer glow while firing")
 	assert_eq((fx.beam.mesh.surface_get_material(0) as ShaderMaterial).shader.resource_path, "res://shaders/laser_beam.gdshader", "beam shader")
 	assert_true(fx.flare.visible, "muzzle flare while firing")
-	assert_true(fx.sparks.emitting, "impact sparks where the beam lands")
+	assert_true(fx.sparks.emitting and fx.sparks.is_visible_in_tree(), "impact sparks where the beam lands")
 	assert_true(fx.scorch_count() > 0, "scorch mark on the ground")
 	assert_true(t.muzzle_light.visible, "lights kept")
 	assert_true(t.heat > 0.0, "heat builds while firing")
