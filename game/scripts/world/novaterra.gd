@@ -13,6 +13,9 @@ func setup(w: Node) -> void:
 		queue_free()
 		return
 	name = "NovaTerra"
+	if load("res://data/regions.gd").region_of(w) != "main":   # v4 outskirts: a settlers' outpost, no city
+		_outpost()
+		return
 	var hf: HeightField = w.hf
 	var y := hf.height_at(0, 0)
 	_place("colony_overview", Vector3(0, y, -20), 0.0, 1.0)
@@ -33,6 +36,16 @@ func setup(w: Node) -> void:
 	plaza.light_energy = 1.0
 	plaza.position = Vector3(0, y + 12, 35)
 	add_child(plaza)
+
+## The outskirts (외곽 개척지): two settlers' habitats, a rover and a beacon by the pod.
+func _outpost() -> void:
+	var hf: HeightField = world.hf
+	var l := Layout.v2(world.layout["landing"])
+	for spec in [["dome_hab", Vector2(-38, -30), 0.4], ["cyl_hab", Vector2(42, -26), -0.8], ["rover_long", Vector2(30, 34), 2.1],
+			["beacon", Vector2(-24, 30), 0.0]]:
+		var p: Vector2 = l + spec[1]
+		_place(spec[0], Vector3(p.x, hf.height_at(p.x, p.y), p.y), spec[2], 1.0)
+		world.extra_shelters.append({"pos": Vector3(p.x, hf.height_at(p.x, p.y), p.y), "r": 9.0})
 
 func _place(model: String, pos: Vector3, rot: float, s: float) -> Node3D:
 	var n: Node3D = load(T + model + ".glb").instantiate()

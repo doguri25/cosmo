@@ -1,12 +1,17 @@
 class_name Travel
 extends RefCounted
-## Planet-to-planet travel through the warp scene.
+## Planet-to-planet travel through the warp scene; between two regions of the same planet
+## (v4 §7) the same scene flies a short hop from the pod.
 
 const Planets = preload("res://data/planets.gd")
+const Regions = preload("res://data/regions.gd")
+const SHORT_FLIGHT := 1.8      # seconds of a region-to-region flight (1.2 with the Mk.II drive)
 
-static func can_go(target: String) -> bool:
-	if not Planets.ALL.has(target):
+static func can_go(target: String, region: String = "main") -> bool:
+	if not Planets.ALL.has(target) or not Regions.has_region(target, region):
 		return false
+	if target == GameState.current_planet:
+		return true   # the regions of the planet we stand on are always open
 	var sec := Sectors.of_planet(target)
 	if not Sectors.is_open(sec):
 		return false
@@ -14,15 +19,25 @@ static func can_go(target: String) -> bool:
 		return false
 	return true
 
-static func duration() -> float:
+## A trip to another region of the planet we are on: a short flight, not a warp.
+static func is_short(target: String) -> bool:
+	return target == GameState.current_planet
+
+static func duration(short: bool = false) -> float:
+	if short:
+		return SHORT_FLIGHT * (0.67 if GameState.has_item("warp_mk2") else 1.0)
 	return 2.4 if GameState.has_item("warp_mk2") else 4.0
 
-static func go(tree: SceneTree, target: String) -> bool:
+static func go(tree: SceneTree, target: String, region: String = "main") -> bool:
 	if GameState.dead:
 		return false
-	if not can_go(target):
+	if target == GameState.current_planet and region == GameState.current_region:
 		Audio.play("ui_error", -10.0)
-		if Planets.ALL.has(target):
+		Events.notify("이미 이 지역에 있습니다.")
+		return false
+	if not can_go(target, region):
+		Audio.play("ui_error", -10.0)
+		if Planets.ALL.has(target) and Regions.has_region(target, region):
 			var sec := Sectors.of_planet(target)
 			if not Sectors.is_open(sec):
 				Events.notify("항로가 잠겨 있습니다 — 이전 성계의 관문을 먼저 여세요.")
@@ -33,5 +48,6 @@ static func go(tree: SceneTree, target: String) -> bool:
 		return false
 	GameState.save_game()
 	tree.set_meta("warp_target", target)
+	tree.set_meta("warp_region", region)
 	tree.change_scene_to_file("res://scenes/warp.tscn")
 	return true

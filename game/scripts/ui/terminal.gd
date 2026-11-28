@@ -11,6 +11,7 @@ const Quests = preload("res://data/quests.gd")
 const Hazards = preload("res://data/hazards.gd")
 const ScienceNotes = preload("res://data/science_notes.gd")
 const Education = preload("res://data/education.gd")
+const Regions = preload("res://data/regions.gd")
 
 const TABS := [["shop", "상점·정비"], ["codex", "도감"], ["mission", "임무·일지"], ["academy", "아카데미"], ["planet", "행성 정보"], ["warp", "워프"]]
 const ACADEMY_VIEWS := [["concepts", "개념 카드"], ["quiz", "퀴즈"], ["glossary", "용어 사전"], ["lab", "실험 기록"]]
@@ -26,6 +27,7 @@ var _badge: Label
 var _tab_buttons := {}
 var sound_button: Button          # spec v3.2 §3.3: sound settings over the terminal
 var _planet_sel := ""
+var _warp_sel := {}           # v4 §7: planet id -> region chosen in the warp tab
 var _narrow := false
 var academy_view := "concepts"
 var _last_tab := "shop"
@@ -336,7 +338,7 @@ func _row(text: String, sub: String, btn_text: String, enabled: bool, cb: Callab
 		h.add_child(b)
 
 func _in_hub() -> bool:
-	return GameState.current_planet == "novaterra" and (world == null or not world.has_method("in_cave") or not world.in_cave())
+	return GameState.current_planet == "novaterra" and GameState.current_region == "main" and (world == null or not world.has_method("in_cave") or not world.in_cave())
 
 # ------------------------------------------------------------------ tabs
 func _tab_shop() -> void:
@@ -410,11 +412,14 @@ func _item_card(g: GridContainer, it: Dictionary, hub: bool, col: Color) -> void
 	v.add_child(b)
 
 func _tab_codex() -> void:
-	_h("생물 도감 %d / %d" % [GameState.discovered.size(), Species.ALL.size()])
+	var codex := Species.codex()   # v4: with the region creatures
+	_h("생물 도감 %d / %d" % [GameState.discovered.size(), codex.size()])
 	var g := _grid()
-	for sp in Species.ALL:
+	for sp in codex:
 		var known: bool = GameState.discovered.has(sp["id"])
 		var pl: String = Planets.get_planet(sp["planet"])["name"]
+		if sp.has("region"):
+			pl += " · " + Regions.name_of(sp["planet"], String(sp["region"]).get_slice(":", 1))
 		var v := _card(g, Color(sp["color"]) if known else UIStyle.MUTED, 0.9 if known else 0.6)
 		if known:
 			v.add_child(UIStyle.label(sp["name"], 20, UIStyle.TEXT, "heavy"))
@@ -499,9 +504,18 @@ func _tab_planet() -> void:
 	var p: Dictionary = Planets.ALL[_planet_sel]
 	var s: Dictionary = p["science"]
 	var v := _card(_content, UIStyle.VIOLET, 0.92)
-	v.add_child(UIStyle.kicker(p["short_name"], UIStyle.VIOLET))
-	v.add_child(UIStyle.label(p["name"], 32, UIStyle.TEXT, "heavy"))
-	v.add_child(UIStyle.para(p["type_label"], 18, UIStyle.VIOLET))
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 16)
+	head.add_child(PlanetIcon.make(_planet_sel, 112.0))   # v4 §8
+	var hv := VBoxContainer.new()
+	hv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hv.add_child(UIStyle.kicker(p["short_name"], UIStyle.VIOLET))
+	hv.add_child(UIStyle.label(p["name"], 32, UIStyle.TEXT, "heavy"))
+	if _planet_sel == GameState.current_planet:
+		hv.add_child(UIStyle.label("현재 지역 · " + Regions.name_of(_planet_sel, GameState.current_region), 18, UIStyle.GREEN, "heavy"))
+	hv.add_child(UIStyle.para(p["type_label"], 18, UIStyle.VIOLET))
+	head.add_child(hv)
+	v.add_child(head)
 	var g := float(p["gravity_g"])
 	v.add_child(UIStyle.para("중력 %.2fG · 몸무게 %d kg 상당 (지구 70 kg) · 제자리 점프 %.1f m" % [g, GravityLab.weight_kg(g), Player.jump_height(g)], 18, UIStyle.GREEN))
 	v.add_child(UIStyle.para(p["desc"], 18))
@@ -525,11 +539,80 @@ func _tab_planet() -> void:
 			rec.append(Items.by_id(r)["name"])
 		if not rec.is_empty():
 			_p("권장 장비: " + ", ".join(rec), UIStyle.GREEN)
+	_region_cards(_planet_sel)
+
+## The planet's regions (v4 §7): name, terrain, hazards, visits and each region's log.
+func _region_cards(pid: String) -> void:
+	var regs := Regions.list(pid)
+	if regs.size() < 2:
+		return
+	_h("지역 %d곳" % regs.size(), UIStyle.GREEN)
+	for r in regs:
+		var rid: String = r["id"]
+		var here: bool = pid == GameState.current_planet and rid == GameState.current_region
+		var v := _card(_content, UIStyle.GREEN if here else UIStyle.VIOLET, 0.75)
+		var top := HBoxContainer.new()
+		top.add_theme_constant_override("separation", 14)
+		v.add_child(top)
+		top.add_child(PlanetIcon.make(pid, 72.0, rid))
+		var tv := VBoxContainer.new()
+		tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var status := []
+		if here:
+			status.append("현재 위치")
+		elif GameState.visited_regions.has(Regions.key(pid, rid)):
+			status.append("방문")
+		tv.add_child(UIStyle.label(r["name"] + ("  · " + " · ".join(status) if not status.is_empty() else ""), 20, UIStyle.TEXT, "heavy"))
+		tv.add_child(UIStyle.para(r["desc"], 16, UIStyle.MUTED))
+		top.add_child(tv)
+		if rid == "main":
+			if Planets.ALL[pid]["cave_name"] != "":
+				v.add_child(UIStyle.para("동굴 던전 · 봉인 코어: " + Planets.ALL[pid]["cave_name"], 16, UIStyle.VIOLET))
+			continue
+		v.add_child(UIStyle.para("지형: " + String(r.get("layout", {}).get("mix", "")), 16, UIStyle.PRIMARY))
+		var hz: Array = Regions.hazards_for(pid, rid).map(func(h): return h["name"])
+		v.add_child(UIStyle.para("위험: " + (" · ".join(hz) if not hz.is_empty() else "없음"), 16, UIStyle.HIGHLIGHT if not hz.is_empty() else UIStyle.TEXT))
+		var pr := Regions.log_progress(pid, rid)
+		var spec: Dictionary = r.get("speciality", {})
+		var line := "지역 탐사 기록 · 생물 %d/%d · 특산물 %s %s" % [pr["found"], pr["total"], spec.get("name", ""), "채집" if pr["speciality"] else "미채집"]
+		if pr["done"]:
+			line += " · 완성"
+		v.add_child(UIStyle.para(line, 16, UIStyle.GREEN if pr["done"] else UIStyle.TEXT))
+
+## The region chosen for a planet in the warp tab: where we stand on this planet, else "main".
+func warp_region(pid: String) -> String:
+	if _warp_sel.has(pid):
+		return _warp_sel[pid]
+	return GameState.current_region if pid == GameState.current_planet else "main"
+
+func select_warp_region(pid: String, rid: String) -> void:
+	if Regions.has_region(pid, rid):
+		_warp_sel[pid] = rid
+		if visible and tab == "warp":
+			show_tab("warp")
+
+func _warp_locked(pid: String) -> bool:
+	if pid == GameState.current_planet:
+		return false
+	var sec := Sectors.of_planet(pid)
+	return not Sectors.is_open(sec) or (Sectors.is_gate(pid) and not Progression.gate_unlocked(sec))
+
+## Warp to the chosen region of pid (another planet), or fly to another region of this one.
+func warp_to(pid: String) -> void:
+	var rid := warp_region(pid)
+	if _warp_locked(pid) or (pid == GameState.current_planet and rid == GameState.current_region):
+		return
+	if not (world != null and world.has_method("near_pod") and world.near_pod()):
+		return
+	close_terminal()
+	if world.has_method("request_warp"):
+		world.request_warp(pid, rid)
 
 func _tab_warp() -> void:
 	var near_pod: bool = world != null and world.has_method("near_pod") and world.near_pod()
 	if not near_pod:
 		_p("워프는 탐사정 근처에서만 가능합니다. (동굴 밖, 착륙선 옆으로 가세요)", UIStyle.HIGHLIGHT)
+	_p("행성을 고른 뒤 지역을 고르세요. 지금 행성의 다른 지역은 탐사정으로 짧게 날아가는 지역 이동입니다.", UIStyle.MUTED, 16)
 	var g := _grid()
 	for id in Planets.ORDER:
 		var p: Dictionary = Planets.ALL[id]
@@ -537,8 +620,14 @@ func _tab_warp() -> void:
 		var locked: bool = not sec_open or (Sectors.is_gate(id) and not Progression.gate_unlocked(Sectors.of_planet(id)))
 		var here: bool = id == GameState.current_planet
 		var v := _card(g, UIStyle.ACCENT if locked else UIStyle.VIOLET, 0.9)
-		v.add_child(UIStyle.kicker(p["short_name"], UIStyle.VIOLET))
-		v.add_child(UIStyle.label(p["name"], 22, UIStyle.TEXT, "heavy"))
+		var head := HBoxContainer.new()
+		head.add_theme_constant_override("separation", 12)
+		head.add_child(PlanetIcon.make(id, 64.0))
+		var hv := VBoxContainer.new()
+		hv.add_child(UIStyle.kicker(p["short_name"], UIStyle.VIOLET))
+		hv.add_child(UIStyle.label(p["name"], 22, UIStyle.TEXT, "heavy"))
+		head.add_child(hv)
+		v.add_child(head)
 		v.add_child(UIStyle.label("★".repeat(int(p["difficulty"])) if p["difficulty"] > 0 else "거점", 18, UIStyle.HIGHLIGHT))
 		v.add_child(UIStyle.para(p["type_label"], 16, UIStyle.MUTED))
 		var status := []
@@ -559,10 +648,24 @@ func _tab_warp() -> void:
 		if not missing.is_empty():
 			v.add_child(UIStyle.para("권장 장비 없음: " + ", ".join(missing), 16, UIStyle.HIGHLIGHT))
 		var pid: String = id
-		var b := _button("현재 위치" if here else "워프", near_pod and not locked and not here, func():
-			close_terminal()
-			if world and world.has_method("request_warp"):
-				world.request_warp(pid), UIStyle.VIOLET)
+		var rsel := warp_region(id)
+		var chips := HFlowContainer.new()   # v4 §7: planet -> region
+		chips.add_theme_constant_override("h_separation", 6)
+		chips.add_theme_constant_override("v_separation", 6)
+		for r in Regions.list(id):
+			var rid: String = r["id"]
+			var c := UIStyle.style_button(Button.new(), UIStyle.GREEN, 16)
+			c.text = r["name"] + (" ●" if here and rid == GameState.current_region else "")
+			c.toggle_mode = true
+			c.focus_mode = Control.FOCUS_NONE
+			c.custom_minimum_size = Vector2(UIStyle.TOUCH, UIStyle.TOUCH)
+			c.set_pressed_no_signal(rid == rsel)
+			c.pressed.connect(func(): select_warp_region(pid, rid))
+			chips.add_child(c)
+		v.add_child(chips)
+		var at_spot: bool = here and rsel == GameState.current_region
+		var label := "현재 위치" if at_spot else ("지역 이동 · %s" % Regions.name_of(id, rsel) if here else "워프 · %s" % Regions.name_of(id, rsel))
+		var b := _button(label, near_pod and not locked and not at_spot, func(): warp_to(pid), UIStyle.VIOLET)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.size_flags_vertical = Control.SIZE_EXPAND | Control.SIZE_SHRINK_END
 		v.add_child(b)
@@ -576,7 +679,7 @@ func _tab_ending() -> void:
 	t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(t)
 	v.add_child(UIStyle.para(r["text"], 20))
-	_p("도감 %d/%d · 회수한 코어 %d · 분석 표본 %d · 방문 행성 %d" % [GameState.discovered.size(), Species.ALL.size(), GameState.cores.size(), GameState.analyzed_count, GameState.visited.size()], UIStyle.PRIMARY)
+	_p("도감 %d/%d · 회수한 코어 %d · 분석 표본 %d · 방문 행성 %d" % [GameState.discovered.size(), Species.codex().size(), GameState.cores.size(), GameState.analyzed_count, GameState.visited.size()], UIStyle.PRIMARY)
 	if r["next"] != "":
 		var label := "새 성계 개방 · %s — %s" if r["next_open"] else "다음 신호 · %s — %s"
 		_p(label % [r["next_name"], r["next_desc"]], UIStyle.GREEN if r["next_open"] else UIStyle.VIOLET)

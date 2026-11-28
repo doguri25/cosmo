@@ -53,7 +53,11 @@ static func by_id(id: String) -> Dictionary:
 	for s in ALL:
 		if s["id"] == id:
 			return s
-	return {}
+	return load("res://data/regions.gd").variant(id)   # v4 region-only variants (regions.gd)
+
+## Every codex entry: the species above plus the region variants of existing planets (v4 §7).
+static func codex() -> Array:
+	return ALL + load("res://data/regions.gd").variants()
 
 static func for_planet(planet_id: String) -> Array:
 	if planet_id == "architect":

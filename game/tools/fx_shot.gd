@@ -3,7 +3,8 @@ extends SceneTree
 ##   xvfb-run -a tools/godot.sh --path game --rendering-driver opengl3 -s res://tools/fx_shot.gd -- <mode> <out.png> [args]
 ## (FX_QUALITY=low in the environment renders the low-quality versions)
 ## modes:
-##   warp <target> <seconds> [from] [WxH]      the warp scene at that time (charge < 1 s, then jump, arrival)
+##   warp <target[:region]> <seconds> [from[:region]] [WxH]   the warp scene at that time (charge < 1 s, then jump, arrival);
+##                                             the same planet as "from" shows the short region flight
 ##   laser <planet> <species|-> <dist> [WxH]   firing at a creature placed ahead ("-": at the ground, dist 1 = released)
 ##   capture <planet> <species> <progress|resist> [WxH]  capture field + spiral at that progress
 ##   captured <planet> <species> [frames]      right after a capture: dissolve particles + HUD card
@@ -27,8 +28,11 @@ func _initialize() -> void:
 		gs.quality = OS.get_environment("FX_QUALITY")   # e.g. FX_QUALITY=low
 	if mode == "warp":
 		root.size = Vector2i(1280, 720)
-		gs.current_planet = a[4] if a.size() > 4 else "novaterra"
-		set_meta("warp_target", a[2])
+		var from: String = a[4] if a.size() > 4 else "novaterra"   # v4: "planet:region" for regions
+		gs.current_planet = from.get_slice(":", 0)
+		gs.current_region = from.get_slice(":", 1) if from.contains(":") else "main"
+		set_meta("warp_target", a[2].get_slice(":", 0))
+		set_meta("warp_region", a[2].get_slice(":", 1) if a[2].contains(":") else "main")
 		var vp := SubViewport.new()   # any canvas size (portrait phones too)
 		vp.size = _size(a, 5)
 		vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS

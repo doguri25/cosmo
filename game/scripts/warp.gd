@@ -5,11 +5,14 @@ extends Node3D
 ## of the destination, which grows with a glowing atmosphere rim as the ship slows down.
 ## UI in the HUD style: route card, destination card, phase plate and a segmented bar.
 ## Enter, Space or a tap skips to the arrival; another press lands at once. The planet loads
-## exactly once (tree metas next_planet / spawn_at, then world.tscn).
+## exactly once (tree metas next_planet / next_region / spawn_at, then world.tscn).
+## v4 §7: a trip to another region of the same planet is a short flight in the same scene
+## (lift-off, low orbit, landing; the planet is close from the start).
 
 const Planets = preload("res://data/planets.gd")
 const Items = preload("res://data/items.gd")
 const Hazards = preload("res://data/hazards.gd")
+const Regions = preload("res://data/regions.gd")
 const TUNNEL := preload("res://shaders/warp_tunnel.gdshader")
 const RIM := preload("res://shaders/rim.gdshader")
 const SKIP_ARRIVAL := 0.6      # arrival seconds left after a skip
@@ -25,9 +28,17 @@ const PHASES := {
 	"jump": ["PHASE 2 / 3 · JUMP", "초광속 도약"],
 	"arrival": ["PHASE 3 / 3 · ARRIVAL", "%s 궤도 진입"],
 }
+const PHASES_SHORT := {
+	"charge": ["PHASE 1 / 3 · LIFT-OFF", "탐사정 이륙"],
+	"jump": ["PHASE 2 / 3 · FLIGHT", "저궤도 비행"],
+	"arrival": ["PHASE 3 / 3 · LANDING", "%s 착륙"],
+}
 
 var target := "aether"
 var origin := ""
+var target_region := "main"    # v4 §7 (tree meta warp_region)
+var origin_region := "main"
+var short := false             # another region of the same planet: a short flight
 var change_scene := true       # tests keep the warp scene
 var loads := 0                 # scene changes requested (must end at 1)
 var low := false
@@ -65,10 +76,15 @@ var _bottom: VBoxContainer
 
 func _ready() -> void:
 	target = get_tree().get_meta("warp_target", "aether")
+	target_region = get_tree().get_meta("warp_region", "main")
+	if not Regions.has_region(target, target_region):
+		target_region = "main"
 	origin = GameState.current_planet
+	origin_region = GameState.current_region
+	short = Travel.is_short(target)
 	low = GameState.quality == "low"
-	_p = Planets.get_planet(target)
-	_dur = Travel.duration()
+	_p = Regions.planet_view(target, target_region)
+	_dur = Travel.duration(short)
 	_charge = minf(1.0, _dur * 0.3)
 	_arrive = _dur * 0.3
 	Audio.stop_all()
@@ -161,6 +177,7 @@ func _finish() -> void:
 	loads += 1
 	var tr := get_tree()
 	tr.set_meta("next_planet", target)
+	tr.set_meta("next_region", target_region)
 	tr.set_meta("spawn_at", "")
 	if change_scene:
 		tr.change_scene_to_file("res://scenes/world.tscn")
@@ -311,6 +328,11 @@ func _animate(dt: float) -> void:
 			fov = lerpf(90.0, 62.0, slow)
 			engine = lerpf(2.6, 0.9, ka)
 			base_shake = 0.02 * (1.0 - ka)
+	if short:   # low orbit, not light speed: faint streaks, a small push of the view
+		speed *= 0.3
+		stretch *= 0.25
+		inten *= 0.55
+		fov = lerpf(64.0, fov, 0.4)
 	_scroll += speed * dt
 	_tunnel_mat.set_shader_parameter("scroll", _scroll)
 	_tunnel_mat.set_shader_parameter("stretch", stretch)
@@ -321,8 +343,9 @@ func _animate(dt: float) -> void:
 	_engine.light_energy = engine
 	for gl in _engine_glow:
 		gl.scale = Vector3.ONE * (0.45 + engine * 0.26) * (1.0 + 0.08 * sin(_t * 53.0 + gl.position.x))
-	# planet: a point at the tunnel's end, then it grows as the ship slows (ease-out)
-	var near := 1.0 - pow(1.0 - ka, 3.0)
+	# planet: a point at the tunnel's end, then it grows as the ship slows (ease-out); a short
+	# flight stays in low orbit, the planet close all the way
+	var near := 1.0 if short else 1.0 - pow(1.0 - ka, 3.0)
 	_planet.position = PLANET_FAR.lerp(PLANET_NEAR, near)
 	_planet.rotation.y += dt * 0.12
 	_atmo_mat.set_shader_parameter("rim_strength", lerpf(0.6, 2.4, near))
@@ -418,10 +441,14 @@ func _tag(latin: String, ko: String, col: Color) -> HBoxContainer:
 	return h
 
 func _fill_route(v: VBoxContainer) -> void:
+	if short:
+		_fill_short_route(v)
+		return
 	v.add_child(_tag("WARP ROUTE", "아르카디아호 항로", UIStyle.PRIMARY))
 	var from_p: Dictionary = Planets.ALL.get(origin, {})
 	var row := HFlowContainer.new()
 	row.add_theme_constant_override("h_separation", 10)
+	row.add_child(PlanetIcon.make(target, 56.0))   # v4 §8
 	if not from_p.is_empty() and origin != target:
 		row.add_child(UIStyle.label(from_p["name"], 22, UIStyle.TEXT, "heavy"))
 		row.add_child(UIStyle.label("→", 22, UIStyle.PRIMARY, "heavy"))
@@ -431,6 +458,21 @@ func _fill_route(v: VBoxContainer) -> void:
 	if not from_p.is_empty() and from_p["sector"] != _p["sector"]:
 		sec = "%s → %s" % [Sectors.name_of(from_p["sector"]), sec]
 	v.add_child(UIStyle.label("%s · 거리 %.1f광년" % [sec, route_ly()], 16, UIStyle.PRIMARY))
+	v.add_child(UIStyle.label("착륙 지역 · %s" % Regions.name_of(target, target_region), 16, UIStyle.TEXT))
+	remaining_label = UIStyle.label("", 18, UIStyle.TEXT, "display")
+	v.add_child(remaining_label)
+
+## Region to region on the same planet (v4 §7): from the pod, a short low-orbit flight.
+func _fill_short_route(v: VBoxContainer) -> void:
+	v.add_child(_tag("REGION FLIGHT", "지역 이동 · 탐사정", UIStyle.PRIMARY))
+	var row := HFlowContainer.new()
+	row.add_theme_constant_override("h_separation", 10)
+	row.add_child(PlanetIcon.make(target, 56.0, target_region))   # v4 §8: the region's thumbnail
+	row.add_child(UIStyle.label(Regions.name_of(origin, origin_region), 22, UIStyle.TEXT, "heavy"))
+	row.add_child(UIStyle.label("→", 22, UIStyle.PRIMARY, "heavy"))
+	row.add_child(UIStyle.label(Regions.name_of(target, target_region), 22, UIStyle.HIGHLIGHT, "heavy"))
+	v.add_child(row)
+	v.add_child(UIStyle.label("%s · 저궤도 비행" % _p["name"], 16, UIStyle.PRIMARY))
 	remaining_label = UIStyle.label("", 18, UIStyle.TEXT, "display")
 	v.add_child(remaining_label)
 
@@ -448,8 +490,12 @@ func _fill_info(v: VBoxContainer) -> void:
 	var tl := UIStyle.label(_p["type_label"], 16, UIStyle.MUTED)
 	tl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(tl)
+	if target_region != "main" or short:
+		var rd := UIStyle.label("%s — %s" % [Regions.name_of(target, target_region), Regions.get_region(target, target_region).get("desc", "")], 16, UIStyle.TEXT)
+		rd.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		v.add_child(rd)
 	var hz := []
-	for h in Hazards.for_planet(target):
+	for h in Regions.hazards_for(target, target_region):
 		hz.append(h["name"])
 	var gear := []
 	for id in _p.get("recommended", []):
@@ -485,9 +531,10 @@ func _layout(sz: Vector2) -> void:
 	_bottom.offset_right = w * 0.5
 
 func _show_phase(ph: String) -> void:
-	var t: Array = PHASES[ph]
+	var t: Array = PHASES_SHORT[ph] if short else PHASES[ph]
 	phase_kicker.text = t[0]
-	phase_label.text = (t[1] % _p["name"]) if ph == "arrival" else t[1]
+	var dest: String = Regions.name_of(target, target_region) if short else _p["name"]
+	phase_label.text = (t[1] % dest) if ph == "arrival" else t[1]
 	var col: Color = {"charge": UIStyle.HIGHLIGHT, "jump": UIStyle.PRIMARY, "arrival": UIStyle.GREEN}[ph]
 	phase_label.add_theme_stylebox_override("normal", UIStyle.slant(col, col.lightened(0.2), 0, 18.0, 4.0))
 	phase_kicker.add_theme_color_override("font_color", col)

@@ -15,7 +15,7 @@ const NEAR_STEP := [4, 4, 4, 4, 3, 3, 3, 3]          # samples to the near ring 
 const OCCLUDED_AT := 0.32    # mean horizon angle (rad) that counts as fully enclosed
 const RIDGE_AT := 0.26       # mean angle below the horizon that counts as a full ridge
 
-static var _cache := {}      # planet id -> PackedFloat32Array
+static var _cache := {}      # map (HeightField.cache_key: planet or planet__region) -> PackedFloat32Array
 
 static func cached(id: String) -> bool:
 	return _cache.has(id)
@@ -25,11 +25,11 @@ static func clear_cache() -> void:
 
 ## Grid for the planet if it was computed before, else an empty array.
 static func cached_grid(hf: HeightField) -> PackedFloat32Array:
-	return _cache.get(hf.planet_id, PackedFloat32Array()) if hf.planet_id != "" else PackedFloat32Array()
+	return _cache.get(hf.cache_key(), PackedFloat32Array()) if hf.cache_key() != "" else PackedFloat32Array()
 
 static func remember(hf: HeightField, g: PackedFloat32Array) -> void:
-	if hf.planet_id != "":
-		_cache[hf.planet_id] = g
+	if hf.cache_key() != "":
+		_cache[hf.cache_key()] = g
 
 ## Whole grid at once (tests, tools); TerrainChunks computes it in budgeted rows instead.
 static func grid(hf: HeightField) -> PackedFloat32Array:
