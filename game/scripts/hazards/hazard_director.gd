@@ -138,6 +138,14 @@ static func in_rock_shade(pos: Vector3, rocks: Array, to_sun: Vector3) -> bool:
 static func blocked_by_shade(d: Dictionary) -> bool:
 	return d.get("flare", false) or d["dmg"] == "heat"
 
+## A global flare / heat event is active (only then is it worth looking for rock shade).
+func _sun_hazard_active() -> bool:
+	for id in events:
+		var ev: HazardEvent = events[id]
+		if ev.is_active() and ev.def["scope"] == "global" and blocked_by_shade(ev.def):
+			return true
+	return false
+
 ## Per-second effects at pos. sheltered = inside the pod shield / cave / under cover;
 ## shaded = in a big rock's shade (blocks only global flare / heat events).
 func exposure(pos: Vector3, sheltered: bool, shaded: bool = false) -> Dictionary:
@@ -326,7 +334,7 @@ func _process(dt: float) -> void:
 			_impact(s, pos, sheltered)
 			_strikes.erase(s)
 	# exposure
-	_shaded = not sheltered and world.has_method("rock_shade_at") and world.rock_shade_at(pos)
+	_shaded = not sheltered and _sun_hazard_active() and world.has_method("rock_shade_at") and world.rock_shade_at(pos)
 	var res := exposure(feet, sheltered, _shaded)
 	if res["suit"] > 0.0 or res["o2"] > 0.0:
 		GameState.apply_damage(res["suit"] * dt, res["o2"] * dt, ", ".join(res["causes"]))

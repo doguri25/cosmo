@@ -6,8 +6,15 @@ const Items = preload("res://data/items.gd")
 const Planets = preload("res://data/planets.gd")
 const ScienceNotes = preload("res://data/science_notes.gd")
 
+var _quality := ""
+
 func before_each(_t) -> void:
 	GameState.reset()
+	_quality = GameState.quality
+	GameState.quality = "high"   # other test files may leave "low" behind
+
+func after_each(_t) -> void:
+	GameState.quality = _quality
 
 func _straight(kind: String) -> River:
 	var r := River.new()
@@ -275,7 +282,6 @@ func test_low_quality_fire_has_no_particles() -> void:
 	if not hd.fires.is_empty():
 		assert_eq(hd.fires[0]["fx"].size(), 0, "low quality skips the particles")
 	w.queue_free()
-	GameState.quality = "high"
 
 func test_lightning_seeks_nearby_giant_trees() -> void:
 	var w = await _fake("verdant")
