@@ -118,3 +118,14 @@ def test_committed_texture_is_a_seamless_1024_array():
     imp = PNG.with_suffix(".png.import").read_text()
     assert 'importer="2d_array_texture"' in imp and "slices/vertical=5" in imp and "mipmaps/generate=true" in imp
     assert "compress/mode=0" in imp, "lossless: same data on every browser (no VRAM format dependence)"
+
+
+def test_committed_texture_matches_the_generator():
+    """The committed PNG is what the generator makes (one layer regenerated at full size;
+    small tolerance for floating-point differences between numpy builds)."""
+    rgba = mg.read_png(PNG)
+    k = mg.layer("gravel")
+    want = mg.pack([mg.make_material("gravel", mg.SIZE)])
+    got = rgba[k * mg.SIZE:(k + 1) * mg.SIZE]
+    diff = np.abs(want.astype(np.int16) - got.astype(np.int16))
+    assert diff.mean() < 0.5 and np.percentile(diff, 99.9) <= 2, "regenerate: python3 tools/terrain/make_ground_textures.py"

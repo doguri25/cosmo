@@ -234,7 +234,10 @@ func _check_cover(w: Node) -> void:
 		for z in zones:
 			assert_true(Vector2(p.x, p.z).distance_to(Layout.v2(z["c"])) > float(z["r"]), "%s: none in hazard zone %s" % [id, z["type"]])
 		if w.layout.has("city"):
-			assert_true(Vector2(p.x, p.z).length() > float(w.layout["city"]["r"]), "%s: none in the city / market paths" % id)
+			assert_true(Vector2(p.x, p.z).distance_to(Layout.v2(w.layout["city"]["c"])) > float(w.layout["city"]["r"]), "%s: none in the city / market paths" % id)
+		if w.planet_id == "novaterra":
+			for path in Market.paths():
+				assert_true(Crowd.distance_to_path(Vector2(p.x, p.z), path) > 3.0, "novaterra: none on the market paths")
 		if count > 6000:
 			break
 

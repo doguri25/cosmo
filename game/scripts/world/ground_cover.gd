@@ -64,6 +64,7 @@ var _queue: Array[Vector2i] = []
 var _centre := Vector2i(1 << 30, 1 << 30)
 var _pad := Vector2.ZERO
 var _cave := Vector2(1e6, 1e6)
+var _city := Vector2.ZERO
 var _city_r := 0.0
 var _zones: Array = []           # [Vector2 centre, radius]
 var _plants_avoid_high := false
@@ -80,6 +81,7 @@ func setup(w: Node) -> void:
 	if layout.get("cave", {}).has("entrance"):
 		_cave = Layout.v2(layout["cave"]["entrance"])
 	if layout.has("city"):
+		_city = Layout.v2(layout["city"].get("c", [0, 0]))
 		_city_r = float(layout["city"]["r"])
 	for z in layout.get("hazard_zones", []):
 		_zones.append([Layout.v2(z["c"]), float(z["r"])])
@@ -215,7 +217,7 @@ func _ground(x: float, z: float, plant: bool) -> Vector3:
 	var p := Vector2(x, z)
 	if p.distance_squared_to(_pad) < POD_CLEAR * POD_CLEAR or p.distance_squared_to(_cave) < CAVE_CLEAR * CAVE_CLEAR:
 		return Vector3.ZERO
-	if _city_r > 0.0 and p.length() < _city_r:
+	if _city_r > 0.0 and p.distance_squared_to(_city) < _city_r * _city_r:
 		return Vector3.ZERO
 	for zn in _zones:
 		if p.distance_squared_to(zn[0]) < zn[1] * zn[1]:
