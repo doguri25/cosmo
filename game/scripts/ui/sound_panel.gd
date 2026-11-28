@@ -17,7 +17,7 @@ var _closing := false
 
 func _ready() -> void:
 	Controls.ensure_actions()
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)   # already in the tree: fill it now
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	var dim := ColorRect.new()
 	dim.color = Color(UIStyle.BG, 0.74)

@@ -289,6 +289,7 @@ func test_settings_parse_corrupt_values() -> void:
 func test_sound_panel_sliders_apply_and_save() -> void:
 	var panel := SoundPanel.new()
 	tree.root.add_child(panel)
+	assert_true(panel.size.is_equal_approx(tree.root.get_visible_rect().size), "the panel covers the screen")
 	for k in ["master", "sfx", "ambience", "music"]:
 		assert_true(panel.sliders.has(k), k + " slider")
 	(panel.sliders["ambience"] as HSlider).value = 0.3
