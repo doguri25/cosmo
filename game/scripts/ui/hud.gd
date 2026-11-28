@@ -99,6 +99,7 @@ func _ready() -> void:
 	Events.target_info.connect(_on_target)
 	Events.science_note.connect(_on_note)
 	Events.screen_flash.connect(_on_flash)
+	Events.sky_flash.connect(_on_flash)   # same soft full-screen flicker, without the post-FX hit glow
 	Events.hud_glitch.connect(func(a): _glitch = a; minimap.glitch = a; compass.glitch = a)
 	GameState.died.connect(_on_died)
 	get_viewport().size_changed.connect(func(): apply_layout(get_viewport().get_visible_rect().size))
@@ -150,7 +151,7 @@ func apply_layout(sz: Vector2) -> void:
 	if _mode == "wide":   # v3.2 §1.5: end left of the toast column so no toast hides under the card
 		var right := sz.x - 16.0 - TOAST_W - 12.0
 		w = minf(w, right - (LEFT_W + 12.0))
-		cx = LEFT_W + 12.0 + w * 0.5
+		cx = (LEFT_W + 12.0 + right) * 0.5   # centred in the free space between the panels
 	science_card.anchor_left = 0.0
 	science_card.anchor_right = 0.0
 	science_card.offset_left = cx - w * 0.5

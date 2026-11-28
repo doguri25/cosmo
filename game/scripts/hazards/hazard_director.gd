@@ -749,7 +749,7 @@ func _update_sounds(pos: Vector3, dt: float) -> void:
 			_far_thunder = randf_range(5.0, 12.0)
 			var a := randf() * TAU
 			var far := pos + Vector3(cos(a), 0.0, sin(a)) * randf_range(1500.0, 5000.0)
-			Events.screen_flash.emit(Color(0.85, 0.9, 1.0), 0.12)
+			Events.sky_flash.emit(Color(0.85, 0.9, 1.0), 0.12)   # not screen_flash: that one means "you were hit"
 			Audio.thunder_at(far)
 	var best := 1e9
 	var lava := Vector3.ZERO

@@ -255,12 +255,14 @@ func creature_call(species: Dictionary, pos: Vector3) -> void:
 	if _start(name, -4.0 + AudioRules.attenuation_db(d, md), AudioRules.pan_for(lt, pos), 0.08, pitch):
 		_call_cd = 1.5
 
-## The warp jump: engine charge now, the jump about a second later, the arrival near the end.
-func warp_sequence(total: float) -> void:
-	var jump := minf(1.0, total * 0.3)
+## The warp jump: engine charge now, the jump and the arrival when the warp screen's phases
+## start (jump_at / arrive_at, seconds; defaults guess them from the total).
+func warp_sequence(total: float, jump_at: float = -1.0, arrive_at: float = -1.0) -> void:
+	var jump := jump_at if jump_at >= 0.0 else minf(1.0, total * 0.3)
+	var arrive := arrive_at if arrive_at >= 0.0 else maxf(total - 1.2, jump + 0.4)
 	play("warp_charge", -3.0, 0.0)
 	_pending.append({"t": jump, "name": "warp_jump", "db": -3.0, "pan": 0.0})
-	_pending.append({"t": maxf(total - 1.2, jump + 0.4), "name": "warp_arrive", "db": -3.0, "pan": 0.0})
+	_pending.append({"t": arrive, "name": "warp_arrive", "db": -3.0, "pan": 0.0})
 
 ## Plays one warp phase ("charge", "jump", "arrive") now and drops the rest of the sequence
 ## (skipping the warp screen goes straight to the arrival).

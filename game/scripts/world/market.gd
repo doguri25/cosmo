@@ -84,8 +84,8 @@ func build(w: Node) -> void:
 	murmur.volume_db = -6.0
 	murmur.bus = &"Ambience"
 	add_child(murmur)
-	if s and not Audio.muted and not w.headless_fast:
-		murmur.play()
+	if s and not w.headless_fast:
+		murmur.play()   # always: muting is the master bus, so unmuting brings it back
 	crowd = Crowd.new()
 	crowd.name = "Crowd"
 	add_child(crowd)

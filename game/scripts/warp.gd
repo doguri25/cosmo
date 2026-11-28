@@ -72,7 +72,7 @@ func _ready() -> void:
 	_charge = minf(1.0, _dur * 0.3)
 	_arrive = _dur * 0.3
 	Audio.stop_all()
-	Audio.warp_sequence(_dur)   # charge, jump and arrival sounds on the warp's timeline
+	Audio.warp_sequence(_dur, _charge, _dur - _arrive)   # sounds on this screen's own phase times
 	_build_scene()
 	_build_ui()
 	get_viewport().size_changed.connect(func(): _layout(get_viewport().get_visible_rect().size))
