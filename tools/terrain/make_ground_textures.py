@@ -12,7 +12,8 @@ noise on a wrapped jittered grid, waves with whole cycles), so all tiles repeat 
 A tile is TILE_M metres wide at the shader's near scale; the normals come from the heights in
 metres (AMP) so the relief is physically plausible.
 
-Usage: python3 tools/terrain/make_ground_textures.py   (writes game/assets/terrain/ground_materials.png)
+Usage: python3 tools/terrain/make_ground_textures.py   (writes game/assets/terrain/ground_materials.png
+       and the 512 px phone array ground_materials_low.png; --low-only redoes just the latter)
 """
 import math
 import pathlib
@@ -24,7 +25,9 @@ import numpy as np
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 OUT = ROOT / "game" / "assets" / "terrain" / "ground_materials.png"
+OUT_LOW = ROOT / "game" / "assets" / "terrain" / "ground_materials_low.png"   # phones (low quality)
 SIZE = 1024
+LOW_SIZE = 512
 TILE_M = 2.0
 MATERIALS = ["sand", "soil", "gravel", "rock", "snow"]
 ALIASES = {"dust": "sand", "moss": "soil", "ice": "snow", "grit": "gravel", "ash": "gravel"}
@@ -285,13 +288,33 @@ def read_png(path):
     return out.astype(np.uint8).reshape(hgt, wid, 4)
 
 
+def downsample(rgba, factor=2):
+    """The stacked array at 1/factor size (box filter per tile; tiles stay seamless)."""
+    h, w, c = rgba.shape
+    out = rgba.reshape(h // factor, factor, w // factor, factor, c).astype(np.float64).mean(axis=(1, 3))
+    out = np.clip(np.round(out), 0, 255).astype(np.uint8)
+    out[..., 3] = np.maximum(out[..., 3], ALPHA_MIN)
+    return out
+
+
+def write_low(rgba):
+    low = downsample(rgba, SIZE // LOW_SIZE)
+    write_png(OUT_LOW, low)
+    print("wrote", OUT_LOW.relative_to(ROOT), low.shape, "%.1f MB" % (OUT_LOW.stat().st_size / 1e6))
+
+
 def main(argv):
+    if "--low-only" in argv:   # derive the phone array from the committed full one
+        write_low(read_png(OUT))
+        return
     s = int(argv[1]) if len(argv) > 1 else SIZE
     mats = [make_material(name, s) for name in MATERIALS]
     rgba = pack(mats)
     OUT.parent.mkdir(parents=True, exist_ok=True)
     write_png(OUT, rgba)
     print("wrote", OUT.relative_to(ROOT), rgba.shape, "%.1f MB" % (OUT.stat().st_size / 1e6))
+    if s == SIZE:
+        write_low(rgba)
 
 
 if __name__ == "__main__":

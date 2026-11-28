@@ -193,6 +193,7 @@ void fragment() {
 		float on_rock = step(0.5, rock_w);
 		vec4 t = texture(ground_tex, vec3(wpos.xz / low_period, mix(L0, mat_layers.w, on_rock)));
 		float contrast = mix(smoothstep(0.0, 0.25, a0 - a1) * (1.0 - smoothstep(0.3, 0.5, rock_w)), smoothstep(0.5, 0.7, rock_w), on_rock);
+		contrast *= 1.0 - steep * 0.85;   // a top-down sample would streak down cliffs: leave them to the broad strata
 		alb = mix(1.0, t.a * 2.0, contrast);
 		hgt = t.b;
 		rn = n1;

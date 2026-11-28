@@ -129,3 +129,19 @@ def test_committed_texture_matches_the_generator():
     got = rgba[k * mg.SIZE:(k + 1) * mg.SIZE]
     diff = np.abs(want.astype(np.int16) - got.astype(np.int16))
     assert diff.mean() < 0.5 and np.percentile(diff, 99.9) <= 2, "regenerate: python3 tools/terrain/make_ground_textures.py"
+
+
+def test_low_quality_array_is_the_full_one_halved():
+    """v3.2 review: phones get a 512 px array (the full one box-filtered), imported the same way."""
+    low = PNG.with_name("ground_materials_low.png")
+    assert low.exists(), "run: python3 tools/terrain/make_ground_textures.py --low-only"
+    got = mg.read_png(low)
+    assert got.shape == (mg.LOW_SIZE * len(mg.MATERIALS), mg.LOW_SIZE, 4)
+    assert np.array_equal(got, mg.downsample(mg.read_png(PNG), mg.SIZE // mg.LOW_SIZE))
+    for k in range(len(mg.MATERIALS)):
+        tile = got[k * mg.LOW_SIZE:(k + 1) * mg.LOW_SIZE]
+        for c in range(4):
+            zx, zy = _seam_z(tile[..., c])
+            assert zx < 4.0 and zy < 4.0, (mg.MATERIALS[k], c, zx, zy)
+    imp = low.with_suffix(".png.import").read_text()
+    assert 'importer="2d_array_texture"' in imp and "slices/vertical=5" in imp and "compress/mode=0" in imp

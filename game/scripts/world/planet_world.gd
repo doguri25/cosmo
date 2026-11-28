@@ -36,6 +36,7 @@ var mouse_locked: bool:
 	get: return mouse_lock.locked
 var hazard_status := ""           # set by HazardDirector
 var terrain_mat: ShaderMaterial
+const LOAD_BUDGET_MS := 14.0      # terrain + AO build time per frame behind the loading screen (v3.2 review)
 var ground_cover: GroundCover = null   # v3.2 §2.4, high quality only
 var extra_shelters: Array = []    # [{pos: Vector3, r: float}] added by hazard/hub systems
 var _pod_pos := Vector3.ZERO
@@ -94,10 +95,13 @@ func load_planet(id: String) -> void:
 		terrain.chunk_budget_ms = 1e9
 		terrain.build_step()
 	else:
+		var normal_budget := terrain.chunk_budget_ms
+		terrain.chunk_budget_ms = LOAD_BUDGET_MS   # the loading screen is up: build in bigger slices
 		while not terrain.is_complete():
 			terrain.build_step()
 			_set_loading(terrain.progress() * 0.7, "지형 생성 중…")
 			await get_tree().process_frame
+		terrain.chunk_budget_ms = normal_budget
 
 	add_child(Water.sea_plane(planet, hf.water_level))
 

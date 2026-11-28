@@ -17,6 +17,11 @@ const CELL := 9.0
 const FADE := 12.0               # instances shrink to nothing over the last FADE m (shader)
 const BUDGET_MS := 1.5
 const POD_CLEAR := 16.0          # landing pad, gravity lab and beacon
+const LANDING_R := 45.0          # the baked landing clearing: plants thin out from POD_CLEAR to here
+
+## Share of plants kept at distance d from the pod (no hard ring at the pad's edge).
+static func landing_density(d: float) -> float:
+	return smoothstep(POD_CLEAR, LANDING_R, d)
 const CAVE_CLEAR := 24.0
 const MAX_SLOPE_Y := 0.82        # normal.y below this is too steep
 const KINDS := ["grass", "moss", "pebble", "shard", "grit"]
@@ -199,7 +204,10 @@ func _build_cell(slot: int, cell: Vector2i) -> void:
 			var yaw := rng.randf() * TAU
 			var tone := rng.randf_range(0.8, 1.15)
 			var hue := rng.randf_range(-0.025, 0.025)
+			var keep := rng.randf()
 			var n := _ground(x, z, plant)
+			if plant and n != Vector3.ZERO and keep > landing_density(Vector2(x, z).distance_to(_pad)):
+				n = Vector3.ZERO   # thinning across the landing clearing
 			if n == Vector3.ZERO:
 				mm.set_instance_transform(base + i, HIDDEN)
 				continue

@@ -58,15 +58,21 @@ static func snow_for(p: Dictionary) -> float:
 static func wet_for(p: Dictionary) -> float:
 	return float(WET.get(p.get("liquid", {}).get("kind", "water"), 1.0))
 
-static func texture() -> TextureLayered:
-	return load(TEXTURE) as TextureLayered
+const TEXTURE_LOW := "res://assets/terrain/ground_materials_low.png"   # 512 px for phones
+static var _tex := {}   # quality -> TextureLayered, decoded once per session (not on every warp)
+
+static func texture(quality: String = "high") -> TextureLayered:
+	var q := "low" if quality == "low" else "high"
+	if not _tex.has(q):
+		_tex[q] = load(TEXTURE_LOW if q == "low" else TEXTURE) as TextureLayered
+	return _tex[q]
 
 ## Sets the v3.2 material uniforms of the terrain ShaderMaterial.
 static func apply(m: ShaderMaterial, p: Dictionary, quality: String) -> void:
 	var g: Dictionary = p.get("ground", {})
 	var mats := materials_for(p)
 	var high := quality == "high"
-	m.set_shader_parameter("ground_tex", texture())
+	m.set_shader_parameter("ground_tex", texture(quality))
 	m.set_shader_parameter("mat_layers", Vector4(layer(mats[0]), layer(mats[1]), layer(mats[2]), layer(mats[3])))
 	m.set_shader_parameter("ground_detail", 1.0 if high else 0.0)   # rock_detail: planet_world
 	m.set_shader_parameter("near_period", ROLE_PERIOD["near"])
