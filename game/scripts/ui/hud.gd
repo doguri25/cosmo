@@ -85,6 +85,7 @@ var _capture_token := 0
 var _target_on := false
 var _target_prog := 0.0
 var _bar_fills := {}
+var _dialogue_hidden: Array = []   # [control, was visible] tucked away under a story dialogue
 
 func _ready() -> void:
 	layer = 10
@@ -257,6 +258,27 @@ func _place_capture_card(sz: Vector2) -> void:
 	capture_card.position = Vector2(x, toast_box.offset_top)
 	capture_card.size = Vector2(w, ch)
 	toast_box.offset_top += ch + 8.0
+
+## Story dialogue (spec v4 §9): the dialogue takes the bottom of the screen while the world is
+## paused, so the bottom and centre pieces (hotbar, prompt, toasts, cards, target readout) and
+## the lens line tuck away; the status, mission and radar panels stay.
+func dialogue_mode(on: bool) -> void:
+	if on:
+		if not _dialogue_hidden.is_empty():
+			return
+		for c in [hotbar, interact_label, toast_box, quiz_toast, capture_card, info_card, science_card, warn_band, lens_label, reticle, target_title.get_parent()]:
+			if c != null:
+				_dialogue_hidden.append([c, c.visible])
+				c.visible = false
+	else:
+		for pair in _dialogue_hidden:
+			if is_instance_valid(pair[0]):
+				pair[0].visible = pair[1]
+		_dialogue_hidden.clear()
+
+## Bottom edge of the side panels (left column, radar): the story dialogue starts below it.
+func panels_bottom() -> float:
+	return maxf(_left.position.y + _left.get_combined_minimum_size().y, _radar.position.y + _radar.get_combined_minimum_size().y)
 
 func bind(w: Node) -> void:
 	world = w
@@ -653,7 +675,7 @@ func _process(dt: float) -> void:
 			telemetry.text = world.telemetry_text()
 			biome_label.text = world.biome_label()
 			hazard_icons.text = world.active_hazard_text()
-			quest_label.text = world.quest_text()
+			quest_label.text = world.quest_text() + Story.hud_line()   # story mode: the role mission line
 	if _warn_time > 0.0:
 		_warn_time -= dt
 		warn_band.modulate.a = 0.8 + 0.2 * sin(Time.get_ticks_msec() * 0.012)

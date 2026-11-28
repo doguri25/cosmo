@@ -403,6 +403,8 @@ func test_title_start_region_choice() -> void:
 	assert_eq(t.region_buttons.keys(), ["main", "caldera", "ashfield"], "and lists its regions")
 	t.select_region("ashfield")
 	t.new_game()
+	if t.confirm_pending:   # an earlier test left a save: the first press asks to overwrite it
+		t.new_game()
 	assert_eq(GameState.current_planet, "pyro", "new game planet")
 	assert_eq(GameState.current_region, "ashfield", "new game region")
 	t.queue_free()

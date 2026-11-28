@@ -8,7 +8,7 @@ const Planets = preload("res://data/planets.gd")
 
 func _ready() -> void:
 	Controls.ensure_actions()
-	GameState.load_game()
+	GameState.load_latest()   # spec v4 §9: the slot (story / free) played last
 	if not GameState.has_save():
 		GameState.quality = "low" if InputMode.is_mobile_device() else "high"
 	var args := read_args()

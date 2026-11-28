@@ -1,6 +1,8 @@
 extends Control
 ## Title (spec v2 §5): huge title, big role cards, starting-planet cards, a big start
 ## button; sections slide in one after another. Also: continue / replay intro / quality.
+## Spec v4 §9: a mode choice — story mode (each role's protagonist, story and missions; starts
+## at Nova Terra) or free exploration (the game as before) — each with its own save slot.
 
 const Roles = preload("res://data/roles.gd")
 const Planets = preload("res://data/planets.gd")
@@ -10,6 +12,12 @@ var standalone := false
 var selected_role := "researcher"
 var selected_planet := "novaterra"
 var selected_region := "main"      # v4 §7: start planet -> region
+var selected_mode := "free"
+var mode_buttons := {}
+var continue_button: Button
+var _hero_labels := {}             # role id -> protagonist name label (story mode)
+var _planet_nodes: Array = []      # start-planet header and cards (free exploration only)
+var _story_note: Label
 var role_buttons := {}
 var planet_buttons := {}
 var region_buttons := {}
@@ -29,6 +37,7 @@ func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	Controls.ensure_actions()
 	selected_role = GameState.role_id
+	selected_mode = GameState.mode if GameState.MODES.has(GameState.mode) else "free"
 	_build()
 	get_viewport().size_changed.connect(_on_resize)
 	if not standalone:
@@ -48,6 +57,8 @@ func _build() -> void:
 		remove_child(c)
 		c.queue_free()
 	role_buttons.clear()
+	mode_buttons.clear()
+	_hero_labels.clear()
 	planet_buttons.clear()
 	level_buttons.clear()
 	_sections.clear()
@@ -109,6 +120,22 @@ func _build() -> void:
 	if not narrow:
 		cols.add_child(v)
 
+	_section(v, _header("00", "플레이 방식", "MODE"))
+	var modes := GridContainer.new()
+	modes.columns = 2
+	modes.add_theme_constant_override("h_separation", 12)
+	modes.add_theme_constant_override("v_separation", 12)
+	_section(v, modes)
+	for m in [["story", "스토리 모드", "직업마다 다른 주인공의 이야기와 임무", UIStyle.ACCENT], ["free", "자유 탐사", "정해진 이야기 없이 별길을 자유롭게", UIStyle.PRIMARY]]:
+		var mb := _card_button(Vector2(0, 92), m[3])
+		var mi: VBoxContainer = mb.get_child(0)
+		mi.add_child(UIStyle.label(m[1], 24, UIStyle.TEXT, "heavy"))
+		mi.add_child(UIStyle.para(m[2], 16, m[3]))
+		var mid: String = m[0]
+		mb.pressed.connect(func(): select_mode(mid))
+		modes.add_child(mb)
+		mode_buttons[mid] = mb
+
 	_section(v, _header("01", "역할 선택", "ROLE"))
 	var grid := GridContainer.new()
 	grid.columns = 2 if narrow else 3
@@ -121,6 +148,10 @@ func _build() -> void:
 		b.tooltip_text = r["motive"]
 		var inner: VBoxContainer = b.get_child(0)
 		inner.add_child(UIStyle.label(r["title"], 24, UIStyle.TEXT, "heavy"))
+		var hero := StoryBook.hero(id)
+		var hn := UIStyle.label("%s · %d세" % [hero.get("name", ""), int(hero.get("age", 0))], 18, UIStyle.ACCENT, "heavy")
+		inner.add_child(hn)
+		_hero_labels[id] = hn
 		var bonus := UIStyle.para(r["bonus"], 16, UIStyle.PRIMARY)
 		inner.add_child(bonus)
 		var rid: String = id
@@ -128,6 +159,7 @@ func _build() -> void:
 		grid.add_child(b)
 		role_buttons[id] = b
 
+	var planet_head := v.get_child_count()
 	_section(v, _header("02", "출발 행성", "LANDING · 처음이라면 노바 테라"))
 	var pr := HFlowContainer.new()
 	pr.add_theme_constant_override("h_separation", 10)
@@ -156,6 +188,9 @@ func _build() -> void:
 	_region_row.add_theme_constant_override("v_separation", 8)
 	_section(v, _region_row)
 	_build_region_row()
+	_planet_nodes = [v.get_child(planet_head), pr, _region_row]   # free exploration only (story starts at Nova Terra)
+	_story_note = UIStyle.para("스토리 모드는 노바 테라에서 시작합니다. 주인공의 동기와 말투, 고유 임무가 막마다 이어지고, 선택에 따라 결말이 달라집니다.", 17, UIStyle.ACCENT)
+	_section(v, _story_note)
 
 	var actions := HFlowContainer.new()
 	actions.add_theme_constant_override("h_separation", 12)
@@ -167,12 +202,10 @@ func _build() -> void:
 	start.custom_minimum_size = Vector2(320 if narrow else 470, 72)
 	start.pressed.connect(new_game)
 	actions.add_child(start)
-	if GameState.has_save() and GameState.visited.size() > 0:
-		var cont := UIStyle.style_button(Button.new(), UIStyle.PRIMARY, 22)
-		cont.text = "이어하기 · %s" % Regions.full_name(GameState.current_planet, GameState.current_region)
-		cont.custom_minimum_size = Vector2(260 if narrow else 470, 64)
-		cont.pressed.connect(continue_game)
-		actions.add_child(cont)
+	continue_button = UIStyle.style_button(Button.new(), UIStyle.PRIMARY, 22)   # shown when the chosen mode's slot has a game
+	continue_button.custom_minimum_size = Vector2(260 if narrow else 470, 64)
+	continue_button.pressed.connect(continue_game)
+	actions.add_child(continue_button)
 	var replay := UIStyle.style_button(Button.new(), UIStyle.VIOLET)
 	replay.text = "인트로 다시 보기"
 	replay.custom_minimum_size = Vector2(0, 56)
@@ -267,6 +300,13 @@ func _card_button(min_size: Vector2, col: Color = UIStyle.PRIMARY) -> Button:
 	b.add_child(inner)
 	return b
 
+func select_mode(m: String) -> void:
+	if not GameState.MODES.has(m):
+		return
+	selected_mode = m
+	confirm_pending = false
+	_refresh()
+
 func select_role(id: String) -> void:
 	selected_role = id
 	_refresh()
@@ -318,10 +358,34 @@ func _refresh() -> void:
 		region_buttons[id].set_pressed_no_signal(id == selected_region)
 	for id in level_buttons:
 		level_buttons[id].set_pressed_no_signal(id == GameState.edu_level)
+	_refresh_mode()
 	if _quality_btn:
 		_quality_btn.text = "그래픽 · %s" % ("높음" if GameState.quality == "high" else "낮음 (모바일)")
 	if sound_button:
 		sound_button.text = "소리 설정 · 음소거" if GameState.audio["muted"] == true else "소리 설정"
+
+## Mode cards, protagonist names, start planets (free only) and the slot's continue button.
+func _refresh_mode() -> void:
+	var story := selected_mode == "story"
+	for id in mode_buttons:
+		mode_buttons[id].set_pressed_no_signal(id == selected_mode)
+	for id in _hero_labels:
+		_hero_labels[id].visible = story
+	for n in _planet_nodes:
+		if is_instance_valid(n):
+			n.visible = not story
+	if _story_note:
+		_story_note.visible = story
+	if _start_btn and not confirm_pending:
+		_start_btn.text = "새 이야기 시작" if story else "새 탐사 시작"
+	if continue_button:
+		var d := GameState.peek_slot(selected_mode)
+		continue_button.visible = GameState.slot_progress(selected_mode)
+		var pname: String = Regions.full_name(String(d.get("current_planet", "novaterra")), String(d.get("current_region", "main")))
+		if story:
+			continue_button.text = "이어하기 · %s · %s" % [StoryBook.hero(String(d.get("role_id", ""))).get("name", "스토리"), pname]
+		else:
+			continue_button.text = "이어하기 · %s" % pname
 
 ## Sound settings over the title (saved when closed).
 func open_sound() -> void:
@@ -339,7 +403,7 @@ func _process(dt: float) -> void:
 
 ## Card text lives in a free child of the button, so grow each card to its wrapped text.
 func _fit_cards() -> void:
-	for b in role_buttons.values() + planet_buttons.values():
+	for b in role_buttons.values() + planet_buttons.values() + mode_buttons.values():
 		var inner: Control = b.get_child(0)
 		var need := maxf(float(b.get_meta("base_h")), inner.get_combined_minimum_size().y + 16.0)
 		if not is_equal_approx(b.custom_minimum_size.y, need):
@@ -349,14 +413,14 @@ func _fit_cards() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo \
 			and (event.physical_keycode == KEY_ENTER or event.physical_keycode == KEY_KP_ENTER):
-		if GameState.has_save() and GameState.visited.size() > 0:
+		if GameState.slot_progress(selected_mode):
 			continue_game()
 		else:
 			new_game()
 		get_viewport().set_input_as_handled()
 
 func new_game() -> void:
-	if GameState.has_save() and GameState.visited.size() > 0 and not confirm_pending:
+	if GameState.slot_progress(selected_mode) and not confirm_pending:
 		confirm_pending = true
 		_start_btn.text = "기존 기록을 덮어씁니다 — 한 번 더 누르면 시작"
 		return
@@ -371,13 +435,20 @@ func new_game() -> void:
 	GameState.role_id = selected_role
 	GameState.current_planet = selected_planet
 	GameState.current_region = selected_region
+	if selected_mode == "story":   # spec v4 §9: a role's story starts at Nova Terra
+		GameState.start_story(selected_role)
+		GameState.current_planet = "novaterra"
+		GameState.current_region = "main"
+	Story.director.reset_runtime()
 	GameState.save_game()
-	_go(selected_planet, selected_region)
+	_go(GameState.current_planet, GameState.current_region)
 
 func continue_game() -> void:
 	var q := GameState.quality
 	var lv := GameState.edu_level   # the level picked on this screen wins over the save
+	GameState.mode = selected_mode
 	GameState.load_game()
+	Story.director.reset_runtime()
 	GameState.quality = q
 	GameState.edu_level = lv
 	GameState.save_game()

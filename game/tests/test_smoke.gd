@@ -14,7 +14,7 @@ func test_font_has_hangul() -> void:
 func test_font_covers_all_game_text() -> void:
 	var font: Font = load("res://ui/theme.tres").default_font
 	var missing := {}
-	for dir in ["res://data", "res://scripts/ui", "res://scripts/world", "res://scripts/cave", "res://scripts/hazards", "res://scripts/river", "res://scripts/player", "res://autoload"]:
+	for dir in ["res://data", "res://data/story", "res://scripts/story", "res://scripts/ui", "res://scripts/world", "res://scripts/cave", "res://scripts/hazards", "res://scripts/river", "res://scripts/player", "res://autoload"]:
 		for f in DirAccess.get_files_at(dir):
 			if not f.ends_with(".gd"):
 				continue

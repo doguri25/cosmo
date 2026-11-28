@@ -59,7 +59,13 @@ const AUDIO_DEFAULTS := {"master": 0.9, "sfx": 1.0, "ambience": 0.8, "music": 0.
 var audio := AUDIO_DEFAULTS.duplicate()
 var intro_seen := false
 var dead := false
-var save_path := SAVE_PATH   # tests redirect this
+var save_path := SAVE_PATH   # tests redirect this; the free-exploration slot
+## Spec v4 §9: "free" (free exploration, today's game) or "story" (a role's story). Each mode
+## has its own save slot (slot_path); a save from before v4 has no mode and is the free slot.
+const MODES := ["free", "story"]
+var mode := "free"
+var story := {}          # story progress (StoryBook.fresh / parse), story mode only
+var saved_at := 0.0      # unix time of the last save: "continue" picks the newest slot
 
 func _ready() -> void:
 	if run_seed == 0:
@@ -77,6 +83,13 @@ func reset() -> void:
 	experiments = {}
 	edu_level = "middle"; quiz_done = {}; quiz_tried = {}; quiz_correct = {}; pending_quiz = []; facts = {}
 	intro_seen = false; dead = false
+	mode = "free"; story = {}; saved_at = 0.0
+
+## A new story game for a role (title: story mode).
+func start_story(role: String) -> void:
+	mode = "story"
+	role_id = role if Roles.ALL.has(role) else role_id
+	story = StoryBook.fresh(role_id)
 
 ## Records an answer; returns the SP paid (only the first correct answer to a question pays).
 ## Pays only for a first-try correct answer: after a wrong one the solution is shown, so a
@@ -185,7 +198,7 @@ func add_rewards(cr: int, sp: int) -> Vector2i:
 
 # ------------------------------------------------------------------ save / load
 func to_dict() -> Dictionary:
-	return {
+	var out := {
 		"version": SAVE_VERSION, "role_id": role_id, "credits": credits, "science": science,
 		"discovered": discovered.keys(), "captured": captured, "analyzed_count": analyzed_count,
 		"cores": cores.keys(), "visited": visited.keys(), "owned": owned.keys(), "claimed": claimed.keys(),
@@ -193,7 +206,11 @@ func to_dict() -> Dictionary:
 		"current_region": current_region, "visited_regions": visited_regions.keys(),
 		"quality": quality, "audio": audio.duplicate(), "intro_seen": intro_seen, "experiments": experiments,
 		"edu_level": edu_level, "quiz_done": quiz_done.keys(), "quiz_tried": quiz_tried.keys(), "facts": facts.keys(), "quiz_correct": quiz_correct, "pending_quiz": pending_quiz,
+		"mode": mode, "saved_at": saved_at,
 	}
+	if mode == "story":
+		out["story"] = story.duplicate(true)
+	return out
 
 func from_dict(d: Dictionary) -> void:
 	reset()
@@ -275,6 +292,10 @@ func from_dict(d: Dictionary) -> void:
 			var e = ex[k]
 			if k is String and Planets.ALL.has(k) and e is Dictionary and (e.get("g") is float or e.get("g") is int):
 				experiments[k] = {"t": _float_or(e.get("t"), 0.0), "g": float(e["g"])}
+	saved_at = maxf(0.0, _float_or(d.get("saved_at"), 0.0))
+	if d.get("mode") == "story":   # no mode (saves before v4) = free exploration
+		mode = "story"
+		story = StoryBook.parse(d.get("story"), role_id)
 
 func save_to(path: String) -> bool:
 	var f := FileAccess.open(path, FileAccess.WRITE)
@@ -296,13 +317,64 @@ func load_from(path: String) -> bool:
 	return true
 
 func save_game() -> bool:
-	return save_to(save_path)
+	saved_at = Time.get_unix_time_from_system()
+	return save_to(slot_path(mode))
 
+## Loads the slot of the current mode.
 func load_game() -> bool:
-	return load_from(save_path)
+	var m := mode
+	var ok := load_from(slot_path(m))
+	if not ok and m == "story":
+		start_story(role_id)   # an empty story slot is a new story
+	elif m == "story" and mode != "story":
+		start_story(role_id)   # a story slot without story data (hand-edited): start the story over
+	return ok
 
 func has_save() -> bool:
-	return FileAccess.file_exists(save_path)
+	return FileAccess.file_exists(slot_path("free")) or FileAccess.file_exists(slot_path("story"))
+
+## The file of a mode's slot: the free slot is save_path (where every save before v4 lives),
+## the story slot sits next to it ("save.json" -> "save_story.json").
+func slot_path(m: String) -> String:
+	if m != "story":
+		return save_path
+	return "%s_story.%s" % [save_path.get_basename(), save_path.get_extension()]
+
+## A slot's saved dictionary without loading it ({} when missing or corrupt).
+func peek_slot(m: String) -> Dictionary:
+	var p := slot_path(m)
+	if not FileAccess.file_exists(p):
+		return {}
+	var j := JSON.new()   # a corrupt slot is just "no game" here (parse() does not log)
+	if j.parse(FileAccess.get_file_as_string(p)) != OK or typeof(j.data) != TYPE_DICTIONARY:
+		return {}
+	var parsed: Dictionary = j.data
+	if m == "story" and parsed.get("mode") != "story":
+		return {}
+	return parsed
+
+## Whether a slot holds a game worth continuing (it has visited a planet).
+func slot_progress(m: String) -> bool:
+	var d := peek_slot(m)
+	return d.get("visited") is Array and not d["visited"].is_empty()
+
+## Boot: loads the slot saved last (continue picks the right mode). Returns false for none.
+func load_latest() -> bool:
+	var best := ""
+	var best_t := -1.0
+	for m in MODES:
+		var d := peek_slot(m)
+		if d.is_empty():
+			continue
+		var t := _float_or(d.get("saved_at"), 0.0)
+		if t > best_t:
+			best_t = t
+			best = m
+	if best == "":
+		reset()
+		return false
+	mode = best
+	return load_game()
 
 static func _float_or(v, fallback: float) -> float:
 	return float(v) if v is int or v is float else fallback
