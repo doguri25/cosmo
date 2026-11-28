@@ -614,6 +614,8 @@ func set_sea_level(y: float) -> void:
 func surface_text() -> String:
 	if player == null:
 		return ""
+	if player.liquid_kind in ["lava", "plasma"] and player.liquid_depth > 0.2:
+		return "%s — 즉시 벗어나세요" % planet["liquid"]["name"]   # you float on lava, but it burns
 	if player.swimming:
 		return "수영 · 이동 %d%% · Space 위로" % int(round(Surfaces.SWIM_SPEED * 100.0))
 	if player.sinking:

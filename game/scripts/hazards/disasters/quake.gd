@@ -147,32 +147,45 @@ func _open_cracks() -> void:
 	if world == null or world.get("player") == null:
 		return
 	var pp: Vector3 = world.player.global_position
-	var mat := flat_mat(Color(0.05, 0.04, 0.035))
+	var mat := flat_mat(Color(0.02, 0.018, 0.016))
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED   # a gash reads dark in any light
 	for i in (CRACKS / 2 if low else CRACKS):
 		var a := _rng.randf() * TAU
 		var r := _rng.randf_range(6.0, 26.0)
-		var c := Vector2(pp.x, pp.z) + Vector2(cos(a), sin(a)) * r
-		var mi := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = Vector3(_rng.randf_range(0.25, 0.6), 0.12, _rng.randf_range(6.0, 15.0))
-		bm.material = mat
-		mi.mesh = bm
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(mi)
-		var n: Vector3 = hf().normal_at(c.x, c.y)
-		mi.global_position = Vector3(c.x, ground(c) + 0.03, c.y)
-		mi.global_basis = Basis(Vector3.UP, _rng.randf() * TAU)
-		mi.global_basis = Basis(Quaternion(Vector3.UP, n.normalized())) * mi.global_basis
-		cracks.append(mi)
+		var p := Vector2(pp.x, pp.z) + Vector2(cos(a), sin(a)) * r
+		var heading := _rng.randf() * TAU
+		var root := Node3D.new()
+		root.name = "Crack%d" % i
+		add_child(root)
+		# a jagged line: short segments that zig-zag, widest in the middle, tapering to the tips
+		var segs := _rng.randi_range(4, 7)
+		for k in segs:
+			heading += _rng.randf_range(-0.7, 0.7)
+			var seg_len := _rng.randf_range(1.2, 2.8)
+			var dir := Vector2(cos(heading), sin(heading))
+			var mid := p + dir * seg_len * 0.5
+			var w := lerpf(0.08, 0.32, sin(PI * (k + 0.5) / segs))
+			var mi := MeshInstance3D.new()
+			var bm := BoxMesh.new()
+			bm.size = Vector3(w, 0.06, seg_len + 0.1)
+			bm.material = mat
+			mi.mesh = bm
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			root.add_child(mi)
+			var n: Vector3 = hf().normal_at(mid.x, mid.y)
+			mi.global_position = Vector3(mid.x, ground(mid) + 0.02, mid.y)
+			mi.global_basis = Basis(Quaternion(Vector3.UP, n.normalized())) * Basis(Vector3.UP, atan2(dir.x, dir.y))
+			p += dir * seg_len
+		cracks.append(root)
 
 func status_lines() -> Array:
 	var ev := event()
 	match phase:
 		HazardEvent.WARNING:
-			return ["▲ " + warn_line(distance_km, ev.timer if ev != null else gap)]
+			return ["▲ P파 — S파까지 %d초 · 진앙 %d km" % [int(ceil(ev.timer if ev != null else gap)), int(round(distance_km))]]
 		HazardEvent.ACTIVE:
-			var out := ["● S파 — 절벽·바위 아래를 피해 탁 트인 평지로"]
+			var out := ["● S파 — 절벽 아래를 피해 평지로"]
 			if cave_xz() != null:
-				out.append("■ 동굴 입구 붕괴 위험 — 흔들림이 멎을 때까지 기다리세요")
+				out.append("■ 동굴 입구 붕괴 위험 — 멎은 뒤 진입")
 			return out
 	return []

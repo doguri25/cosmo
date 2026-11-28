@@ -6,8 +6,8 @@ extends RigidBody3D
 ## At most CAP live at once (CAP_LOW on phones); each one sinks away after LIFE seconds.
 
 const DENSITY := 2600.0         # kg/m³
-const DMG_PER_MOMENTUM := 0.0009   # suit % per kg·m/s (a 1 m boulder at 4 m/s ≈ 39 %)
-const MAX_DMG := 45.0
+const DMG_PER_MOMENTUM := 0.0006   # suit % per kg·m/s (a 0.8 m boulder at 4 m/s ≈ 13 %)
+const MAX_DMG := 30.0
 const MIN_HIT_SPEED := 2.0      # m/s relative: slower boulders only nudge
 const EXPLORER_MASS := 120.0    # kg with the suit
 const MAX_PUSH := 14.0          # m/s, the biggest shove a hit gives
@@ -102,7 +102,8 @@ func _physics_process(dt: float) -> void:
 	if pl == null:
 		return
 	if linear_velocity.length() > 1.5:
-		Audio.spot("boulder_%d" % _id, "boulder_roll", global_position, -4.0 + minf(linear_velocity.length(), 10.0) * 0.6, 70.0)
+		# three shared rumble voices for all boulders (each loop key keeps a player alive in Audio)
+		Audio.spot("boulder_%d" % (_id % 3), "boulder_roll", global_position, -4.0 + minf(linear_velocity.length(), 10.0) * 0.6, 70.0)
 	var rel: Vector3 = linear_velocity - pl.velocity
 	var to_pl: Vector3 = pl.global_position - global_position
 	if _hit_cd <= 0.0 and to_pl.length() < radius + Player.CAPSULE_RADIUS + 0.35 and rel.dot(to_pl) > 0.0:

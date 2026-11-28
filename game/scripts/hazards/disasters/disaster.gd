@@ -129,6 +129,24 @@ func cave_xz():
 	var c: Dictionary = layout().get("cave", {})
 	return Layout.v2(c["entrance"]) if c.has("entrance") else null
 
+static var _soft: Texture2D = null
+
+## A soft round puff (radial gradient) so smoke and ash read as blobs, not squares.
+static func soft_texture() -> Texture2D:
+	if _soft == null:
+		var g := Gradient.new()
+		g.offsets = PackedFloat32Array([0.0, 0.55, 1.0])
+		g.colors = PackedColorArray([Color(1, 1, 1, 1), Color(1, 1, 1, 0.55), Color(1, 1, 1, 0)])
+		var t := GradientTexture2D.new()
+		t.gradient = g
+		t.width = 64
+		t.height = 64
+		t.fill = GradientTexture2D.FILL_RADIAL
+		t.fill_from = Vector2(0.5, 0.5)
+		t.fill_to = Vector2(0.5, 0.0)
+		_soft = t
+	return _soft
+
 ## Billboard particles (smoke, ash, debris). amount is cut on phones.
 func particles(amount: int, lifetime: float, col: Color, size_min: float, size_max: float, unshaded: bool = true) -> CPUParticles3D:
 	var p := CPUParticles3D.new()
@@ -145,12 +163,17 @@ func particles(amount: int, lifetime: float, col: Color, size_min: float, size_m
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED if unshaded else BaseMaterial3D.SHADING_MODE_PER_PIXEL
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	m.billboard_keep_scale = true   # without it the Compatibility renderer draws every puff 1 m wide
 	m.vertex_color_use_as_albedo = true
 	m.albedo_color = col
+	m.albedo_texture = soft_texture()
 	q.material = m
 	p.mesh = q
 	p.emitting = false
-	p.visibility_range_end = 4000.0
+	p.local_coords = true
+	# particles left behind in world space (trails, ash) are drawn from an identity transform:
+	# a wide cull margin keeps them from being culled by the emitter's own bounds
+	p.extra_cull_margin = 4000.0
 	return p
 
 ## A flat decal-like ring or disc lying on the terrain (craters, cracks use boxes).

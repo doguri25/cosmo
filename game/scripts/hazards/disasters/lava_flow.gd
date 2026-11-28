@@ -214,9 +214,8 @@ func rebuild_mesh() -> void:
 		var p := []
 		for c in q:
 			if not corner.has(c):
-				corner[c] = _corner_y(c)
-			var xz: Vector2 = origin + Vector2(c) * cell
-			p.append(Vector3(xz.x, corner[c], xz.y))
+				corner[c] = _corner(c)
+			p.append(corner[c])
 		var hot := clampf(t[i] / 2.5, 0.0, 1.0)
 		var col := Color(1.0, 0.25 + 0.55 * hot, 0.05 + 0.15 * hot).lerp(Color(0.12, 0.06, 0.05), 1.0 - heat)
 		for k in [0, 1, 2, 0, 2, 3]:
@@ -239,12 +238,14 @@ func rebuild_mesh() -> void:
 	_mesh.mesh = am
 	_apply_heat()
 
-## Corner height: the mean lava surface of the lava cells around it, never below the terrain.
-func _corner_y(c: Vector2i) -> float:
+## A corner of the band. Inside the flow it sits on the mean lava surface of the cells around it
+## (a lake stays flat); on the edge it drops onto the ground and pulls in toward the lava, with
+## a little jitter, so the band tapers into the terrain with a ragged, not stepped, outline.
+func _corner(c: Vector2i) -> Vector3:
 	var xz: Vector2 = origin + Vector2(c) * cell
-	var ground: float = _hf.height_at(xz.x, xz.y)
 	var sum := 0.0
 	var n := 0
+	var pull := Vector2.ZERO
 	for d in [Vector2i(-1, -1), Vector2i(0, -1), Vector2i(-1, 0), Vector2i(0, 0)]:
 		var nx: int = c.x + d.x
 		var nz: int = c.y + d.y
@@ -252,10 +253,15 @@ func _corner_y(c: Vector2i) -> float:
 			continue
 		var i := nz * N + nx
 		if t[i] > SHOW:
-			sum += h[i] + minf(t[i], 1.2) if t[i] < 3.0 else h[i] + t[i]
+			sum += (h[i] + minf(t[i], 1.2)) if t[i] < 3.0 else (h[i] + t[i])
+			pull += centre(nx, nz) - xz
 			n += 1
-	var surf := sum / maxf(1.0, float(n))
-	return clampf(surf, ground + 0.25, ground + 8.0)
+	if n < 4:
+		var j := float(hash(c) % 1000) / 1000.0
+		xz += pull / maxf(1.0, float(n)) * (0.3 + 0.25 * j)
+		return Vector3(xz.x, _hf.height_at(xz.x, xz.y) + 0.12, xz.y)
+	var ground: float = _hf.height_at(xz.x, xz.y)
+	return Vector3(xz.x, clampf(sum / float(n), ground + 0.25, ground + 8.0), xz.y)
 
 ## High quality: the lava river shader (moving crust, glow). Phones: a flat, unshaded colour.
 func _material() -> Material:

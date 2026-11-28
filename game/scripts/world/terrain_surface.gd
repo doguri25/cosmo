@@ -24,6 +24,7 @@ const PROP_GAP := 0.4          # feet this far above the heightfield stand on a 
 const POD_R := 8.0             # the landing pod's metal deck
 const ROCK_ON := 0.5           # shader slope rock weight above which a cliff is bare rock
 const WET_ON := 0.5            # shader wet-band strength above which the shore is ice / mud
+static var _mats := {}         # planet id -> [its ground dict, GroundLook role materials] (asked every step)
 
 static func cave_ground(planet_id: String) -> String:
 	return CAVE_GROUND.get(planet_id, "rock")
@@ -46,7 +47,13 @@ static func frozen(p: Dictionary) -> bool:
 static func classify(p: Dictionary, planet_id: String, biome: int, h: float, slope: float) -> String:
 	if planet_id == "novaterra" and biome == HeightField.BIOME_LANDING:
 		return "metal"   # the hub's landing pad
-	var mats := GroundLook.materials_for(p)
+	var cached: Array = _mats.get(planet_id, [])
+	var mats: Array
+	if cached.size() == 2 and is_same(cached[0], p.get("ground")):
+		mats = cached[1]
+	else:
+		mats = GroundLook.materials_for(p)
+		_mats[planet_id] = [p.get("ground"), mats]
 	if _ss(0.28, 0.46, slope) > ROCK_ON:
 		return material_surface(mats[3])
 	var snow := GroundLook.snow_for(p)

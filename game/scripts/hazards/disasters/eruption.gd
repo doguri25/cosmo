@@ -13,7 +13,7 @@ extends Disaster
 
 const ASH_SUIT := 1.2        # suit % per second in the ash fall outside shelter (gas channel)
 const ASH_O2 := 0.4
-const ASH_VIS := 2.4         # fog multiplier while ash falls
+const ASH_VIS := 1.8         # fog multiplier while ash falls
 const ASH_LINGER := 12.0     # s the ash keeps falling after the eruption
 const BULGE_CM := 14.0       # tiltmeter reading at the end of the warning
 const COOL_SEC := 20.0       # lava cools to a harmless crust this long after the eruption
@@ -61,24 +61,39 @@ func _build() -> void:
 	gas.initial_velocity_max = 8.0
 	gas.gravity = Vector3(1.0, 1.5, 0.0)
 	add_child(gas)
-	column = particles(150, 10.0, Color(0.16, 0.14, 0.13, 0.62), 12.0, 30.0)
-	column.position = base + Vector3(0, 14, 0)
+	# the ash column: dense dark puffs lit orange from below, swelling and paling as they rise
+	column = particles(260, 12.0, Color(1, 1, 1, 0.9), 18.0, 32.0)
+	column.position = base + Vector3(0, 10, 0)
 	column.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
-	column.emission_sphere_radius = maxf(8.0, crater_r * 0.3)
-	column.initial_velocity_min = 22.0
-	column.initial_velocity_max = 34.0
-	column.spread = 8.0
-	column.gravity = Vector3(2.0, 0.6, 0.0)
-	column.damping_min = 1.0
-	column.damping_max = 2.0
+	column.emission_sphere_radius = maxf(8.0, crater_r * 0.25)
+	column.initial_velocity_min = 26.0
+	column.initial_velocity_max = 38.0
+	column.spread = 7.0
+	column.gravity = Vector3(1.5, 0.4, 0.0)
+	column.damping_min = 1.2
+	column.damping_max = 2.2
+	var grow := Curve.new()
+	grow.max_value = 3.0
+	grow.add_point(Vector2(0.0, 0.45))
+	grow.add_point(Vector2(0.35, 1.2))
+	grow.add_point(Vector2(1.0, 2.6))
+	column.scale_amount_curve = grow
+	var ramp := Gradient.new()
+	ramp.offsets = PackedFloat32Array([0.0, 0.08, 0.35, 0.85, 1.0])
+	ramp.colors = PackedColorArray([Color(1.0, 0.55, 0.2, 0.95), Color(0.24, 0.15, 0.11, 0.96), Color(0.15, 0.13, 0.12, 0.94),
+		Color(0.25, 0.23, 0.22, 0.78), Color(0.3, 0.28, 0.27, 0.0)])
+	column.color_ramp = ramp
+	# a plume kilometres high stands above the haze: the ash fall's fog must not swallow it
+	((column.mesh as QuadMesh).material as StandardMaterial3D).disable_fog = true
 	add_child(column)
-	ash = particles(240, 4.0, Color(0.42, 0.4, 0.38, 0.85), 0.08, 0.22)
+	# ash falling around the explorer: small dark flakes drifting down
+	ash = particles(240, 5.0, Color(0.22, 0.2, 0.19, 0.8), 0.04, 0.1)
 	ash.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-	ash.emission_box_extents = Vector3(28, 1, 28)
+	ash.emission_box_extents = Vector3(26, 6, 26)
 	ash.direction = Vector3.DOWN
 	ash.initial_velocity_min = 1.0
-	ash.initial_velocity_max = 2.5
-	ash.gravity = Vector3(0.6, -2.5, 0.2)
+	ash.initial_velocity_max = 2.0
+	ash.gravity = Vector3(0.5, -1.8, 0.2)
 	ash.local_coords = false
 	add_child(ash)
 	glow = OmniLight3D.new()
@@ -132,7 +147,7 @@ func tick(dt: float, pl: Player, sheltered: bool) -> void:
 	if ash.emitting != falling:
 		ash.emitting = falling
 	if pl != null and falling:
-		ash.global_position = pl.global_position + Vector3(0, 14, 0)
+		ash.global_position = pl.global_position + Vector3(0, 16, 0)
 	if flow != null:
 		var feeding := 0.0
 		if phase == HazardEvent.ACTIVE:
@@ -196,9 +211,9 @@ func bulge_cm() -> float:
 func status_lines() -> Array:
 	var out := []
 	if phase == HazardEvent.WARNING:
-		out.append("▲ 지면 융기 +%d cm · 화산 가스(SO₂) 증가 · 미진" % int(round(bulge_cm())))
+		out.append("▲ 지면 융기 +%d cm · SO₂ 증가 · 미진" % int(round(bulge_cm())))
 	if ash_falling():
-		out.append("■ 화산재 낙하 — 시야 감소 · 슈트 손상 (실내로)")
+		out.append("■ 화산재 — 시야 감소 · 슈트 손상")
 	if flow != null and lava_dist < 80.0:
-		out.append("▲ 용암류 %d m — 경로 밖 고지대로" % int(lava_dist))
+		out.append("▲ 용암류 %d m — 경로 밖 높은 곳으로" % int(lava_dist))
 	return out

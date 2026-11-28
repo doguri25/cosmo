@@ -26,7 +26,7 @@ var travel := Vector2.ZERO    # unit xz direction the wave moves (from the sea i
 var front_d := START_DIST     # m from the explorer to the wave front (seaward)
 var arrived := false
 var hit_count := 0
-var wall: MeshInstance3D = null
+var wall: Node3D = null
 var _wall_mat: Material = null
 
 static func flooded(h_above_sea: float, flood_h: float) -> bool:
@@ -65,32 +65,72 @@ func _build() -> void:
 		var c := Layout.v2(oc["c"]) if oc.has("c") else Vector2(0, -600)
 		from_deg = bearing(Layout.v2(layout().get("landing", [0, 0])), c)
 	travel = -dir_of(from_deg)
-	wall = MeshInstance3D.new()
+	# the wave: a dark wall of water, a paler crest, white foam and spray along the top
+	wall = Node3D.new()
 	wall.name = "WaveWall"
-	var bm := BoxMesh.new()
-	bm.size = Vector3(900.0, 1.0, 14.0)
-	wall.mesh = bm
 	var col := Color(world.planet["liquid"]["color"]) if world != null and world.get("planet") != null else Color("#0e586e")
-	if low:
-		var m := StandardMaterial3D.new()
-		m.albedo_color = col.lightened(0.15)
-		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_wall_mat = m
-	else:
-		_wall_mat = Water.material(col.lightened(0.1), col, "water", 0.35, 0.9)
-	bm.material = _wall_mat
-	var foam := MeshInstance3D.new()
-	foam.name = "Foam"
-	var fm := BoxMesh.new()
-	fm.size = Vector3(900.0, 1.4, 16.0)
-	var fmat := StandardMaterial3D.new()
-	fmat.albedo_color = Color(0.92, 0.96, 1.0)
-	fmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	fm.material = fmat
-	foam.mesh = fm
-	wall.add_child(foam)
+	var hgt := wall_height()
+	var mi := MeshInstance3D.new()
+	mi.name = "Wave"
+	mi.mesh = wave_mesh(hgt, col, 32 if low else 72)
+	_wall_mat = StandardMaterial3D.new()
+	var m := _wall_mat as StandardMaterial3D
+	m.vertex_color_use_as_albedo = true
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	# unshaded: the face of a breaking wave glows with the light scattered through it, so its
+	# colours (deep foot, pale face, white crest) read whichever way the sun stands
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mi.material_override = _wall_mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	wall.add_child(mi)
+	var spray := particles(160, 2.2, Color(0.95, 0.98, 1.0, 0.75), 3.0, 7.0)
+	spray.name = "Spray"
+	spray.position = Vector3(0, hgt * 1.02, hgt * 0.35)
+	spray.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	spray.emission_box_extents = Vector3(380.0, 0.5, 2.0)
+	spray.initial_velocity_min = 3.0
+	spray.initial_velocity_max = 8.0
+	spray.direction = Vector3(0, 1, 0.6)
+	spray.gravity = Vector3(0, -6.0, 0)
+	wall.add_child(spray)
 	wall.visible = false
 	add_child(wall)
+
+## Height of the wave wall above the drawn-back sea (m).
+func wall_height() -> float:
+	return flood_h() + minf(RECEDE_MAX, flood_h() * 0.4) + 3.0
+
+## The breaking wave as one mesh: a cross-section (back slope, rounded top, a crest that curls
+## forward over a concave face) swept along 900 m of front with a gently varying height, coloured
+## from deep water at the foot through pale water up the face to white foam on the crest.
+static func wave_mesh(h: float, col: Color, samples: int) -> ArrayMesh:
+	var prof := [Vector2(-1.4, 0.0), Vector2(-0.6, 0.55), Vector2(-0.1, 0.95), Vector2(0.25, 1.05), Vector2(0.55, 0.82),
+		Vector2(0.36, 0.7), Vector2(0.13, 0.55), Vector2(0.03, 0.22), Vector2(0.0, 0.0)]
+	var deep := col.darkened(0.15)
+	var pale := col.lightened(0.45)
+	var foam := Color(0.93, 0.97, 1.0)
+	var cols := [deep, col, col.lightened(0.2), foam, foam.lerp(pale, 0.35), col.lightened(0.32), col.lightened(0.16), col, deep]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var np := prof.size()
+	for i in samples + 1:
+		var x := -450.0 + 900.0 * i / samples
+		var k := h * (1.0 + 0.1 * sin(x / 37.0) + 0.06 * sin(x / 13.0 + 1.3))
+		for j in np:
+			st.set_color(cols[j])
+			st.add_vertex(Vector3(x, prof[j].y * k, prof[j].x * k))
+	for i in samples:
+		for j in np - 1:
+			var a := i * np + j
+			var b := a + np
+			st.add_index(a)
+			st.add_index(b)
+			st.add_index(a + 1)
+			st.add_index(a + 1)
+			st.add_index(b)
+			st.add_index(b + 1)
+	st.generate_normals()
+	return st.commit()
 
 func on_state(s: int) -> void:
 	super.on_state(s)
@@ -103,6 +143,7 @@ func on_state(s: int) -> void:
 			arrived = false
 			front_d = START_DIST
 			wall.visible = true
+			(wall.get_node("Spray") as CPUParticles3D).emitting = true
 			Audio.boom_at("wave_crash", _front_pos(), -2.0, 2000.0)
 		HazardEvent.COOLDOWN:
 			wall.visible = false
@@ -139,12 +180,8 @@ func tick(dt: float, pl: Player, sheltered: bool) -> void:
 	_set_level(level_offset(phase, prog, flood_h(), arrived))
 	if wall.visible:
 		var fp := _front_pos()
-		var hgt := flood_h() + minf(RECEDE_MAX, flood_h() * 0.4) + 3.0
-		wall.scale = Vector3(1.0, hgt, 1.0)
-		wall.global_position = Vector3(fp.x, base_sea() - minf(RECEDE_MAX, flood_h() * 0.4) + hgt * 0.5, fp.z)
+		wall.global_position = Vector3(fp.x, base_sea() - minf(RECEDE_MAX, flood_h() * 0.4), fp.z)
 		wall.global_basis = Basis(Vector3.UP, atan2(travel.x, travel.y))
-		(wall.get_node("Foam") as Node3D).position = Vector3(0, 0.5, 0.6)
-		(wall.get_node("Foam") as Node3D).scale = Vector3(1.0, 1.0 / hgt, 1.0)
 	var feet := pl.global_position.y - Player.CAPSULE_HALF_HEIGHT
 	var under: bool = feet < world.hf.water_level - 0.2
 	if under and phase == HazardEvent.ACTIVE and arrived and t < _arrive_t + CURRENT_SEC:
@@ -174,16 +211,16 @@ func height_above_sea() -> float:
 func status_lines() -> Array:
 	var need := int(ceil(flood_h()))
 	var now := int(floor(height_above_sea()))
-	var tail := "해발 %d m 이상으로 (지금 %d m)" % [need, now]
+	var tail := "해발 %d m 이상 (지금 %d m)" % [need, now]
 	match phase:
 		HazardEvent.WARNING:
-			return ["▲ 해일 — 바닷물이 빠집니다! " + tail]
+			return ["▲ 바닷물이 빠집니다 — 해일 경보", "▲ " + tail]
 		HazardEvent.ACTIVE:
 			if not arrived:
-				return ["▲ 해일 접근 %d m — %s" % [int(front_d), tail]]
+				return ["▲ 해일 %d m 앞 — %s" % [int(front_d), tail]]
 			return ["● 침수 — " + tail]
 		HazardEvent.COOLDOWN:
-			return ["■ 물이 빠지는 중 — 바다 쪽으로 끌려갈 수 있습니다"]
+			return ["■ 물 빠지는 중 — 바다 쪽 물살 주의"]
 	return []
 
 func warn_text(base: String) -> String:

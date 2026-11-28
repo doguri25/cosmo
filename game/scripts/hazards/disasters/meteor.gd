@@ -75,7 +75,7 @@ func dress_strike(s: Dictionary) -> void:
 			hot.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 			hot.albedo_color = Color(1.0, 0.85, 0.6)
 			((bomb as MeshInstance3D).mesh as SphereMesh).material = hot
-		var trail := particles(70, 0.9, Color(1.0, 0.65, 0.3, 0.8), 1.2, 3.0)
+		var trail := particles(90, 0.9, Color(1.0, 0.65, 0.3, 0.8), 1.8, 4.0)
 		trail.local_coords = false
 		trail.spread = 6.0
 		trail.initial_velocity_min = 0.5
@@ -149,7 +149,20 @@ func on_impact(s: Dictionary, ppos: Vector3, sheltered: bool) -> void:
 	var tw := create_tween()
 	tw.tween_property(flash, "light_energy", 0.0, 0.7)
 	tw.tween_callback(flash.queue_free)
-	var debris := particles(46, 1.6, Color(0.35, 0.28, 0.22, 1.0), 0.25, 0.7, false)
+	var dust := particles(36, 2.6, Color(0.85, 0.88, 0.92, 0.6), 4.0, 9.0)
+	dust.one_shot = true
+	dust.explosiveness = 0.9
+	dust.spread = 80.0
+	dust.initial_velocity_min = 5.0
+	dust.initial_velocity_max = 12.0
+	dust.damping_min = 3.0
+	dust.damping_max = 5.0
+	dust.gravity = Vector3(0, 0.5, 0)
+	add_child(dust)
+	dust.global_position = at + Vector3(0, 1.0, 0)
+	dust.emitting = true
+	get_tree().create_timer(3.0).timeout.connect(dust.queue_free)
+	var debris := particles(60, 1.6, Color(0.3, 0.25, 0.22, 1.0), 0.5, 1.3, false)
 	debris.one_shot = true
 	debris.explosiveness = 0.95
 	debris.spread = 60.0
@@ -213,7 +226,7 @@ func add_crater(at: Vector3) -> Node3D:
 func status_lines() -> Array:
 	match phase:
 		HazardEvent.WARNING:
-			return ["▲ 하늘에 화구 — 폭음은 빛보다 늦게 옵니다"]
+			return ["▲ 하늘에 화구 — 폭음은 늦게 옴"]
 		HazardEvent.ACTIVE:
-			return ["● 운석 낙하 — 붉은 원 밖으로 (충격파 %d m)" % int(float(def["strike_radius"]) * SHOCK_R)]
+			return ["● 운석 — 붉은 원 밖으로 (충격파 %d m)" % int(float(def["strike_radius"]) * SHOCK_R)]
 	return []

@@ -103,7 +103,7 @@ func test_eruption_phases_and_precursors() -> void:
 	assert_true(er.column.emitting, "ash column")
 	assert_true(er.ash_falling(), "ash falls")
 	var res := hd.exposure(w.player.global_position, false)
-	assert_true(res["visibility"] > 2.0 and res["suit"] > 0.0, "ash: lower visibility, suit wear (%s)" % [res])
+	assert_true(res["visibility"] >= Eruption.ASH_VIS and res["suit"] > 0.0, "ash: lower visibility, suit wear (%s)" % [res])
 	assert_near(hd.exposure(w.player.global_position, true)["suit"], 0.0, 0.0001, "no ash wear in shelter")
 	assert_eq(TerrainSurface.at(w, w.player.global_position - Vector3(0, Player.CAPSULE_HALF_HEIGHT, 0)), "ash", "the ground turns to ash")
 	assert_true(er.flow != null and er.flow.covered() > 10, "a lava flow runs (%d cells)" % (er.flow.covered() if er.flow else 0))
