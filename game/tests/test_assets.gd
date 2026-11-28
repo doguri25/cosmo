@@ -61,3 +61,11 @@ func test_audio_files_load() -> void:
 		var a = load("res://assets/audio/amb_%s.ogg" % id)
 		assert_true(a is AudioStream, "ambience " + id)
 	assert_true(load("res://assets/audio/music_intro.ogg") is AudioStream, "intro music")
+
+## v3 §12 web size: mural textures are 512x256 (a 12 m x 6 m wall, ~43 px per metre).
+func test_murals_web_size() -> void:
+	for m in ["mural_seed", "mural_base6", "mural_starway", "mural_giants"]:
+		var tex: Texture2D = load("res://assets/murals/%s.png" % m)
+		assert_true(tex != null, m + " loads")
+		if tex:
+			assert_eq(Vector2i(tex.get_width(), tex.get_height()), Vector2i(512, 256), m + " is 512x256")

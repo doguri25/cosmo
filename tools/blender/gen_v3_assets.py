@@ -16,7 +16,8 @@ Animated parts are separate objects with their pivot as the object origin:
   citizen_*            Body (origin at the hip centre), Leg_L / Leg_R (hip joints),
                        Arm_L / Arm_R (shoulders). Left = +X because the citizen faces -Y.
   props/mural_wall     Mural         12 m x 6 m quad facing -Y, UV 0..1 (U left->right, V bottom->top).
-Murals: game/assets/murals/<name>.png, 1024x512 RGB, rendered with an orthographic camera.
+Murals: game/assets/murals/<name>.png, 512x256 RGB (web size, spec v3 §12), drawn on a 1024x512 canvas
+and rendered at 50 % with an orthographic camera.
 """
 import math
 import random
@@ -1361,7 +1362,8 @@ def porter():
 
 
 # ================================================================== mural textures
-MW, MH = 1024, 512
+MW, MH = 1024, 512  # drawing canvas (px); the PNG is rendered at OUT_PCT % of it
+OUT_PCT = 50
 PX = 0.01  # scene units per pixel
 STYLE = {  # core colour, halo colour (linear)
     "cyan": ((0.45, 1.0, 1.0), (0.08, 0.7, 1.0)),
@@ -1575,7 +1577,7 @@ def render_mural(mu, name):
     sc.cycles.transparent_max_bounces = 128
     sc.cycles.max_bounces = 0
     sc.render.resolution_x, sc.render.resolution_y = MW, MH
-    sc.render.resolution_percentage = 100
+    sc.render.resolution_percentage = OUT_PCT
     sc.render.film_transparent = False
     sc.render.image_settings.file_format = "PNG"
     sc.render.image_settings.color_mode = "RGB"
@@ -1589,7 +1591,7 @@ def render_mural(mu, name):
     MURALS.mkdir(parents=True, exist_ok=True)
     sc.render.filepath = str(MURALS / f"{name}.png")
     bpy.ops.render.render(write_still=True)
-    print(f"[murals] {name}.png  {MW}x{MH}  strokes={sum(len(s) for s in mu.strokes.values())}")
+    print(f"[murals] {name}.png  {MW * OUT_PCT // 100}x{MH * OUT_PCT // 100}  strokes={sum(len(s) for s in mu.strokes.values())}")
     REPORT.append(("murals", name, 0, None, []))
 
 
