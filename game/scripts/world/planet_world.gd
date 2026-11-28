@@ -36,6 +36,7 @@ var mouse_locked: bool:
 	get: return mouse_lock.locked
 var hazard_status := ""           # set by HazardDirector
 var terrain_mat: ShaderMaterial
+var ground_cover: GroundCover = null   # v3.2 §2.4, high quality only
 var extra_shelters: Array = []    # [{pos: Vector3, r: float}] added by hazard/hub systems
 var _pod_pos := Vector3.ZERO
 var _cave_pos := Vector3.ZERO
@@ -105,6 +106,10 @@ func load_planet(id: String) -> void:
 	add_child(props)
 	props.build(id, hf, layout, 0.5 if quality == "low" else 1.0)
 	_add_colliders(props.colliders)
+	if quality == "high":   # grass, pebbles, shards around the player (none on phones, none in caves)
+		ground_cover = GroundCover.new()
+		add_child(ground_cover)
+		ground_cover.setup(self)
 	if not headless_fast:
 		_set_loading(0.8, "생태계 배치 중…")
 		await get_tree().process_frame
@@ -251,6 +256,7 @@ func _terrain_material() -> ShaderMaterial:
 	m.set_shader_parameter("water_level", hf.water_level)
 	m.set_shader_parameter("biome_tex", ImageTexture.create_from_image(hf.biome_image()))
 	m.set_shader_parameter("detail_noise", Water.noise_tex())
+	GroundLook.apply(m, planet, GameState.quality)   # v3.2 materials, snow, wet shore
 	m.set_shader_parameter("rock_detail", 1.0 if GameState.quality == "high" else 0.0)   # phones skip the triplanar grain
 	if g.has("side"):
 		var to_sun := SkyWeather.dir_from(tidal_sun_az(planet, layout), 0.0)
