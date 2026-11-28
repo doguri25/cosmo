@@ -1,6 +1,7 @@
 extends SceneTree
 ## Screenshots of the v3.2 effects (spec §4), rendered for real (shaders do not compile headless):
 ##   xvfb-run -a tools/godot.sh --path game --rendering-driver opengl3 -s res://tools/fx_shot.gd -- <mode> <out.png> [args]
+## (FX_QUALITY=low in the environment renders the low-quality versions)
 ## modes:
 ##   warp <target> <seconds> [from] [WxH]      the warp scene at that time (charge < 1 s, then jump, arrival)
 ##   laser <planet> <species|-> <dist> [WxH]   firing at a creature placed ahead ("-": at the ground, dist 1 = released)
@@ -22,6 +23,8 @@ func _initialize() -> void:
 	var gs = root.get_node("GameState")
 	gs.reset()
 	gs.forced_time = "afternoon"
+	if OS.get_environment("FX_QUALITY") != "":
+		gs.quality = OS.get_environment("FX_QUALITY")   # e.g. FX_QUALITY=low
 	if mode == "warp":
 		root.size = Vector2i(1280, 720)
 		gs.current_planet = a[4] if a.size() > 4 else "novaterra"

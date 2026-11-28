@@ -257,7 +257,10 @@ func _build_cone() -> void:
 ## Places a unit cylinder (top = `from`) so it spans from -> to, radius scaled by r.
 static func span(n: Node3D, from: Vector3, to: Vector3, r: float = 1.0) -> void:
 	var dir := to - from
-	var l := maxf(dir.length(), 0.01)
+	if dir.length() < 0.01:   # pressed against a wall: keep look_at away from a zero direction
+		dir = Vector3(0, 0, -0.01)
+		to = from + dir
+	var l := dir.length()
 	n.global_position = (from + to) * 0.5
 	n.scale = Vector3.ONE
 	n.look_at_from_position(n.global_position, to, Vector3.UP if absf(dir.normalized().y) < 0.99 else Vector3.RIGHT)
