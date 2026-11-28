@@ -63,6 +63,7 @@ var note_token := 0
 var _warn_time := 0.0
 var _glitch := false
 var _note_queue: Array[String] = []
+var _info_current: Array = []   # the picture card on screen: [title, body, image_path]
 var _note_id := ""
 var _panels: Array = []
 var _left: VBoxContainer
@@ -204,6 +205,27 @@ func _layout_dynamic() -> void:
 			warn_band.offset_top = below
 			toast_box.offset_top = (below + warn_band.size.y + 12.0) if warn_band.visible else below
 			toast_box.offset_bottom = -BOTTOM_CLEAR
+	_place_quiz_toast(get_viewport().get_visible_rect().size)
+
+## The lens-quiz notice (v3.1 review: at a fixed top-centre spot it covered the status panel on
+## 4:3 and portrait screens). Wide layout: top of the centre column, under the hazard band.
+## Otherwise: the head of the toast column, which those layouts keep clear of the panels; the
+## toasts stack below it while it is shown.
+func _place_quiz_toast(sz: Vector2) -> void:
+	if quiz_toast == null:
+		return
+	var w := _toast_w
+	var at := Vector2(toast_box.offset_left, toast_box.offset_top)
+	if _mode == "wide":
+		var centre_w := sz.x - LEFT_W - RIGHT_W
+		w = minf(TOAST_W, centre_w - 24.0)
+		at = Vector2(LEFT_W + (centre_w - w) * 0.5, warn_band.offset_top + (warn_band.size.y + 12.0 if warn_band.visible else 0.0))
+	quiz_toast.custom_minimum_size.x = w
+	var qh := quiz_toast.get_combined_minimum_size().y
+	quiz_toast.position = at
+	quiz_toast.size = Vector2(w, qh)
+	if quiz_toast.visible and _mode != "wide":
+		toast_box.offset_top += qh + 8.0
 
 func bind(w: Node) -> void:
 	world = w
@@ -341,14 +363,19 @@ func _build_radar() -> void:
 	btns.add_theme_constant_override("h_separation", 8)
 	btns.add_theme_constant_override("v_separation", 8)
 	rv.add_child(btns)
-	for spec in [["지도 M", "map"], ["터미널 T", "terminal"], ["손전등 F", "flashlight"], ["조작 H", "help"]]:   # keys shown (spec v3.1 §5)
+	var touch := DisplayServer.is_touchscreen_available()
+	for spec in [["지도", "M", "map"], ["터미널", "T", "terminal"], ["손전등", "F", "flashlight"], ["조작", "H", "help"]]:   # keys shown (spec v3.1 §5)
 		var b := UIStyle.style_button(Button.new(), UIStyle.PRIMARY, 16)
-		b.text = spec[0]
+		b.text = button_text(spec[0], spec[1], touch)
 		_tight(b, 12.0)
 		b.focus_mode = Control.FOCUS_NONE
-		var act: String = spec[1]
+		var act: String = spec[2]
 		b.pressed.connect(func(): _press_action(act))
 		btns.add_child(b)
+
+## A HUD button's text: the key it stands for, except on touch screens, which have no keys.
+static func button_text(label: String, key: String, touch: bool) -> String:
+	return label if touch else "%s %s" % [label, key]
 
 ## Narrower side margins for small buttons in tight rows.
 func _tight(b: Button, m: float) -> void:
@@ -655,18 +682,17 @@ func _build_info_cards() -> void:
 	quiz_toast.name = "QuizToast"
 	quiz_toast.add_theme_stylebox_override("panel", UIStyle.panel(0.95, UIStyle.HIGHLIGHT))
 	quiz_toast.visible = false
-	quiz_toast.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	quiz_toast.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	quiz_toast.offset_top = 74.0
+	quiz_toast.set_anchors_preset(Control.PRESET_TOP_LEFT)   # placed by _place_quiz_toast
 	root.add_child(quiz_toast)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
+	var row := HFlowContainer.new()   # the button drops under the text in a narrow column
+	row.add_theme_constant_override("h_separation", 12)
+	row.add_theme_constant_override("v_separation", 8)
 	quiz_toast.add_child(row)
 	var ql := UIStyle.label("렌즈 퀴즈 도착 (선택)", 18, UIStyle.TEXT, "heavy")
 	ql.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(ql)
 	var qb := UIStyle.style_button(Button.new(), UIStyle.HIGHLIGHT, 17)
-	qb.text = "지금 풀기 Y"
+	qb.text = button_text("지금 풀기", "Y", DisplayServer.is_touchscreen_available())
 	qb.focus_mode = Control.FOCUS_NONE
 	qb.pressed.connect(_open_quiz)
 	row.add_child(qb)
@@ -682,6 +708,7 @@ func _on_info_card(title: String, body: String, image_path: String) -> void:
 	info_body.text = body
 	info_image.texture = load(image_path) if image_path != "" and ResourceLoader.exists(image_path) else null
 	info_image.visible = info_image.texture != null
+	_info_current = [title, body, image_path]
 	info_card.visible = true
 	UIStyle.slide_in(info_card, 0.0, Vector2.ZERO)
 	_info_token += 1
@@ -748,7 +775,10 @@ func _on_target(title: String, sub: String, progress: float) -> void:
 	target_bar.visible = title != "" and progress > 0.0
 
 func _on_note(note_id: String) -> void:
-	info_card.visible = false   # a science note matters more than a picture card
+	if info_card.visible:   # a science note matters more than a picture card: it waits
+		info_card.visible = false
+		_info_token += 1
+		_info_pending.push_front(_info_current)
 	if science_card.visible:
 		_note_queue.append(note_id)
 		return
@@ -772,11 +802,11 @@ func _auto_close(token: int) -> void:
 func _close_note() -> void:
 	science_card.visible = false
 	_note_id = ""
-	if not _info_pending.is_empty():
-		var c: Array = _info_pending.pop_front()
-		_on_info_card(c[0], c[1], c[2])   # the hazard's lens quiz was queued when it was met (HazardDirector.first_meet)
-	if not _note_queue.is_empty():
+	if not _note_queue.is_empty():   # waiting notes first, then the waiting picture cards
 		_on_note(_note_queue.pop_front())
+	elif not _info_pending.is_empty():
+		var c: Array = _info_pending.pop_front()
+		_on_info_card(c[0], c[1], c[2])
 
 func _on_flash(col: Color, strength: float) -> void:
 	flash.color = Color(col.r, col.g, col.b, clampf(strength, 0.0, 0.8))

@@ -8,7 +8,7 @@ const SHOP := [
 	{"id": "o2_tank_2", "name": "고압 산소통 Mk.II", "cost_cr": 300, "cost_sp": 0, "cat": "gear", "desc": "산소 소모 40% 감소. 산소가 희박한 행성의 필수품.", "resist": ""},
 	{"id": "quantum_scan", "name": "양자 스캐너 칩", "cost_cr": 280, "cost_sp": 120, "cat": "gear", "desc": "스캔 속도 +60%, 스캔 거리 증가.", "resist": ""},
 	{"id": "stasis_amp", "name": "강화 포획 코어", "cost_cr": 350, "cost_sp": 100, "cat": "gear", "desc": "포획 속도 +60%.", "resist": ""},
-	{"id": "plasma_core", "name": "고출력 레이저", "cost_cr": 400, "cost_sp": 120, "cat": "gear", "desc": "레이저 위력 2배. 메탄 거품 점화에도 쓸 수 있다.", "resist": ""},
+	{"id": "plasma_core", "name": "고출력 레이저", "cost_cr": 400, "cost_sp": 120, "cat": "gear", "desc": "레이저 위력 2배 — 생물을 두 배 빨리 제압한다.", "resist": ""},
 	{"id": "jet_boots", "name": "제트 부츠", "cost_cr": 450, "cost_sp": 140, "cat": "gear", "desc": "이동 +30%, 점프 강화, 물살에 덜 밀린다.", "resist": "push"},
 	{"id": "heat_coat", "name": "내열 코팅", "cost_cr": 380, "cost_sp": 120, "cat": "resist", "desc": "용암·화산탄·열기 피해 65% 감소.", "resist": "heat"},
 	{"id": "cold_heater", "name": "보온 히터", "cost_cr": 380, "cost_sp": 120, "cat": "resist", "desc": "액체 메탄·극저온 피해 65% 감소.", "resist": "cold"},

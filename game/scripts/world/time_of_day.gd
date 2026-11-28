@@ -1,14 +1,15 @@
 class_name TimeOfDay
 extends RefCounted
 ## Time of day (spec v3.1 §3): six slots from dawn to night, picked per planet per run.
-## The planet's sky "sun_az"/"sun_elev" is the noon sun; the sun rises 75° before it and
-## sets 75° after. Planets with "times": ["fixed"] keep the data sun (tidal lock, endless dusk).
+## The planet's sky "sun_az"/"sun_elev" is the noon sun; the sun rises 75° to the east of it
+## and sets 75° to the west (a noon sun in the north half of the sky runs the other way round,
+## as in a southern hemisphere, so sunrise is always in the east). Planets with "times": ["fixed"] keep the data sun (tidal lock, endless dusk).
 
 const SLOTS := ["dawn", "morning", "noon", "afternoon", "dusk", "night"]
 const DAY := ["morning", "noon", "afternoon"]
 const NAMES := {"dawn": "새벽", "morning": "오전", "noon": "한낮", "afternoon": "오후", "dusk": "노을", "night": "밤", "fixed": ""}
 const POS := {"dawn": 0.06, "morning": 0.28, "noon": 0.5, "afternoon": 0.7, "dusk": 0.93}   # fraction of the daylight span
-const TEMP := {"dawn": -5.0, "morning": -1.0, "noon": 2.0, "afternoon": 1.0, "dusk": -3.0, "night": -8.0, "fixed": 0.0}
+const TEMP := {"dawn": -8.0, "morning": -2.0, "noon": 2.0, "afternoon": 3.0, "dusk": 0.0, "night": -6.0, "fixed": 0.0}   # coldest around sunrise, warmest early afternoon
 const ARC := 150.0                 # degrees of azimuth the sun travels from sunrise to sunset
 const MIN_NOON_ELEV := 28.0
 const MOON_ELEV := 42.0
@@ -35,6 +36,10 @@ static func pick(planet: Dictionary, rng: RandomNumberGenerator, first_landing: 
 		pool = a
 	return pool[rng.randi() % pool.size()]
 
+## +1 when the arc runs clockwise (noon sun in the south half), -1 when it is in the north half.
+static func _arc_dir(noon_az: float) -> float:
+	return -1.0 if cos(deg_to_rad(noon_az)) > 0.0 else 1.0
+
 static func _noon(planet: Dictionary) -> Vector2:
 	var sk: Dictionary = planet.get("sky", {})
 	return Vector2(float(sk.get("sun_az", 215.0)), float(sk.get("sun_elev", 36.0)))
@@ -47,12 +52,12 @@ static func sun_dir(planet: Dictionary, slot: String) -> Vector2:
 	if not POS.has(slot):
 		return n
 	var t: float = POS[slot]
-	return Vector2(fposmod(n.x + (t - 0.5) * ARC, 360.0), maxf(n.y, MIN_NOON_ELEV) * sin(PI * t))
+	return Vector2(fposmod(n.x + _arc_dir(n.x) * (t - 0.5) * ARC, 360.0), maxf(n.y, MIN_NOON_ELEV) * sin(PI * t))
 
 ## Where the sun comes up (the observatory's open slot points here).
 static func sunrise_az(planet: Dictionary) -> float:
 	var n := _noon(planet)
-	return n.x if allowed(planet).has("fixed") else fposmod(n.x - ARC * 0.5, 360.0)
+	return n.x if allowed(planet).has("fixed") else fposmod(n.x - _arc_dir(n.x) * ARC * 0.5, 360.0)
 
 static func _mix(c: String, to: String, k: float) -> String:
 	return "#" + Color(c).lerp(Color(to), k).to_html(false)

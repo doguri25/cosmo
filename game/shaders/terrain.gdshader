@@ -20,6 +20,7 @@ uniform vec3 night_col : source_color = vec3(0.88, 0.92, 0.95);
 uniform vec2 side_dir = vec2(0.0, 1.0);
 uniform float side_strength = 0.0;
 uniform float rock_scale = 0.09;   // triplanar rock grain (1 / m)
+uniform float rock_detail = 1.0;   // 0 at low quality: skip the three extra texture reads
 
 varying vec3 wpos;
 varying vec3 wnorm;
@@ -48,7 +49,7 @@ void fragment() {
 	// triplanar rock: weights sharpened so each face mostly takes one projection
 	vec3 tw = pow(abs(wnorm), vec3(4.0));
 	tw /= max(tw.x + tw.y + tw.z, 1e-4);
-	float rn = triplanar(wpos * rock_scale, tw);
+	float rn = rock_detail > 0.5 ? triplanar(wpos * rock_scale, tw) : n1;
 	// strata: horizontal layers that wobble with the grain
 	float strata = 0.5 + 0.5 * sin(wpos.y * 1.35 + rn * 6.0);
 	float rock_w = smoothstep(0.28, 0.46, slope + (n1 - 0.5) * 0.12);

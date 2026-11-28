@@ -146,6 +146,10 @@ func _sun_hazard_active() -> bool:
 			return true
 	return false
 
+## On the night side the planet itself stands between the player and its star (v3.1 review).
+func night_side() -> bool:
+	return world != null and world.get("sky") != null and TimeOfDay.is_night(world.sky.time_slot)
+
 ## Per-second effects at pos. sheltered = inside the pod shield / cave / under cover;
 ## shaded = in a big rock's shade (blocks only global flare / heat events).
 func exposure(pos: Vector3, sheltered: bool, shaded: bool = false) -> Dictionary:
@@ -180,7 +184,7 @@ func exposure(pos: Vector3, sheltered: bool, shaded: bool = false) -> Dictionary
 				res["visibility"] = maxf(res["visibility"], float(d["visibility"]))
 			if d.get("hud_glitch", false):
 				res["hud"] = true
-			if scope == "global" and (sheltered or (shaded and blocked_by_shade(d))):
+			if scope == "global" and (sheltered or (shaded and blocked_by_shade(d)) or (d.get("source", "") == "star" and night_side())):
 				continue
 			if scope == "zones" and zone_intensity(id, pos) <= 0.0:
 				continue

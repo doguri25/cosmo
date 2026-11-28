@@ -12,6 +12,7 @@ extends RefCounted
 ## (layout crater with negative depth) on a ballistic arc instead of falling straight down.
 ## Strikes with "ignites" seek giant trees (alien_tree_* props) near the player and set a tree
 ## they hit burning for a few seconds (HazardDirector.FIRE_SEC).
+## "source": "star" marks a flare from the planet's own star: it cannot reach the night side.
 
 const DEFS := [
 	# 아에테르-IX
@@ -27,7 +28,7 @@ const DEFS := [
 		"warn_sec": 8.0, "active_sec": 35.0, "period_sec": 160.0, "note_id": "spore_fog", "warn_text": "포자 구름 확산 중 — 필터가 막힐 수 있습니다"},
 	# 솔라리스-V
 	{"id": "solar_flare", "name": "항성 플레어", "planet": "solaris", "kind": "event", "scope": "global", "dmg": "radiation", "suit": 3.5, "o2": 0.0, "flare": true,
-		"warn_sec": 12.0, "active_sec": 18.0, "period_sec": 150.0, "note_id": "solar_flare", "warn_text": "항성 플레어 경보 — 동굴·유적·탐사정으로 대피"},
+		"warn_sec": 12.0, "active_sec": 18.0, "period_sec": 150.0, "note_id": "solar_flare", "source": "star", "warn_text": "항성 플레어 경보 — 동굴·유적·탐사정으로 대피"},
 	{"id": "flash_flood", "name": "와디 돌발홍수", "planet": "solaris", "kind": "event", "scope": "river", "dmg": "push", "suit": 0.0, "o2": 0.0,
 		"warn_sec": 15.0, "active_sec": 22.0, "period_sec": 130.0, "note_id": "river_flashflood", "warn_text": "상류 뇌우 감지 — 마른 강바닥에서 즉시 벗어나세요"},
 	{"id": "quicksand", "name": "유사", "planet": "solaris", "kind": "zone", "dmg": "none", "suit": 0.0, "o2": 0.0, "sink": 1.2, "slow": 0.35,
@@ -79,7 +80,7 @@ const DEFS := [
 		"warn_sec": 8.0, "active_sec": 18.0, "period_sec": 150.0, "note_id": "tidal_quake", "warn_text": "조석 지진 — 낙석 표시를 피하세요"},
 	# 테르미누스-b
 	{"id": "red_dwarf_flare", "name": "적색왜성 플레어", "planet": "terminus", "kind": "event", "scope": "global", "dmg": "radiation", "suit": 3.5, "o2": 0.0, "flare": true,
-		"warn_sec": 12.0, "active_sec": 18.0, "period_sec": 120.0, "note_id": "red_dwarf_flare", "warn_text": "적색왜성 플레어 경보 — 그늘·동굴·탐사정으로"},
+		"warn_sec": 12.0, "active_sec": 18.0, "period_sec": 120.0, "note_id": "red_dwarf_flare", "source": "star", "warn_text": "적색왜성 플레어 경보 — 그늘·동굴·탐사정으로"},
 	{"id": "terminator_wind", "name": "경계선 강풍", "planet": "terminus", "kind": "event", "scope": "global", "dmg": "none", "suit": 0.0, "o2": 0.0, "visibility": 1.8, "weather": "dust",
 		"wind": 8.0, "wind_dir": [0.0, 0.0, -1.0],
 		"warn_sec": 8.0, "active_sec": 30.0, "period_sec": 160.0, "note_id": "terminator_wind", "warn_text": "경계선 강풍 — 낮 쪽에서 밤 쪽으로 몸이 밀립니다"},

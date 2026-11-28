@@ -105,7 +105,8 @@ func test_night_lighting() -> void:
 
 func test_grade_temperature() -> void:
 	var wx: Dictionary = Planets.ALL["aether"]["weather"]["clear"]
-	assert_near(float(TimeOfDay.grade(wx, "night")["temp"]), float(wx["temp"]) - 8.0, 0.01, "night is colder")
+	assert_near(float(TimeOfDay.grade(wx, "night")["temp"]), float(wx["temp"]) - 6.0, 0.01, "night is colder")
+	assert_near(float(TimeOfDay.grade(wx, "dawn")["temp"]), float(wx["temp"]) - 8.0, 0.01, "just before sunrise is coldest")
 	assert_near(float(TimeOfDay.grade(wx, "noon")["temp"]), float(wx["temp"]) + 2.0, 0.01, "noon is warmer")
 	assert_near(float(TimeOfDay.grade(wx, "fixed")["temp"]), float(wx["temp"]), 0.01, "fixed time leaves it")
 	assert_true(Color(TimeOfDay.grade(wx, "night")["sky_top"]).get_luminance() < Color(wx["sky_top"]).get_luminance(), "night sky is darker")

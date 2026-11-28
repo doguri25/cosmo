@@ -47,6 +47,14 @@ func test_hud_layout_has_no_overlaps() -> void:
 		assert_true(prompt.size.y <= 64.0, "%s interact plate is compact (%s)" % [tag, prompt.size])
 		assert_false(prompt.intersects(hot), "%s interact plate clear of the hotbar" % tag)
 		assert_false(status.intersects(quest), "%s status and mission panels apart" % tag)
+		assert_false(status.intersects(radar), "%s status and radar panels apart (v3.1 review)" % tag)
+		assert_false(quest.intersects(radar), "%s mission and radar panels apart" % tag)
+		hud._on_quiz_ready()
+		await _settle(0.5)   # the toasts glide down to make room for it
+		var qt: Rect2 = _r(hud.quiz_toast)
+		assert_true(screen.encloses(qt), "%s quiz notice on screen" % tag)
+		for other in [[status, "status"], [quest, "mission"], [radar, "radar"], [hot, "hotbar"], [card, "science card"], [_r(hud.warn_band), "band"], [prompt, "prompt"]]:
+			assert_false(qt.intersects(other[0]), "%s quiz notice clear of %s (%s vs %s)" % [tag, other[1], qt, other[0]])
 		for pair in [[band, "band"], [prompt, "prompt"], [card, "science card"]]:
 			assert_true(screen.encloses(pair[0]), "%s %s on screen" % [tag, pair[1]])
 		for other in [[status, "status"], [quest, "mission"], [radar, "radar"], [hot, "hotbar"], [prompt, "prompt"]]:

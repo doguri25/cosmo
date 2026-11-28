@@ -181,7 +181,7 @@ func _build() -> void:
 		lv_row.add_child(b)
 		level_buttons[lv] = b
 	_section(v if narrow else left, lv_row)
-	_section(v if narrow else left, UIStyle.para("조작: WASD 이동 · 마우스 시점 · 좌클릭 장비 사용 · E 상호작용 · 1/2/3 장비 · M 지도 · Tab 터미널 · F 손전등", 16, UIStyle.MUTED))
+	_section(v if narrow else left, UIStyle.para("조작: WASD 이동 · 화살표 시점 (C 마우스 고정) · 좌클릭/Q 장비 사용 · E 상호작용 · 1/2/3 장비 · M 지도 · T 터미널 · F 손전등 · H 조작법", 16, UIStyle.MUTED))
 	_refresh()
 	UIStyle.stagger(_sections, 0.05, UIStyle.STAGGER)
 

@@ -29,8 +29,9 @@ var lighting: Lighting
 var creatures: Array = []
 var interactables: Array = []
 var ui_open := false
-var mouse_locked := false   # spec v3.1 §4: C locks mouse look; the cursor is free by default
-var _ui_was_open := false
+var mouse_lock := MouseLock.new()   # spec v3.1 §4: C locks mouse look; the cursor is free by default
+var mouse_locked: bool:
+	get: return mouse_lock.locked
 var hazard_status := ""
 var sky = null
 var waypoint = null
@@ -392,7 +393,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if ui_open:
 		return
 	if event.is_action_pressed("mouse_lock"):
-		set_mouse_locked(not mouse_locked)
+		Input.mouse_mode = mouse_lock.toggle() as Input.MouseMode
 		get_viewport().set_input_as_handled()
 		return
 	if event.is_action_pressed("tool_1"): select_tool("scanner")
@@ -405,22 +406,16 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action("use_tool") and (not event is InputEventMouse or InputMode.is_real_mouse(event)):   # left click on the game view or Q (spec v3.1 §4)
 		tools.holding = event.is_pressed()
 
-func set_mouse_locked(on: bool) -> void:
-	mouse_locked = on
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if on else Input.MOUSE_MODE_VISIBLE
+## Asks the helper whether to change the pointer (a menu opened or closed, the browser lock).
+func _sync_mouse_lock(dt: float) -> void:
+	var want := mouse_lock.sync(dt, ui_open, Input.mouse_mode)
+	if want >= 0:
+		Input.mouse_mode = want as Input.MouseMode
 
-func _sync_mouse_lock() -> void:
-	if ui_open != _ui_was_open:
-		_ui_was_open = ui_open
-		if not ui_open and mouse_locked:
-			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	elif mouse_locked and not ui_open and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
-		mouse_locked = false
-
-func _process(_dt: float) -> void:
+func _process(dt: float) -> void:
 	if player == null or headless_fast:
 		return
-	_sync_mouse_lock()
+	_sync_mouse_lock(dt)
 	player.controls_enabled = not ui_open and not GameState.dead
 	var near := ""
 	for it in interactables:

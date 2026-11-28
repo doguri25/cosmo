@@ -105,11 +105,6 @@ static func slant(fill: Color, border: Color, bw: int = 2, margin_h: float = 22.
 # ------------------------------------------------------------------ widgets
 const STAGGER := 0.05   # cards appear 0.05 s apart (spec v2 §5)
 
-## Short side of the canvas: small touch screens (phones) get 540 so the UI is 1.33x bigger
-## than the desktop base of 720 (spec v3.1 §7.3).
-static func base_short_side(screen_css: Vector2, touch: bool) -> int:
-	return 540 if touch and minf(screen_css.x, screen_css.y) < 500.0 else 720
-
 static func style_button(b: Button, col: Color = PRIMARY, size: int = FS_BODY) -> Button:
 	b.add_theme_stylebox_override("normal", slant(Color(col, 0.14), Color(col, 0.75)))
 	b.add_theme_stylebox_override("hover", slant(Color(col, 0.32), col))

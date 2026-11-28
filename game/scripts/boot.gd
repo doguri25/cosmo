@@ -8,21 +8,12 @@ const Planets = preload("res://data/planets.gd")
 
 func _ready() -> void:
 	Controls.ensure_actions()
-	_scale_ui_for_phones()
 	GameState.load_game()
 	if not GameState.has_save():
 		GameState.quality = "low" if InputMode.is_mobile_device() else "high"
 	var args := read_args()
 	apply_args(args)
 	call_deferred("_route", args)
-
-## Phones get a 540 px short side instead of 720 so text and buttons are 1.33x bigger.
-func _scale_ui_for_phones() -> void:
-	var win := get_window()
-	var css := Vector2(DisplayServer.window_get_size()) / maxf(DisplayServer.screen_get_scale(), 1.0)
-	var short := UIStyle.base_short_side(css, DisplayServer.is_touchscreen_available())
-	if short != 720:
-		win.content_scale_size = Vector2i(short, short)
 
 ## Applies URL/command-line options, ignoring unknown values.
 static func apply_args(args: Dictionary) -> void:

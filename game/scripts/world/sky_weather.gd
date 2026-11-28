@@ -193,6 +193,10 @@ func set_time(slot: String) -> void:
 	var d := TimeOfDay.sun_dir(planet, slot)
 	sun.rotation_degrees = Vector3(-d.y, 180.0 - d.x, 0)
 	sky_mat.set_shader_parameter("sun_disc", 0.0 if TimeOfDay.is_night(slot) else 1.0)
+	var s2: Vector4 = body_params(planet.get("sky", {}))["sun2"]
+	if TimeOfDay.is_night(slot):
+		s2.w = 0.0   # the companion star has set too
+	sky_mat.set_shader_parameter("sun2", s2)
 	set_weather(weather, true)
 
 func time_name() -> String:
@@ -252,6 +256,7 @@ func resume_after_hazard() -> void:
 	locked = false
 	if _next != weather:
 		set_weather(_next)
+		Events.notify("기상 변화: " + label())
 	_next = pick_next(rng, weather)
 	_left = roll_duration(rng)
 
@@ -274,7 +279,8 @@ func _apply(t: float) -> void:
 	_hor = _hor.lerp(Color(w["sky_bot"]), t)
 	_stars = lerpf(_stars, star_amount(w), t)
 	sun.light_color = sun.light_color.lerp(Color(w["sun_color"]), t)
-	sun.light_energy = lerpf(sun.light_energy, float(w["sun"]) * sun_boost, t)
+	var boost := 1.0 if TimeOfDay.is_night(time_slot) else sun_boost   # a flare does not brighten the moonlight
+	sun.light_energy = lerpf(sun.light_energy, float(w["sun"]) * boost, t)
 	env.ambient_light_energy = lerpf(env.ambient_light_energy, float(w["ambient"]), t)
 	env.fog_light_color = env.fog_light_color.lerp(Color(w["fog"]), t)
 	env.fog_density = lerpf(env.fog_density, _fog_base * visibility_mult * fog_quality, t)

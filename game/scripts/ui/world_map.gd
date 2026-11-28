@@ -44,9 +44,14 @@ func toggle() -> void:
 	if visible:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		_tex = load("res://assets/terrain/%s_map.png" % world.planet_id)
-		var p: Dictionary = Planets.get_planet(world.planet_id)
-		_info.text = "%s 전체 지도 — 클릭: 웨이포인트 설정 · M/Esc: 닫기\n● 흰색 탐사정  ● 보라 동굴  ● 청록 건널목  ● 주황 위험 구역  ● 분홍 웨이포인트" % p["name"]
+		_info.text = legend_text(world)
 		_map.queue_redraw()
+
+## The map's heading and legend; the temple is "?" until an obelisk is read (v3.1 review).
+static func legend_text(w: Node) -> String:
+	var p: Dictionary = Planets.get_planet(w.planet_id)
+	var cave := "● 보라 동굴" if w.temple_revealed() else "신전 입구: ? (오벨리스크 해독)"
+	return "%s 전체 지도 — 클릭: 웨이포인트 설정 · M/Esc: 닫기\n● 흰색 탐사정  %s  ● 청록 건널목  ● 주황 위험 구역  ● 분홍 웨이포인트" % [p["name"], cave]
 
 ## The cave's name on the map, or "?" while an obelisk still hides the temple.
 static func cave_label(w: Node) -> String:

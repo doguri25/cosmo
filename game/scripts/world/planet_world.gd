@@ -31,9 +31,11 @@ var interactables: Array = []     # [{pos: Vector3, r: float, prompt: String, ac
 var poi_targets: Array = []       # scan targets: [{pos, radius, title, sub, on_scan}]
 var waypoint = null               # Vector3 or null
 var ui_open := false
-var mouse_locked := false   # spec v3.1 §4: C locks mouse look; the cursor is free by default
-var _ui_was_open := false
+var mouse_lock := MouseLock.new()   # spec v3.1 §4: C locks mouse look; the cursor is free by default
+var mouse_locked: bool:
+	get: return mouse_lock.locked
 var hazard_status := ""           # set by HazardDirector
+var terrain_mat: ShaderMaterial
 var extra_shelters: Array = []    # [{pos: Vector3, r: float}] added by hazard/hub systems
 var _pod_pos := Vector3.ZERO
 var _cave_pos := Vector3.ZERO
@@ -83,7 +85,8 @@ func load_planet(id: String) -> void:
 	terrain = TerrainChunks.new()
 	terrain.name = "Terrain"
 	add_child(terrain)
-	terrain.setup(hf, _terrain_material(), quality)
+	terrain_mat = _terrain_material()
+	terrain.setup(hf, terrain_mat, quality)
 	var spawn := spawn_point()
 	terrain.update_focus(spawn)
 	if headless_fast:
@@ -158,7 +161,7 @@ func load_planet(id: String) -> void:
 		Events.say(planet["arrival"] if first_landing else "%s 재착륙. 탐사정 보급 가능." % planet["name"])
 		if first_landing:
 			GameState.queue_quiz("planet:" + id)
-		if not GameState.seen_notes.has("help_hint"):
+		if not GameState.seen_notes.has("help_hint") and not DisplayServer.is_touchscreen_available():   # touch screens have no H key
 			GameState.seen_notes["help_hint"] = true
 			Events.notify("H 키 또는 '조작' 버튼: 조작법 보기 · 화살표 키로 둘러보기")
 		show_landing_notes()
@@ -243,6 +246,7 @@ func _terrain_material() -> ShaderMaterial:
 	m.set_shader_parameter("water_level", hf.water_level)
 	m.set_shader_parameter("biome_tex", ImageTexture.create_from_image(hf.biome_image()))
 	m.set_shader_parameter("detail_noise", Water.noise_tex())
+	m.set_shader_parameter("rock_detail", 1.0 if GameState.quality == "high" else 0.0)   # phones skip the triplanar grain
 	if g.has("side"):
 		var to_sun := SkyWeather.dir_from(float(planet.get("sky", {}).get("sun_az", 215.0)), 0.0)
 		m.set_shader_parameter("side_strength", float(g["side"]))
@@ -485,7 +489,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if ui_open:
 		return
 	if event.is_action_pressed("mouse_lock"):
-		set_mouse_locked(not mouse_locked)
+		Input.mouse_mode = mouse_lock.toggle() as Input.MouseMode
 		get_viewport().set_input_as_handled()
 		return
 	if event.is_action_pressed("tool_1"): select_tool("scanner")
@@ -504,27 +508,18 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action("use_tool") and (not event is InputEventMouse or InputMode.is_real_mouse(event)):   # left click on the game view (UI clicks never get here) or Q
 		tools.holding = event.is_pressed()
 
-## C: mouse look with a locked pointer, or a free cursor (the default) for clicking menus.
-func set_mouse_locked(on: bool) -> void:
-	mouse_locked = on
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if on else Input.MOUSE_MODE_VISIBLE
-
-## Menus free the cursor; closing one returns to mouse look if it was locked. If the browser
-## dropped the lock (Esc) while no menu was open, the cursor stays free.
-func _sync_mouse_lock() -> void:
-	if ui_open != _ui_was_open:
-		_ui_was_open = ui_open
-		if not ui_open and mouse_locked:
-			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	elif mouse_locked and not ui_open and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
-		mouse_locked = false
+## Asks the helper whether to change the pointer (a menu opened or closed, the browser lock).
+func _sync_mouse_lock(dt: float) -> void:
+	var want := mouse_lock.sync(dt, ui_open, Input.mouse_mode)
+	if want >= 0:
+		Input.mouse_mode = want as Input.MouseMode
 
 func _process(dt: float) -> void:
 	if player == null:
 		return
 	if headless_fast:
 		return
-	_sync_mouse_lock()
+	_sync_mouse_lock(dt)
 	player.controls_enabled = not ui_open and not GameState.dead
 	# passive oxygen drain on unbreathable worlds
 	var drain := float(planet["o2_drain"])
@@ -642,7 +637,7 @@ func compass_markers() -> Array:
 	var out := []
 	var p := player.global_position
 	out.append({"bearing": _bearing(p, _pod_pos), "color": Color("#7dd3fc")})
-	if layout["cave"].has("entrance"):
+	if layout["cave"].has("entrance") and temple_revealed():
 		out.append({"bearing": _bearing(p, _cave_pos), "color": Color("#a78bfa")})
 	if waypoint != null:
 		out.append({"bearing": _bearing(p, waypoint), "color": Color("#fb7185")})
@@ -666,7 +661,7 @@ func radar_markers(r: float) -> Array:
 			col = Color("#fb7185")
 		out.append({"x": cp.x, "z": cp.z, "color": col, "size": 2.5})
 	out.append({"x": _pod_pos.x, "z": _pod_pos.z, "color": Color.WHITE, "size": 4.0})
-	if layout["cave"].has("entrance"):
+	if layout["cave"].has("entrance") and temple_revealed():
 		out.append({"x": _cave_pos.x, "z": _cave_pos.z, "color": Color("#a78bfa"), "size": 4.5})
 	if waypoint != null:
 		out.append({"x": waypoint.x, "z": waypoint.z, "color": Color("#fb7185"), "size": 4.0})

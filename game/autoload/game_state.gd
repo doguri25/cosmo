@@ -21,8 +21,8 @@ const JOURNAL_MAX := 40
 var run_seed := 0
 var run_times := {}      # planet id -> TimeOfDay slot picked this run (not saved)
 var forced_time := ""    # debug ?time=<slot>
-var puzzle_tries := {}
-var facts := {}          # fact cards collected from market vendors ("vendor:<i>:<line>")   # obelisk key -> times opened this run (new numerals each retry)
+var puzzle_tries := {}   # obelisk key -> times opened this run (new numerals each retry)
+var facts := {}          # fact cards collected from market vendors ("vendor:<i>:<line>")
 var role_id := "researcher"
 var credits := 350
 var science := 100
@@ -182,6 +182,10 @@ func from_dict(d: Dictionary) -> void:
 	var valid_ids := Progression.chapter_ids()
 	claimed = _id_set(claimed_raw, func(id): return valid_ids.has(id))
 	seen_notes = _id_set(d.get("seen_notes"), func(id): return id is String)
+	for k in seen_notes.keys():   # v3 saves: an obelisk solved before v3.1 keeps the temple on the map
+		if String(k).begins_with("poi:obelisk_"):
+			var pid := String(k).trim_prefix("poi:obelisk_").rsplit("_", true, 1)[0]
+			seen_notes["temple_map:" + pid] = true
 	var cap = d.get("captured")
 	if cap is Array:
 		for c in cap:
@@ -214,7 +218,7 @@ func from_dict(d: Dictionary) -> void:
 	if pq is Array:
 		for id in pq:
 			if id is String and not Education.question(id).is_empty() and pending_quiz.size() < PENDING_MAX \
-					and not quiz_done.has(id) and not quiz_tried.has(id):
+					and not quiz_done.has(id) and not quiz_tried.has(id) and Education.question(id)["level"] == edu_level:
 				pending_quiz.append(id)
 	var ex = d.get("experiments")
 	if ex is Dictionary:

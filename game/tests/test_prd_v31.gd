@@ -252,12 +252,6 @@ func test_map_close_button() -> void:
 	m.queue_free()
 	await _free(w)
 
-func test_phone_ui_scale() -> void:
-	assert_eq(UIStyle.base_short_side(Vector2(390, 844), true), 540, "portrait phones get a bigger UI")
-	assert_eq(UIStyle.base_short_side(Vector2(844, 390), true), 540, "landscape phones too")
-	assert_eq(UIStyle.base_short_side(Vector2(1280, 720), false), 720, "desktop unchanged")
-	assert_eq(UIStyle.base_short_side(Vector2(820, 1180), true), 720, "tablets unchanged")
-
 ## Debug ?pose=x,z,yaw,pitch (web smoke test: the market screenshot).
 func test_url_pose_param() -> void:
 	var Boot = load("res://scripts/boot.gd")

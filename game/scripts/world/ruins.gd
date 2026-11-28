@@ -67,8 +67,8 @@ const SITE := {
 	"mural": {"r": 8.0, "gap": 45.0, "near": 50.0, "far": 520.0},
 	"statue": {"r": 9.0, "gap": 45.0, "near": 50.0, "far": 520.0},
 	"obelisk": {"r": 3.0, "gap": 45.0, "near": 50.0, "far": 520.0},
-	"observatory": {"r": 16.0, "gap": 45.0, "near": 50.0, "far": 520.0},
-	"aqueduct": {"r": 12.0, "gap": 45.0, "near": 50.0, "far": 520.0},
+	"observatory": {"r": 20.0, "gap": 45.0, "near": 50.0, "far": 520.0},   # the solstice stones stand ~18 m out
+	"aqueduct": {"r": 16.0, "gap": 45.0, "near": 50.0, "far": 520.0},     # three arches, ±10.5 m + half an arch
 	"rib_fossil": {"r": 10.0, "gap": 60.0, "near": 80.0, "far": 560.0},
 	"floating_rock": {"r": 6.0, "gap": 40.0, "near": 45.0, "far": 560.0, "air": true},
 }
@@ -113,8 +113,12 @@ func setup(w: Node) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
 	var murals := MURALS.duplicate()
-	if w.planet_id == "mnemosyne":
-		murals.shuffle()   # which mural stands where also changes each run
+	if w.planet_id == "mnemosyne":   # which mural stands where changes each run, not each load
+		for i in range(murals.size() - 1, 0, -1):
+			var j := rng.randi_range(0, i)
+			var t = murals[i]
+			murals[i] = murals[j]
+			murals[j] = t
 	var mural_i := 0
 	var obelisk_i := 0
 	var fossil_i := 0
@@ -124,7 +128,8 @@ func setup(w: Node) -> void:
 		var face := atan2(land.x - c.x, land.y - c.y)
 		match s["type"]:
 			"mural":
-				_mural(c, y, face, murals[mural_i % murals.size()] if w.planet_id == "mnemosyne" else _mural_for(w.planet_id), mural_i)
+				s["mural"] = murals[mural_i % murals.size()] if w.planet_id == "mnemosyne" else _mural_for(w.planet_id)
+				_mural(c, y, face, s["mural"], mural_i)
 				mural_i += 1
 			"statue":
 				_prop("statue_seated", Vector3(c.x, y - 0.3, c.y), face, 1.0, Vector3(9, 20, 9), "앉은 거상")
