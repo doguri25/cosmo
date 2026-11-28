@@ -193,6 +193,20 @@ func _weather_of(d: Dictionary) -> String:
 func wind_now() -> Vector3:
 	return _wind
 
+## View shake (m) an event causes at pos: "shake" while active, "warn_shake" rising through the
+## warning (the geyser's ground tremor). Zone-scoped events only shake near their zones.
+func shake_of(d: Dictionary, pos: Vector3) -> float:
+	var ev: HazardEvent = events[d["id"]]
+	var amp := 0.0
+	if ev.is_active():
+		amp = float(d.get("shake", 0.0)) * ev.intensity()
+	elif ev.is_warning():
+		var left := clampf(ev.timer / maxf(1.0, float(d["warn_sec"])), 0.0, 1.0)
+		amp = float(d.get("warn_shake", 0.0)) * (0.4 + 0.6 * (1.0 - left))
+	if amp > 0.0 and d["scope"] == "zones" and not _near_zone(d["id"], pos, 25.0):
+		return 0.0
+	return amp
+
 func _restore_weather(ended: String) -> void:
 	var sky = world.sky
 	var still_flare := false
@@ -274,12 +288,14 @@ func _process(dt: float) -> void:
 	_wind = Vector3.ZERO
 	var shake := 0.0
 	for d in defs:
-		if d["kind"] != "event" or not events[d["id"]].is_active():
+		if d["kind"] != "event":
+			continue
+		shake = maxf(shake, shake_of(d, pos))
+		if not events[d["id"]].is_active():
 			continue
 		if d.has("wind") and not sheltered:
 			var wd: Array = d.get("wind_dir", [1.0, 0.0, 0.0])
 			_wind += Vector3(float(wd[0]), float(wd[1]), float(wd[2])).normalized() * float(d["wind"]) * events[d["id"]].intensity()
-		shake = maxf(shake, float(d.get("shake", 0.0)) * events[d["id"]].intensity())
 	if _wind.length() > 0.0:
 		pl.push(_wind)
 	pl.shake = maxf(pl.shake, shake)

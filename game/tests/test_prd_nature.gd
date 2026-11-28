@@ -31,3 +31,33 @@ func test_plasma_river_burns_radiation_and_electric() -> void:
 	GameState.owned["insulated_suit"] = true
 	assert_near(r.effects(p)["suit"], base * Items.RESIST_FACTOR, 0.001, "both items cut both parts")
 	r.free()
+
+func _fake(id: String) -> Node:
+	var w = load("res://tests/fake_world.gd").new()
+	tree.root.add_child(w)
+	w.setup(id)
+	await tree.physics_frame
+	return w
+
+func _director(w: Node) -> HazardDirector:
+	var hd := HazardDirector.new()
+	w.add_child(hd)
+	hd.setup(w)
+	return hd
+
+# ------------------------------------------------------------------ 2. geyser tell
+## §4.6: "분출 전 지면 진동" — the ground shakes near a geyser while it is about to erupt.
+func test_geyser_shakes_ground_before_eruption() -> void:
+	var w = await _fake("glacies")
+	var hd := _director(w)
+	var gz: Dictionary = w.layout["hazard_zones"].filter(func(z): return z["type"] == "geyser")[0]
+	w.place_player(gz["c"][0] + 4.0, gz["c"][1])
+	hd.event("geyser").force_warning()
+	hd._process(0.1)
+	hd._process(0.1)
+	assert_true(w.player.shake > 0.02, "the ground trembles at the geyser during the warning (%.3f)" % w.player.shake)
+	w.player.shake = 0.0
+	w.place_player(0.0, 12.0)
+	hd._process(0.1)
+	assert_near(w.player.shake, 0.0, 0.0001, "no tremor far from every geyser")
+	w.queue_free()

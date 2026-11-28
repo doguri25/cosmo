@@ -6,7 +6,9 @@ extends RefCounted
 ##        (random impact points near the player, each marked strike_warn sec), "river" (drives river surge)
 ## dmg: damage channel matched by an item's "resist" (Items.SHOP). Per-second unless "burst".
 ## Optional (v3): "flare" brightens the sun, "weather" sets the sky while active, "wind" (m/s) +
-## "wind_dir" pushes the player outside shelter, "shake" shakes the view while active.
+## "wind_dir" pushes the player outside shelter, "shake" shakes the view while active,
+## "warn_shake" shakes it during the warning (a ground tremor tell). Events with scope "zones"
+## only shake the view near their zones.
 
 const DEFS := [
 	# 아에테르-IX
@@ -40,7 +42,7 @@ const DEFS := [
 	{"id": "acid_rain", "name": "산성비", "planet": "pyro", "kind": "event", "scope": "global", "dmg": "acid", "suit": 2.2, "o2": 0.0,
 		"warn_sec": 10.0, "active_sec": 30.0, "period_sec": 170.0, "note_id": "acid_rain", "warn_text": "황산 구름 응결 — 유적·동굴 입구·탐사정으로 대피", "fx": "rain"},
 	# 글라시에스-VII
-	{"id": "geyser", "name": "극저온 간헐천", "planet": "glacies", "kind": "event", "scope": "zones", "dmg": "cold", "suit": 8.0, "o2": 0.0, "impulse_up": 13.0,
+	{"id": "geyser", "name": "극저온 간헐천", "planet": "glacies", "kind": "event", "scope": "zones", "dmg": "cold", "suit": 8.0, "o2": 0.0, "impulse_up": 13.0, "warn_shake": 0.06, "shake": 0.08,
 		"warn_sec": 5.0, "active_sec": 4.0, "period_sec": 24.0, "note_id": "cryo_geyser", "warn_text": "지면 진동 — 간헐천 분출 임박", "fx": "geyser"},
 	{"id": "crevasse", "name": "크레바스", "planet": "glacies", "kind": "zone", "dmg": "none", "suit": 0.0, "o2": 0.0,
 		"note_id": "crevasse", "warn_text": "빙하 틈 감지 — 발밑을 확인하세요", "fx": ""},
