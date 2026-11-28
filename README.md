@@ -121,7 +121,7 @@ python3 tools/serve_web.py
 ```
 브라우저에서 `http://localhost:8060` 을 엽니다. 디버그용 URL 파라미터: `?planet=pyro&skip_intro=1`, `&cave=1`, `&quality=low`, `&terminal=academy`(착륙 후 터미널 탭 열기).
 
-`main` 브랜치에 푸시하면 GitHub Actions가 테스트 → 웹 빌드 → GitHub Pages 배포를 합니다
+`main` 브랜치에 푸시하면 GitHub Actions가 테스트 → 웹 빌드 → GitHub Pages 배포를 하고, `VERSION` 파일의 버전으로 **GitHub 릴리스**를 한 번 만듭니다(웹 빌드 zip 첨부, 노트는 `docs/releases/v<버전>.md`). 새 버전은 `VERSION`을 올리고 노트를 추가하면 됩니다
 (저장소 Settings → Pages → Source를 **GitHub Actions**로 한 번 설정해야 합니다). 다른 브랜치는 빌드 결과를 Actions 아티팩트로 올립니다.
 
 ### Godot 에디터

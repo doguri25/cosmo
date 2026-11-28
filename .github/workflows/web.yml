@@ -76,3 +76,25 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  release:
+    # main: publish a GitHub release for the version in VERSION (once per version),
+    # with the web build attached and notes from docs/releases/v<version>.md
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: exolens-web
+          path: build/web
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/release.sh
+
