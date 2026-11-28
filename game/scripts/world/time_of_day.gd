@@ -13,8 +13,8 @@ const ARC := 150.0                 # degrees of azimuth the sun travels from sun
 const MIN_NOON_ELEV := 28.0
 const MOON_ELEV := 42.0
 const MOON_COLOR := "#9db4ff"
-const MOON_ENERGY := 0.22
-const NIGHT_AMBIENT_MIN := 0.22    # the ground stays readable without the flashlight
+const MOON_ENERGY := 0.34
+const NIGHT_AMBIENT_MIN := 0.36    # the ground stays readable without the flashlight
 
 static func allowed(planet: Dictionary) -> Array:
 	return planet.get("times", SLOTS)
@@ -83,6 +83,6 @@ static func grade(w: Dictionary, slot: String) -> Dictionary:
 			g["fog"] = "#" + Color(w["fog"]).darkened(0.6).to_html(false)
 			g["sun"] = MOON_ENERGY * (1.0 - float(w["rain"]) * 0.5)
 			g["sun_color"] = MOON_COLOR
-			g["ambient"] = maxf(float(w["ambient"]) * 0.45, NIGHT_AMBIENT_MIN)
+			g["ambient"] = maxf(float(w["ambient"]) * 0.5, NIGHT_AMBIENT_MIN)
 	g["temp"] = float(w["temp"]) + float(TEMP.get(slot, 0.0))
 	return g

@@ -97,7 +97,7 @@ func test_night_lighting() -> void:
 	w.sky.set_time("night")
 	w.sky._apply(1.0)
 	w.sky._push_sky()
-	assert_true(w.sky.sun.light_energy < 0.3 and w.sky.sun.light_energy < day_sun, "moonlight is dim (%.2f)" % w.sky.sun.light_energy)
+	assert_true(w.sky.sun.light_energy < 0.45 and w.sky.sun.light_energy < day_sun, "moonlight is dimmer than day (%.2f)" % w.sky.sun.light_energy)
 	assert_true(w.sky.env.ambient_light_energy >= TimeOfDay.NIGHT_AMBIENT_MIN - 0.001, "the ground stays visible at night")
 	assert_eq(w.sky.sky_mat.get_shader_parameter("sun_disc"), 0.0, "no sun disc at night")
 	assert_true(w.sky._stars > day_stars, "more stars at night")
@@ -143,3 +143,28 @@ func test_url_time_param() -> void:
 	assert_eq(w.sky.time_slot, "night", "the world uses the forced slot")
 	await _free(w)
 	GameState.forced_time = ""
+
+## The web smoke shot of a night landing was nearly black: the ground and the horizon line must
+## stay readable without the flashlight (spec v3.1 §1).
+func test_night_readable() -> void:
+	for pid in ["aether", "verdant", "glacies", "lumen"]:
+		var wx: Dictionary = Planets.ALL[pid]["weather"]["clear"]
+		var g := TimeOfDay.grade(wx, "night")
+		assert_true(float(g["ambient"]) >= 0.35, "%s night ambient %.2f" % [pid, float(g["ambient"])])
+		assert_true(float(g["sun"]) >= 0.3, "%s moonlight %.2f" % [pid, float(g["sun"])])
+		assert_true(Color(g["sky_bot"]).get_luminance() >= 0.09, "%s horizon is lighter than the ground (%.3f)" % [pid, Color(g["sky_bot"]).get_luminance()])
+
+func test_long_location_line_wraps() -> void:
+	var fw = load("res://tests/fake_world.gd").new()
+	tree.root.add_child(fw)
+	var hud = load("res://scripts/ui/hud.gd").new()
+	tree.root.add_child(hud)
+	await tree.process_frame
+	hud.bind(fw)
+	hud.biome_label.text = "착륙지 · 노을 · 호박빛 맑음 · 예보 · 조석안개비 (1분 46초 후)"
+	await tree.process_frame
+	await tree.process_frame
+	assert_true(hud.biome_label.autowrap_mode != TextServer.AUTOWRAP_OFF, "the location line wraps")
+	assert_true(hud._left.size.x <= hud.LEFT_W, "the left panel keeps its width (%.0f)" % hud._left.size.x)
+	hud.queue_free()
+	fw.queue_free()

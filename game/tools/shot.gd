@@ -1,5 +1,5 @@
 extends SceneTree
-## Screenshot a planet: xvfb-run -a tools/godot.sh --path game --rendering-driver opengl3 -s res://tools/shot.gd -- <planet> <out.png> [x z yaw_deg pitch_deg height]
+## Screenshot a planet: xvfb-run -a tools/godot.sh --path game --rendering-driver opengl3 -s res://tools/shot.gd -- <planet> <out.png> [x z yaw_deg pitch_deg height [menu|- [time]]]
 
 func _initialize() -> void:
 	var a := OS.get_cmdline_user_args()
@@ -7,6 +7,8 @@ func _initialize() -> void:
 	var out := a[1] if a.size() > 1 else "user://shot.png"
 	root.size = Vector2i(1280, 720)
 	root.get_node("GameState").reset()
+	if a.size() > 8 and a[8] != "":
+		root.get_node("GameState").forced_time = a[8]   # arg 9: time of day (dawn ... night)
 	var w
 	if planet.begins_with("cave:"):
 		w = load("res://scripts/cave/cave_world.gd").new()
@@ -24,7 +26,7 @@ func _initialize() -> void:
 		var h := float(a[6]) if a.size() > 6 else 1.6
 		w.player.global_position = Vector3(x, w.hf.height_at(x, z) + h, z)
 		w.player.set_look(deg_to_rad(float(a[4])), deg_to_rad(float(a[5])))
-	if a.size() > 7:
+	if a.size() > 7 and a[7] != "-":   # "-" = no menu
 		if a[7] == "map":
 			root.get_node("Events").open_map.emit()
 		elif a[7] == "help":

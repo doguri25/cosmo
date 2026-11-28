@@ -252,6 +252,8 @@ func _build_status() -> void:
 	head.add_child(planet_label)
 	v.add_child(head)
 	biome_label = UIStyle.label("", 16, UIStyle.PRIMARY)
+	biome_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART   # time + forecast can be long
+	biome_label.custom_minimum_size = Vector2(300, 0)
 	v.add_child(biome_label)
 	var o2 := _vital("OXYGEN", "산소", UIStyle.PRIMARY)
 	o2_label = o2[0]
