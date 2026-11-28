@@ -61,6 +61,43 @@ static func puzzle(level: String, seed_value: int) -> Array:
 		out.append({"digits": encode_base6(n), "answer": n, "choices": choices, "ask": ask})
 	return out
 
+# ------------------------------------------------------------------ sites (spec v3.1 §2)
+## Footprint radius and placement band per kind of site.
+const SITE := {
+	"mural": {"r": 8.0, "gap": 45.0, "near": 50.0, "far": 520.0},
+	"statue": {"r": 9.0, "gap": 45.0, "near": 50.0, "far": 520.0},
+	"obelisk": {"r": 3.0, "gap": 45.0, "near": 50.0, "far": 520.0},
+	"observatory": {"r": 16.0, "gap": 45.0, "near": 50.0, "far": 520.0},
+	"aqueduct": {"r": 12.0, "gap": 45.0, "near": 50.0, "far": 520.0},
+	"rib_fossil": {"r": 10.0, "gap": 60.0, "near": 80.0, "far": 560.0},
+	"floating_rock": {"r": 6.0, "gap": 40.0, "near": 45.0, "far": 560.0, "air": true},
+}
+
+var sites: Array = []   # [{type, c: Vector2, r, fallback, ...}] in the order they were built
+
+## Where this run puts the layout's ruins, fossils and floating islands: same kinds and count
+## as world_layout.json, new places each run seed (the layout position is the fallback).
+static func plan_sites(hf: HeightField, L: Dictionary, planet_id: String, seed_value: int) -> Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value
+	var taken := []
+	var out := []
+	for group in ["ruins", "horror", "floating"]:
+		for e in L.get(group, []):
+			var kind: String = e["type"]
+			var o: Dictionary = SITE.get(kind, SITE["mural"]).duplicate()
+			if kind == "floating_rock":
+				o["r"] = 6.0 * float(e.get("s", 1.0))
+			o["fallback"] = Layout.v2(e["c"])
+			var f := Placement.find_site(hf, L, o, taken, rng)
+			taken.append(f["c"])
+			var site := {"type": kind, "c": f["c"], "r": float(o["r"]), "fallback": f["fallback"]}
+			for k in ["h", "s"]:
+				if e.has(k):
+					site[k] = float(e[k])
+			out.append(site)
+	return out
+
 # ------------------------------------------------------------------ building
 func setup(w: Node) -> void:
 	world = w
@@ -69,16 +106,23 @@ func setup(w: Node) -> void:
 		queue_free()
 		return
 	name = "Ruins"
+	var seed_value := GameState.seed_for("%s:ruins" % w.planet_id)
+	sites = plan_sites(w.hf, L, w.planet_id, seed_value)
 	var land := Layout.v2(L["landing"])
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value
+	var murals := MURALS.duplicate()
+	if w.planet_id == "mnemosyne":
+		murals.shuffle()   # which mural stands where also changes each run
 	var mural_i := 0
 	var obelisk_i := 0
-	for r in L.get("ruins", []):
-		var c := Layout.v2(r["c"])
+	for s in sites:
+		var c: Vector2 = s["c"]
 		var y: float = w.hf.height_at(c.x, c.y)
 		var face := atan2(land.x - c.x, land.y - c.y)
-		match r["type"]:
+		match s["type"]:
 			"mural":
-				_mural(c, y, face, MURALS[mural_i % MURALS.size()] if w.planet_id == "mnemosyne" else _mural_for(w.planet_id), mural_i)
+				_mural(c, y, face, murals[mural_i % murals.size()] if w.planet_id == "mnemosyne" else _mural_for(w.planet_id), mural_i)
 				mural_i += 1
 			"statue":
 				_prop("statue_seated", Vector3(c.x, y - 0.3, c.y), face, 1.0, Vector3(9, 20, 9), "앉은 거상")
@@ -88,20 +132,16 @@ func setup(w: Node) -> void:
 			"observatory":
 				_observatory(c, y)
 			"aqueduct":
-				for k in 3:
-					var p := c + Vector2(cos(face + PI * 0.5), sin(face + PI * 0.5)) * (k * 10.5)
+				for k in 3:   # three arches centred on the site
+					var p := c + Vector2(cos(face + PI * 0.5), sin(face + PI * 0.5)) * ((k - 1) * 10.5)
 					_prop("aqueduct_arch", Vector3(p.x, w.hf.height_at(p.x, p.y) - 0.3, p.y), face + PI * 0.5, 1.0, Vector3(10, 10, 2), "")
-	for h in L.get("horror", []):
-		var c := Layout.v2(h["c"])
-		var y: float = w.hf.height_at(c.x, c.y)
-		_prop("rib_fossil", Vector3(c.x, y - 0.4, c.y), c.angle(), 1.2, Vector3(6, 9, 18), "거대 늑골 화석")
-		w.poi_targets.append({"pos": Vector3(c.x, y + 5.0, c.y), "radius": 8.0, "title": "거대 늑골 화석", "sub": "스캔하여 기록",
-			"on_scan": func(): _once("fossil_%d_%d" % [int(c.x), int(c.y)], 50, "거대 늑골 화석", "늑골 하나가 집채만 하다. 아비시아의 거신은 아주 오래전부터 이곳을 걸었다.")})
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 4242
-	for f in L.get("floating", []):
-		var c := Layout.v2(f["c"])
-		_floating(Vector3(c.x, w.hf.height_at(c.x, c.y) + float(f["h"]), c.y), float(f["s"]), rng.randf() * TAU)
+			"rib_fossil":
+				_prop("rib_fossil", Vector3(c.x, y - 0.4, c.y), c.angle(), 1.2, Vector3(6, 9, 18), "거대 늑골 화석")
+				var key := "fossil_%d_%d" % [int(c.x), int(c.y)]
+				w.poi_targets.append({"pos": Vector3(c.x, y + 5.0, c.y), "radius": 8.0, "title": "거대 늑골 화석", "sub": "스캔하여 기록",
+					"on_scan": func(): _once(key, 50, "거대 늑골 화석", "늑골 하나가 집채만 하다. 아비시아의 거신은 아주 오래전부터 이곳을 걸었다.")})
+			"floating_rock":
+				_floating(Vector3(c.x, w.hf.height_at(c.x, c.y) + float(s.get("h", 24.0)), c.y), float(s.get("s", 1.0)), rng.randf() * TAU)
 
 func _mural_for(pid: String) -> String:
 	return "mural_seed" if pid == "verdant" else "mural_starway"

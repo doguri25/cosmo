@@ -84,7 +84,10 @@ func get_tree_nodes(root: Node, group: String) -> Array:
 ## Final review: the observatory's open slot must face the sun (the lesson says so).
 func test_observatory_gap_faces_sun() -> void:
 	var w = await _world("mnemosyne")
-	var c := Vector2(-350.7, 43.8)   # world_layout.json: mnemosyne observatory
+	var r: Ruins = w.find_child("Ruins", true, false)
+	var obs: Array = r.sites.filter(func(st): return st["type"] == "observatory")
+	assert_eq(obs.size(), 1, "one observatory")
+	var c: Vector2 = obs[0]["c"]   # placed at random each run (spec v3.1 §2)
 	var az := []
 	for n in w.find_children("*", "Node3D", true, false):
 		if String(n.scene_file_path).ends_with("observatory_stone.glb"):

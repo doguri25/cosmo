@@ -16,6 +16,9 @@ const SAVE_VERSION := 3
 const SAVE_PATH := "user://save.json"
 const JOURNAL_MAX := 40
 
+## Spec v3.1 §2: one random seed per run (not saved) — props, creatures, ruins and the time of
+## day differ every time the game starts, but stay the same within a run (caves and back).
+var run_seed := 0
 var role_id := "researcher"
 var credits := 350
 var science := 100
@@ -43,6 +46,14 @@ var quality := "high"
 var intro_seen := false
 var dead := false
 var save_path := SAVE_PATH   # tests redirect this
+
+func _ready() -> void:
+	if run_seed == 0:
+		run_seed = (randi() & 0x7fffffff) | 1
+
+## Seed for one purpose of one planet in this run, e.g. seed_for("aether:props").
+func seed_for(key: String) -> int:
+	return hash([run_seed, key]) & 0x7fffffff
 
 func reset() -> void:
 	role_id = "researcher"; credits = 350; science = 100; oxygen = 100.0; suit = 100.0

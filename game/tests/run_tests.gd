@@ -17,6 +17,7 @@ func _initialize() -> void:
 	OS.add_logger(logger)
 	var gs = root.get_node("GameState")
 	gs.save_path = "user://test_runner_save.json"
+	gs.run_seed = 1234   # fixed layout and time of day; test_random_layout varies it on purpose
 	var files := DirAccess.get_files_at("res://tests")
 	files.sort()
 	for f in files:

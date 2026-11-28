@@ -45,7 +45,7 @@ var instance_count := 0
 
 func build(planet_id: String, hf: HeightField, layout: Dictionary, density: float) -> void:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = int(layout.get("seed", 1)) * 7919
+	rng.seed = GameState.seed_for("%s:props" % planet_id)   # spec v3.1 §2: new layout each run
 	var style: Dictionary = STYLE.get(planet_id, STYLE["aether"])
 	var zones: Array = layout.get("hazard_zones", [])
 	var land: Vector2 = Layout.v2(layout["landing"])

@@ -1,7 +1,7 @@
 class_name CreatureSpawner
 extends RefCounted
 ## Places creatures by habitat zone (species "zone": shore, ocean, canyon, cave, basin,
-## plains, volcano). Deterministic per planet seed.
+## plains, volcano). Random per run (GameState.seed_for), the same within a run.
 
 const COUNT := 96
 
@@ -12,7 +12,7 @@ static func spawn(parent: Node3D, planet_id: String, hf: HeightField, layout: Di
 	if pool.is_empty():
 		return out
 	var rng := RandomNumberGenerator.new()
-	rng.seed = int(layout.get("seed", 1)) * 104729
+	rng.seed = GameState.seed_for("%s:creatures" % planet_id)
 	var spawned := {}
 	for i in COUNT:
 		var sp: Dictionary = pool[i % pool.size()]
