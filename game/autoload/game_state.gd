@@ -21,7 +21,8 @@ const JOURNAL_MAX := 40
 var run_seed := 0
 var run_times := {}      # planet id -> TimeOfDay slot picked this run (not saved)
 var forced_time := ""    # debug ?time=<slot>
-var puzzle_tries := {}   # obelisk key -> times opened this run (new numerals each retry)
+var puzzle_tries := {}
+var facts := {}          # fact cards collected from market vendors ("vendor:<i>:<line>")   # obelisk key -> times opened this run (new numerals each retry)
 var role_id := "researcher"
 var credits := 350
 var science := 100
@@ -63,7 +64,7 @@ func reset() -> void:
 	discovered = {}; captured = []; analyzed_count = 0; cores = {}; visited = {}
 	owned = {}; claimed = {}; journal = []; seen_notes = {}; current_planet = "novaterra"
 	experiments = {}
-	edu_level = "middle"; quiz_done = {}; quiz_tried = {}; quiz_correct = {}; pending_quiz = []
+	edu_level = "middle"; quiz_done = {}; quiz_tried = {}; quiz_correct = {}; pending_quiz = []; facts = {}
 	intro_seen = false; dead = false
 
 ## Records an answer; returns the SP paid (only the first correct answer to a question pays).
@@ -94,7 +95,7 @@ func queue_quiz(key: String) -> void:
 	for qid in Education.hooked(key, edu_level):
 		if not quiz_done.has(qid) and not quiz_tried.has(qid) and not pending_quiz.has(qid) and pending_quiz.size() < PENDING_MAX:
 			pending_quiz.append(qid)
-			Events.notify("렌즈 퀴즈 도착 · 터미널 > 아카데미에서 풀어 보세요 (선택)")
+			Events.quiz_ready.emit()   # the HUD shows a notice with a "지금 풀기 (Y)" button
 			return
 
 func role() -> Dictionary:
@@ -158,7 +159,7 @@ func to_dict() -> Dictionary:
 		"cores": cores.keys(), "visited": visited.keys(), "owned": owned.keys(), "claimed": claimed.keys(),
 		"journal": journal, "seen_notes": seen_notes.keys(), "current_planet": current_planet,
 		"quality": quality, "intro_seen": intro_seen, "experiments": experiments,
-		"edu_level": edu_level, "quiz_done": quiz_done.keys(), "quiz_tried": quiz_tried.keys(), "quiz_correct": quiz_correct, "pending_quiz": pending_quiz,
+		"edu_level": edu_level, "quiz_done": quiz_done.keys(), "quiz_tried": quiz_tried.keys(), "facts": facts.keys(), "quiz_correct": quiz_correct, "pending_quiz": pending_quiz,
 	}
 
 func from_dict(d: Dictionary) -> void:
@@ -203,6 +204,7 @@ func from_dict(d: Dictionary) -> void:
 		edu_level = lv
 	quiz_done = _id_set(d.get("quiz_done"), func(id): return not Education.question(id).is_empty())
 	quiz_tried = _id_set(d.get("quiz_tried"), func(id): return not Education.question(id).is_empty())
+	facts = _id_set(d.get("facts"), func(id): return id is String and id.begins_with("vendor:"))
 	var qc = d.get("quiz_correct")
 	if qc is Dictionary:
 		for k in qc:

@@ -141,6 +141,9 @@ func open(t: String = "") -> void:
 		_puzzle_note = ""
 		puzzle_done = false
 		t = "puzzle"
+	if t.begins_with("academy:"):   # e.g. "academy:quiz" from the lens-quiz notice
+		academy_view = t.substr(8)
+		t = "academy"
 	if t != "":
 		tab = t
 	elif tab == "puzzle" or tab == "ending":
@@ -185,6 +188,17 @@ func _cycle_tab(d: int) -> void:
 	var ids: Array = TABS.map(func(t): return t[0])
 	var i := ids.find(tab)
 	show_tab(ids[posmod((i if i >= 0 else 0) + (d if i >= 0 else 0), ids.size())])
+
+## A deciphered obelisk reveals the buried temple: map marker and a waypoint (spec v3.1 §7.1).
+func _reveal_temple() -> void:
+	var pid := _puzzle_key.get_slice("_", 1)
+	if pid == "" or GameState.seen_notes.has("temple_map:" + pid):
+		return
+	GameState.seen_notes["temple_map:" + pid] = true
+	if world and world.get("layout") and world.layout["cave"].has("entrance"):
+		var e := Layout.v2(world.layout["cave"]["entrance"])
+		world.waypoint = Vector3(e.x, world.hf.height_at(e.x, e.y), e.y)
+	Events.notify("신전 입구가 지도에 표시되었습니다 (M)")
 
 ## 1-4 answer the quiz or the obelisk on screen.
 func _choose(n: int) -> bool:
@@ -246,7 +260,7 @@ func show_tab(t: String) -> void:
 			cards.append_array(c.get_children())
 		else:
 			cards.append(c)
-	UIStyle.stagger(cards.slice(0, 18), 0.04, 0.04)
+	UIStyle.stagger(cards.slice(0, 18), 0.04, UIStyle.STAGGER)
 
 # ------------------------------------------------------------------ helpers
 func _h(text: String, col: Color = UIStyle.PRIMARY) -> void:
@@ -470,6 +484,8 @@ func _tab_planet() -> void:
 	v.add_child(UIStyle.kicker(p["short_name"], UIStyle.VIOLET))
 	v.add_child(UIStyle.label(p["name"], 32, UIStyle.TEXT, "heavy"))
 	v.add_child(UIStyle.para(p["type_label"], 18, UIStyle.VIOLET))
+	var g := float(p["gravity_g"])
+	v.add_child(UIStyle.para("중력 %.2fG · 몸무게 %d kg 상당 (지구 70 kg) · 제자리 점프 %.1f m" % [g, GravityLab.weight_kg(g), Player.jump_height(g)], 18, UIStyle.GREEN))
 	v.add_child(UIStyle.para(p["desc"], 18))
 	v.add_child(UIStyle.para("성계 %s · 거리 %.1f광년 · 반지름 %s · 자전 %s · 공전 %s" % [s["star_system"], s["dist_ly"], s["radius_km"], s["rot_period"], s["orbit_period"]], 16, UIStyle.MUTED))
 	v.add_child(UIStyle.para("중력 %.2fG · 기압 %.2f atm · 기온 %s · 방사선 %.2fμSv · 자기장 %.1fμT · %s" % [p["gravity_g"], p["pressure_atm"], s["temp_range"], p["base_radiation"], p["base_magnetic"], p["o2_status"]], 16, UIStyle.MUTED))
@@ -667,6 +683,18 @@ func answer(qid: String, choice: int) -> void:
 	show_tab("academy")
 
 func _academy_glossary() -> void:
+	if not GameState.facts.is_empty():   # fact cards collected from market vendors
+		_p("상식 카드 %d장 · 노바 테라 시장 상인에게서 모았어요." % GameState.facts.size(), UIStyle.HIGHLIGHT, 17)
+		var fg := _grid()
+		for id in GameState.facts:
+			var parts: PackedStringArray = String(id).split(":")
+			if parts.size() != 3 or not parts[1].is_valid_int() or not parts[2].is_valid_int():
+				continue
+			var vd: Array = Market.VENDORS[int(parts[1]) % Market.VENDORS.size()]
+			var lines: Array = vd[4]
+			var fv := _card(fg, UIStyle.HIGHLIGHT, 0.7)
+			fv.add_child(UIStyle.label("%s · %s" % [vd[0], vd[1]], 19, UIStyle.TEXT, "heavy"))
+			fv.add_child(UIStyle.para(lines[int(parts[2]) % lines.size()], 16, UIStyle.MUTED))
 	var g := _grid()
 	for e in Education.GLOSSARY:
 		var v := _card(g, UIStyle.VIOLET, 0.7)
@@ -679,7 +707,7 @@ func _academy_lab() -> void:
 		var p: Dictionary = Planets.ALL[id]
 		var e: Dictionary = GameState.experiments.get(id, {})
 		var sub := "측정 g = %.2f m/s² · 낙하 %.2f초 · 지구의 %.2f배" % [e["g"], e["t"], e["g"] / GravityLab.EARTH_G] if not e.is_empty() else "미측정 — 이 행성의 탐사정 옆 실험기에서 측정"
-		_row("%s · 중력 %.2fG" % [p["name"], p["gravity_g"]], sub, "", false, func(): pass, UIStyle.GREEN if not e.is_empty() else UIStyle.MUTED)
+		_row("%s · 중력 %.2fG · 몸무게 %d kg" % [p["name"], p["gravity_g"], GravityLab.weight_kg(float(p["gravity_g"]))], sub, "", false, func(): pass, UIStyle.GREEN if not e.is_empty() else UIStyle.MUTED)
 
 # ------------------------------------------------------------------ base-6 obelisk puzzle
 func puzzle_question() -> Dictionary:
@@ -746,7 +774,8 @@ func answer_puzzle(choice: int) -> void:
 			var key := "poi:" + _puzzle_key
 			if not GameState.seen_notes.has(key):
 				GameState.seen_notes[key] = true
-				var g := GameState.add_rewards(0, 60)
+				var g := GameState.add_rewards(0, int(round(60 * float(GameState.role()["core_mult"]))))
 				GameState.add_journal("오벨리스크 해독", "설계자의 6진법 문양을 읽었다. (+%d SP)" % g.y)
 				_puzzle_note += "\n문양이 빛나며 신전으로 가는 길을 비춘다. +%d SP" % g.y
+			_reveal_temple()
 	show_tab("puzzle")

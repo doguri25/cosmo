@@ -160,6 +160,7 @@ func load_planet(id: String) -> void:
 		if not GameState.seen_notes.has("help_hint"):
 			GameState.seen_notes["help_hint"] = true
 			Events.notify("H 키 또는 '조작' 버튼: 조작법 보기 · 화살표 키로 둘러보기")
+		show_landing_notes()
 		if TimeOfDay.is_night(sky.time_slot) and not GameState.seen_notes.has("day_night"):
 			GameState.seen_notes["day_night"] = true   # spec v3.1 §3.5: the first night landing
 			Events.science_note.emit("day_night")
@@ -567,12 +568,26 @@ const BIOME_NAMES := {0: "평원", 1: "해안", 2: "바다", 3: "호수", 4: "�
 func biome_label() -> String:
 	var p := player.global_position
 	var f := sky.forecast()
-	var fc := "예보 불가 (재해 중)" if sky.locked else "예보 %s %d:%02d" % [f["label"], int(f["seconds"]) / 60, int(f["seconds"]) % 60]
+	var sec := int(f["seconds"])
+	var left := ("%d분 %d초 후" % [sec / 60, sec % 60]) if sec >= 60 else ("%d초 후" % sec)
+	var fc := "예보 불가 (재해 중)" if sky.locked else "예보 · %s (%s)" % [f["label"], left]   # spec v3 §8
 	var parts := [BIOME_NAMES.get(hf.biome_at(p.x, p.z), "외계 지형")]
 	if sky.time_name() != "":
 		parts.append(sky.time_name())
 	parts.append_array([sky.label(), fc])
 	return " · ".join(parts)
+
+## Planets with obelisks hide their buried temple on the map until one is deciphered.
+func temple_revealed() -> bool:
+	var has_obelisk: bool = layout.get("ruins", []).any(func(r): return r["type"] == "obelisk")
+	return not has_obelisk or GameState.seen_notes.has("temple_map:" + planet_id)
+
+## Science notes that belong to a planet open on landing there (black hole sky, tidal lock...).
+func show_landing_notes() -> void:
+	var note: String = planet.get("landing_note", "")
+	if note != "" and not GameState.seen_notes.has(note):
+		GameState.seen_notes[note] = true
+		Events.science_note.emit(note)
 
 ## The time of day for this planet in this run (spec v3.1 §3): picked once, kept until the
 ## game is closed; the first landing is in daylight. ?time=<slot> forces it (debug).

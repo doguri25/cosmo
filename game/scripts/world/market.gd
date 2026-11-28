@@ -153,6 +153,8 @@ func talk(i: int) -> void:
 	v["i"] = v["i"] + 1
 	(v["label"] as Label3D).text = line
 	Events.say("%s: %s" % [v["data"][0], line])
+	GameState.facts["vendor:%d:%d" % [i % VENDORS.size(), (v["i"] - 1) % lines.size()]] = true
+	Events.info_card.emit("%s의 상식 · %s" % [v["data"][0], v["data"][1]], line, "")   # spec v3.1 §7.1
 	if v["data"].size() > 5 and v["data"][5] == "shop":
 		Events.open_terminal.emit("shop")
 

@@ -127,9 +127,7 @@ func _build() -> void:
 	pr.add_theme_constant_override("h_separation", 10)
 	pr.add_theme_constant_override("v_separation", 10)
 	_section(v, pr)
-	for id in Planets.ORDER:
-		if Sectors.is_gate(id) or Sectors.of_planet(id) != Sectors.ORDER[0]:
-			continue   # new games start in the first sector
+	for id in Sectors.start_planets():   # new games start in the first sector
 		var p: Dictionary = Planets.ALL[id]
 		var b := _card_button(Vector2(180 if not narrow else 196, 84), UIStyle.VIOLET)
 		var inner: VBoxContainer = b.get_child(0)
@@ -185,7 +183,7 @@ func _build() -> void:
 	_section(v if narrow else left, lv_row)
 	_section(v if narrow else left, UIStyle.para("조작: WASD 이동 · 마우스 시점 · 좌클릭 장비 사용 · E 상호작용 · 1/2/3 장비 · M 지도 · Tab 터미널 · F 손전등", 16, UIStyle.MUTED))
 	_refresh()
-	UIStyle.stagger(_sections, 0.05, 0.07)
+	UIStyle.stagger(_sections, 0.05, UIStyle.STAGGER)
 
 ## Left-to-right darkening so text stays readable over the key art.
 func _shade(narrow: bool) -> TextureRect:

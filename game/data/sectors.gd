@@ -52,6 +52,14 @@ static func of_planet(planet_id: String) -> String:
 static func is_gate(planet_id: String) -> bool:
 	return gate_of(of_planet(planet_id)) == planet_id
 
+## Planets the player can warp to now, in warp order (gates only once their cores are in).
+static func open_planets(include_gates: bool = true) -> Array:
+	return load("res://data/planets.gd").ORDER.filter(func(id): return Travel.can_go(id) and (include_gates or not is_gate(id)))
+
+## Where a new game can start: the first sector without its gate.
+static func start_planets() -> Array:
+	return load("res://data/planets.gd").ORDER.filter(func(id): return of_planet(id) == ORDER[0] and not is_gate(id))
+
 static func name_of(sector: String) -> String:
 	return ALL.get(sector, {}).get("name", sector)
 

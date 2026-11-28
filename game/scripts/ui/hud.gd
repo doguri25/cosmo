@@ -36,6 +36,14 @@ var target_title: Label
 var target_sub: Label
 var target_bar: ProgressBar
 var toast_box: Control
+var info_card: PanelContainer     # mural picture / vendor fact card (spec v3.1 §7)
+var info_title: Label
+var info_image: TextureRect
+var info_body: Label
+var quiz_toast: PanelContainer    # "렌즈 퀴즈 도착 — 지금 풀기 Y"
+var _info_pending: Array = []
+var _info_token := 0
+var _quiz_token := 0
 var hotbar: HBoxContainer
 var minimap: Control
 var compass: Control
@@ -133,6 +141,9 @@ func apply_layout(sz: Vector2) -> void:
 	science_card.offset_left = cx - w * 0.5
 	science_card.offset_right = cx + w * 0.5
 	note_body.custom_minimum_size.x = w - 34.0
+	for k in ["anchor_top", "anchor_bottom", "offset_top", "offset_bottom", "grow_vertical", "anchor_left", "anchor_right", "offset_left", "offset_right"]:
+		info_card.set(k, science_card.get(k))   # the info card takes the science card's place
+	info_body.custom_minimum_size.x = w - 34.0
 	# toast column
 	toast_box.anchor_top = 0.0
 	toast_box.anchor_bottom = 1.0
@@ -482,6 +493,7 @@ func _build_warning() -> void:
 			h.add_child(st)
 
 func _build_cards() -> void:
+	_build_info_cards()
 	science_card = PanelContainer.new()
 	science_card.name = "ScienceCard"
 	science_card.add_theme_stylebox_override("panel", UIStyle.panel(0.95, UIStyle.HIGHLIGHT))
@@ -553,6 +565,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			and (event.physical_keycode == KEY_ENTER or event.physical_keycode == KEY_KP_ENTER):
 		_respawn()
 		get_viewport().set_input_as_handled()
+	elif quiz_toast and quiz_toast.visible and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_Y \
+			and not (world != null and world.get("ui_open") == true):
+		_open_quiz()
+		get_viewport().set_input_as_handled()
 
 func _process(dt: float) -> void:
 	o2_bar.value = GameState.oxygen
@@ -613,6 +629,73 @@ func _stack_toasts(dt: float) -> void:
 		t.set_meta("placed", true)
 		y += t.size.y + 8.0
 
+func _build_info_cards() -> void:
+	info_card = PanelContainer.new()
+	info_card.name = "InfoCard"
+	info_card.add_theme_stylebox_override("panel", UIStyle.panel(0.95, UIStyle.VIOLET))
+	info_card.visible = false
+	root.add_child(info_card)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	info_card.add_child(v)
+	info_title = UIStyle.label("", 22, UIStyle.VIOLET, "heavy")
+	v.add_child(info_title)
+	info_image = TextureRect.new()
+	info_image.custom_minimum_size = Vector2(320, 160)
+	info_image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	info_image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	v.add_child(info_image)
+	info_body = UIStyle.label("", 18)
+	info_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info_body.custom_minimum_size = Vector2(480, 0)
+	v.add_child(info_body)
+	quiz_toast = PanelContainer.new()
+	quiz_toast.name = "QuizToast"
+	quiz_toast.add_theme_stylebox_override("panel", UIStyle.panel(0.95, UIStyle.HIGHLIGHT))
+	quiz_toast.visible = false
+	quiz_toast.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	quiz_toast.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	quiz_toast.offset_top = 74.0
+	root.add_child(quiz_toast)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	quiz_toast.add_child(row)
+	var ql := UIStyle.label("렌즈 퀴즈 도착 (선택)", 18, UIStyle.TEXT, "heavy")
+	ql.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(ql)
+	var qb := UIStyle.style_button(Button.new(), UIStyle.HIGHLIGHT, 17)
+	qb.text = "지금 풀기 Y"
+	qb.focus_mode = Control.FOCUS_NONE
+	qb.pressed.connect(_open_quiz)
+	row.add_child(qb)
+	Events.info_card.connect(_on_info_card)
+	Events.quiz_ready.connect(_on_quiz_ready)
+
+## Picture / fact card; waits while a science note is open, hides itself after 8 s.
+func _on_info_card(title: String, body: String, image_path: String) -> void:
+	if science_card.visible:
+		_info_pending.append([title, body, image_path])
+		return
+	info_title.text = title
+	info_body.text = body
+	info_image.texture = load(image_path) if image_path != "" and ResourceLoader.exists(image_path) else null
+	info_image.visible = info_image.texture != null
+	info_card.visible = true
+	UIStyle.slide_in(info_card, 0.0, Vector2.ZERO)
+	_info_token += 1
+	var token := _info_token
+	get_tree().create_timer(8.0).timeout.connect(func(): if token == _info_token: info_card.visible = false)
+
+func _on_quiz_ready() -> void:
+	quiz_toast.visible = true
+	_quiz_token += 1
+	var token := _quiz_token
+	get_tree().create_timer(10.0).timeout.connect(func(): if token == _quiz_token: quiz_toast.visible = false)
+
+func _open_quiz() -> void:
+	quiz_toast.visible = false
+	Events.open_terminal.emit("academy:quiz")
+
 func _on_toast(text: String, icon_path: String = "") -> void:
 	var pc := PanelContainer.new()
 	var sb := UIStyle.panel(0.92, UIStyle.PRIMARY)
@@ -663,6 +746,7 @@ func _on_target(title: String, sub: String, progress: float) -> void:
 	target_bar.visible = title != "" and progress > 0.0
 
 func _on_note(note_id: String) -> void:
+	info_card.visible = false   # a science note matters more than a picture card
 	if science_card.visible:
 		_note_queue.append(note_id)
 		return
@@ -685,7 +769,10 @@ func _auto_close(token: int) -> void:
 
 func _close_note() -> void:
 	science_card.visible = false
-	_note_id = ""   # the hazard's lens quiz was queued when it was met (HazardDirector.first_meet)
+	_note_id = ""
+	if not _info_pending.is_empty():
+		var c: Array = _info_pending.pop_front()
+		_on_info_card(c[0], c[1], c[2])   # the hazard's lens quiz was queued when it was met (HazardDirector.first_meet)
 	if not _note_queue.is_empty():
 		_on_note(_note_queue.pop_front())
 

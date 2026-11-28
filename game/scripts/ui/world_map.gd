@@ -1,3 +1,4 @@
+class_name WorldMap
 extends CanvasLayer
 ## Full planet map (M): baked colour map + pod, cave, river crossings, hazard zones,
 ## creatures nearby and the player. Click to set / clear a waypoint.
@@ -25,6 +26,13 @@ func _ready() -> void:
 	_info = UIStyle.label("", 18, UIStyle.TEXT)
 	_info.position = Vector2(20, 16)
 	add_child(_info)
+	var close := UIStyle.style_button(Button.new(), UIStyle.ACCENT)
+	close.text = "닫기 M"
+	close.focus_mode = Control.FOCUS_NONE
+	close.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	close.position = Vector2(-140, 14)
+	close.pressed.connect(toggle)   # touch screens have no M key (spec v1 §4.9)
+	add_child(close)
 	Events.open_map.connect(toggle)
 
 func toggle() -> void:
@@ -39,6 +47,10 @@ func toggle() -> void:
 		var p: Dictionary = Planets.get_planet(world.planet_id)
 		_info.text = "%s 전체 지도 — 클릭: 웨이포인트 설정 · M/Esc: 닫기\n● 흰색 탐사정  ● 보라 동굴  ● 청록 건널목  ● 주황 위험 구역  ● 분홍 웨이포인트" % p["name"]
 		_map.queue_redraw()
+
+## The cave's name on the map, or "?" while an obelisk still hides the temple.
+static func cave_label(w: Node) -> String:
+	return Planets.get_planet(w.planet_id)["cave_name"] if w.temple_revealed() else "?"
 
 func _unhandled_input(event: InputEvent) -> void:
 	if visible and (event.is_action_pressed("map") or event.is_action_pressed("pause")):
@@ -68,10 +80,10 @@ func _draw_map() -> void:
 		_map.draw_string(font, c + Vector2(-20, 4), Hazards.by_id(z["type"]).get("name", z["type"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1, 0.8, 0.6))
 	for c in lay["river"]["crossings"]:
 		_map.draw_circle(_to_screen(c[0], c[1]), 5.0, Color("#5eead4"))
-	if lay["cave"].has("entrance"):
+	if lay["cave"].has("entrance") and world.temple_revealed():
 		var cp := _to_screen(lay["cave"]["entrance"][0], lay["cave"]["entrance"][1])
 		_map.draw_circle(cp, 7.0, Color("#a78bfa"))
-		_map.draw_string(font, cp + Vector2(10, 4), Planets.get_planet(world.planet_id)["cave_name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("#ddd6fe"))
+		_map.draw_string(font, cp + Vector2(10, 4), cave_label(world), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("#ddd6fe"))
 	var pod: Vector3 = world.pod_position()
 	_map.draw_circle(_to_screen(pod.x, pod.z), 6.0, Color.WHITE)
 	for c in world.creatures:

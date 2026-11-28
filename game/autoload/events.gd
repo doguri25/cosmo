@@ -15,6 +15,8 @@ signal target_info(title: String, sub: String, progress: float)  # reticle reado
 signal open_terminal(tab: String)
 signal open_map
 signal open_help                               # controls overlay (H), spec v3.1 §5
+signal info_card(title: String, body: String, image_path: String)   # mural / vendor cards
+signal quiz_ready                              # a lens quiz waits (HUD notice with a button)
 signal screen_flash(color: Color, strength: float)
 signal hud_glitch(active: bool)
 signal visibility_scale(mult: float)          # >1 = thicker fog (storms, spores)

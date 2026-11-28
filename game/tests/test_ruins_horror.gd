@@ -90,7 +90,7 @@ func test_observatory_gap_faces_sun() -> void:
 	var c: Vector2 = obs[0]["c"]   # placed at random each run (spec v3.1 §2)
 	var az := []
 	for n in w.find_children("*", "Node3D", true, false):
-		if String(n.scene_file_path).ends_with("observatory_stone.glb"):
+		if String(n.scene_file_path).ends_with("observatory_stone.glb") and not n.has_meta("solstice"):
 			var d := Vector2(n.global_position.x, n.global_position.z) - c
 			az.append(fposmod(rad_to_deg(atan2(d.x, -d.y)), 360.0))
 	assert_eq(az.size(), 8, "eight standing stones")

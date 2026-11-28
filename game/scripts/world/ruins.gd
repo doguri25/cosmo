@@ -73,6 +73,7 @@ const SITE := {
 	"floating_rock": {"r": 6.0, "gap": 40.0, "near": 45.0, "far": 560.0, "air": true},
 }
 
+const SOLSTICE_SWING := 23.0   # degrees between the equinox and solstice sunrises
 var sites: Array = []   # [{type, c: Vector2, r, fallback, ...}] in the order they were built
 
 ## Where this run puts the layout's ruins, fossils and floating islands: same kinds and count
@@ -191,7 +192,8 @@ func _mural(c: Vector2, y: float, face: float, mural: String, i: int) -> void:
 			if not GameState.seen_notes.has("ancient_murals"):
 				GameState.seen_notes["ancient_murals"] = true
 				Events.science_note.emit("ancient_murals")
-			_once(key, 40, "벽화 해독", MURAL_TEXT.get(mural, ""))})
+			_once(key, 40, "벽화 해독", MURAL_TEXT.get(mural, ""))
+			Events.info_card.emit("설계자 벽화", MURAL_TEXT.get(mural, ""), "res://assets/murals/%s.png" % mural)})
 
 func _obelisk(c: Vector2, y: float, face: float, i: int) -> void:
 	_prop("obelisk_glyph", Vector3(c.x, y - 0.2, c.y), face, 1.0, Vector3(2.2, 8, 2.2), "6진법 오벨리스크")
@@ -206,8 +208,18 @@ func _observatory(c: Vector2, y: float) -> void:
 		var a := gap + k / 9.0 * TAU
 		var p := c + Vector2(sin(a), -cos(a)) * 14.0
 		_prop("observatory_stone", Vector3(p.x, world.hf.height_at(p.x, p.y) - 0.2, p.y), atan2(c.x - p.x, c.y - p.y), 1.0, Vector3(2, 5, 1.2), "")
+	for side in [-1.0, 1.0]:   # marker stones: sunrise at the solstices (spec v3 §3)
+		var a: float = gap + deg_to_rad(SOLSTICE_SWING) * side
+		var p := c + Vector2(sin(a), -cos(a)) * 19.0
+		var m := _prop("observatory_stone", Vector3(p.x, world.hf.height_at(p.x, p.y) - 0.2, p.y), atan2(c.x - p.x, c.y - p.y), 0.6, Vector3(2, 5, 1.2), "")
+		if m:
+			m.set_meta("solstice", "summer" if side < 0.0 else "winter")
 	world.poi_targets.append({"pos": Vector3(c.x, y + 2.5, c.y), "radius": 10.0, "title": "별 관측소", "sub": "스캔하여 기록",
-		"on_scan": func(): _once("observatory_" + world.planet_id, 50, "별 관측소", "돌기둥 사이의 빈틈이 해 뜨는 방향을 가리킨다. 설계자는 태양의 위치로 계절과 시간을 쟀다.")})
+		"on_scan": func():
+			if not GameState.seen_notes.has("solstice"):
+				GameState.seen_notes["solstice"] = true
+				Events.science_note.emit("solstice")
+			_once("observatory_" + world.planet_id, 50, "별 관측소", "돌기둥 사이의 빈틈은 춘분의 해돋이를, 양옆의 작은 표식 돌은 하지와 동지의 해돋이를 가리킨다. 설계자는 해가 뜨는 자리로 계절을 쟀다.")})
 
 func _floating(pos: Vector3, s: float, phase: float) -> void:
 	var body := AnimatableBody3D.new()
@@ -243,7 +255,7 @@ func _once(key: String, sp: int, title: String, text: String) -> bool:
 		Events.say(text)
 		return false
 	GameState.seen_notes["poi:" + key] = true
-	var g := GameState.add_rewards(0, sp)
+	var g := GameState.add_rewards(0, int(round(sp * float(GameState.role()["core_mult"]))))   # archaeologist +45%
 	GameState.add_journal(title, "%s (+%d SP)" % [text, g.y])
 	Events.notify("%s · +%d SP" % [title, g.y])
 	Events.say(text)
