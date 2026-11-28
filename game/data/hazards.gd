@@ -8,7 +8,8 @@ extends RefCounted
 ## Optional (v3): "flare" brightens the sun, "weather" sets the sky while active, "wind" (m/s) +
 ## "wind_dir" pushes the player outside shelter, "shake" shakes the view while active,
 ## "warn_shake" shakes it during the warning (a ground tremor tell). Events with scope "zones"
-## only shake the view near their zones.
+## only shake the view near their zones. Strikes with "arc" are thrown from the planet's volcano
+## (layout crater with negative depth) on a ballistic arc instead of falling straight down.
 
 const DEFS := [
 	# 아에테르-IX
@@ -36,7 +37,7 @@ const DEFS := [
 		"note_id": "fumarole", "warn_text": "이산화황·황화수소 농도 위험", "fx": "steam"},
 	{"id": "acid_pool", "name": "황산 온천", "planet": "pyro", "kind": "zone", "dmg": "acid", "suit": 8.0, "o2": 0.0,
 		"note_id": "acid", "warn_text": "pH 1 강산성 — 슈트 부식 중", "fx": "steam"},
-	{"id": "volcanic_bombs", "name": "화산탄", "planet": "pyro", "kind": "event", "scope": "strikes", "dmg": "heat", "suit": 35.0, "o2": 0.0, "burst": true,
+	{"id": "volcanic_bombs", "name": "화산탄", "planet": "pyro", "kind": "event", "scope": "strikes", "dmg": "heat", "suit": 35.0, "o2": 0.0, "burst": true, "arc": true,
 		"strike_warn": 3.0, "strike_every": 2.5, "strike_radius": 5.0,
 		"warn_sec": 6.0, "active_sec": 25.0, "period_sec": 120.0, "note_id": "volcanic_bombs", "warn_text": "화산 분화 감지 — 붉은 표시에서 벗어나세요", "fx": "bombs"},
 	{"id": "acid_rain", "name": "산성비", "planet": "pyro", "kind": "event", "scope": "global", "dmg": "acid", "suit": 2.2, "o2": 0.0,

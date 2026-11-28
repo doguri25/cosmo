@@ -61,3 +61,49 @@ func test_geyser_shakes_ground_before_eruption() -> void:
 	hd._process(0.1)
 	assert_near(w.player.shake, 0.0, 0.0001, "no tremor far from every geyser")
 	w.queue_free()
+
+# ------------------------------------------------------------------ 3. volcanic bombs
+## §4.6: "용암 덩어리가 포물선으로 낙하" — bombs arc from the vent and land on the marker when
+## the warning ends, under the planet's gravity.
+func test_bomb_arc_is_a_gravity_parabola() -> void:
+	var from := Vector3(110, 40, 0)
+	var to := Vector3(0, 2, 0)
+	var g := 24.0
+	var t := 3.0
+	assert_true(HazardDirector.bomb_arc(from, to, g, t, 0.0).distance_to(from) < 0.001, "starts at the launch point")
+	assert_true(HazardDirector.bomb_arc(from, to, g, t, t).distance_to(to) < 0.001, "lands on the target when the warning ends")
+	var mid := HazardDirector.bomb_arc(from, to, g, t, t * 0.5)
+	assert_near(mid.x, 55.0, 0.01, "flies across, not straight down")
+	var dt := 0.1
+	var y0 := HazardDirector.bomb_arc(from, to, g, t, 1.0).y
+	var y1 := HazardDirector.bomb_arc(from, to, g, t, 1.0 + dt).y
+	var y2 := HazardDirector.bomb_arc(from, to, g, t, 1.0 + 2.0 * dt).y
+	assert_near((y2 - 2.0 * y1 + y0) / (dt * dt), -g, 0.01, "falls with the planet's gravity")
+	var apex := 0.0
+	for i in 31:
+		apex = maxf(apex, HazardDirector.bomb_arc(from, to, g, t, t * i / 30.0).y)
+	assert_true(apex > from.y + 1.0, "rises before it falls (apex %.1f)" % apex)
+	# the arc keeps the gravity-scaled drop: a heavier world throws a flatter, faster arc
+	var vy_light := (HazardDirector.bomb_arc(from, to, 8.0, t, 0.01).y - from.y) / 0.01
+	var vy_heavy := (HazardDirector.bomb_arc(from, to, 30.0, t, 0.01).y - from.y) / 0.01
+	assert_near(vy_heavy - vy_light, (HazardDirector.drop_height(30.0, t) - HazardDirector.drop_height(8.0, t)) / t, 0.2, "launch speed carries drop_height(g, t)")
+
+func test_volcanic_bombs_launch_from_the_volcano() -> void:
+	var w = await _fake("pyro")
+	var hd := _director(w)
+	w.place_player(0.0, 12.0)
+	var d: Dictionary = Hazards.by_id("volcanic_bombs")
+	hd._spawn_strike(d, w.player.global_position, w.player)
+	assert_eq(hd._strikes.size(), 1, "one bomb in the air")
+	var s: Dictionary = hd._strikes[0]
+	var bomb: Node3D = s["bomb"]
+	var target: Vector3 = s["pos"]
+	var start := Vector2(bomb.position.x, bomb.position.z)
+	assert_true(start.distance_to(Vector2(target.x, target.z)) > 30.0, "the bomb starts away from its landing spot (%.1f m)" % start.distance_to(Vector2(target.x, target.z)))
+	var vent := Layout.v2(w.layout["craters"][0]["c"])
+	var to_vent := (vent - Vector2(target.x, target.z)).normalized()
+	assert_true((start - Vector2(target.x, target.z)).normalized().dot(to_vent) > 0.99, "it comes from the volcano's side")
+	hd._process(float(d["strike_warn"]) * 0.5)
+	var half := Vector2(bomb.position.x, bomb.position.z).distance_to(Vector2(target.x, target.z))
+	assert_true(half < start.distance_to(Vector2(target.x, target.z)) * 0.6 and half > 5.0, "halfway along its arc (%.1f m to go)" % half)
+	w.queue_free()

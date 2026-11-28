@@ -11,6 +11,8 @@ const Items = preload("res://data/items.gd")
 ## Zone types that reuse another zone's visuals.
 const ZONE_LOOK := {"gravity_anomaly_lumen": "gravity_anomaly", "ground_collapse": "sinkhole", "temple_collapse": "sinkhole",
 	"abyss_spores": "cave_spores", "lumen_radiation": "gravity_anomaly"}
+## Bombs thrown by a volcano farther than this come into view this far from their target, mid-flight.
+const BOMB_REACH := 110.0
 const EVENT_WEATHER := {"acid_rain": "rain", "sandstorm": "dust", "spore_fog": "dust", "magnetic_storm": "spore", "lightning": "spore", "radiation_burst": "spore"}
 
 var world: Node = null
@@ -274,7 +276,10 @@ func _process(dt: float) -> void:
 		if s.has("bomb"):
 			var warn := float(s["def"]["strike_warn"])
 			var te := clampf(warn - s["t"], 0.0, warn)
-			(s["bomb"] as Node3D).position.y = s["pos"].y + float(s["h0"]) * (1.0 - (te / warn) * (te / warn))
+			if s.has("from"):
+				(s["bomb"] as Node3D).position = bomb_arc(s["from"], s["pos"], float(s["g"]), warn, te)
+			else:
+				(s["bomb"] as Node3D).position.y = s["pos"].y + float(s["h0"]) * (1.0 - (te / warn) * (te / warn))
 		if s["t"] <= 0.0:
 			_impact(s, pos, sheltered)
 			_strikes.erase(s)
@@ -586,6 +591,36 @@ func _update_fx() -> void:
 static func drop_height(g: float, t: float) -> float:
 	return 0.5 * g * t * t
 
+## Position, te seconds after launch, of a bomb thrown from `from` that lands on `to` after
+## `flight` seconds: a ballistic arc under gravity g. Its launch speed carries drop_height(g, flight),
+## the height a dropped body falls in that time, so heavy worlds throw faster, flatter arcs.
+static func bomb_arc(from: Vector3, to: Vector3, g: float, flight: float, te: float) -> Vector3:
+	var f := maxf(flight, 0.001)
+	var tt := clampf(te, 0.0, f)
+	var vy := (to.y - from.y + drop_height(g, f)) / f
+	var p := from.lerp(to, tt / f)
+	p.y = from.y + vy * tt - 0.5 * g * tt * tt
+	return p
+
+## Launch point of a volcanic bomb aimed at `target`: the volcano's caldera when it is within
+## BOMB_REACH, else a point on the line toward it, high in the air (the bomb is already mid-flight).
+func bomb_launch(target: Vector3) -> Vector3:
+	var t2 := Vector2(target.x, target.z)
+	var vent := t2 + Vector2(BOMB_REACH * 4.0, 0.0)
+	for c in world.layout.get("craters", []):
+		if float(c["depth"]) < 0.0:
+			vent = Layout.v2(c["c"])
+			break
+	var dir := vent - t2
+	var dist := dir.length()
+	if dist < 1.0:
+		return target + Vector3(0, 30.0, 0)
+	var p := t2 + dir / dist * minf(dist, BOMB_REACH)
+	var ground: float = world.hf.height_at(p.x, p.y)
+	if dist <= BOMB_REACH:
+		return Vector3(p.x, ground + 8.0, p.y)
+	return Vector3(p.x, maxf(ground, target.y) + 40.0, p.y)
+
 func _spawn_strike(d: Dictionary, ppos: Vector3, pl: Player) -> void:
 	var fwd := Vector3(pl.velocity.x, 0, pl.velocity.z) * 1.2
 	var a := randf() * TAU
@@ -622,6 +657,10 @@ func _spawn_strike(d: Dictionary, ppos: Vector3, pl: Player) -> void:
 		s["bomb"] = bomb
 		s["h0"] = minf(drop_height(pl.gravity * pl.external_gravity_scale, float(d["strike_warn"])), 160.0)
 		bomb.position = Vector3(x, y + s["h0"], z)
+		if d.get("arc", false):
+			s["from"] = bomb_launch(s["pos"])
+			s["g"] = pl.gravity * pl.external_gravity_scale
+			bomb.position = s["from"]
 	_strikes.append(s)
 
 func _impact(s: Dictionary, ppos: Vector3, sheltered: bool) -> void:
