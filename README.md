@@ -34,8 +34,20 @@ Gemini로 만든 단일 HTML(Three.js) 게임 `legacy/exo_lens_arcadia_v7.html`�
 
 (v2·v3 스크린샷은 Xvfb의 Godot OpenGL 렌더러로, 나머지는 헤드리스 Chromium의 소프트웨어 WebGL로 찍었습니다.)
 
-- 설계·기술 문서: [v1 리마스터](docs/superpowers/specs/2026-11-27-exolens-godot-remaster-design.md) · [v2 확장](docs/superpowers/specs/2026-11-27-exolens-v2-design.md) · [v3 코르비스](docs/superpowers/specs/2026-11-27-exolens-v3-design.md)
-- 구현 계획: [v1](docs/superpowers/plans/2026-11-27-exolens-godot-remaster.md) · [v2](docs/superpowers/plans/2026-11-27-exolens-v2.md) · [v3](docs/superpowers/plans/2026-11-27-exolens-v3.md)
+- **기술 문서**: [docs/technical.md](docs/technical.md) — 구조·데이터·렌더링·입력·저장·테스트·빌드·확장 방법
+- 설계 문서: [v1 리마스터](docs/superpowers/specs/2026-11-27-exolens-godot-remaster-design.md) · [v2 확장](docs/superpowers/specs/2026-11-27-exolens-v2-design.md) · [v3 코르비스](docs/superpowers/specs/2026-11-27-exolens-v3-design.md) · [v3.1 무작위·조작·마무리](docs/superpowers/specs/2026-11-28-exolens-v3.1-design.md)
+- 구현 계획: [v1](docs/superpowers/plans/2026-11-27-exolens-godot-remaster.md) · [v2](docs/superpowers/plans/2026-11-27-exolens-v2.md) · [v3](docs/superpowers/plans/2026-11-27-exolens-v3.md) · [v3.1](docs/superpowers/plans/2026-11-28-exolens-v3.1.md)
+
+## v3.1에서 달라진 것
+| | 내용 |
+|---|---|
+| 무작위 배치 | 게임을 켤 때마다 소품·생물·유적·거대 화석·떠 있는 섬의 자리가 바뀐다(강·바다·급경사·착륙지·동굴 입구는 피함). 같은 실행에서는 동굴에 다녀와도 그대로, `?seed=`로 재현 |
+| 무작위 시간 | 행성마다 새벽·오전·한낮·오후·노을·밤 중 하나 — 해의 위치·하늘 색·빛·기온이 바뀌고 밤에는 달빛과 별. 처음 착륙은 낮, 테르미누스-b·아비시아는 시간 고정 |
+| 키보드 조작 | **WASD 이동, 화살표 시점**. 커서는 늘 자유라 **Esc 없이** 메뉴를 클릭(마우스 시점은 오른쪽 드래그 또는 C로 고정). 장비는 왼쪽 클릭 또는 Q |
+| 단축키 | HUD 버튼에 키 표시, **H 조작법**, 터미널 Q/E 탭·↑↓·Enter·1~4 답, 사망 화면·타이틀 Enter, 렌즈 퀴즈 알림 Y |
+| PRD 마무리 | 오벨리스크 해독 → 신전 입구 지도, 벽화 그림 카드, 상인 상식 카드 모음, 터미널 몸무게·점프 높이, 하지·동지 관측소, 착륙·첫 스캔 과학 노트, 휴대폰 UI 1.33배, 지도 닫기 버튼, 예보 문구 등 v1~v3 설계 문서에 남은 항목 |
+| 미룬 문제 | v3 리뷰에서 미룬 13건(날씨 이어짐, 로켓 착지 자동 점프, 퀴즈 수준·재해별 퀴즈, 오벨리스크 재도전, 손상된 저장 등) |
+| CI | 지형 pytest와 웹 셸 스모크를 CI에서 실행, `main` 푸시마다 `VERSION`으로 릴리스 |
 
 ## v3에서 달라진 것
 | | 내용 |
@@ -102,13 +114,15 @@ Gemini로 만든 단일 HTML(Three.js) 게임 `legacy/exo_lens_arcadia_v7.html`�
 
 | 동작 | 키보드·마우스 | 모바일 |
 |---|---|---|
-| 이동 / 시점 | WASD / 마우스 (화면 클릭 시 잠금) | 왼쪽 조이스틱 / 오른쪽 드래그 |
-| 장비 사용 (스캔·포획·레이저) | 좌클릭 누르기 | 사용 버튼 |
+| 이동 / 시점 | **WASD** / **화살표 키** (마우스 오른쪽 버튼 드래그도 가능) | 왼쪽 조이스틱 / 오른쪽 드래그 |
+| 마우스 시점 고정 / 풀기 | C (커서는 기본으로 자유 — Esc 없이 메뉴 클릭) | — |
+| 장비 사용 (스캔·포획·레이저) | 게임 화면 왼쪽 클릭 누르기 또는 Q 누르기 | 사용 버튼 |
 | 장비 전환 | 1 · 2 · 3 | 하단 장비 바 |
 | 상호작용 (탐사정, 동굴, NPC) | E | 상호 버튼 |
 | 점프 / 질주 | Space / Shift | 점프 버튼 |
 | 로켓 슈트 분사 (장비 구입 후) | 공중에서 Space 누르고 있기 | 점프 버튼 누르고 있기 |
-| 지도 / 터미널 / 손전등 / 보급 | M / Tab / F / R | 우측 상단 버튼 |
+| 지도 / 터미널 / 손전등 / 보급 / 조작법 | M / T(또는 Tab) / F / R / H | 우측 상단 버튼 |
+| 메뉴 안에서 | 터미널 Q·E 탭 바꾸기, ↑↓ 고르기, Enter 누르기, 1~4 퀴즈 답, Esc 닫기 · 렌즈 퀴즈 알림 Y | 버튼 터치 |
 
 ## 실행하기
 
@@ -119,7 +133,7 @@ tools/build_web.sh
 ```bash
 python3 tools/serve_web.py
 ```
-브라우저에서 `http://localhost:8060` 을 엽니다. 디버그용 URL 파라미터: `?planet=pyro&skip_intro=1`, `&cave=1`, `&quality=low`, `&terminal=academy`(착륙 후 터미널 탭 열기).
+브라우저에서 `http://localhost:8060` 을 엽니다. 디버그용 URL 파라미터: `?planet=pyro&skip_intro=1`, `&cave=1`, `&quality=low`, `&terminal=academy`(착륙 후 터미널 탭 열기), `&seed=42`(배치·시간 재현), `&time=night`(시간대 강제), `&pose=x,z,yaw,pitch`(위치·시점).
 
 `main` 브랜치에 푸시하면 GitHub Actions가 테스트 → 웹 빌드 → GitHub Pages 배포를 하고, `VERSION` 파일의 버전으로 **GitHub 릴리스**를 한 번 만듭니다(웹 빌드 zip 첨부, 노트는 `docs/releases/v<버전>.md`). 새 버전은 `VERSION`을 올리고 노트를 추가하면 됩니다
 (저장소 Settings → Pages → Source를 **GitHub Actions**로 한 번 설정해야 합니다). 다른 브랜치는 빌드 결과를 Actions 아티팩트로 올립니다.
