@@ -6,9 +6,10 @@ extends Node3D
 ## Arm_L, Arm_R — origins at the joints, see tools/blender/gen_v3_assets.py), so 60 people
 ## cost ~20 draw calls. Limbs swing in code; Skin is tinted per person through instance colour.
 
-const TYPES := ["colonist", "trader", "alien", "porter"]
-const TYPE_WEIGHT := [0.36, 0.28, 0.2, 0.16]
-const PARTS := ["Body", "Leg_L", "Leg_R", "Arm_L", "Arm_R"]
+const TYPES := ["colonist", "trader", "alien", "porter", "raccoon", "fox", "rabbit"]
+const TYPE_WEIGHT := [0.25, 0.2, 0.14, 0.11, 0.11, 0.1, 0.09]   # v3.2 §5.3: about 30 % animal-folk
+const SPEED := {"porter": 0.8, "alien": 1.15, "raccoon": 0.85, "rabbit": 1.1}
+const PARTS := ["Body", "Leg_L", "Leg_R", "Arm_L", "Arm_R", "Tail"]
 const MODEL := "res://assets/models/citizens/citizen_%s.glb"
 const MAX_OFFSET := 1.4          # lateral spread around the path centre line (m)
 const UPDATE_RANGE := 120.0      # spec v3 §12: citizens only update within 120 m of the player
@@ -19,6 +20,12 @@ const BLOCK := 1.8               # closer than this and not yet clear: wait (old
 const DODGE_SPEED := 1.1         # lateral speed of a sidestep (m/s)
 const DODGE_MARGIN := 0.15       # a dodge may reach MAX_OFFSET + this from the path centre line
 const DODGE_TURN := 1.6          # the dodge's side direction follows a turning lane at this rate (rad/s)
+## Fur palettes of the animal-folk (their "Skin" material is the fur).
+const FUR := {
+	"raccoon": ["#8a8d93", "#6f7278", "#a3a29e", "#7d746a"],
+	"fox": ["#e0782f", "#c8551e", "#d99a5b", "#b9bcc4"],
+	"rabbit": ["#e9e1d4", "#c9a98a", "#8f7a66", "#f4f1ec"],
+}
 const SKINS := ["#f1c27d", "#c68642", "#8d5524", "#e0ac69", "#a7f3d0", "#c4b5fd", "#93c5fd", "#fca5a5", "#fde68a"]
 
 var paths: Array = []            # Array of PackedVector2Array (closed loops)
@@ -35,6 +42,7 @@ var _stops: Array = []           # Vector2 stall fronts where people like to pau
 var _area := Rect2()             # bounding box of all paths (for the update range)
 var _pt := Vector2.ZERO          # _walk() results (no per-frame allocation)
 var _dir := Vector2(0, 1)
+var _clock := 0.0                # seconds, for idle motions (tails)
 
 func count() -> int:
 	return people.size()
@@ -122,9 +130,9 @@ func setup(loops: Array, n: int, field, pl: Node3D, stops: Array = [], seed_valu
 		var loop := offset_loop(paths[pi], off)
 		var L := loop_length(loop)
 		people.append({"type": t, "path": pi, "loop": loop, "len": L, "s": rng.randf() * L,
-			"speed": rng.randf_range(1.0, 1.6) * (0.8 if t == "porter" else 1.0) * (1.15 if t == "alien" else 1.0),
+			"speed": rng.randf_range(1.0, 1.6) * float(SPEED.get(t, 1.0)),
 			"offset": off, "pause": 0.0, "phase": rng.randf() * TAU,
-			"pos": Vector3.ZERO, "yaw": 0.0, "color": Color(SKINS[rng.randi() % SKINS.size()]),
+			"pos": Vector3.ZERO, "yaw": 0.0, "color": Color((FUR[t] if FUR.has(t) else SKINS)[rng.randi() % (FUR[t] if FUR.has(t) else SKINS).size()]),
 			"rng": rng.randi(), "dir": Vector2(0, 1), "lat": 0.0, "side": 0.0, "n": Vector2(-1, 0), "dodge": Vector2.ZERO})
 		people[-1]["lat"] = lane_offset(paths[pi], loop)
 	for t in per_type:
@@ -217,6 +225,7 @@ func _walk(loop: PackedVector2Array, L: float, s: float) -> void:
 		s -= seg
 
 func _process(dt: float, force: bool = false) -> void:
+	_clock += dt
 	var pp := player.global_position if player and is_instance_valid(player) else Vector3(1e6, 0, 1e6)
 	var near := _area.grow(UPDATE_RANGE).has_point(Vector2(pp.x, pp.z))
 	if not near and not force:
@@ -278,12 +287,16 @@ func _process(dt: float, force: bool = false) -> void:
 
 func _draw(i: int, p: Dictionary, moving: bool) -> void:
 	var t: String = p["type"]
+	var swing := sin(p["phase"]) * (0.6 if moving else 0.0)
+	var bob := absf(sin(p["phase"])) * (0.05 if moving else 0.0)
+	# the models face +Z, so the walking heading is the yaw itself (v3.2 §5.2: no extra half turn)
+	var root := Transform3D(Basis(Vector3.UP, p["yaw"]), p["pos"] + Vector3(0, bob, 0))
+	p["xf"] = root
+	# tails swish with the stride, and slowly while standing (animal-folk)
+	p["tail"] = sin(p["phase"] * 0.5) * 0.45 if moving else sin(_clock * 1.6 + i) * 0.18
 	if not _mm.has(t):
 		return
 	var k: int = _index[i]
-	var swing := sin(p["phase"]) * (0.6 if moving else 0.0)
-	var bob := absf(sin(p["phase"])) * (0.05 if moving else 0.0)
-	var root := Transform3D(Basis(Vector3.UP, p["yaw"] + PI), p["pos"] + Vector3(0, bob, 0))
 	for part in _mm[t]:
 		var rest: Transform3D = _parts[t][part]["xform"]
 		var a := 0.0
@@ -293,4 +306,6 @@ func _draw(i: int, p: Dictionary, moving: bool) -> void:
 			"Arm_L": a = -swing * 0.7
 			"Arm_R": a = swing * 0.7
 		var xf := root * rest * Transform3D(Basis(Vector3.RIGHT, a), Vector3.ZERO)
+		if part == "Tail":
+			xf = root * rest * Transform3D(Basis(Vector3.UP, p["tail"]), Vector3.ZERO)
 		(_mm[t][part] as MultiMesh).set_instance_transform(k, xf)

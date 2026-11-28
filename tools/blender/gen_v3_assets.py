@@ -1197,11 +1197,16 @@ def limb(mb, pts, radii, material, n=6):
         sphere(mb, p, r * 1.02, material, seg=n, rings=4)
 
 
-def citizen_parts(name, hip_z, hip_x, sh, legs, arms, body_fn, budget=1200):
-    """Builds Body (origin hip centre), Leg_L/Leg_R (hip joints), Arm_L/Arm_R (shoulders); left = +X."""
+def citizen_parts(name, hip_z, hip_x, sh, legs, arms, body_fn, budget=1200, tail=None):
+    """Builds Body (origin hip centre), Leg_L/Leg_R (hip joints), Arm_L/Arm_R (shoulders); left = +X.
+    tail = (builder, root): an optional Tail part with its origin at the tail root (it swings)."""
     b = MB()
     body_fn(b)
     b.build("Body", origin=(0, 0, hip_z))
+    if tail:
+        tb = MB()
+        tail[0](tb)
+        tb.build("Tail", origin=tail[1])
     for side, nm in ((1, "L"), (-1, "R")):
         lb = MB()
         legs(lb, side)
@@ -1359,6 +1364,160 @@ def porter():
             beam(b, (s * 0.34, -0.03 + dy, 0.56), (s * 0.34, -0.03 + dy * 1.4, 0.48), 0.04, 0.03, me)
 
     citizen_parts("porter", hz, hx, sh, legs, arms, body)
+
+
+# ------------------------------------------------------------------ animal-folk citizens (v3.2 §5.3)
+# Original designs after real animals: masked raccoon-folk engineer, long-coated fox-folk
+# merchant, rabbit-folk courier. "Skin" is the fur (tinted per person); eyes are dark; the Glow
+# piece sits on the front (goggle lenses, a brooch, a headset light) so tests can tell the front.
+def _fluff(b, pts, radii, mats, seg=8):
+    """A bushy tail as overlapping spheres along pts; mats cycles per sphere (ring bands)."""
+    for i, (p, r) in enumerate(zip(pts, radii)):
+        sphere(b, p, r, mats[i % len(mats)], seg=seg, rings=6)
+
+
+def raccoon():
+    C.reset()
+    fur = skin((0.55, 0.55, 0.58), 0.9)
+    mask = mat("Mask", (0.08, 0.08, 0.09), 0.8)
+    pale = mat("Pale", (0.86, 0.85, 0.82), 0.9)
+    vest = mat("Vest", (0.3, 0.36, 0.22), 0.8)
+    belt = mat("Leather", (0.32, 0.2, 0.12), 0.7)
+    metal = mat("Metal", (0.5, 0.52, 0.56), 0.4, 0.6)
+    gl = glow((0.45, 0.95, 1.0), 3.0)
+    hz, hx, sh = 0.4, 0.075, (0.15, 0.0, 0.7)
+
+    def body(b):
+        sphere(b, (0, 0.0, 0.55), (0.17, 0.15, 0.2), fur, seg=12, rings=8)        # round belly
+        sphere(b, (0, -0.06, 0.53), (0.12, 0.1, 0.15), pale, seg=10, rings=6)
+        box(b, (0, 0.0, 0.62), (0.3, 0.27, 0.2), vest, bev=0.04)                    # work vest
+        for s in (-1, 1):
+            box(b, (s * 0.07, -0.13, 0.64), (0.07, 0.03, 0.07), vest)
+        lathe(b, [(0.165, 0.43), (0.185, 0.43), (0.185, 0.48), (0.165, 0.48)], belt, n=12, loop=True)
+        for s in (-1, 0.15, 1):
+            box(b, (s * 0.14, -0.12, 0.44), (0.06, 0.05, 0.08), belt)               # tool pouches
+        cyl(b, (0.17, -0.06, 0.44), (0.2, -0.08, 0.3), 0.012, 0.01, metal, n=4)      # wrench
+        sphere(b, (0, 0.0, 0.86), (0.15, 0.14, 0.13), fur, seg=12, rings=8)          # head
+        sphere(b, (0, -0.12, 0.83), (0.07, 0.07, 0.055), pale, seg=8, rings=5)       # muzzle
+        sphere(b, (0, -0.185, 0.84), 0.022, mask, seg=6, rings=4)                    # nose
+        box(b, (0, -0.11, 0.885), (0.25, 0.04, 0.05), mask, bev=0.01)                # the bandit mask
+        for s in (-1, 1):
+            sphere(b, (s * 0.055, -0.13, 0.89), 0.016, pale, seg=6, rings=4)         # eye shine
+            cyl(b, (s * 0.085, 0.0, 0.95), (s * 0.11, 0.0, 1.04), 0.05, 0.0, fur, n=5)  # ears
+            cyl(b, (s * 0.087, -0.01, 0.96), (s * 0.106, -0.012, 1.02), 0.028, 0.0, mask, n=4)
+            sphere(b, (s * 0.055, -0.115, 0.955), (0.042, 0.02, 0.035), gl, seg=8, rings=4)  # goggles up front
+        lathe(b, [(0.14, 0.94), (0.155, 0.94), (0.155, 0.965), (0.14, 0.965)], mask, n=12, loop=True,
+              M=xform(scale=(1.0, 0.95, 1.0)))
+
+    def tail(b):
+        pts = [(0, 0.1, 0.42), (0, 0.22, 0.38), (0, 0.33, 0.4), (0, 0.42, 0.47), (0, 0.48, 0.56), (0, 0.5, 0.66), (0, 0.49, 0.75)]
+        _fluff(b, pts, [0.055, 0.075, 0.085, 0.085, 0.08, 0.07, 0.05], [fur, mask])
+
+    def legs(b, s):
+        x = s * hx
+        limb(b, [(x, 0, hz), (x, 0.0, 0.2), (x, -0.01, 0.06)], [0.06, 0.05, 0.04], fur)
+        sphere(b, (x, -0.04, 0.035), (0.055, 0.08, 0.035), mask, seg=6, rings=4)
+
+    def arms(b, s):
+        p0 = Vector((s * sh[0], sh[1], sh[2]))
+        sphere(b, p0, 0.05, fur, seg=6, rings=4)
+        limb(b, [p0, (s * 0.18, -0.01, 0.56), (s * 0.19, -0.04, 0.42)], [0.04, 0.036, 0.032], fur)
+        sphere(b, (s * 0.19, -0.04, 0.4), 0.035, mask, seg=6, rings=4)
+
+    citizen_parts("raccoon", hz, hx, sh, legs, arms, body, budget=2200, tail=(tail, (0, 0.1, 0.42)))
+
+
+def fox():
+    C.reset()
+    fur = skin((0.92, 0.48, 0.18), 0.85)
+    white = mat("White", (0.95, 0.93, 0.9), 0.9)
+    dark = mat("Nose", (0.07, 0.06, 0.06), 0.6)
+    coat = mat("Coat", (0.16, 0.32, 0.38), 0.75)
+    scarf = mat("Scarf", (0.95, 0.7, 0.22), 0.8)
+    boot = mat("Boot", (0.18, 0.12, 0.09), 0.6)
+    gl = glow((1.0, 0.8, 0.35), 3.0)
+    hz, hx, sh = 0.78, 0.085, (0.19, 0.0, 1.18)
+
+    def body(b):
+        # long coat flaring to the knees, open at the front over a pale chest
+        lathe(b, [(0.0, 0.42), (0.28, 0.42), (0.23, 0.7), (0.18, 0.92), (0.19, 1.12), (0.17, 1.22), (0.1, 1.27), (0.0, 1.28)],
+              coat, n=12, M=xform(scale=(1.0, 0.8, 1.0)))
+        box(b, (0, -0.13, 1.06), (0.12, 0.03, 0.26), white, bev=0.02)
+        lathe(b, [(0.12, 1.22), (0.17, 1.22), (0.17, 1.3), (0.12, 1.3)], scarf, n=12, loop=True)      # scarf
+        box(b, (0.08, -0.12, 1.12), (0.07, 0.025, 0.2), scarf, rot=(0, 0.2, 0))
+        sphere(b, (0, -0.155, 1.25), 0.03, gl, seg=6, rings=4)                                       # brooch
+        cyl(b, (0, 0, 1.28), (0, 0, 1.34), 0.05, 0.05, fur, n=6)
+        sphere(b, (0, 0.0, 1.42), (0.12, 0.13, 0.12), fur, seg=12, rings=8)                          # head
+        cyl(b, (0, -0.08, 1.4), (0, -0.25, 1.37), 0.075, 0.018, fur, n=8)                             # long snout
+        sphere(b, (0, -0.12, 1.36), (0.06, 0.08, 0.035), white, seg=8, rings=4)                      # pale cheeks
+        sphere(b, (0, -0.255, 1.37), 0.022, dark, seg=6, rings=4)
+        for s in (-1, 1):
+            sphere(b, (s * 0.055, -0.1, 1.46), 0.018, dark, seg=6, rings=4)                         # eyes
+            tube(b, [(s * 0.065, 0.0, 1.5), (s * 0.095, 0.0, 1.62), (s * 0.115, 0.0, 1.72)], [0.055, 0.04, 0.0], fur, n=5, sy=0.45)
+            cyl(b, (s * 0.106, -0.005, 1.66), (s * 0.115, -0.005, 1.72), 0.02, 0.0, dark, n=4)       # black ear tips
+
+    def tail(b):
+        pts = [(0, 0.12, 0.8), (0, 0.24, 0.72), (0, 0.37, 0.64), (0, 0.5, 0.6), (0, 0.62, 0.6), (0, 0.72, 0.64)]
+        _fluff(b, pts, [0.06, 0.1, 0.13, 0.13, 0.11, 0.07], [fur])
+        sphere(b, (0, 0.79, 0.67), 0.065, white, seg=8, rings=6)                                    # white tip
+
+    def legs(b, s):
+        x = s * hx
+        limb(b, [(x, 0, hz), (x, -0.02, 0.42), (x, 0.0, 0.12)], [0.06, 0.05, 0.045], coat)
+        box(b, (x, -0.04, 0.06), (0.1, 0.22, 0.12), boot, bev=0.03)
+
+    def arms(b, s):
+        p0 = Vector((s * sh[0], sh[1], sh[2]))
+        tube(b, [p0, (s * 0.22, -0.01, 0.98), (s * 0.24, -0.04, 0.8)], [0.055, 0.055, 0.07], coat, n=6)
+        sphere(b, p0, 0.06, coat, seg=6, rings=4)
+        sphere(b, (s * 0.24, -0.04, 0.76), 0.04, fur, seg=6, rings=4)
+
+    citizen_parts("fox", hz, hx, sh, legs, arms, body, budget=1800, tail=(tail, (0, 0.12, 0.8)))
+
+
+def rabbit():
+    C.reset()
+    fur = skin((0.88, 0.8, 0.7), 0.9)
+    white = mat("White", (0.97, 0.96, 0.94), 0.9)
+    pink = mat("Pink", (0.95, 0.6, 0.65), 0.7)
+    dark = mat("Eye", (0.08, 0.06, 0.07), 0.5)
+    jacket = mat("Jacket", (0.26, 0.55, 0.9), 0.7)
+    bag = mat("Bag", (0.95, 0.5, 0.15), 0.7)
+    gl = glow((0.45, 0.95, 1.0), 3.0)
+    hz, hx, sh = 0.52, 0.085, (0.17, 0.0, 0.92)
+
+    def body(b):
+        sphere(b, (0, 0.0, 0.7), (0.19, 0.17, 0.24), jacket, seg=12, rings=8)                      # courier jacket
+        sphere(b, (0, -0.1, 0.68), (0.11, 0.08, 0.15), white, seg=8, rings=6)
+        tube(b, [(-0.16, -0.12, 0.92), (0.0, 0.05, 0.8), (0.17, 0.15, 0.6)], 0.022, bag, n=4)       # bag strap
+        box(b, (0.2, 0.08, 0.56), (0.08, 0.26, 0.2), bag, bev=0.03)                                 # side bag
+        sphere(b, (0, -0.01, 1.07), (0.14, 0.14, 0.14), fur, seg=12, rings=8)                       # head
+        sphere(b, (0, -0.11, 1.03), (0.08, 0.06, 0.06), white, seg=8, rings=5)                     # cheeks
+        sphere(b, (0, -0.15, 1.05), 0.018, pink, seg=6, rings=4)                                    # nose
+        for s in (-1, 1):
+            sphere(b, (s * 0.06, -0.11, 1.1), 0.02, dark, seg=6, rings=4)
+            ear = [(s * 0.045, 0.02, 1.18), (s * 0.06, 0.03, 1.32), (s * 0.075, 0.05, 1.45), (s * 0.085, 0.07, 1.52)]
+            tube(b, ear, [0.035, 0.045, 0.04, 0.0], fur, n=6, sy=0.4)
+            tube(b, [(s * 0.046, 0.005, 1.22), (s * 0.06, 0.015, 1.34), (s * 0.072, 0.033, 1.44)], [0.018, 0.028, 0.0], pink, n=4, sy=0.25)
+        lathe(b, [(0.135, 1.1), (0.15, 1.1), (0.15, 1.13), (0.135, 1.13)], jacket, n=12, loop=True)   # headset band
+        cyl(b, (0.14, -0.02, 1.07), (0.09, -0.13, 1.02), 0.008, 0.008, jacket, n=3)
+        sphere(b, (0.085, -0.14, 1.015), 0.02, gl, seg=6, rings=4)                                  # headset light
+
+    def tail(b):
+        _fluff(b, [(0, 0.16, 0.62), (0, 0.21, 0.64)], [0.065, 0.05], [white])
+
+    def legs(b, s):
+        x = s * hx
+        limb(b, [(x, 0, hz), (x, 0.02, 0.28), (x, 0.0, 0.07)], [0.07, 0.055, 0.04], fur)
+        sphere(b, (x, -0.07, 0.035), (0.055, 0.13, 0.035), fur, seg=6, rings=4)                    # long hind feet
+
+    def arms(b, s):
+        p0 = Vector((s * sh[0], sh[1], sh[2]))
+        sphere(b, p0, 0.05, jacket, seg=6, rings=4)
+        tube(b, [p0, (s * 0.2, -0.01, 0.76), (s * 0.21, -0.04, 0.62)], [0.045, 0.045, 0.05], jacket, n=6)
+        sphere(b, (s * 0.21, -0.04, 0.6), 0.035, fur, seg=6, rings=4)
+
+    citizen_parts("rabbit", hz, hx, sh, legs, arms, body, budget=1500, tail=(tail, (0, 0.14, 0.62)))
 
 
 # ================================================================== mural textures
@@ -1957,6 +2116,7 @@ GROUPS = {
     "props": (mural_wall, statue_seated, obelisk_glyph, observatory_stone, aqueduct_arch, floating_rock, rib_fossil),
     "market": (stall, crate_stack, fruit_basket, lantern_string, holo_sign, cargo_drone, shuttle),
     "citizens": (colonist, trader, alien, porter),
+    "animalfolk": (raccoon, fox, rabbit),   # v3.2: added without regenerating the v3 citizens
     "murals": (mural_seed, mural_base6, mural_starway, mural_giants),
 }
 

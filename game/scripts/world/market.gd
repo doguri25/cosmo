@@ -19,12 +19,12 @@ const VENDORS := [
 	["카이", "메탄 얼음 과자", "alien", "#a7f3d0", ["글라시에스의 메탄은 영하 160도쯤에서야 액체예요.", "지구의 물이 0도에서 얼듯, 물질마다 녹는점과 끓는점이 달라요."]],
 	["루나", "화산 유리 공예", "trader", "#8d5524", ["파이로-IV 흑요석이에요. 용암이 아주 빨리 식으면 결정이 못 자라서 유리가 되지요."]],
 	["도브", "별지도", "colonist", "#e0ac69", ["밤하늘의 별빛은 아주 오래전에 출발한 빛이에요.", "광년은 시간이 아니라 빛이 1년 동안 가는 거리랍니다."]],
-	["하나", "쌍성 향신료", "trader", "#f1c27d", ["솔라리스 사막 향신료! 두 태양 아래서 말려 향이 진해요.", "솔라리스엔 해가 둘이라 그림자도 두 개가 생긴답니다."]],
-	["보", "로봇 관절 수리", "porter", "#fde68a", ["중력이 센 행성에선 관절 모터가 더 힘을 써요. 무게 = 질량 × 중력가속도!"]],
+	["하나", "쌍성 향신료", "fox", "#e0782f", ["솔라리스 사막 향신료! 두 태양 아래서 말려 향이 진해요.", "솔라리스엔 해가 둘이라 그림자도 두 개가 생긴답니다."]],
+	["보", "로봇 관절 수리", "raccoon", "#8a8d93", ["중력이 센 행성에선 관절 모터가 더 힘을 써요. 무게 = 질량 × 중력가속도!"]],
 	["세라", "오로라 사진관", "colonist", "#c4b5fd", ["오로라는 별에서 날아온 입자가 자기장을 따라 대기에 부딪혀 빛나는 거예요."]],
 	["픽", "외계 기념품", "alien", "#fca5a5", ["우리 행성은 중력이 약해서 다들 키가 커요. 여긴 어깨가 무거워요!", "중력이 약하면 뼈와 근육이 덜 힘을 써도 돼요."]],
 	["노아", "중고 탐사 장비", "trader", "#e0ac69", ["로켓 슈트는 추력이 무게보다 커야 떠요. 추력 대 중량비가 1을 넘어야 하죠."], "shop"],
-	["이렌", "조석 시계", "colonist", "#f1c27d", ["달이 끌어당기는 힘 때문에 바다가 부풀어 밀물이 생겨요.", "달이 둘인 아에테르에선 조석이 훨씬 복잡하답니다."]],
+	["이렌", "조석 시계", "rabbit", "#e9e1d4", ["달이 끌어당기는 힘 때문에 바다가 부풀어 밀물이 생겨요.", "달이 둘인 아에테르에선 조석이 훨씬 복잡하답니다."]],
 	["제로", "블랙홀 엽서", "porter", "#93c5fd", ["블랙홀 곁에선 빛도 휘어요. 그래서 뒤쪽 별이 고리처럼 보이죠."]],
 ]
 
@@ -32,7 +32,16 @@ var world: Node = null
 var stalls: Array = []
 var vendors: Array = []     # {node, label, lines, i, data}
 var crowd: Crowd
-var _drones: Array = []     # {node, c, r, h, speed, a}
+## v3.2 §5.1: cargo drones wander between random points over the street (no more circles);
+## shuttles cross the sky on random straight legs. Both seeded by the run seed.
+const DRONE_BOX := AABB(Vector3(-32, 10, 28), Vector3(64, 11, 68))
+const VENDOR_TAIL := 1.1          # rad: an animal-folk vendor's tail lies along the stall
+const DRONE_ACCEL := 3.2
+const DRONE_BRAKE := 7.0
+const SHUTTLE_R := 460.0
+const HUB_C := Vector3(0, 0, 40)
+var flyers: Array = []      # {kind "drone"|"shuttle", node, vel, rotors, ...}
+var _rng := RandomNumberGenerator.new()
 var _t := 0.0
 
 func build(w: Node) -> void:
@@ -59,10 +68,11 @@ func build(w: Node) -> void:
 	for spec in [[Vector3(-8, 0, 44), 0.4], [Vector3(8, 0, 44), -0.4], [Vector3(-8, 0, 88), 2.7], [Vector3(8, 0, 88), -2.7]]:
 		var p: Vector3 = spec[0]
 		_place(M + "holo_sign.glb", Vector3(p.x, hf.height_at(p.x, p.z), p.z), spec[1])
+	_rng.seed = GameState.seed_for("novaterra:flyers")
 	for i in 6:
-		_drone(M + "cargo_drone.glb", Vector2(0, 62), 18.0 + i * 4.0, 12.0 + i * 1.5, 0.35 + i * 0.06, i * 1.1)
+		_flyer(M + "cargo_drone.glb", "drone")
 	for i in 2:
-		_drone(M + "shuttle.glb", Vector2(0, 40), 120.0 + i * 50.0, 55.0 + i * 15.0, 0.08 + i * 0.03, i * 3.0)
+		_flyer(M + "shuttle.glb", "shuttle")
 	var murmur := AudioStreamPlayer3D.new()
 	var s = load("res://assets/audio/market_murmur.ogg") if ResourceLoader.exists("res://assets/audio/market_murmur.ogg") else null
 	if s is AudioStreamOggVorbis:
@@ -126,7 +136,7 @@ func _vendor(i: int, pos: Vector3, side: int) -> void:
 	if ResourceLoader.exists(path):
 		body = ModelLib.instance_tinted(path, Color(d[3]), Color("#7dd3fc"))
 		body.position = pos
-		body.rotation.y = -side * PI * 0.5 + PI   # face the street
+		body.rotation.y = -side * PI * 0.5   # models face +Z: turn toward the street (x = 0)
 		add_child(body)
 	var tag := ModelLib.label3d("%s · %s" % [d[0], d[1]], 30, Color("#fef3c7"))
 	tag.position = pos + Vector3(0, 2.6, 0)
@@ -138,7 +148,10 @@ func _vendor(i: int, pos: Vector3, side: int) -> void:
 	bubble.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	bubble.visibility_range_end = 16.0
 	add_child(bubble)
-	var v := {"node": body, "label": bubble, "lines": d[4], "i": 0, "data": d, "base_y": pos.y}
+	var tail: Node3D = body.find_child("Tail*", true, false) if body else null
+	if tail:
+		tail.rotation.y = VENDOR_TAIL   # swept along the stall, out of the walkway behind it
+	var v := {"node": body, "label": bubble, "lines": d[4], "i": 0, "data": d, "base_y": pos.y, "tail": tail}
 	vendors.append(v)
 	var idx := vendors.size() - 1
 	var opens_shop: bool = d.size() > 5 and d[5] == "shop"
@@ -158,28 +171,94 @@ func talk(i: int) -> void:
 	if v["data"].size() > 5 and v["data"][5] == "shop":
 		Events.open_terminal.emit("shop")
 
-func _drone(path: String, c: Vector2, r: float, h: float, speed: float, a: float) -> void:
+func _flyer(path: String, kind: String) -> void:
 	var n := _place(path, Vector3.ZERO, 0.0)
 	if n == null:
 		return
-	_drones.append({"node": n, "c": c, "r": r, "h": h, "speed": speed, "a": a,
-		"rotors": n.find_children("Rotor_*", "Node3D", true, false)})
+	var f := {"kind": kind, "node": n, "vel": Vector3.ZERO, "rotors": n.find_children("Rotor_*", "Node3D", true, false)}
+	if kind == "drone":
+		n.position = _box_point()
+		f["target"] = _box_point()
+		f["max_speed"] = _rng.randf_range(3.5, 7.5)
+		f["hover"] = 0.0
+		f["bob"] = _rng.randf() * TAU
+	else:
+		f["wait"] = _rng.randf_range(0.0, 6.0)
+		n.visible = false
+	flyers.append(f)
+
+func _box_point() -> Vector3:
+	var b := DRONE_BOX
+	return b.position + Vector3(_rng.randf() * b.size.x, _rng.randf() * b.size.y, _rng.randf() * b.size.z)
+
+## A new straight leg across the sky: in on one side of the hub, out on the other.
+func _new_leg(f: Dictionary) -> void:
+	var a := _rng.randf() * TAU
+	var d := Vector3(sin(a), 0, cos(a))
+	var side := Vector3(d.z, 0, -d.x) * _rng.randf_range(-160.0, 160.0)
+	var h := _rng.randf_range(55.0, 95.0)
+	var n: Node3D = f["node"]
+	n.position = HUB_C - d * SHUTTLE_R + side + Vector3(0, h, 0)
+	f["end"] = HUB_C + d * SHUTTLE_R + side + Vector3(0, h, 0)
+	f["vel"] = d * _rng.randf_range(22.0, 40.0)
+	n.rotation = Vector3(0, atan2(d.x, d.z), 0)   # models face +Z
+	n.visible = true
+
+func _fly_drone(f: Dictionary, dt: float) -> void:
+	var n: Node3D = f["node"]
+	var vel: Vector3 = f["vel"]
+	if float(f["hover"]) > 0.0:
+		f["hover"] = float(f["hover"]) - dt
+		vel = vel.move_toward(Vector3.ZERO, DRONE_BRAKE * dt)
+	else:
+		var to: Vector3 = f["target"] - n.position
+		var dist := to.length()
+		if dist < 1.5:
+			f["target"] = _box_point()
+			if _rng.randf() < 0.35:
+				f["hover"] = _rng.randf_range(1.5, 3.5)   # stop and look around
+		var want := to / maxf(dist, 0.001) * minf(float(f["max_speed"]), dist * 0.8)
+		vel = vel.move_toward(want, DRONE_ACCEL * dt)
+	f["vel"] = vel
+	var b := DRONE_BOX
+	n.position = (n.position + vel * dt).clamp(b.position, b.end)
+	var flat := Vector2(vel.x, vel.z)
+	var prev := n.rotation.y
+	if flat.length() > 0.4:
+		n.rotation.y = lerp_angle(prev, atan2(vel.x, vel.z), clampf(dt * 2.5, 0.0, 1.0))
+	var turn := angle_difference(prev, n.rotation.y) / maxf(dt, 0.001)
+	n.rotation.z = lerpf(n.rotation.z, clampf(-turn * 0.35, -0.4, 0.4), clampf(dt * 3.0, 0.0, 1.0))   # bank into turns
+	n.rotation.x = lerpf(n.rotation.x, clampf(flat.length() * 0.03, 0.0, 0.22), clampf(dt * 2.0, 0.0, 1.0))   # nose down when fast
+	for rotor in f["rotors"]:
+		(rotor as Node3D).rotation.y += dt * (32.0 + vel.length() * 4.0)
+
+func _fly_shuttle(f: Dictionary, dt: float) -> void:
+	var n: Node3D = f["node"]
+	if not n.visible:
+		f["wait"] = float(f["wait"]) - dt
+		if float(f["wait"]) <= 0.0:
+			_new_leg(f)
+		return
+	var vel: Vector3 = f["vel"]
+	n.position += vel * dt
+	if (f["end"] - n.position).dot(vel) <= 0.0:   # passed the far side: gone for a while
+		n.visible = false
+		f["wait"] = _rng.randf_range(2.0, 10.0)
 
 func _process(dt: float) -> void:
 	_t += dt
-	for d in _drones:
-		d["a"] = d["a"] + dt * d["speed"]
-		var a: float = d["a"]
-		var n: Node3D = d["node"]
-		n.position = Vector3(d["c"].x + cos(a) * d["r"], d["h"] + sin(_t * 1.3 + a) * 0.6, d["c"].y + sin(a) * d["r"])
-		n.rotation.y = -a
-		for rotor in d["rotors"]:
-			(rotor as Node3D).rotation.y += dt * 40.0
+	for f in flyers:
+		if f["kind"] == "drone":
+			_fly_drone(f, dt)
+		else:
+			_fly_shuttle(f, dt)
 	# vendors: idle bob, bubbles rotate every 6 s
 	for i in vendors.size():
 		var v: Dictionary = vendors[i]
 		if v["node"]:
 			(v["node"] as Node3D).position.y = float(v["base_y"]) + sin(_t * 2.0 + i) * 0.03
+		if v["tail"]:
+			(v["tail"] as Node3D).rotation.y = VENDOR_TAIL + sin(_t * 1.4 + i) * 0.25
 	if fmod(_t, 6.0) < dt and _t > 1.0:
 		for v in vendors:
 			var lines: Array = v["lines"]
