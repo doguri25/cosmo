@@ -9,3 +9,6 @@ __pycache__/
 .DS_Store
 tools/assets/.cache/
 exolens-web-*.zip
+
+# local agent worktrees (Claude Code)
+.claude/worktrees/
