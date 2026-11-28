@@ -369,17 +369,15 @@ func test_lyra_hazards_valid() -> void:
 						assert_true(h.has(k), "%s %s" % [h["id"], k])
 				if h["scope"] == "zones":
 					assert_true(Layout.get_planet(id)["hazard_zones"].any(func(z): return z["type"] == h["id"]), h["id"] + " has zones on the map")
-			if h.has("disaster"):
-				var dz: Dictionary = h["disaster"]
-				assert_eq(dz.size(), 1, h["id"] + " one disaster type")
-				for k in dz:
-					kinds.append(k)
-					match k:
-						"eruption": assert_true(dz[k].has("flow_len"), h["id"] + " flow_len")
-						"quake": assert_true(dz[k].has("magnitude") and dz[k].has("rocks") and float(dz[k]["magnitude"]) <= 1.0, h["id"] + " magnitude, rocks")
-						"tsunami": assert_true(dz[k].has("flood_h") and dz[k].has("from_deg"), h["id"] + " flood_h, from_deg")
-						"meteor": assert_true(dz[k].has("strike_every") and dz[k].has("strike_radius") and dz[k].has("crater_r"), h["id"] + " meteor fields")
-						_: assert_true(false, h["id"] + " unknown disaster " + k)
+			if h.has("disaster"):   # plan shared interface: a kind string plus flat parameters
+				var k: String = h["disaster"]
+				kinds.append(k)
+				match k:
+					"eruption": assert_true(h.has("flow_len") or h.has("vent"), h["id"] + " flow_len / vent")
+					"quake": assert_true(h.has("magnitude") and h.has("rocks") and float(h["magnitude"]) <= 1.0, h["id"] + " magnitude, rocks")
+					"tsunami": assert_true(h.has("flood_h") and h.has("from_deg"), h["id"] + " flood_h, from_deg")
+					"meteor": assert_true(h.has("strike_every") and h.has("strike_radius") and h.has("crater_r"), h["id"] + " meteor fields")
+					_: assert_true(false, h["id"] + " unknown disaster " + k)
 		for k in want[id]:
 			assert_true(kinds.has(k), "%s has a %s" % [id, k])
 	assert_true(Hazards.for_planet("nyx").any(func(h): return h["id"].contains("infrasound")), "Nyx infrasound")
