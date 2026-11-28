@@ -1,5 +1,5 @@
 extends SceneTree
-## Screenshot a planet: xvfb-run -a tools/godot.sh --path game --rendering-driver opengl3 -s res://tools/shot.gd -- <planet> <out.png> [x z yaw_deg pitch_deg height [menu|- [time]]]  (env SHOT_HUD=0 hides the HUD, SHOT_QUALITY=low|high)
+## Screenshot a planet: xvfb-run -a tools/godot.sh --path game --rendering-driver opengl3 -s res://tools/shot.gd -- <planet> <out.png> [x z yaw_deg pitch_deg height [menu|- [time]]]  (env SHOT_HUD=0 hides the HUD, SHOT_QUALITY=low|high, SHOT_SEED=n)
 
 func _initialize() -> void:
 	var a := OS.get_cmdline_user_args()
@@ -9,6 +9,8 @@ func _initialize() -> void:
 	root.get_node("GameState").reset()
 	if OS.get_environment("SHOT_QUALITY") in ["high", "low"]:   # SHOT_QUALITY=low: the phone settings
 		root.get_node("GameState").quality = OS.get_environment("SHOT_QUALITY")
+	if OS.get_environment("SHOT_SEED").is_valid_int():   # SHOT_SEED=n: the same props / weather for comparisons
+		root.get_node("GameState").run_seed = int(OS.get_environment("SHOT_SEED"))
 	if a.size() > 8 and a[8] != "":
 		root.get_node("GameState").forced_time = a[8]   # arg 9: time of day (dawn ... night)
 	var w

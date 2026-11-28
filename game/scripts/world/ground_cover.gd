@@ -28,9 +28,9 @@ const STYLES := {
 	"solaris": [["pebble", 16, 0.6, 1.5, "#a8683c", "any", 0.0], ["grass", 6, 0.5, 0.9, "#c9a35e", "plant", 0.0]],
 	"pyro": [["pebble", 20, 0.5, 1.3, "#2b2220", "any", 0.0], ["shard", 2, 0.3, 0.7, "#ff6b2b", "any", 1.2]],
 	"glacies": [["shard", 9, 0.5, 1.4, "#d4ecfb", "any", 0.25], ["pebble", 6, 0.5, 1.0, "#9db6ca", "any", 0.0]],
-	"architect": [["grit", 9, 0.6, 1.2, "#9a8fc4", "any", 0.25]],
+	"architect": [["grit", 14, 1.0, 2.0, "#9a8fc4", "any", 0.35]],
 	"mnemosyne": [["pebble", 16, 0.6, 1.5, "#b8946a", "any", 0.0], ["grass", 5, 0.5, 0.8, "#c9a86a", "plant", 0.0]],
-	"abyssia": [["moss", 16, 0.7, 1.5, "#4a1f6a", "plant", 0.25], ["pebble", 8, 0.5, 1.2, "#2a2140", "any", 0.0]],
+	"abyssia": [["moss", 16, 0.7, 1.5, "#4a1f6a", "plant", 0.5], ["pebble", 8, 0.5, 1.2, "#2a2140", "any", 0.0]],
 	"terminus": [["pebble", 14, 0.6, 1.4, "#6e4c3a", "any", 0.0], ["grass", 10, 0.5, 0.9, "#b8642a", "plant", 0.0]],
 	"lumen": [["shard", 8, 0.5, 1.4, "#a5b4fc", "any", 0.8], ["pebble", 6, 0.5, 1.0, "#3f3a8a", "any", 0.0]],
 }
