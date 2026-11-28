@@ -1,7 +1,7 @@
 extends Node
 ## Entry point: loads the save, reads debug/URL parameters, then shows the intro
 ## (first run), the title, or jumps straight to a planet.
-## Web: index.html?planet=pyro&skip_intro=1&cave=1&quality=low&role=explorer&terminal=academy&seed=42&time=night
+## Web: index.html?planet=pyro&skip_intro=1&cave=1&quality=low&role=explorer&terminal=academy&seed=42&time=night&pose=0,40,180,-4
 ## Desktop: godot --path game -- planet=pyro cave=1
 
 const Planets = preload("res://data/planets.gd")
@@ -48,8 +48,20 @@ static func terminal_tab(args: Dictionary) -> String:
 			return want
 	return ""
 
+## "x,z,yaw,pitch" (debug ?pose=) -> Vector4, or Vector4.ZERO when it is not four numbers.
+static func parse_pose(s: String) -> Vector4:
+	var p := s.split(",")
+	if p.size() != 4:
+		return Vector4.ZERO
+	for v in p:
+		if not v.is_valid_float():
+			return Vector4.ZERO
+	return Vector4(float(p[0]), float(p[1]), float(p[2]), float(p[3]))
+
 func _route(args: Dictionary) -> void:
 	var t := get_tree()
+	if parse_pose(args.get("pose", "")) != Vector4.ZERO:
+		t.set_meta("spawn_pose", parse_pose(args["pose"]))
 	if terminal_tab(args) != "":
 		t.set_meta("open_terminal", terminal_tab(args))
 	var planet: String = args.get("planet", "")

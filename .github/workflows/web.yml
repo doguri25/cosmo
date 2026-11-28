@@ -49,10 +49,21 @@ jobs:
           tools/godot.sh --headless --path game -s res://tests/run_tests.gd | tee test.log
           grep -q "TESTS PASSED" test.log
 
+      - name: Terrain baker tests
+        run: |
+          python3 -m pip install --quiet numpy pytest
+          python3 -m pytest -q tools/terrain
+
       - name: Export web build
         env:
           GODOT_BIN: /home/runner/godot/Godot_v${{ env.GODOT_VERSION }}-stable_linux.x86_64
         run: tools/build_web.sh
+
+      - name: Web loading-shell smoke test
+        run: |
+          npm install --no-save --prefix /tmp/pw playwright@1.63.0
+          npx --prefix /tmp/pw playwright install --with-deps chromium
+          NODE_PATH=/tmp/pw/node_modules node tools/smoke_test.mjs --shell-only smoke-shots
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4

@@ -2,7 +2,8 @@
 // Usage: node tools/smoke_test.mjs <screenshot_dir>
 // Serves build/web, opens it in headless Chromium (WebGL 2 via SwiftShader), and checks:
 // loader shell (Vite + WebGL2 + Canvas2D) -> intro -> title, every planet (Boreas and Corvus), one cave,
-// the academy tab (desktop and phone), a phone-sized viewport, and the shell's error card when the
+// the market street, a night and a dusk sky with a fixed seed, the academy tab (desktop and phone),
+// a phone-sized viewport, and the shell's error card when the
 // engine script cannot load. Fails on console errors.
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
@@ -142,6 +143,9 @@ async function mainChecks(browser) {
     await run(browser, `planet-${p}`, `${BASE}?planet=${p}&skip_intro=1`, "world", p);
   }
   await run(browser, "cave-glacies", `${BASE}?planet=glacies&cave=1&skip_intro=1`, "cave", "glacies");
+  await run(browser, "market", `${BASE}?planet=novaterra&skip_intro=1&pose=0,40,180,-4`, "world", "novaterra");
+  await run(browser, "night-aether", `${BASE}?planet=aether&skip_intro=1&time=night&seed=7`, "world", "aether");
+  await run(browser, "seeded-mnemosyne", `${BASE}?planet=mnemosyne&skip_intro=1&seed=42&time=dusk`, "world", "mnemosyne");
   await run(browser, "academy", `${BASE}?planet=novaterra&skip_intro=1&terminal=academy`, "terminal", "academy");
   await run(browser, "mobile-academy", `${BASE}?planet=novaterra&skip_intro=1&quality=low&terminal=academy`, "terminal", "academy",
     { context: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } });

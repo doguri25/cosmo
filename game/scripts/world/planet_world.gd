@@ -168,6 +168,11 @@ func load_planet(id: String) -> void:
 		Events.planet_loaded.emit(id)
 		GameState.died.connect(func(_c): player.controls_enabled = false)
 	GameState.save_game()
+	var pose: Vector4 = get_tree().get_meta("spawn_pose", Vector4.ZERO)
+	if pose != Vector4.ZERO:   # debug ?pose=x,z,yaw,pitch
+		get_tree().remove_meta("spawn_pose")
+		player.global_position = Vector3(pose.x, hf.height_at(pose.x, pose.y) + Player.CAPSULE_HALF_HEIGHT + 0.2, pose.y)
+		player.set_look(deg_to_rad(pose.z), deg_to_rad(pose.w))
 	WebHooks.mark("world", id)
 	var tab: String = get_tree().get_meta("open_terminal", "")
 	if tab != "":

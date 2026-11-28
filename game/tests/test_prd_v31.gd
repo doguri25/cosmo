@@ -257,3 +257,16 @@ func test_phone_ui_scale() -> void:
 	assert_eq(UIStyle.base_short_side(Vector2(844, 390), true), 540, "landscape phones too")
 	assert_eq(UIStyle.base_short_side(Vector2(1280, 720), false), 720, "desktop unchanged")
 	assert_eq(UIStyle.base_short_side(Vector2(820, 1180), true), 720, "tablets unchanged")
+
+## Debug ?pose=x,z,yaw,pitch (web smoke test: the market screenshot).
+func test_url_pose_param() -> void:
+	var Boot = load("res://scripts/boot.gd")
+	assert_eq(Boot.parse_pose("0,40,180,-4"), Vector4(0, 40, 180, -4), "pose parsed")
+	assert_eq(Boot.parse_pose("1,2"), Vector4.ZERO, "a short pose is ignored")
+	assert_eq(Boot.parse_pose("a,b,c,d"), Vector4.ZERO, "a bad pose is ignored")
+	tree.set_meta("spawn_pose", Vector4(0, 40, 180, -4))
+	var w = await _world("novaterra")
+	assert_false(tree.has_meta("spawn_pose"), "used once")
+	assert_true(Vector2(w.player.global_position.x, w.player.global_position.z).distance_to(Vector2(0, 40)) < 0.5, "player placed at the pose")
+	assert_near(w.player.yaw, deg_to_rad(180.0), 0.01, "facing the pose's yaw")
+	await _free(w)
