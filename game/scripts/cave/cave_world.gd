@@ -347,6 +347,7 @@ func exit_cave() -> void:
 	GameState.save_game()
 	var t := get_tree()
 	t.set_meta("next_planet", planet_id)
+	t.set_meta("next_region", "main")   # caves are in the main region (v4 §7)
 	t.set_meta("spawn_at", "cave")
 	t.change_scene_to_file("res://scenes/world.tscn")
 

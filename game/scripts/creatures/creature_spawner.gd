@@ -5,14 +5,16 @@ extends RefCounted
 
 const COUNT := 96
 
-static func spawn(parent: Node3D, planet_id: String, hf: HeightField, layout: Dictionary, player: Node3D) -> Array:
-	var Species = load("res://data/species.gd")
-	var pool: Array = Species.for_planet(planet_id)
+## region (v4 §7): the creatures of that region of the planet (data/regions.gd species_for);
+## "main" keeps the planet's own list and run-seed key.
+static func spawn(parent: Node3D, planet_id: String, hf: HeightField, layout: Dictionary, player: Node3D, region: String = "main") -> Array:
+	var Regions = load("res://data/regions.gd")
+	var pool: Array = Regions.species_for(planet_id, region)
 	var out: Array = []
 	if pool.is_empty():
 		return out
 	var rng := RandomNumberGenerator.new()
-	rng.seed = GameState.seed_for("%s:creatures" % planet_id)
+	rng.seed = GameState.seed_for("%s:creatures" % Regions.seed_key(planet_id, region))
 	var spawned := {}
 	for i in COUNT:
 		var sp: Dictionary = pool[i % pool.size()]

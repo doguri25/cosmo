@@ -4,18 +4,20 @@ extends Node3D
 
 const Planets = preload("res://data/planets.gd")
 const Species = preload("res://data/species.gd")
+const Regions = preload("res://data/regions.gd")
 const HUDScript = preload("res://scripts/ui/hud.gd")
 const TouchScript = preload("res://scripts/player/touch_controls.gd")
 
 const POD_SHELTER_R := 8.0
 const HOOKS := ["res://scripts/river/river_system.gd", "res://scripts/hazards/hazard_director.gd", "res://scripts/world/novaterra.gd",
-	"res://scripts/world/ruins.gd"]
+	"res://scripts/world/ruins.gd", "res://scripts/world/region_log.gd"]
 const INTERACT_R := 6.0
 
 @export var auto_load := false
 var headless_fast := false
 var planet_id := ""
-var planet: Dictionary
+var region_id := "main"           # v4 §7: which map of the planet (data/regions.gd)
+var planet: Dictionary            # the planet's data as seen in this region (Regions.planet_view)
 var layout: Dictionary
 var hf: HeightField
 var terrain: TerrainChunks
@@ -54,7 +56,10 @@ func _ready() -> void:
 	if auto_load:
 		var t := get_tree()
 		var id: String = t.get_meta("next_planet", GameState.current_planet)
-		await load_planet(id)
+		var region: String = t.get_meta("next_region", GameState.current_region if id == GameState.current_planet else "main")
+		if t.get_meta("spawn_at", "") == "cave" or not Regions.has_region(id, region):
+			region = "main"   # caves are in the main region
+		await load_planet(id, region)
 		if t.get_meta("spawn_at", "") == "cave" and layout["cave"].has("entrance"):
 			var fdir := Vector3(sin(deg_to_rad(float(layout["cave"]["facing_deg"]))), 0, cos(deg_to_rad(float(layout["cave"]["facing_deg"]))))
 			var p := _cave_pos + fdir * 14.0
@@ -62,20 +67,24 @@ func _ready() -> void:
 			player.set_look(atan2(-fdir.x, -fdir.z) + PI, -0.05)
 		t.set_meta("spawn_at", "")
 
-func load_planet(id: String) -> void:
+func load_planet(id: String, region: String = "main") -> void:
 	planet_id = id
-	planet = Planets.get_planet(id)
-	layout = Layout.get_planet(id)
+	region_id = region if Regions.has_region(id, region) else "main"
+	planet = Regions.planet_view(id, region_id)
+	layout = Layout.get_region(id, region_id)
 	GameState.current_planet = id
+	GameState.current_region = region_id
 	first_landing = not GameState.visited.has(id)
+	var first_region := not GameState.visited_regions.has(Regions.key(id, region_id))
 	GameState.visited[id] = true
+	GameState.visited_regions[Regions.key(id, region_id)] = true
 	if GameState.dead:
 		GameState.respawn()
 	var quality: String = GameState.quality
 	get_viewport().scaling_3d_scale = 0.75 if quality == "low" else 1.0   # v1 spec §4.11
 	if not headless_fast:
 		_show_loading()
-	hf = HeightField.load_planet(id)
+	hf = HeightField.load_planet(id, region_id)
 
 	sky = SkyWeather.new()
 	sky.name = "Sky"
@@ -108,7 +117,7 @@ func load_planet(id: String) -> void:
 	props = PropsScatter.new()
 	props.name = "Props"
 	add_child(props)
-	props.build(id, hf, layout, 0.5 if quality == "low" else 1.0)
+	props.build(id, hf, layout, 0.5 if quality == "low" else 1.0, Regions.seed_key(id, region_id), Regions.get_region(id, region_id).get("props", {}))
 	_add_colliders(props.colliders)
 	if quality == "high":   # grass, pebbles, shards around the player (none on phones, none in caves)
 		ground_cover = GroundCover.new()
@@ -133,7 +142,7 @@ func load_planet(id: String) -> void:
 		_build_cave_mouth()
 	_build_pois()
 
-	creatures = CreatureSpawner.spawn(self, id, hf, layout, player)
+	creatures = CreatureSpawner.spawn(self, id, hf, layout, player, region_id)
 	for c in creatures:
 		c.removed.connect(_on_creature_removed)
 
@@ -167,7 +176,7 @@ func load_planet(id: String) -> void:
 			touch.world = self
 			add_child(touch)
 		_hide_loading()
-		Events.say(planet["arrival"] if first_landing else "%s 재착륙. 탐사정 보급 가능." % planet["name"])
+		Events.say(arrival_text(first_landing, first_region))
 		if first_landing:
 			GameState.queue_quiz("planet:" + id)
 		if not GameState.seen_notes.has("help_hint") and not DisplayServer.is_touchscreen_available():   # touch screens have no H key
@@ -237,9 +246,25 @@ func rock_shade_at(pos: Vector3) -> bool:
 func near_pod() -> bool:
 	return player != null and player.global_position.distance_to(_pod_pos) < POD_SHELTER_R * 2.5
 
-## Leave this planet through the warp scene (scenes/warp.tscn).
-func request_warp(target: String) -> void:
-	Travel.go(get_tree(), target)
+## Leave this planet (or this region) through the warp scene (scenes/warp.tscn); another region
+## of the same planet is a short flight from the pod.
+func request_warp(target: String, region: String = "main") -> void:
+	Travel.go(get_tree(), target, region)
+
+func request_region(region: String) -> void:
+	request_warp(planet_id, region)
+
+func region_name() -> String:
+	return Regions.name_of(planet_id, region_id)
+
+## The lens line on landing: the planet's arrival text the first time, then the region's.
+func arrival_text(first_planet: bool, first_region: bool) -> String:
+	var desc: String = Regions.get_region(planet_id, region_id).get("desc", "")
+	if first_planet:
+		return planet["arrival"] if region_id == "main" else "%s %s: %s" % [planet["arrival"], region_name(), desc]
+	if first_region:
+		return "%s · %s 첫 착륙. %s" % [planet["name"], region_name(), desc]
+	return "%s · %s 재착륙. 탐사정 보급 가능." % [planet["name"], region_name()]
 
 # ------------------------------------------------------------------ building
 ## The fixed sun of a tidally locked world as the terrain was baked with it (world_layout.json),
@@ -266,6 +291,7 @@ func _terrain_material() -> ShaderMaterial:
 		var to_sun := SkyWeather.dir_from(tidal_sun_az(planet, layout), 0.0)
 		m.set_shader_parameter("side_strength", float(g["side"]))
 		m.set_shader_parameter("side_dir", Vector2(to_sun.x, to_sun.z))
+		m.set_shader_parameter("side_offset", float(layout.get("tidal_offset", 0.0)))   # day-side / night-side regions
 		m.set_shader_parameter("day_col", Color(g.get("day", "#c0703f")))
 		m.set_shader_parameter("night_col", Color(g.get("night", "#dfe8ef")))
 	return m
@@ -413,7 +439,7 @@ func _build_pois() -> void:
 		n.position = Vector3(p.x, h - 0.3, p.y)
 		add_child(n)
 		extra_shelters.append({"pos": Vector3(p.x, h, p.y), "r": 9.0})
-		var key := "%s_poi_%d" % [planet_id, i]
+		var key := "%s_poi_%d" % [Regions.seed_key(planet_id, region_id).replace(":", "_"), i]
 		poi_targets.append({"pos": Vector3(p.x, h + 5, p.y), "radius": 6.0, "title": "설계자 유적", "sub": "스캔하여 기록 해독",
 			"on_scan": func(): _scan_poi(key, "유적의 문양은 생명의 나무처럼 갈라진다. 설계자는 '기록'과 '보존'을 같은 단어로 썼다.")})
 		i += 1
@@ -592,7 +618,7 @@ func footstep_surface(feet: Vector3) -> String:
 
 ## The hub's market street, plaza and landing pad are a metal deck.
 func on_market_deck(feet: Vector3) -> bool:
-	return planet_id == "novaterra" and absf(feet.x) < 22.0 and feet.z > 24.0 and feet.z < 102.0
+	return planet_id == "novaterra" and region_id == "main" and absf(feet.x) < 22.0 and feet.z > 24.0 and feet.z < 102.0
 
 func _in_shallow_river(feet: Vector3) -> bool:
 	for key in ["river", "creek"]:
@@ -637,7 +663,7 @@ func biome_label() -> String:
 	var sec := int(f["seconds"])
 	var left := ("%d분 %d초 후" % [sec / 60, sec % 60]) if sec >= 60 else ("%d초 후" % sec)
 	var fc := "예보 불가 (재해 중)" if sky.locked else "예보 · %s (%s)" % [f["label"], left]   # spec v3 §8
-	var parts := [biome_name(hf.biome_at(p.x, p.z), layout.get("tidal_lock", false))]
+	var parts := [region_name(), biome_name(hf.biome_at(p.x, p.z), layout.get("tidal_lock", false))]   # v4: the region first
 	if sky.time_name() != "":
 		parts.append(sky.time_name())
 	parts.append_array([sky.label(), fc])
@@ -656,17 +682,19 @@ func show_landing_notes() -> void:
 		Events.science_note.emit(note)
 
 ## The time of day for this planet in this run (spec v3.1 §3): picked once, kept until the
-## game is closed; the first landing is in daylight. ?time=<slot> forces it (debug).
+## game is closed; the first landing is in daylight. ?time=<slot> forces it (debug). Each region
+## keeps its own time (they lie far apart on the planet).
 func time_slot_for(id: String) -> String:
 	if TimeOfDay.allowed(planet).has("fixed"):
 		return "fixed"
 	if GameState.forced_time != "":
 		return GameState.forced_time
-	if not GameState.run_times.has(id):
+	var k := Regions.seed_key(id, region_id)
+	if not GameState.run_times.has(k):
 		var rng := RandomNumberGenerator.new()
-		rng.seed = GameState.seed_for("%s:time" % id)
-		GameState.run_times[id] = TimeOfDay.pick(planet, rng, first_landing)
-	return GameState.run_times[id]
+		rng.seed = GameState.seed_for("%s:time" % k)
+		GameState.run_times[k] = TimeOfDay.pick(planet, rng, first_landing)
+	return GameState.run_times[k]
 
 func active_hazard_text() -> String:
 	return hazard_status
@@ -722,10 +750,10 @@ func _show_loading() -> void:
 	v.offset_right = 220
 	v.offset_top = -40
 	_loading.add_child(v)
-	var t := UIStyle.label("%s 착륙 중" % planet["name"], 22, Color.WHITE)
+	var t := UIStyle.label("%s · %s 착륙 중" % [planet["name"], region_name()], 22, Color.WHITE)
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(t)
-	var sub := UIStyle.label(planet["desc"], 13, UIStyle.MUTED)
+	var sub := UIStyle.label(planet["desc"] if region_id == "main" else Regions.get_region(planet_id, region_id)["desc"], 13, UIStyle.MUTED)
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	sub.custom_minimum_size = Vector2(440, 0)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

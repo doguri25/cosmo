@@ -5,11 +5,13 @@ extends CanvasLayer
 
 const Planets = preload("res://data/planets.gd")
 const Hazards = preload("res://data/hazards.gd")
+const Regions = preload("res://data/regions.gd")
 
 var world: Node = null
 var _map: Control
 var _info: Label
 var _tex: Texture2D
+var _icon: Control = null          # v4 §8: planet icon in the map heading
 
 func _ready() -> void:
 	layer = 19
@@ -24,7 +26,7 @@ func _ready() -> void:
 	_map.gui_input.connect(_on_input)
 	add_child(_map)
 	_info = UIStyle.label("", 18, UIStyle.TEXT)
-	_info.position = Vector2(20, 16)
+	_info.position = Vector2(92, 16)
 	add_child(_info)
 	var close := UIStyle.style_button(Button.new(), UIStyle.ACCENT)
 	close.text = "닫기 M"
@@ -43,15 +45,27 @@ func toggle() -> void:
 	world.ui_open = visible
 	if visible:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-		_tex = load("res://assets/terrain/%s_map.png" % world.planet_id)
+		_tex = load(map_path())
 		_info.text = legend_text(world)
+		if _icon == null:
+			_icon = PlanetIcon.make(world.planet_id, 64.0)
+			_icon.position = Vector2(18, 10)
+			_icon.size = Vector2(64, 64)
+			add_child(_icon)
 		_map.queue_redraw()
 
+## The baked map of the world's region (v4 §7: <planet>__<region>_map.png outside "main").
+func map_path() -> String:
+	return "res://assets/terrain/%s_map.png" % Regions.stem(world.planet_id, Regions.region_of(world))
+
 ## The map's heading and legend; the temple is "?" until an obelisk is read (v3.1 review).
+## Regions have no cave: their legend shows the speciality instead.
 static func legend_text(w: Node) -> String:
-	var p: Dictionary = Planets.get_planet(w.planet_id)
+	var rid := Regions.region_of(w)
 	var cave := "● 보라 동굴" if w.temple_revealed() else "신전 입구: ? (오벨리스크 해독)"
-	return "%s 전체 지도 — 클릭: 웨이포인트 설정 · M/Esc: 닫기\n● 흰색 탐사정  %s  ● 청록 건널목  ● 주황 위험 구역  ● 분홍 웨이포인트" % [p["name"], cave]
+	if not w.layout.get("cave", {}).has("entrance") and rid != "main":
+		cave = "● 금색 지역 특산물"
+	return "%s 전체 지도 — 클릭: 웨이포인트 설정 · M/Esc: 닫기\n● 흰색 탐사정  %s  ● 청록 건널목  ● 주황 위험 구역  ● 분홍 웨이포인트" % [Regions.full_name(w.planet_id, rid), cave]
 
 ## The cave's name on the map, or "?" while an obelisk still hides the temple.
 static func cave_label(w: Node) -> String:
@@ -89,6 +103,10 @@ func _draw_map() -> void:
 		var cp := _to_screen(lay["cave"]["entrance"][0], lay["cave"]["entrance"][1])
 		_map.draw_circle(cp, 7.0, Color("#a78bfa"))
 		_map.draw_string(font, cp + Vector2(10, 4), cave_label(world), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("#ddd6fe"))
+	var rl = world.get_node_or_null("RegionLog")
+	if rl != null and rl.site != Vector3.ZERO:
+		var sp2 := _to_screen(rl.site.x, rl.site.z)
+		_map.draw_circle(sp2, 6.0, Color("#fbbf24"))
 	var pod: Vector3 = world.pod_position()
 	_map.draw_circle(_to_screen(pod.x, pod.z), 6.0, Color.WHITE)
 	for c in world.creatures:

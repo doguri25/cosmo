@@ -187,11 +187,13 @@ def carve_channel(h, biome, X, Z, R, wl, ocean_mask, bank_lift=3.0, valley_mult=
     return river_h, out
 
 
-def tidal_bands(biome, X, Z, sun_az):
+def tidal_bands(biome, X, Z, sun_az, offset=0.0):
     """Day side / terminator belt / night side on open ground (plain, highland) of a tidally
-    locked world whose fixed sun stands at azimuth sun_az (0 = -Z, 90 = +X, as SkyWeather)."""
+    locked world whose fixed sun stands at azimuth sun_az (0 = -Z, 90 = +X, as SkyWeather).
+    offset shifts the whole map toward the sun (> 0, a region on the day side) or away from it
+    (< 0, the night side); the terrain shader's side_offset uses the same value."""
     a = math.radians(sun_az)
-    side = (X * math.sin(a) - Z * math.cos(a)) / TIDAL_SIDE_SCALE
+    side = (X * math.sin(a) - Z * math.cos(a)) / TIDAL_SIDE_SCALE + offset
     open_ground = (biome == BIOME["plain"]) | (biome == BIOME["high"])
     out = biome.copy()
     out[open_ground & (side > TIDAL_BAND)] = BIOME["day"]
@@ -206,8 +208,9 @@ def grid():
     return X, Z
 
 
-def bake(pid):
-    L = layout(pid)
+def bake(pid, L=None):
+    """L: a layout dict to bake instead of world_layout.json's (make_regions.py bakes regions)."""
+    L = layout(pid) if L is None else L
     seed = int(L["seed"])
     amp = float(L["amp"])
     wl = float(L["water_level"])
@@ -321,14 +324,16 @@ def bake(pid):
     gz, gx = np.gradient(h, STEP)
     slope = np.hypot(gx, gz)
     free = biome == 0
-    biome[free & (h < wl - 0.3) & (d_oc < oc["r"] * 1.05)] = BIOME["ocean"]
+    # "open_sea" (a region flooded by its sea, e.g. an archipelago): all ground under water is sea
+    sea = (d_oc < oc["r"] * 1.05) | bool(L.get("open_sea", False))
+    biome[free & (h < wl - 0.3) & sea] = BIOME["ocean"]
     biome[free & (h < wl - 0.3) & (d_lk < lk["r"] * 1.05)] = BIOME["lake"]
     free = biome == 0
     biome[free & (h < wl + 1.6)] = BIOME["beach"]
     biome[free & (h > wl + 22)] = BIOME["high"]
     biome[(biome == 0) | (biome == BIOME["high"])] = np.where(slope[(biome == 0) | (biome == BIOME["high"])] > 0.75, BIOME["rock"], biome[(biome == 0) | (biome == BIOME["high"])])
     if L.get("tidal_lock"):
-        biome = tidal_bands(biome, X, Z, float(L["sun_az"]))
+        biome = tidal_bands(biome, X, Z, float(L["sun_az"]), float(L.get("tidal_offset", 0.0)))
     for zdef in L.get("hazard_zones", []):
         d = np.hypot(X - zdef["c"][0], Z - zdef["c"][1])
         biome[(d < zdef["r"]) & (biome != BIOME["river"])] = BIOME["zone"]

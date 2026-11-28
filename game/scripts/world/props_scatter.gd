@@ -43,9 +43,11 @@ const STYLE := {
 var colliders: Array = []    # [{x, z, r, model}]
 var instance_count := 0
 
-func build(planet_id: String, hf: HeightField, layout: Dictionary, density: float) -> void:
+## seed_key: the map's run-seed key (Regions.seed_key: the planet id for its main map);
+## mult: per-model count multipliers of a region (v4 §7, regions.gd "props").
+func build(planet_id: String, hf: HeightField, layout: Dictionary, density: float, seed_key: String = "", mult: Dictionary = {}) -> void:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = GameState.seed_for("%s:props" % planet_id)   # spec v3.1 §2: new layout each run
+	rng.seed = GameState.seed_for("%s:props" % (seed_key if seed_key != "" else planet_id))   # spec v3.1 §2: new layout each run
 	var style: Dictionary = STYLE.get(planet_id, STYLE["aether"])
 	var zones: Array = layout.get("hazard_zones", [])
 	var land: Vector2 = Layout.v2(layout["landing"])
@@ -53,7 +55,7 @@ func build(planet_id: String, hf: HeightField, layout: Dictionary, density: floa
 	var city_r: float = float(layout["city"]["r"]) if layout.has("city") else 0.0
 	for entry in SETS.get(planet_id, []):
 		var model: String = entry[0]
-		var count := int(entry[1] * density)
+		var count := int(entry[1] * density * float(mult.get(model, 1.0)))
 		var rule: String = entry[4]
 		var is_plant := model.begins_with("alien_tree") or model == "cactus_prism"
 		var skin := Color(style["plant"] if is_plant else style["rock"])

@@ -5,6 +5,7 @@ extends Node3D
 ## giant rib fossils and floating crystal islands you can stand on.
 
 const P := "res://assets/models/props/"
+const Regions = preload("res://data/regions.gd")
 const MURALS := ["mural_seed", "mural_base6", "mural_starway", "mural_giants"]
 const MURAL_TEXT := {
 	"mural_seed": "키 큰 설계자들이 빛의 씨앗을 행성에 뿌리고, 그 자리에서 작은 생물들이 돋아난다.",
@@ -107,7 +108,7 @@ func setup(w: Node) -> void:
 		queue_free()
 		return
 	name = "Ruins"
-	var seed_value := GameState.seed_for("%s:ruins" % w.planet_id)
+	var seed_value := GameState.seed_for("%s:ruins" % Regions.seed_key(w.planet_id, Regions.region_of(w)))
 	sites = plan_sites(w.hf, L, w.planet_id, seed_value)
 	var land := Layout.v2(L["landing"])
 	var rng := RandomNumberGenerator.new()
@@ -144,12 +145,18 @@ func setup(w: Node) -> void:
 					_prop("aqueduct_arch", Vector3(p.x, w.hf.height_at(p.x, p.y) - 0.3, p.y), face + PI * 0.5, 1.0, Vector3(10, 10, 2), "")
 			"rib_fossil":
 				_prop("rib_fossil", Vector3(c.x, y - 0.4, c.y), c.angle(), 1.2, Vector3(6, 9, 18), "거대 늑골 화석")
-				var key := "fossil_%s_%d" % [w.planet_id, fossil_i]   # by index: sites move every run
+				var key := "fossil_%s_%d" % [site_id(), fossil_i]   # by index: sites move every run
 				fossil_i += 1
 				w.poi_targets.append({"pos": Vector3(c.x, y + 5.0, c.y), "radius": 8.0, "title": "거대 늑골 화석", "sub": "스캔하여 기록",
 					"on_scan": func(): _once(key, 50, "거대 늑골 화석", "늑골 하나가 집채만 하다. 아비시아의 거신은 아주 오래전부터 이곳을 걸었다.")})
 			"floating_rock":
 				_floating(Vector3(c.x, w.hf.height_at(c.x, c.y) + float(s.get("h", 24.0)), c.y), float(s.get("s", 1.0)), rng.randf() * TAU)
+
+## Reward keys of this map's sites: the planet id in its main region (as before v4), else
+## "<planet>_<region>" so every region's ruins and fossils pay once.
+func site_id() -> String:
+	var r: String = Regions.region_of(world)
+	return world.planet_id if r == "main" else "%s_%s" % [world.planet_id, r]
 
 func _mural_for(pid: String) -> String:
 	return "mural_seed" if pid == "verdant" else "mural_starway"
@@ -190,7 +197,7 @@ func _mural(c: Vector2, y: float, face: float, mural: String, i: int) -> void:
 					var base: Material = mi.mesh.surface_get_material(s)
 					if base and base.resource_name.begins_with("Mural"):
 						mi.set_surface_override_material(s, m)
-	var key := "mural_%s_%d" % [world.planet_id, i]
+	var key := "mural_%s_%d" % [site_id(), i]
 	var front := Vector3(sin(face), 0, cos(face))
 	world.poi_targets.append({"pos": Vector3(c.x, y + 4.0, c.y) + front * 0.8, "radius": 7.0, "title": "설계자 벽화", "sub": "스캔하여 해독",
 		"on_scan": func():
@@ -224,7 +231,7 @@ func _observatory(c: Vector2, y: float) -> void:
 			if not GameState.seen_notes.has("solstice"):
 				GameState.seen_notes["solstice"] = true
 				Events.science_note.emit("solstice")
-			_once("observatory_" + world.planet_id, 50, "별 관측소", "돌기둥 사이의 빈틈은 춘분의 해돋이를, 양옆의 작은 표식 돌은 하지와 동지의 해돋이를 가리킨다. 설계자는 해가 뜨는 자리로 계절을 쟀다.")})
+			_once("observatory_" + site_id(), 50, "별 관측소", "돌기둥 사이의 빈틈은 춘분의 해돋이를, 양옆의 작은 표식 돌은 하지와 동지의 해돋이를 가리킨다. 설계자는 해가 뜨는 자리로 계절을 쟀다.")})
 
 func _floating(pos: Vector3, s: float, phase: float) -> void:
 	var body := AnimatableBody3D.new()

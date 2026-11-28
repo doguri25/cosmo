@@ -197,3 +197,7 @@ const ALL := {
 
 static func get_planet(id: String) -> Dictionary:
 	return ALL.get(id, ALL["novaterra"])
+
+## v4 §8: the planet's icon (rendered by game/tools/planet_icons.gd); an "icon" entry overrides it.
+static func icon_path(id: String) -> String:
+	return ALL.get(id, {}).get("icon", "res://assets/icons/planets/%s.png" % id)

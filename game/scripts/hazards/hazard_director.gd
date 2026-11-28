@@ -6,6 +6,7 @@ extends Node3D
 
 const Hazards = preload("res://data/hazards.gd")
 const Items = preload("res://data/items.gd")
+const Regions = preload("res://data/regions.gd")
 
 ## weather key a planet switches to while an event is active
 ## Zone types that reuse another zone's visuals.
@@ -70,7 +71,7 @@ func configure(def_list: Array, zone_list: Array) -> void:
 
 func setup(w: Node) -> void:
 	world = w
-	var list := Hazards.for_planet(w.planet_id)
+	var list: Array = Regions.hazards_for(w.planet_id, Regions.region_of(w))   # v4 §7: the region's hazards
 	if list.is_empty():
 		queue_free()
 		return

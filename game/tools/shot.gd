@@ -1,5 +1,5 @@
 extends SceneTree
-## Screenshot a planet: xvfb-run -a tools/godot.sh --path game --rendering-driver opengl3 -s res://tools/shot.gd -- <planet> <out.png> [x z yaw_deg pitch_deg height [menu|- [time]]]  (env SHOT_HUD=0 hides the HUD, SHOT_QUALITY=low|high, SHOT_SEED=n)
+## Screenshot a planet: xvfb-run -a tools/godot.sh --path game --rendering-driver opengl3 -s res://tools/shot.gd -- <planet[:region]> <out.png> [x z yaw_deg pitch_deg height [menu|- [time]]]  (env SHOT_HUD=0 hides the HUD, SHOT_QUALITY=low|high, SHOT_SEED=n; v4: "aether:tidal" lands in a region)
 
 func _initialize() -> void:
 	var a := OS.get_cmdline_user_args()
@@ -24,7 +24,7 @@ func _initialize() -> void:
 		w = load("res://scripts/world/planet_world.gd").new()
 		root.add_child(w)
 		await process_frame
-		await w.load_planet(planet)
+		await w.load_planet(planet.get_slice(":", 0), planet.get_slice(":", 1) if planet.contains(":") else "main")
 	if a.size() >= 6:
 		var x := float(a[2]); var z := float(a[3])
 		var h := float(a[6]) if a.size() > 6 else 1.6

@@ -33,6 +33,7 @@ uniform vec3 day_col : source_color = vec3(0.75, 0.45, 0.25);
 uniform vec3 night_col : source_color = vec3(0.88, 0.92, 0.95);
 uniform vec2 side_dir = vec2(0.0, 1.0);
 uniform float side_strength = 0.0;
+uniform float side_offset = 0.0;    // v4 day-side / night-side regions: the whole map shifted (= bake tidal_offset)
 // material layers of the roles base, alt, shore, slope (snow is always layer 4)
 uniform vec4 mat_layers = vec4(1.0, 2.0, 0.0, 3.0);
 uniform float ground_detail = 1.0;  // 0 at low quality: one material sample, no normal map
@@ -205,7 +206,7 @@ void fragment() {
 
 	float dn = mix(n1, rn, steep);                 // fine detail: planar on flats, rock grain on slopes
 	if (side_strength > 0.0) {
-		float side = dot(wpos.xz, normalize(side_dir)) / (world_size * 0.42);
+		float side = dot(wpos.xz, normalize(side_dir)) / (world_size * 0.42) + side_offset;
 		c = mix(c, day_col * (0.85 + dn * 0.3), smoothstep(0.15, 0.9, side) * side_strength);
 		c = mix(c, night_col * (0.9 + dn * 0.15), smoothstep(0.15, 0.9, -side) * side_strength);
 	}

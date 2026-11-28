@@ -12,6 +12,7 @@ const Planets = preload("res://data/planets.gd")
 const Roles = preload("res://data/roles.gd")
 const Items = preload("res://data/items.gd")
 const Quests = preload("res://data/quests.gd")
+const Regions = preload("res://data/regions.gd")
 
 const SAVE_VERSION := 3
 const SAVE_PATH := "user://save.json"
@@ -47,6 +48,10 @@ var pending_quiz: Array = []   # lens quizzes waiting in the academy
 const QUIZ_SP := 15
 const PENDING_MAX := 5
 var current_planet := "novaterra"
+## v4 §7: which map of the planet ("main" = the planet's first map) and every region landed in
+## ("<planet>:<region>" -> true). Saves from before v4 land in "main" (from_dict).
+var current_region := "main"
+var visited_regions := {}
 var quality := "high"
 ## Sound settings (spec v3.2 §3.3): slider values 0..1 and mute. A setting like quality: kept
 ## by reset(), saved with the game, and an old save without it leaves the current values.
@@ -68,6 +73,7 @@ func reset() -> void:
 	role_id = "researcher"; credits = 350; science = 100; oxygen = 100.0; suit = 100.0
 	discovered = {}; captured = []; analyzed_count = 0; cores = {}; visited = {}
 	owned = {}; claimed = {}; journal = []; seen_notes = {}; current_planet = "novaterra"
+	current_region = "main"; visited_regions = {}
 	experiments = {}
 	edu_level = "middle"; quiz_done = {}; quiz_tried = {}; quiz_correct = {}; pending_quiz = []; facts = {}
 	intro_seen = false; dead = false
@@ -184,6 +190,7 @@ func to_dict() -> Dictionary:
 		"discovered": discovered.keys(), "captured": captured, "analyzed_count": analyzed_count,
 		"cores": cores.keys(), "visited": visited.keys(), "owned": owned.keys(), "claimed": claimed.keys(),
 		"journal": journal, "seen_notes": seen_notes.keys(), "current_planet": current_planet,
+		"current_region": current_region, "visited_regions": visited_regions.keys(),
 		"quality": quality, "audio": audio.duplicate(), "intro_seen": intro_seen, "experiments": experiments,
 		"edu_level": edu_level, "quiz_done": quiz_done.keys(), "quiz_tried": quiz_tried.keys(), "facts": facts.keys(), "quiz_correct": quiz_correct, "pending_quiz": pending_quiz,
 	}
@@ -229,6 +236,15 @@ func from_dict(d: Dictionary) -> void:
 	var cp = d.get("current_planet")
 	if cp is String and Planets.ALL.has(cp):
 		current_planet = cp
+	# v4 regions: an unknown region (or a save from before regions) lands in "main"; every
+	# planet visited before regions counts its main region as visited
+	var cr = d.get("current_region")
+	current_region = cr if cr is String and Regions.has_region(current_planet, cr) else "main"
+	visited_regions = _id_set(d.get("visited_regions"), func(k): return k is String and k.count(":") == 1 \
+			and Regions.has_region(k.get_slice(":", 0), k.get_slice(":", 1)))
+	if not d.has("visited_regions"):
+		for pid in visited:
+			visited_regions[Regions.key(pid, "main")] = true
 	var q = d.get("quality")
 	if q is String and q in ["high", "low"]:
 		quality = q

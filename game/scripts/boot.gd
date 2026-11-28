@@ -63,6 +63,8 @@ func _route(args: Dictionary) -> void:
 			t.change_scene_to_file("res://scenes/cave.tscn")
 		else:
 			t.set_meta("next_planet", planet)
+			var region: String = args.get("region", "main")   # debug ?region=<id> (v4 §7)
+			t.set_meta("next_region", region if load("res://data/regions.gd").has_region(planet, region) else "main")
 			t.change_scene_to_file("res://scenes/world.tscn")
 	elif args.get("title", "") == "1" or GameState.intro_seen:
 		t.change_scene_to_file("res://scenes/title.tscn")

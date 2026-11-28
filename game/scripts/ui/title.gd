@@ -4,12 +4,16 @@ extends Control
 
 const Roles = preload("res://data/roles.gd")
 const Planets = preload("res://data/planets.gd")
+const Regions = preload("res://data/regions.gd")
 
 var standalone := false
 var selected_role := "researcher"
 var selected_planet := "novaterra"
+var selected_region := "main"      # v4 §7: start planet -> region
 var role_buttons := {}
 var planet_buttons := {}
+var region_buttons := {}
+var _region_row: HFlowContainer
 var level_buttons := {}
 var _bg: TextureRect
 var _t := 0.0
@@ -131,14 +135,27 @@ func _build() -> void:
 	_section(v, pr)
 	for id in Sectors.start_planets():   # new games start in the first sector
 		var p: Dictionary = Planets.ALL[id]
-		var b := _card_button(Vector2(180 if not narrow else 196, 84), UIStyle.VIOLET)
+		var b := _card_button(Vector2(220 if not narrow else 236, 84), UIStyle.VIOLET)
 		var inner: VBoxContainer = b.get_child(0)
-		inner.add_child(UIStyle.label(p["name"], 20, UIStyle.TEXT, "heavy"))
-		inner.add_child(UIStyle.label("★".repeat(int(p["difficulty"])) if p["difficulty"] > 0 else "거점", 16, UIStyle.HIGHLIGHT))
+		var prow := HBoxContainer.new()   # v4 §8: the planet icon on its card
+		prow.add_theme_constant_override("separation", 10)
+		prow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		prow.add_child(PlanetIcon.make(id, 60.0))
+		var ptv := VBoxContainer.new()
+		ptv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ptv.add_child(UIStyle.label(p["name"], 20, UIStyle.TEXT, "heavy"))
+		ptv.add_child(UIStyle.label("★".repeat(int(p["difficulty"])) if p["difficulty"] > 0 else "거점", 16, UIStyle.HIGHLIGHT))
+		prow.add_child(ptv)
+		inner.add_child(prow)
 		var pid: String = id
 		b.pressed.connect(func(): select_planet(pid))
 		pr.add_child(b)
 		planet_buttons[id] = b
+	_region_row = HFlowContainer.new()
+	_region_row.add_theme_constant_override("h_separation", 8)
+	_region_row.add_theme_constant_override("v_separation", 8)
+	_section(v, _region_row)
+	_build_region_row()
 
 	var actions := HFlowContainer.new()
 	actions.add_theme_constant_override("h_separation", 12)
@@ -152,7 +169,7 @@ func _build() -> void:
 	actions.add_child(start)
 	if GameState.has_save() and GameState.visited.size() > 0:
 		var cont := UIStyle.style_button(Button.new(), UIStyle.PRIMARY, 22)
-		cont.text = "이어하기 · %s" % Planets.get_planet(GameState.current_planet)["name"]
+		cont.text = "이어하기 · %s" % Regions.full_name(GameState.current_planet, GameState.current_region)
 		cont.custom_minimum_size = Vector2(260 if narrow else 470, 64)
 		cont.pressed.connect(continue_game)
 		actions.add_child(cont)
@@ -259,14 +276,46 @@ func select_level(id: String) -> void:
 	_refresh()
 
 func select_planet(id: String) -> void:
+	if id != selected_planet:
+		selected_region = "main"
 	selected_planet = id
+	_build_region_row()
 	_refresh()
+
+func select_region(id: String) -> void:
+	if Regions.has_region(selected_planet, id):
+		selected_region = id
+	_refresh()
+
+## Region chips of the chosen start planet (v4 §7: planet -> region).
+func _build_region_row() -> void:
+	if _region_row == null:
+		return
+	for c in _region_row.get_children():
+		_region_row.remove_child(c)
+		c.queue_free()
+	region_buttons.clear()
+	var k := UIStyle.kicker("지역", UIStyle.GREEN)
+	k.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_region_row.add_child(k)
+	for r in Regions.list(selected_planet):
+		var b := UIStyle.style_button(Button.new(), UIStyle.GREEN, 17)
+		b.text = r["name"]
+		b.tooltip_text = r["desc"]
+		b.toggle_mode = true
+		b.focus_mode = Control.FOCUS_NONE
+		var rid: String = r["id"]
+		b.pressed.connect(func(): select_region(rid))
+		_region_row.add_child(b)
+		region_buttons[rid] = b
 
 func _refresh() -> void:
 	for id in role_buttons:
 		role_buttons[id].set_pressed_no_signal(id == selected_role)
 	for id in planet_buttons:
 		planet_buttons[id].set_pressed_no_signal(id == selected_planet)
+	for id in region_buttons:
+		region_buttons[id].set_pressed_no_signal(id == selected_region)
 	for id in level_buttons:
 		level_buttons[id].set_pressed_no_signal(id == GameState.edu_level)
 	if _quality_btn:
@@ -321,8 +370,9 @@ func new_game() -> void:
 	GameState.edu_level = lv
 	GameState.role_id = selected_role
 	GameState.current_planet = selected_planet
+	GameState.current_region = selected_region
 	GameState.save_game()
-	_go(selected_planet)
+	_go(selected_planet, selected_region)
 
 func continue_game() -> void:
 	var q := GameState.quality
@@ -331,12 +381,13 @@ func continue_game() -> void:
 	GameState.quality = q
 	GameState.edu_level = lv
 	GameState.save_game()
-	_go(GameState.current_planet)
+	_go(GameState.current_planet, GameState.current_region)
 
-func _go(planet: String) -> void:
+func _go(planet: String, region: String = "main") -> void:
 	if standalone:
 		return
 	var t := get_tree()
 	t.set_meta("next_planet", planet)
+	t.set_meta("next_region", region)
 	t.set_meta("spawn_at", "")
 	t.change_scene_to_file("res://scenes/world.tscn")
