@@ -11,8 +11,8 @@ const ALL := {
 		"desc": "첫 신호가 가리킨 성계. 다섯 행성에 설계자가 심어 둔 생명과 봉인 코어가 있다."},
 	"corvus": {"id": "corvus", "name": "코르비스 성계", "gate": "lumen", "hub": "", "status": "open",
 		"desc": "아키텍트-0 성소에서 깨어난 두 번째 신호가 가리킨 성계. 고대 유적, 블랙홀 곁의 세계, 붉은 별에 붙잡힌 행성이 있다."},
-	"lyra": {"id": "lyra", "name": "리라 성계", "gate": "", "hub": "", "status": "signal",
-		"desc": "루멘-0 성소에서 깨어난 세 번째 신호. 아직 해독 중이다."},
+	"lyra": {"id": "lyra", "name": "리라 성계", "gate": "nyx", "hub": "", "status": "open",
+		"desc": "루멘-0 성소에서 깨어난 세 번째 신호가 가리킨 성계. 쌍둥이 달의 바다, 부서진 달의 충돌구 세계, 그리고 설계자의 마지막 성소가 잠든 영원한 어스름의 행성이 있다."},
 }
 
 static func _planets() -> Dictionary:

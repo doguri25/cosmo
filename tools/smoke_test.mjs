@@ -1,7 +1,7 @@
 // Web smoke test for the exported game (build/web).
 // Usage: node tools/smoke_test.mjs <screenshot_dir>
 // Serves build/web, opens it in headless Chromium (WebGL 2 via SwiftShader), and checks:
-// loader shell (Vite + WebGL2 + Canvas2D) -> intro -> title, every planet (Boreas and Corvus), one cave,
+// loader shell (Vite + WebGL2 + Canvas2D) -> intro -> title, every planet (Boreas, Corvus and Lyra), one cave,
 // the market street, a night and a dusk sky with a fixed seed, the academy tab (desktop and phone),
 // a phone-sized viewport, and the shell's error card when the
 // engine script cannot load. Fails on console errors.
@@ -31,7 +31,7 @@ process.on("exit", () => server.kill());   // never leave the server holding the
 for (let i = 0; i < 50 && !(await probe()); i++) await new Promise((r) => setTimeout(r, 200));
 if (!(await probe())) { console.error("web server did not start"); process.exit(2); }
 const PLANETS = ["novaterra", "aether", "verdant", "solaris", "pyro", "glacies", "architect",
-  "mnemosyne", "abyssia", "terminus", "lumen"];
+  "mnemosyne", "abyssia", "terminus", "lumen", "thalassia", "meteora", "nyx"];
 const BENIGN = [/GPU stall due to ReadPixels/, /AudioContext was not allowed/, /favicon/];
 const failures = [];
 

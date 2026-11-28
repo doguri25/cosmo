@@ -85,10 +85,26 @@ static func gate_report(sector: String) -> Dictionary:
 	if open:
 		r["title"] = "관문 개방 · " + name
 		r["text"] = Quests.GATE_OPENED % [name, r["next_name"]]
+	elif nxt == "":
+		r["title"] = "별길의 끝 · 마지막 성소"
+		r["text"] = "%s의 관문까지 열었다. " % name + Quests.FINALE
 	else:
 		r["title"] = "별길이 열렸다"
 		r["text"] = "%s의 관문까지 열었다. " % name + Quests.STARWAY
 	return r
+
+## Sectors that opened after saves could already be past the gate before them: Lyra was only a
+## signal until v4, so a save that finished Corvus saw the ending there (spec v4 §6).
+const LATE_OPENED := ["lyra"]
+
+## A late-opened sector the player can reach but was never shown the gate screen for, or "".
+## Story shows that gate screen once (seen_notes "sector_open:<id>").
+static func unannounced_sector() -> String:
+	for s in LATE_OPENED:
+		if Sectors.ALL.has(s) and Sectors.ALL[s]["status"] == "open" and Sectors.is_open(s) \
+				and not GameState.seen_notes.has("sector_open:" + s):
+			return s
+	return ""
 
 static func gate_cleared(sector: String) -> bool:
 	var gate := Sectors.gate_of(sector)

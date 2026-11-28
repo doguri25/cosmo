@@ -23,6 +23,9 @@ const SETS := {
 	"abyssia": [["obsidian_pillar", 160, 0.8, 2.4, "land", 1.4], ["rock_a", 260, 0.6, 2.0, "land", 0.0], ["crystal_cluster", 120, 0.8, 2.0, "land", 0.0], ["alien_tree_mushroom", 140, 0.8, 1.8, "flat", 0.7], ["rib_fossil", 10, 0.7, 1.2, "flat", 3.0]],
 	"terminus": [["rock_b", 220, 1.0, 3.0, "land", 2.0], ["rock_c", 180, 0.8, 2.2, "slope", 1.2], ["ice_spire", 160, 0.6, 1.8, "land", 1.4], ["obsidian_pillar", 80, 0.6, 1.6, "land", 1.2]],
 	"lumen": [["crystal_cluster", 320, 0.8, 2.8, "land", 0.0], ["ice_spire", 160, 0.6, 2.0, "land", 1.4], ["monolith", 30, 0.8, 1.4, "flat", 1.2], ["rock_c", 140, 0.6, 1.8, "slope", 1.0]],
+	"thalassia": [["rock_a", 260, 0.6, 1.8, "land", 0.0], ["rock_b", 150, 1.0, 3.0, "slope", 2.0], ["alien_tree_jungle", 190, 0.6, 1.2, "flat", 0.8], ["alien_tree_mushroom", 80, 0.6, 1.2, "land", 0.6]],
+	"meteora": [["rock_b", 240, 0.8, 2.8, "land", 2.0], ["rock_c", 260, 0.6, 2.2, "slope", 1.2], ["crystal_cluster", 120, 0.5, 1.4, "land", 0.0], ["obsidian_pillar", 60, 0.5, 1.3, "land", 1.0], ["monolith", 18, 0.8, 1.2, "flat", 1.2]],
+	"nyx": [["obsidian_pillar", 170, 0.8, 2.4, "land", 1.4], ["alien_tree_mushroom", 200, 0.8, 1.9, "flat", 0.7], ["rock_a", 220, 0.6, 2.0, "land", 0.0], ["crystal_cluster", 90, 0.6, 1.6, "land", 0.0], ["monolith", 16, 0.8, 1.4, "flat", 1.2]],
 }
 
 # skin (main) and glow colours of props per planet
@@ -38,6 +41,9 @@ const STYLE := {
 	"abyssia": {"rock": "#2a2140", "plant": "#7e22ce", "glow": "#e879f9"},
 	"terminus": {"rock": "#5a3f36", "plant": "#b45309", "glow": "#fb923c"},
 	"lumen": {"rock": "#3730a3", "plant": "#93c5fd", "glow": "#a5f3fc"},
+	"thalassia": {"rock": "#4a5560", "plant": "#3f9a72", "glow": "#5eead4"},
+	"meteora": {"rock": "#5a4f48", "plant": "#9a8a74", "glow": "#fbbf24"},
+	"nyx": {"rock": "#22152a", "plant": "#7e3a8a", "glow": "#f0abfc"},
 }
 
 var colliders: Array = []    # [{x, z, r, model}]

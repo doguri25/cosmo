@@ -8,7 +8,8 @@ const GRID := 9
 const DIRS: Array[Vector2i] = [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
 
 const THEME_HAZARD := {"aether": "cave_flood", "pyro": "cave_heat", "solaris": "sinkhole", "verdant": "cave_spores",
-	"mnemosyne": "temple_collapse", "abyssia": "abyss_spores", "terminus": "terminus_icicles", "lumen": "lumen_radiation"}
+	"mnemosyne": "temple_collapse", "abyssia": "abyss_spores", "terminus": "terminus_icicles", "lumen": "lumen_radiation",
+	"thalassia": "sea_cave_surge", "meteora": "crater_shards", "nyx": "sanctum_hum"}
 ## A second theme hazard, in 1-2 corridors: the lava tube's toxic gas pockets (spec §4.7).
 const THEME_EXTRA := {"pyro": "cave_gas"}
 
@@ -87,7 +88,7 @@ static func generate(rng_seed: int, theme: String) -> Dictionary:
 			var cell: Dictionary = cells[k2]
 			if k2 == entrance or k2 == sanctum or cell["hazard"] != "":
 				continue
-			var want_room := th in ["cave_flood", "cave_heat", "cave_spores"]
+			var want_room := th in ["cave_flood", "cave_heat", "cave_spores", "sea_cave_surge", "sanctum_hum"]
 			if cell["room"] == want_room and rng.randf() < 0.6:
 				cell["hazard"] = th
 				spots += 1

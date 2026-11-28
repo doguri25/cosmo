@@ -38,6 +38,9 @@ const STYLES := {
 	"abyssia": [["moss", 16, 0.7, 1.5, "#4a1f6a", "plant", 0.5], ["pebble", 8, 0.5, 1.2, "#2a2140", "any", 0.0]],
 	"terminus": [["pebble", 14, 0.6, 1.4, "#6e4c3a", "any", 0.0], ["grass", 10, 0.5, 0.9, "#b8642a", "plant", 0.0]],
 	"lumen": [["shard", 8, 0.5, 1.4, "#a5b4fc", "any", 0.8], ["pebble", 6, 0.5, 1.0, "#3f3a8a", "any", 0.0]],
+	"thalassia": [["grass", 30, 0.5, 0.9, "#4f9a6a", "plant", 0.0], ["pebble", 10, 0.5, 1.1, "#7a8590", "any", 0.0]],
+	"meteora": [["pebble", 22, 0.5, 1.4, "#6a5e56", "any", 0.0], ["shard", 4, 0.4, 0.9, "#e0b070", "any", 0.5]],
+	"nyx": [["moss", 18, 0.7, 1.5, "#5a2a6a", "plant", 0.6], ["shard", 3, 0.4, 0.9, "#f0abfc", "any", 0.9]],
 }
 ## wind strength per weather (SkyWeather.weather)
 const WIND := {"clear": 0.3, "rain": 0.75, "dust": 1.0, "spore": 0.5}

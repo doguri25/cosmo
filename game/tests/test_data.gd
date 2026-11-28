@@ -12,13 +12,13 @@ const ScienceNotes = preload("res://data/science_notes.gd")
 const WILD := ["aether", "verdant", "solaris", "pyro", "glacies", "architect"]
 
 func test_planets_v3() -> void:
-	assert_eq(Planets.ALL.size(), 11, "planet count (Boreas 7 + Corvus 4)")
+	assert_eq(Planets.ALL.size(), 14, "planet count (Boreas 7 + Corvus 4 + Lyra 3)")
 	for id in ["novaterra", "aether", "verdant", "solaris", "pyro", "glacies", "architect", "mnemosyne", "abyssia", "terminus", "lumen"]:
 		assert_true(Planets.ALL.has(id), "has planet " + id)
 	assert_false(Planets.ALL["architect"]["unlocked_by_default"], "architect locked")
 
 func test_species_have_valid_planet() -> void:
-	assert_eq(Species.ALL.size(), 36, "species count (20 + 16 Corvus)")
+	assert_eq(Species.ALL.size(), 48, "species count (20 + 16 Corvus + 12 Lyra)")
 	var ids := {}
 	for s in Species.ALL:
 		assert_true(Planets.ALL.has(s["planet"]), "species planet valid: " + s["id"])

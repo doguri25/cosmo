@@ -1668,7 +1668,62 @@ def prune():
             print("removed", f.name)
 
 
+# ====================================================================== v4 Lyra (spec v4 §6)
+LYRA = ["thalassia", "meteora", "nyx"]
+
+
+def v4_lyra():
+    """Registers the ambiences of the three Lyra worlds and of their caves (amb_<id>, amb_<id>_cave),
+    built from the same layers as the v3.2 beds."""
+    def breath(r, n, period, depth):
+        """Slow periodic swell (a whole number of cycles per loop): tides, a breathing ground."""
+        L = n / SR
+        t = np.arange(n) / SR
+        return 1.0 - depth + depth * (0.5 + 0.5 * np.sin(TAU * round(L / period) / L * t + r.uniform(0, TAU)))
+
+    def amb(r, pid):
+        n = n_of(AMB_SEC)
+        if pid == "thalassia":   # open ocean between islands: long swells, the strait's roar, sea birds
+            tide = cfilt(brown(r, n, 2), "lowpass", 140) * breath(r, n, 16.0, 0.6)[:, None] * 0.35
+            hiss = cfilt(pink(r, n, 2), "bandpass", (600, 3000)) * breath(r, n, 8.0, 0.7)[:, None] * 0.05
+            return _bed(r, [_surf(r, n, 7.5, 0.75), _surf(r, n, 13.0, 0.35), tide, hiss, _wind(r, n, 0.45, 300, 1300, 8, 0.06),
+                            _birds(r, n, 0.9, 0.09), _calls(r, n, "trill", 0.05, 0.07)], 1.6, 0.25)
+        if pid == "meteora":     # thin CO2: muffled wind, far impacts, ticking impact glass, a hiss of ring dust
+            far = _booms(r, n, 0.14, 0.7, 70)
+            return _bed(r, [cfilt(_wind(r, n, 0.55, 120, 600, 10, 0.08), "lowpass", 900), far,
+                            _crackle(r, n, 1.4, 2500, 9000, 0.05), _chimes(r, n, 0.25, 2500, 5500, 0.04),
+                            cfilt(pink(r, n, 2), "highpass", 6000) * 0.012, cfilt(brown(r, n, 2), "lowpass", 45) * 0.3], 2.2, 0.3)
+        if pid == "nyx":         # eternal dusk: the ground breathes, methane bubbles, a deep throb, something calls
+            t = np.arange(n) / SR
+            throb = 0.5 + 0.5 * np.sin(TAU * (round(0.6 * AMB_SEC) / AMB_SEC) * t) ** 6
+            ground = cfilt(brown(r, n, 2), "lowpass", 90) * breath(r, n, 6.4, 0.85)[:, None] * 0.55
+            return _bed(r, [ground, _drone(n, [29.1, 43.7, 58.3], 0.11, r) * throb[:, None], _drips(r, n, 1.6, 0.06),
+                            _drone(n, [415.3, 554.4, 622.3], 0.008, r, 0.6), _calls(r, n, "shimmer", 0.07, 0.06),
+                            _calls(r, n, "rumble", 0.03, 0.18, False), _wind(r, n, 0.25, 200, 800, 6, 0.1)], 3.4, 0.5)
+        raise ValueError(pid)
+
+    def cave(r, pid):
+        n = n_of(24.0)
+        ir = make_ir(r, t60=2.8, predelay=0.02, early=14, early_span=0.1)
+        base = cfilt(brown(r, n, 2), "lowpass", 120) * 0.25 + _drips(r, n, 0.9, 0.12)
+        extra = {
+            "thalassia": [_surf(r, n, 9.0, 0.45), cfilt(brown(r, n, 2), "lowpass", 160) * breath(r, n, 12.0, 0.7)[:, None] * 0.3],
+            "meteora": [_chimes(r, n, 0.5, 2200, 6000, 0.06), _crackle(r, n, 1.0, 2000, 8000, 0.05), _wind(r, n, 0.25, 120, 500, 6, 0.15)],
+            "nyx": [_drone(n, [36.7, 55.0, 73.4, 110.0], 0.06, r, 0.3), formants_st(r, n) * 0.8,
+                    cfilt(brown(r, n, 2), "lowpass", 70) * breath(r, n, 6.0, 0.8)[:, None] * 0.4],
+        }[pid]
+        x = base + sum(extra)
+        wet = cconv(mono(x), ir)
+        wet *= np.sqrt(0.6 * np.mean(mono(x) ** 2) / (np.mean(wet ** 2) + 1e-12))
+        return x * 0.8 + wet
+
+    for pid in LYRA:
+        sound("amb_" + pid, (25.0, 40.0), loop=True, stereo=True, pid=pid)(lambda r, v, pid: amb(r, pid))
+        sound("amb_%s_cave" % pid, (18.0, 30.0), loop=True, stereo=True, pid=pid)(lambda r, v, pid: cave(r, pid))
+
+
 if __name__ == "__main__":
+    v4_lyra()
     only = set(sys.argv[1:])
     names = selected(only)
     failed = []

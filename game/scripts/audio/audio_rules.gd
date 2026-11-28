@@ -22,7 +22,10 @@ const STEEP := 0.55            # slope (rise / run, about 29°) above which the 
 ## Creature voice by model archetype (aggressive animals growl, giants rumble, drakes screech).
 const VOICE_BY_ARCHETYPE := {"beetle": "chirp", "worm": "chirp", "mantis": "growl", "sentinel": "growl", "manta": "trill",
 	"jelly": "shimmer", "void_jelly": "shimmer", "flower": "shimmer", "mushroom": "shimmer", "cactus": "shimmer",
-	"eye_flower": "shimmer", "flesh_tree": "shimmer", "ooze": "gurgle", "leviathan": "rumble", "drake": "screech"}
+	"eye_flower": "shimmer", "flesh_tree": "shimmer", "ooze": "gurgle", "leviathan": "rumble", "drake": "screech",
+	"lantern_crab": "chirp", "sail_siphon": "shimmer", "spire_kelp": "shimmer", "reef_lancer": "growl", "crater_urchin": "chirp",
+	"shard_kite": "trill", "glass_bloom": "shimmer", "stilt_hunter": "growl", "dusk_lamp": "shimmer", "ground_maw": "gurgle",
+	"veil_walker": "trill", "sanctum_hound": "growl"}
 ## How far a sound carries (m) when play_at() is not told.
 const RANGE := {"creature_rumble": 450.0, "creature_": 70.0, "geyser": 140.0, "lava_burst": 90.0, "hit": 60.0}
 ## Loops that are part of the environment go to the Ambience bus.

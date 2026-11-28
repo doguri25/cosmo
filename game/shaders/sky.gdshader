@@ -22,6 +22,7 @@ uniform vec3 aurora_color : source_color = vec3(0.3, 0.95, 0.8);
 uniform float aurora = 0.0;
 uniform vec3 ring_color : source_color = vec3(0.9, 0.85, 1.0);
 uniform float ring = 0.0;
+uniform float meteors = 0.0;   // 0..1: share of meteor slots that streak (v4 Meteora)
 uniform float anim_time = 0.0;
 // bodies: dir.xyz + angular radius (rad); colour.rgb + kind (0 none, 1 moon, 2 giant, 3 lattice);
 // extra: ring amount, ring tilt (rad), atmosphere glow, band frequency (lattice: grid cells around)
@@ -108,6 +109,45 @@ vec3 draw_pulsar(vec3 dir) {
 	float core = exp(-r * 420.0) * 3.0 + exp(-r * 70.0) * 0.35;
 	float tw = 0.85 + 0.15 * sin(anim_time * 4.7);
 	return pulsar_color * (core * tw + beam * 0.5) * c;
+}
+
+// Meteor streaks (v4 Meteora): eight slots; each lights for a moment, a hot head with a fading tail
+// sliding down a short arc of the sky, then waits for its next turn. `meteors` is the chance
+// that a slot's turn shows a meteor.
+vec3 draw_meteors(vec3 dir) {
+	vec3 c = vec3(0.0);
+	for (int i = 0; i < 8; i++) {
+		float fi = float(i);
+		float t = anim_time / 2.1 + fi * 0.37;
+		float ph = fract(t) / 0.45;
+		vec3 hs = vec3(floor(t), fi, 7.0);
+		if (ph > 1.0 || hash31(hs) > meteors) {
+			continue;
+		}
+		float az = hash31(hs + 1.3) * 6.2831853;
+		float el = 0.2 + hash31(hs + 2.7) * 0.7;
+		vec3 start = vec3(sin(az) * cos(el), sin(el), -cos(az) * cos(el));
+		vec3 t1;
+		vec3 b1;
+		tangents(start, t1, b1);
+		float a = hash31(hs + 4.1) * 6.2831853;
+		vec3 mv = t1 * cos(a) + b1 * sin(a) - vec3(0.0, 0.8, 0.0);
+		mv = normalize(mv - start * dot(mv, start));
+		vec3 head = normalize(start + mv * 0.35 * ph);
+		float cd = dot(dir, head);
+		if (cd < 0.97) {
+			continue;
+		}
+		vec3 rel = dir - head * cd;
+		float along = dot(rel, -mv);
+		float across = length(rel + mv * along);
+		float tl = 0.16;
+		float f = clamp(along / tl, 0.0, 1.0);
+		float k = step(-0.004, along) * (1.0 - f) * (1.0 - f);
+		float w = 0.0034 * (1.0 - f) + 0.0008;
+		c += mix(vec3(1.0, 0.95, 0.85), vec3(1.0, 0.6, 0.3), f) * k * exp(-across * across / (w * w)) * sin(ph * 3.1415927) * 2.6;
+	}
+	return c;
 }
 
 // Moon / gas giant i drawn over `col`. sun = direction toward the sun.
@@ -258,6 +298,9 @@ void sky() {
 		}
 		if (pulsar.w > 0.0) {
 			col += draw_pulsar(dir) * above * mix(1.0, dark, 0.6);
+		}
+		if (meteors > 0.0) {
+			col += draw_meteors(dir) * above * dark;
 		}
 		if (ring > 0.0) {
 			float rd = dot(dir, normalize(vec3(0.2, 0.42, 1.0)));

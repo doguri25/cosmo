@@ -24,7 +24,7 @@ func test_corvus_opens_after_boreas_gate() -> void:
 
 func test_chapters_include_corvus() -> void:
 	var ids := Progression.chapter_ids()
-	for want in ["boreas_gate", "corvus_core_1", "corvus_core_3", "corvus_gate", "lyra_signal"]:
+	for want in ["boreas_gate", "corvus_core_1", "corvus_core_3", "corvus_gate", "lyra_core_1"]:
 		assert_true(ids.has(want), "chapter " + want)
 	assert_false(ids.has("corvus_signal"), "Corvus is no longer only a signal")
 	assert_eq(Sectors.gate_of("corvus"), "lumen", "Lumen-0 is the Corvus gate")
@@ -156,11 +156,11 @@ func test_gate_screen_announces_next_sector() -> void:
 	assert_true(said.size() >= 1, "the next chapter's radio line still plays after a gate: %s" % [said])
 	_clear_sector("corvus")
 	r = Progression.gate_report("corvus")
-	assert_eq(r["next"], "lyra", "after Corvus comes the Lyra signal")
-	assert_true(r["final"], "the last open gate is the ending")
+	assert_eq(r["next"], "lyra", "after Corvus comes Lyra")
+	assert_true(r["next_open"] and not r["final"], "v4: the Corvus gate opens Lyra; the ending moved to Nyx-0")
 	term.open("ending")
 	await tree.process_frame
 	shown = _texts(term)
-	assert_true(shown.contains("코르비스 성계") and shown.contains("리라"), "the ending names Corvus and the Lyra signal")
+	assert_true(shown.contains("코르비스 성계") and shown.contains("리라"), "the gate screen names Corvus and Lyra")
 	term.queue_free()
 	GameState.reset()
