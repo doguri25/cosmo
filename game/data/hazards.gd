@@ -10,6 +10,8 @@ extends RefCounted
 ## "warn_shake" shakes it during the warning (a ground tremor tell). Events with scope "zones"
 ## only shake the view near their zones. Strikes with "arc" are thrown from the planet's volcano
 ## (layout crater with negative depth) on a ballistic arc instead of falling straight down.
+## Strikes with "ignites" seek giant trees (alien_tree_* props) near the player and set a tree
+## they hit burning for a few seconds (HazardDirector.FIRE_SEC).
 
 const DEFS := [
 	# 아에테르-IX
@@ -18,7 +20,7 @@ const DEFS := [
 	{"id": "tidal_surge", "name": "조석 해일", "planet": "aether", "kind": "event", "scope": "river", "dmg": "push", "suit": 0.0, "o2": 0.0,
 		"warn_sec": 15.0, "active_sec": 25.0, "period_sec": 110.0, "note_id": "tidal_surge", "warn_text": "밀물 접근 — 강물이 곧 거꾸로 흐릅니다", "fx": "surge"},
 	# 베르단트-III
-	{"id": "lightning", "name": "낙뢰·산불", "planet": "verdant", "kind": "event", "scope": "strikes", "dmg": "electric", "suit": 30.0, "o2": 0.0, "burst": true,
+	{"id": "lightning", "name": "낙뢰·산불", "planet": "verdant", "kind": "event", "scope": "strikes", "dmg": "electric", "suit": 30.0, "o2": 0.0, "burst": true, "ignites": true,
 		"strike_warn": 2.0, "strike_every": 3.0, "strike_radius": 6.0,
 		"warn_sec": 8.0, "active_sec": 30.0, "period_sec": 140.0, "note_id": "lightning_fire", "warn_text": "뇌우 접근 — 거목에서 떨어지세요", "fx": "lightning"},
 	{"id": "spore_fog", "name": "포자 안개", "planet": "verdant", "kind": "event", "scope": "global", "dmg": "gas", "suit": 0.0, "o2": 1.5, "visibility": 3.0,

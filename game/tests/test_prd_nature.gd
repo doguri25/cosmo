@@ -219,3 +219,83 @@ func test_rock_shade_only_blocks_sunlight() -> void:
 	sd.event("red_dwarf_flare").force_active()
 	assert_near(sd.exposure(Vector3.ZERO, false, true)["suit"], 0.0, 0.0001, "the red dwarf's flare is blocked by shade")
 	sd.free()
+
+# ------------------------------------------------------------------ 6. burning trees
+func _bolt(hd: HazardDirector, d: Dictionary, at: Vector3, ppos: Vector3) -> void:
+	var marker := Node3D.new()
+	hd.add_child(marker)
+	hd._impact({"def": d, "pos": at, "t": 0.0, "marker": marker}, ppos, false)
+
+## §4.6: "번개 맞은 거목은 불탄다" — Verdant's warning says to keep away from giant trees.
+func test_lightning_sets_giant_trees_on_fire() -> void:
+	var w = await _fake("verdant")
+	var hd := _director(w)
+	var t2 := Vector2(30.0, 40.0)
+	hd.trees = [t2]
+	var d: Dictionary = Hazards.by_id("lightning")
+	w.place_player(0.0, 12.0)
+	_bolt(hd, d, Vector3(t2.x + 14.0, w.hf.height_at(t2.x + 14.0, t2.y), t2.y), w.player.global_position)
+	assert_eq(hd.fires.size(), 0, "a strike far from any tree starts no fire")
+	_bolt(hd, d, Vector3(t2.x + 2.0, w.hf.height_at(t2.x + 2.0, t2.y), t2.y), w.player.global_position)
+	assert_eq(hd.fires.size(), 1, "a strike beside the giant tree sets it burning")
+	if hd.fires.is_empty():
+		w.queue_free()
+		return
+	var fire: Dictionary = hd.fires[0]
+	assert_true(Vector2(fire["pos"].x, fire["pos"].z).distance_to(t2) < 0.01, "the tree burns, not the strike point")
+	assert_true(fire["light"] is OmniLight3D, "the fire glows")
+	assert_true(fire["fx"].size() >= 2, "flames and smoke on high quality")
+	_bolt(hd, d, Vector3(t2.x - 1.0, w.hf.height_at(t2.x - 1.0, t2.y), t2.y), w.player.global_position)
+	assert_eq(hd.fires.size(), 1, "a burning tree does not catch fire twice")
+	var e0: float = fire["light"].light_energy
+	hd._process(0.05)
+	hd._process(0.05)
+	assert_true(absf(fire["light"].light_energy - e0) > 0.001, "the firelight flickers")
+	assert_near(GameState.suit, 100.0, 0.001, "the fire doesn't reach the player 50 m away")
+	w.place_player(t2.x + 3.0, t2.y)
+	for i in 10:
+		hd._process(0.1)
+	assert_true(GameState.suit < 97.0, "standing 3 m from the burning tree hurts (suit %.1f)" % GameState.suit)
+	for i in 80:
+		hd._process(0.1)
+	assert_eq(hd.fires.size(), 0, "the fire burns out after ~8 s")
+	var hurt := GameState.suit
+	hd._process(0.5)
+	assert_near(GameState.suit, hurt, 0.001, "no more burning once it's out")
+	w.queue_free()
+
+func test_low_quality_fire_has_no_particles() -> void:
+	GameState.quality = "low"
+	var w = await _fake("verdant")
+	var hd := _director(w)
+	hd.trees = [Vector2(30.0, 40.0)]
+	_bolt(hd, Hazards.by_id("lightning"), Vector3(31.0, w.hf.height_at(31.0, 40.0), 40.0), Vector3(0, 0, 12))
+	assert_eq(hd.fires.size(), 1, "the tree still burns")
+	if not hd.fires.is_empty():
+		assert_eq(hd.fires[0]["fx"].size(), 0, "low quality skips the particles")
+	w.queue_free()
+	GameState.quality = "high"
+
+func test_lightning_seeks_nearby_giant_trees() -> void:
+	var w = await _fake("verdant")
+	var hd := _director(w)
+	w.place_player(0.0, 12.0)
+	var t2 := Vector2(6.0, 18.0)
+	hd.trees = [t2, Vector2(300.0, 300.0)]
+	var d: Dictionary = Hazards.by_id("lightning")
+	var at_tree := 0
+	for i in 40:
+		hd._spawn_strike(d, w.player.global_position, w.player)
+		var s: Dictionary = hd._strikes[-1]
+		if Vector2(s["pos"].x, s["pos"].z).distance_to(t2) < HazardDirector.TREE_IGNITE_R:
+			at_tree += 1
+	assert_true(at_tree >= 8, "tall trees draw the lightning (%d of 40 strikes)" % at_tree)
+	w.queue_free()
+
+func test_world_knows_its_giant_trees() -> void:
+	expect_error("material_get_instance_shader_parameters")
+	var w = await _world("verdant")
+	var hd: HazardDirector = w.find_child("HazardDirector", true, false)
+	assert_true(hd.trees.size() > 100, "Verdant's giant trees are known to the storm (%d)" % hd.trees.size())
+	w.queue_free()
+	await tree.process_frame

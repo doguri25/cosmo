@@ -17,6 +17,13 @@ const BOMB_REACH := 110.0
 ## shades a strip this deep behind it, on the side away from the sun, from flares and heat.
 const SHADE_ROCK_R := 2.0
 const SHADE_REACH := 2.5
+## Burning trees (spec §4.6 "번개 맞은 거목은 불탄다"): an "ignites" strike this close to a giant
+## tree sets it on fire for FIRE_SEC; within FIRE_R the fire burns the suit (heat channel).
+const TREE_IGNITE_R := 4.0
+const TREE_ATTRACT_R := 14.0   # lightning seeks a giant tree this close to the player
+const FIRE_SEC := 8.0
+const FIRE_R := 5.0
+const FIRE_DPS := 6.0
 const EVENT_WEATHER := {"acid_rain": "rain", "sandstorm": "dust", "spore_fog": "dust", "magnetic_storm": "spore", "lightning": "spore", "radiation_burst": "spore"}
 
 var world: Node = null
@@ -40,6 +47,8 @@ var _geyser_fx := []
 var _crystal_lights := []
 var _t := 0.0
 var _shaded := false
+var trees: Array = []                 # Vector2 xz of giant trees (alien_tree_* props)
+var fires: Array = []                 # [{pos: Vector3, t, light: OmniLight3D, fx: [CPUParticles3D]}]
 
 # ------------------------------------------------------------------ configuration
 func configure(def_list: Array, zone_list: Array) -> void:
@@ -67,6 +76,11 @@ func setup(w: Node) -> void:
 	name = "HazardDirector"
 	configure(list, w.layout.get("hazard_zones", []))
 	_build_zone_visuals()
+	var props = w.get("props")
+	if props != null:
+		for c in props.colliders:
+			if String(c.get("model", "")).begins_with("alien_tree"):
+				trees.append(Vector2(c["x"], c["z"]))
 
 ## Extra seconds of warning: archaeologists sense hazards 50% earlier, the AI radar adds 5 s.
 static func warning_lead(warn_sec: float) -> float:
@@ -349,6 +363,7 @@ func _process(dt: float) -> void:
 			Events.notify("주의 · " + d["warn_text"])
 			note_once(d["note_id"])
 		_zone_inside[d["id"]] = inside
+	_update_fires(pl, dt)
 	_update_fx()
 	var scanning: bool = world.has_method("current_tool") and world.current_tool() == "scanner"
 	for mk in crevasse_markers:
@@ -611,6 +626,73 @@ func _steam(pos: Vector3, col: Color, spread: float, on: bool) -> CPUParticles3D
 	p.visibility_range_end = 220.0
 	return p
 
+## Closest giant tree within r of p (xz), or null.
+func nearest_tree(p: Vector2, r: float):
+	var best = null
+	var best_d := r
+	for t in trees:
+		var dd: float = p.distance_to(t)
+		if dd < best_d:
+			best_d = dd
+			best = t
+	return best
+
+## Sets the giant tree at xz burning for FIRE_SEC: firelight, flames and smoke (no particles on
+## low quality). A tree that is already burning does not start a second fire.
+func ignite(xz: Vector2) -> void:
+	for f in fires:
+		if Vector2(f["pos"].x, f["pos"].z).distance_to(xz) < 0.5:
+			return
+	var base := Vector3(xz.x, world.hf.height_at(xz.x, xz.y), xz.y)
+	var light := OmniLight3D.new()
+	light.light_color = Color(1.0, 0.55, 0.2)
+	light.omni_range = 16.0
+	light.light_energy = 3.0
+	light.position = base + Vector3(0, 4.0, 0)
+	add_child(light)
+	var fx := []
+	if GameState.quality != "low":
+		var flames := _steam(base + Vector3(0, 3.0, 0), Color(1.0, 0.5, 0.12, 0.8), 1.8, true)
+		flames.gravity = Vector3(0, 4.0, 0)
+		flames.lifetime = 0.9
+		flames.amount = 80
+		flames.scale_amount_min = 0.8
+		flames.scale_amount_max = 2.0
+		(flames.mesh.material as StandardMaterial3D).emission_enabled = true
+		(flames.mesh.material as StandardMaterial3D).emission = Color(1.0, 0.45, 0.1)
+		add_child(flames)
+		var smoke := _steam(base + Vector3(0, 7.0, 0), Color(0.25, 0.22, 0.2, 0.45), 2.2, true)
+		smoke.lifetime = 4.0
+		smoke.amount = 50
+		smoke.scale_amount_min = 2.5
+		smoke.scale_amount_max = 5.0
+		add_child(smoke)
+		fx = [flames, smoke]
+	fires.append({"pos": base, "t": FIRE_SEC, "light": light, "fx": fx})
+	if world.player and base.distance_to(world.player.global_position) < 60.0:
+		Events.notify("번개 맞은 거목에 불이 붙었습니다 — 떨어지세요!")
+
+## Suit damage per second from burning trees at pos (heat channel, before resist gear).
+func fire_dps(pos: Vector3) -> float:
+	for f in fires:
+		if Vector2(f["pos"].x - pos.x, f["pos"].z - pos.z).length() < FIRE_R:
+			return FIRE_DPS
+	return 0.0
+
+func _update_fires(pl: Player, dt: float) -> void:
+	for f in fires.duplicate():
+		f["t"] -= dt
+		var light: OmniLight3D = f["light"]
+		light.light_energy = (2.4 + 1.4 * sin(_t * 23.0 + f["pos"].x) * cos(_t * 9.0)) * clampf(f["t"] / 1.5, 0.0, 1.0)
+		if f["t"] <= 0.0:
+			light.queue_free()
+			for p in f["fx"]:
+				p.queue_free()
+			fires.erase(f)
+	var dps := fire_dps(pl.global_position)
+	if dps > 0.0:
+		GameState.apply_damage(dps * resist("heat") * dt, 0.0, "불타는 거목")
+
 func _update_fx() -> void:
 	var geyser = events.get("geyser")
 	if geyser:
@@ -670,6 +752,12 @@ func _spawn_strike(d: Dictionary, ppos: Vector3, pl: Player) -> void:
 	var r := randf_range(2.0, 14.0)
 	var x := ppos.x + fwd.x + cos(a) * r
 	var z := ppos.z + fwd.z + sin(a) * r
+	if d.get("ignites", false) and randf() < 0.5:
+		# lightning favours tall things: a giant tree near the player draws the bolt
+		var tr = nearest_tree(Vector2(ppos.x, ppos.z), TREE_ATTRACT_R)
+		if tr != null:
+			x = tr.x + randf_range(-1.5, 1.5)
+			z = tr.y + randf_range(-1.5, 1.5)
 	var y: float = world.hf.height_at(x, z)
 	var ring := MeshInstance3D.new()
 	var tm := TorusMesh.new()
@@ -736,6 +824,10 @@ func _impact(s: Dictionary, ppos: Vector3, sheltered: bool) -> void:
 	tw.tween_property(flash, "light_energy", 0.0, 0.5)
 	tw.parallel().tween_property(bolt, "scale", Vector3(0.1, 1.0, 0.1), 0.4)
 	tw.tween_callback(func(): flash.queue_free(); bolt.queue_free())
+	if d.get("ignites", false):
+		var tr = nearest_tree(Vector2(at.x, at.z), TREE_IGNITE_R)
+		if tr != null:
+			ignite(tr)
 	if sheltered and d["id"] != "icicles":
 		return
 	var dmg := strike_damage(d, at, ppos)
