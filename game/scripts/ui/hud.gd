@@ -87,6 +87,7 @@ var _mode := "wide"            # wide | cramped (short landscape, e.g. 4:3) | po
 var _toast_w := TOAST_W
 var _rocket_shown := Vector2i(-1, -1)
 var _info_t := 0.0             # world readouts refresh at 4 Hz (and at once on quest changes)
+var _low_shown := Vector2i(-1, -1)   # oxygen / suit below 25 % as last coloured (v4.2 §8)
 var _tool_box := {}
 var _active_tool := ""
 var reticle: Reticle              # tool modes (spec v3.2 §4)
@@ -725,8 +726,11 @@ func _process(dt: float) -> void:
 	suit_bar.value = GameState.suit
 	o2_label.text = "%d%%" % int(GameState.oxygen)
 	suit_label.text = "%d%%" % int(GameState.suit)
-	o2_label.add_theme_color_override("font_color", UIStyle.ACCENT if GameState.oxygen < 25 else UIStyle.TEXT)
-	suit_label.add_theme_color_override("font_color", UIStyle.ACCENT if GameState.suit < 25 else UIStyle.TEXT)
+	var low := Vector2i(int(GameState.oxygen < 25), int(GameState.suit < 25))
+	if low != _low_shown:   # v4.2 §8: a theme override re-lays the label out; set it only when it changes
+		_low_shown = low
+		o2_label.add_theme_color_override("font_color", UIStyle.ACCENT if low.x == 1 else UIStyle.TEXT)
+		suit_label.add_theme_color_override("font_color", UIStyle.ACCENT if low.y == 1 else UIStyle.TEXT)
 	_update_rocket()
 	_info_t -= dt
 	if _info_t <= 0.0:   # 4 Hz: text that does not need every frame (spec v3.1 §6.6)

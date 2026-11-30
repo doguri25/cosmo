@@ -6,6 +6,8 @@ extends RefCounted
 ## 12.7 m / 25.5 m). Positive = enclosed (valley, crevice), negative = exposed (ridge).
 ## The grid is computed once per planet in rows (TerrainChunks spreads them over frames)
 ## and kept for later landings; vertices read it bilinearly and store color() in COLOR.
+## v4.2 §8: a computed grid is also written to user://cache (keyed by the map and a fingerprint of
+## its heights, the exact floats), so later sessions read it instead of computing it again.
 
 const STRIDE := 2
 const M := (HeightField.N - 1) / STRIDE + 1          # 257 x 257 grid points
@@ -16,6 +18,9 @@ const OCCLUDED_AT := 0.32    # mean horizon angle (rad) that counts as fully enc
 const RIDGE_AT := 0.26       # mean angle below the horizon that counts as a full ridge
 
 static var _cache := {}      # map (HeightField.cache_key: planet or planet__region) -> PackedFloat32Array
+const DISK_VERSION := 1      # bump when the grid's maths change: older files are then ignored
+static var disk_dir := "user://cache"   # "" switches the disk cache off (the test runner does)
+static var disk_reads := 0   # grids read from disk (tests)
 
 static func cached(id: String) -> bool:
 	return _cache.has(id)
@@ -23,13 +28,38 @@ static func cached(id: String) -> bool:
 static func clear_cache() -> void:
 	_cache.clear()
 
-## Grid for the planet if it was computed before, else an empty array.
+## Grid for the planet if it was computed before (this session, or on disk), else an empty array.
 static func cached_grid(hf: HeightField) -> PackedFloat32Array:
-	return _cache.get(hf.cache_key(), PackedFloat32Array()) if hf.cache_key() != "" else PackedFloat32Array()
+	if hf.cache_key() == "":
+		return PackedFloat32Array()
+	if _cache.has(hf.cache_key()):
+		return _cache[hf.cache_key()]
+	var path := disk_path(hf)
+	if path != "" and FileAccess.file_exists(path):
+		var b := FileAccess.get_file_as_bytes(path)
+		if b.size() == M * M * 4:
+			var g := b.to_float32_array()
+			_cache[hf.cache_key()] = g
+			disk_reads += 1
+			return g
+	return PackedFloat32Array()
 
 static func remember(hf: HeightField, g: PackedFloat32Array) -> void:
-	if hf.cache_key() != "":
-		_cache[hf.cache_key()] = g
+	if hf.cache_key() == "":
+		return
+	_cache[hf.cache_key()] = g
+	var path := disk_path(hf)
+	if path != "":
+		DirAccess.make_dir_recursive_absolute(disk_dir)
+		var f := FileAccess.open(path, FileAccess.WRITE)
+		if f:
+			f.store_buffer(g.to_byte_array())
+
+## The disk cache file of hf's grid ("" when the disk cache is off): the map, the heights' fingerprint.
+static func disk_path(hf: HeightField) -> String:
+	if disk_dir == "" or hf.cache_key() == "":
+		return ""
+	return "%s/ao%d_%s_%08x.bin" % [disk_dir, DISK_VERSION, hf.cache_key(), hash(hf.heights) & 0xffffffff]
 
 ## Whole grid at once (tests, tools); TerrainChunks computes it in budgeted rows instead.
 static func grid(hf: HeightField) -> PackedFloat32Array:
