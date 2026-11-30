@@ -65,18 +65,18 @@ const BENCH_LEN := 1.5
 const BENCH_DEPTH := 0.46
 const SEAT_H := 0.45
 ## Seconds an activity lasts (min, max).
-const ACT_TIME := {"browse": [6.0, 22.0], "haggle": [8.0, 30.0], "sit": [15.0, 40.0], "chat": [10.0, 35.0],
-	"watch": [5.0, 14.0], "inspect": [8.0, 25.0], "maintain": [10.0, 30.0], "pickup": [2.5, 3.5],
+const ACT_TIME := {"browse": [8.0, 26.0], "haggle": [10.0, 36.0], "sit": [18.0, 42.0], "chat": [14.0, 40.0],
+	"watch": [6.0, 16.0], "inspect": [10.0, 30.0], "maintain": [12.0, 34.0], "pickup": [2.5, 3.5],
 	"dropoff": [2.0, 3.0], "linger": [3.0, 8.0]}
 ## How much each type likes each kind of spot (a missing kind uses BASE).
-const BASE := {"stall": 1.0, "seat": 0.7, "chat": 0.8, "watch": 0.5, "pad": 0.35, "cargo": 0.25, "stock": 0.15}
+const BASE := {"stall": 1.6, "seat": 0.7, "chat": 0.8, "watch": 0.5, "pad": 0.35, "cargo": 0.25, "stock": 0.15}
 const PREFS := {
 	"colonist": {"pad": 0.6, "cargo": 0.35},
-	"trader": {"stall": 1.6, "chat": 1.0, "cargo": 0.0, "stock": 0.0},
-	"alien": {"watch": 1.2, "stall": 1.2, "cargo": 0.0, "stock": 0.0, "pad": 0.2},
+	"trader": {"stall": 2.2, "chat": 1.0, "cargo": 0.0, "stock": 0.0},
+	"alien": {"watch": 1.2, "stall": 1.6, "cargo": 0.0, "stock": 0.0, "pad": 0.2},
 	"porter": {"cargo": 1.4, "stock": 0.6, "pad": 0.8, "stall": 0.5},
 	"raccoon": {"pad": 1.4, "cargo": 0.6, "stock": 0.4},
-	"fox": {"stall": 1.5, "chat": 1.2, "cargo": 0.0, "stock": 0.0},
+	"fox": {"stall": 2.0, "chat": 1.2, "cargo": 0.0, "stock": 0.0},
 	"rabbit": {"cargo": 0.9, "stock": 0.6, "chat": 1.0},
 }
 ## Gesture pools per activity (the chat pool depends on who is talking).
@@ -978,7 +978,7 @@ func _choose(i: int, p: Dictionary, anywhere: bool = false) -> int:
 			var d := here.distance_to(sl["pos"])
 			if d < 2.0:
 				continue
-			w /= 1.0 + pow(d / 16.0, 2.0)
+			w *= exp(-d / 10.0)   # mostly somewhere nearby (short walks between errands)
 		if kind == "chat" and int(_spot_count.get(sl["spot"], 0)) > 0:
 			w *= 5.0   # someone is there or on the way: join the conversation
 		cands.append(k)
@@ -1143,6 +1143,12 @@ func _step(i: int, p: Dictionary, dt: float, pl: Vector2) -> void:
 				_begin_act(i, p)
 			walk_to = 0.25
 		"act":
+			if p["act"] == "chat" and p["timer"] > 1.0 and p["slot"] >= 0 and int(_spot_count.get(slots[p["slot"]]["spot"], 0)) < 2:
+				p["alone"] = float(p.get("alone", 0.0)) + dt   # nobody to talk to: give up after a few seconds
+				if p["alone"] > 5.0:
+					p["timer"] = 0.5
+			else:
+				p["alone"] = 0.0
 			if p["timer"] <= 0.0:
 				_end_act(i, p)
 		"rise":

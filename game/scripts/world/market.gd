@@ -17,7 +17,8 @@ const SIGNS := [[Vector2(-8, 44), 0.4], [Vector2(8, 44), -0.4], [Vector2(-8, 88)
 ## v4.2 crowd furniture and spots: benches (seat centre, yaw: the sitter faces +Z turned by yaw),
 ## two cargo piles behind the landing pod, and the centres of chat circles.
 const BENCHES := [[Vector2(-11.6, 30.0), PI * 0.5], [Vector2(11.6, 30.5), -PI * 0.5], [Vector2(-5.2, 20.6), 0.0],
-	[Vector2(5.0, 20.4), 0.0], [Vector2(-6.9, 91.3), PI * 0.5], [Vector2(6.6, 85.8), -PI * 0.5]]
+	[Vector2(5.0, 20.4), 0.0], [Vector2(-6.9, 91.3), PI * 0.5], [Vector2(6.6, 85.8), -PI * 0.5],
+	[Vector2(-1.3, 60.6), -PI * 0.5], [Vector2(1.3, 72.6), PI * 0.5]]   # the last two: mid-street, facing the stalls
 const CARGO := [[Vector2(-4.6, 99.2), 0.25], [Vector2(4.9, 99.6), -0.4]]
 const CHATS := [Vector2(-4.6, 26.6), Vector2(4.4, 25.2), Vector2(-6.6, 36.2), Vector2(6.2, 36.6), Vector2(0.0, 41.6),
 	Vector2(0.2, 54.2), Vector2(0.6, 66.4), Vector2(-0.5, 78.2)]

@@ -203,6 +203,8 @@ def garment(b, F, mat, bottom, top=None, inflate=0.009, folds=1.0, waist=0.6, he
 
 
 def hem_band(b, secs, z, mat, h=0.016, out=0.003):
+    if Q.lod:
+        return
     z = z + h * 0.5
     w = [s for s in secs if s[2] <= z + 1e-6]
     s = w[-1] if w else secs[0]
@@ -216,7 +218,7 @@ def collar42(b, F, mat, turned=True, h=0.024, w=0.056, d=0.046):
     z = F.neck_base
     K.loft42(b, [(0, 0.012 * H, z - 0.016 * H, w * H, d * H), (0, 0.014 * H, z + 0.004 * H, (w - 0.008) * H, (d - 0.004) * H),
                  (0, 0.016 * H, z + h * H * 0.7, (w - 0.005) * H, (d - 0.002) * H)], mat, n=22, p=2.1, per=1, cap0=False, cap1=False)
-    if turned:   # collar points lying flat on the chest
+    if turned and not Q.lod:   # collar points lying flat on the chest
         secs = F.torso(inflate=0.012)
         for s in (-1, 1):
             p0 = K.torso_point(secs, z - 0.004 * H, -math.pi / 2 + s * 0.55) + Vector((0, -0.002, 0.004 * H))
@@ -234,6 +236,8 @@ def side_seams(b, F, secs, mat, z0, z1=None):
 
 
 def front_line(b, F, secs, mat, z0, z1, x=0.0, r=0.0026, out=0.002):
+    if Q.lod:
+        return
     H = F.H
     pts = [K.torso_front(secs, z0 + (z1 - z0) * k / 6, x) + Vector((0, -out, 0)) for k in range(7)]
     K.seam(b, pts, mat, r=r * H / 1.74)
@@ -252,7 +256,7 @@ def belt42(b, F, leather, buckle, z=0.575, inflate=0.012, h=0.024):
 
 def pouch(b, p, size, mat, rot=(0, 0, 0), flap=None):
     K.sq(b, p, size, mat, rot=rot, e=0.35, seg=8, rings=5)
-    if flap is not None:
+    if flap is not None and not Q.lod:
         K.sq(b, p + Vector((0, -size[1] * 0.08, size[2] * 0.3)), (size[0] * 1.04, size[1] * 0.95, size[2] * 0.42), flap, rot=rot, e=0.3,
              seg=8, rings=3)
 
@@ -262,16 +266,16 @@ def upper_arm42(b, F, s, mat, girth=1.0, seam_mat=None, folds=1.0):
     H = F.H
     sh = F.side(F.sh, s)
     el = F.side(F.el, s)
-    top = sh + Vector((-s * 0.02 * H, 0.0, 0.012 * H))
+    top = sh + Vector((-s * 0.026 * H, 0.0, -0.002 * H))
     mid = sh * 0.5 + el * 0.5 + Vector((s * 0.004 * H, -0.002 * H, 0))
     g = girth
 
     def disp(t, a):
         d = 0.08 * K.gauss(t - 0.42, 0.16) * max(0.0, -math.sin(a + 0.3))   # biceps in front
         return d + folds * K.fold_ring(t, a, 0.92, amp=0.07, width=0.12)
-    K.tube42(b, [top, sh + Vector((0, 0, -0.01 * H)), mid, el + Vector((0, 0, 0.012 * H)), el], [0.03 * H * g, 0.034 * H * g, 0.031 * H * g,
+    K.tube42(b, [top, sh + Vector((0, 0, -0.01 * H)), mid, el + Vector((0, 0, 0.012 * H)), el], [0.026 * H * g, 0.033 * H * g, 0.031 * H * g,
              0.026 * H * g, 0.025 * H * g], mat, n=12, per=2, disp=disp)
-    if seam_mat is not None:
+    if seam_mat is not None and not Q.lod:
         ring = []
         for k in range(11):
             a = k / 10 * TAU
@@ -292,7 +296,7 @@ def forearm42(b, F, s, mat, girth=1.0, stop=0.9, folds=1.0, cuff=None, cuff_w=0.
         return folds * (K.fold_ring(t, a, 0.1, amp=0.06, width=0.13, phase=1.3) + 0.04 * K.gauss(t - 0.85, 0.12) * math.sin(a * 3 + 2.0))
     K.tube42(b, [el + (el - wr).normalized() * 0.02 * H, el, el + (wr - el) * 0.3 + Vector((0, -0.003 * H, 0)), end],
              [0.024 * H * g, 0.027 * H * g, 0.027 * H * g, 0.021 * H * g], mat, n=12, per=2, disp=disp)
-    if cuff is not None:
+    if cuff is not None and not Q.lod:
         d = (wr - el).normalized()
         V.tube(b, [end - d * cuff_w * H, end + d * 0.002 * H], [0.0235 * H * g, 0.0235 * H * g], cuff, n=K.Q.n(12, 6))
 
@@ -390,10 +394,9 @@ def colonist():
     bp = K.torso_point(secs, H * 0.71, math.pi / 2)
     K.sq(b, bp + Vector((0, 0.028 * H, 0)), (0.15 * H, 0.055 * H, 0.18 * H), packc, e=0.22, seg=12, rings=6)
     K.sq(b, bp + Vector((0, 0.057 * H, 0.03 * H)), (0.1 * H, 0.008 * H, 0.014 * H), M["glow"], e=0.3, seg=8, rings=4)
-    for x in (-1, 1):   # pack straps over the shoulders
-        V.tube(b, V.smooth([K.torso_point(secs, H * 0.64, math.pi / 2 + x * 0.6), K.torso_point(secs, H * 0.79, 0.0 if x > 0 else math.pi) +
-                            Vector((-x * 0.03 * H, 0, 0.012 * H)), K.torso_point(secs, H * 0.72, -math.pi / 2 + x * 0.75)], 2),
-               0.01 * H, packc, n=4, sx=0.35, up=(0, 0, 1), cap0=False, cap1=False)
+    for x in (-1, 1):   # pack straps down the front of the shoulders
+        V.tube(b, K.torso_line(secs, [H * 0.8, H * 0.76, H * 0.71, H * 0.665], -math.pi / 2 + x * 0.78, out=0.004), 0.009 * H, packc, n=4,
+               sx=0.35, up=(0, -1, 0))
     K.head42(P["Head"], F, HeadSpec(hair="crop"), M)
     legs42(P, F, pants, {"upper": boot, "sole": sole, "cuff": dark, "seam": boot, "lace": sole}, seam_mat=pdark)
     for s, nm in ((1, "L"), (-1, "R")):   # cargo pockets on the thighs
@@ -451,7 +454,7 @@ def trader():
     belt42(b, F, leather, trim, z=0.585, inflate=0.016)
     K.loft42(b, [(0, 0.006 * H, H * 0.75, 0.115 * H, 0.078 * H), (0, 0.008 * H, H * 0.785, 0.112 * H, 0.072 * H),
                  (0, 0.01 * H, H * 0.81, 0.1 * H, 0.064 * H), (0, 0.014 * H, F.neck_base + 0.014 * H, 0.058 * H, 0.048 * H)],
-             shawl, n=26, p=2.1, per=2, cap0=False, cap1=False, disp=lambda z, a: 0.004 * math.sin(a * 7 + z * 50))
+             shawl, n=22, p=2.1, per=2, cap0=False, cap1=False, disp=lambda z, a: 0.004 * math.sin(a * 7 + z * 50))
     f = K.torso_front(secs, H * 0.7, 0.04 * H)
     K.tube42(b, [f + Vector((0, -0.006, 0.09 * H)), f + Vector((0.004, -0.014, -0.02 * H)), f + Vector((0.012, -0.012, -0.13 * H))],
              [0.026 * H, 0.032 * H, 0.026 * H], shawl, n=8, per=2, sx=0.32, up=(0, -1, 0), disp=lambda t, a: 0.15 * math.sin(a * 2 + t * 6))
@@ -507,9 +510,10 @@ def alien():
     belt42(b, F, sash, M["glow"], z=0.58, inflate=0.014)
     gp = K.torso_front(F.torso(inflate=0.014), H * 0.73)
     K.sq(b, gp + Vector((0, -0.006, 0)), (0.04 * H, 0.016 * H, 0.04 * H), M["glow"], e=0.7, seg=10, rings=6)
-    Q.k = 1.5
+    k0 = Q.k
+    Q.k = k0 * 1.5
     K.alien_head(P["Head"], F, M)
-    Q.k = 1.0
+    Q.k = k0
     legs42(P, F, trous, {"upper": trous, "sole": sole, "seam": cdark, "lace": cdark}, style="shoe", girth=0.86)
     arms42(P, F, cloth, M["skin"], cuff=M["glow"], fingers=3, girth=0.84, cuff_at=0.8, seam_mat=cdark, length=1.15, curl=0.22)
     K.build_parts(P, F)
@@ -539,9 +543,9 @@ def porter():
     b = P["Body"]
     neck42(b, F, M["skin"], r=0.04)
     K.loft42(b, F.torso(inflate=0.004, top=H * 0.6), shirt, n=20, p=2.15, per=1)
-    shirt_secs = garment(b, F, shirt, H * 0.52, inflate=0.006, folds=0.8)
+    garment(b, F, shirt, H * 0.52, inflate=0.004, folds=0.25)
     collar42(b, F, shirt, turned=True)
-    secs = garment(b, F, vest, H * 0.52, top=H * 0.79, inflate=0.015, folds=0.6)
+    secs = garment(b, F, vest, H * 0.52, top=H * 0.79, inflate=0.018, folds=0.5)
     hem_band(b, secs, H * 0.52, vdark, h=0.014)
     for z in (0.62, 0.7):
         w = [x for x in F.torso(inflate=0.017) if x[2] <= H * z][-1]
@@ -569,7 +573,7 @@ def porter():
     hh = F.hh
     for s in (-1, 1):   # ear defenders on a band over the head
         ec = hd["surf"](-90 + s * 90 - s * 4, 0.46)
-        K.sq(P["Head"], ec + Vector((s * 0.035 * hh, 0, 0)), (0.11 * hh, 0.26 * hh, 0.32 * hh), metal, e=0.45, seg=12, rings=8)
+        K.sq(P["Head"], ec + Vector((s * 0.035 * hh, 0, 0)), (0.11 * hh, 0.26 * hh, 0.32 * hh), metal, e=0.45, seg=10, rings=6)
         K.sq(P["Head"], ec + Vector((s * 0.008 * hh, 0, 0)), (0.06 * hh, 0.28 * hh, 0.34 * hh), pad, e=0.6, seg=10, rings=6)
         ell(P["Head"], ec + Vector((s * 0.09 * hh, -0.07 * hh, 0.06 * hh)), 0.03 * hh, M["glow"], seg=5, rings=3)
         hd["ear_" + ("l" if s > 0 else "r")] = ec
@@ -654,7 +658,7 @@ def raccoon():
     root = Vector((0, 0.06 * H, H * 0.5))
     K.fur_tail(P["Tail"], [root, root + Vector((0, 0.14 * H, -0.08 * H)), root + Vector((0, 0.3 * H, -0.06 * H)),
                            root + Vector((0, 0.4 * H, 0.06 * H)), root + Vector((0, 0.42 * H, 0.18 * H))],
-               [0.04 * H, 0.072 * H, 0.078 * H, 0.068 * H, 0.03 * H], [fur, dark], band=lambda t: int(t * 7) % 2, tufts=7)
+               [0.034 * H, 0.06 * H, 0.064 * H, 0.055 * H, 0.024 * H], [fur, dark], band=lambda t: int(t * 7) % 2, tufts=7)
     K.build_parts(P, F, tail_root=root)
     finish42("citizen_raccoon")
 
@@ -704,7 +708,7 @@ def fox():
     root = Vector((0, 0.08 * H, H * 0.5))
     K.fur_tail(P["Tail"], [root, root + Vector((0, 0.14 * H, -0.1 * H)), root + Vector((0, 0.32 * H, -0.16 * H)),
                            root + Vector((0, 0.46 * H, -0.12 * H)), root + Vector((0, 0.54 * H, -0.04 * H))],
-               [0.035 * H, 0.08 * H, 0.1 * H, 0.078 * H, 0.0], [fur, M["pale"]], band=lambda t: 1 if t > 0.8 else 0, tufts=8)
+               [0.032 * H, 0.07 * H, 0.086 * H, 0.066 * H, 0.0], [fur, M["pale"]], band=lambda t: 1 if t > 0.8 else 0, tufts=8)
     K.build_parts(P, F, tail_root=root)
     finish42("citizen_fox")
 
@@ -766,11 +770,15 @@ def rabbit():
 
 
 def finish42(name):
-    """Shades creases (vertex-colour ambient occlusion), exports the detailed model, then the LOD:
-    every part decimated to about LOD_TRIS in all, same names and pivots."""
+    """Shades creases (vertex-colour ambient occlusion) and exports the detailed model; in the LOD
+    build (Q.lod, see build_citizens) decimates every part to about LOD_TRIS in all and exports
+    <name>_lod.glb (same part names and pivots)."""
     objs = sorted((o for o in bpy.context.scene.objects if o.type == "MESH"), key=lambda o: o.name)
-    K.bake_ao(objs)
+    K.bake_ao(objs, near={"Head": 0.045})
     tris = C.tri_count()
+    if Q.lod:
+        _finish_lod(name, objs, tris)
+        return
     over = "" if tris <= CITIZEN_BUDGET else f"   !!! OVER BUDGET {CITIZEN_BUDGET}"
     print(f"[citizens] {name}: tris={tris}/{CITIZEN_BUDGET}{over}")
     for o in objs:
@@ -778,6 +786,9 @@ def finish42(name):
         print(f"    {o.name:11s} {len(o.data.loop_triangles):5d}")
     REPORT.append(("citizens", name, tris, CITIZEN_BUDGET, [o.name for o in objs]))
     _export42(name)
+
+
+def _finish_lod(name, objs, tris):
     ratio = min(1.0, LOD_TRIS / max(1, tris))
     for o in objs:
         m = o.modifiers.new("lod", "DECIMATE")
@@ -790,6 +801,23 @@ def finish42(name):
     print(f"[citizens] {name}_lod: tris={lt}")
     REPORT.append(("citizens", name + "_lod", lt, LOD_TRIS, [o.name for o in objs]))
     _export42(name + "_lod")
+
+
+CITIZENS = (colonist, trader, alien, porter, raccoon, fox, rabbit)
+
+
+def build_citizens(only=None):
+    """Each citizen twice: the detailed model, then the far one (fewer segments, no small
+    details, decimated)."""
+    for fn in CITIZENS:
+        if only and fn.__name__ != only:
+            continue
+        fn()
+        Q.lod, Q.k = True, 0.6
+        try:
+            fn()
+        finally:
+            Q.lod, Q.k = False, 1.0
 
 
 def _export42(name):
@@ -1425,14 +1453,14 @@ def build_portraits():
 
 
 GROUPS = {
-    "citizens": (colonist, trader, alien, porter, raccoon, fox, rabbit),
+    "citizens": (build_citizens,),
     "heroes": (build_heroes,),
     "portraits": (build_portraits,),
 }
 
 if __name__ == "__main__":
     wanted = sys.argv[1:2] if sys.argv[1:2] == ["portraits"] else (sys.argv[1:] or list(GROUPS))
-    one = {fn.__name__: fn for fn in GROUPS["citizens"]}   # a single citizen type: citizen:<type>
+    one = {fn.__name__: (lambda n=fn.__name__: build_citizens(n)) for fn in CITIZENS}   # one type: citizen:<type>
     for g in wanted:
         if g not in GROUPS and not (g.startswith("citizen:") and g[8:] in one):
             sys.exit(f"unknown group {g!r}; choose from {', '.join(GROUPS)} or citizen:<{'|'.join(one)}>")

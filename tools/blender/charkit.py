@@ -70,8 +70,11 @@ class flat:
 
 
 class Q:
-    """Detail level: segment counts scale with Q.k (1 = crowd citizen, ~1.7 = protagonist)."""
+    """Detail level: segment counts scale with Q.k (1 = crowd citizen, ~1.7 = protagonist).
+    lod = True (v4.2): the far model of a citizen; small details (seams, laces, lids, locks of hair
+    and fur, pocket rims) are left out so decimation does not turn them into shards."""
     k = 1.0
+    lod = False
 
     @staticmethod
     def n(base, lo=3):
@@ -868,6 +871,8 @@ def tube42(mb, pts, radii, mat, n=12, per=2, disp=None, up=None, sx=1.0, sy=1.0,
 
 def seam(mb, pts, mat, r=0.0035, n=4):
     """A stitched seam or piping: a thin tube along points lying on a garment."""
+    if Q.lod:
+        return None
     pts = [Vector(p) for p in pts]
     return V.tube(mb, V.smooth(pts, 2) if len(pts) > 2 else pts, r, mat, n=n, cap0=False, cap1=False)
 
@@ -913,6 +918,8 @@ def patch(mb, secs, z0, z1, a_mid, half, mat, out=0.004, bulge=0.005, rim=None, 
     mb.add(verts, faces, mat)
     border = [grid[0][j] for j in range(cols + 1)] + [grid[i][cols] for i in range(1, rows + 1)] + \
              [grid[rows][j] for j in range(cols - 1, -1, -1)] + [grid[i][0] for i in range(rows - 1, -1, -1)]
+    if Q.lod:
+        return
     if rim is not None:
         V.tube(mb, border, 0.0026, rim, n=4, cap0=False, cap1=False)
     if flap is not None:
@@ -995,10 +1002,11 @@ def head42(mb, F, S, M):
         shell(mb, ctr + Vector((0, -er * 0.05, er * 0.1)), Vector((er * 1.13, er * 1.1, er * 1.0)) * S.lid, M["skin"],
               Q.n(9, 6), Q.n(3, 2), v0=math.pi * 0.6, cap0=False)
         lid_pts = [ctr + Vector((s * er * k, -er * (0.92 - 0.25 * abs(k)), er * (0.34 - 0.1 * k * k))) for k in (-1.05, -0.5, 0, 0.5, 1.05)]
-        if lash is not None:
+        if lash is not None and not Q.lod:
             V.tube(mb, lid_pts, [er * 0.06, er * 0.11, er * 0.11, er * 0.08, er * 0.03], lash, n=4, cap0=False, cap1=False)
         low = [ctr + Vector((s * er * k, -er * (0.86 - 0.3 * abs(k)), -er * (0.62 - 0.12 * k * k))) for k in (-0.95, -0.4, 0.2, 0.9)]
-        V.tube(mb, low, er * 0.13, M["skin"], n=4)
+        if not Q.lod:
+            V.tube(mb, low, er * 0.13, M["skin"], n=4)
         b0 = front_at(ex - s * er * 1.05, S.eye_h + 0.1) + Vector((0, -0.002, 0))
         b1 = front_at(ex + s * er * 0.2, S.eye_h + 0.125) + Vector((0, -0.003, 0))
         b2 = front_at(ex + s * er * 1.45, S.eye_h + 0.1) + Vector((0, -0.001, 0))
@@ -1015,7 +1023,8 @@ def head42(mb, F, S, M):
     ell(mb, tip + Vector((0, 0.008 * hh, -0.016 * hh)), (0.045 * hh * nz, 0.04 * hh, 0.036 * hh), M["skin"], seg=8, rings=5)
     for s in (-1, 1):
         ell(mb, tip + Vector((s * 0.047 * hh * nz, 0.03 * hh, -0.028 * hh)), (0.026 * hh, 0.03 * hh, 0.026 * hh), M["skin"], seg=6, rings=4)
-        ell(mb, tip + Vector((s * 0.024 * hh, 0.018 * hh, -0.046 * hh)), (0.015 * hh, 0.014 * hh, 0.007 * hh), M["dark"], seg=5, rings=3)
+        if not Q.lod:
+            ell(mb, tip + Vector((s * 0.024 * hh, 0.018 * hh, -0.046 * hh)), (0.015 * hh, 0.014 * hh, 0.007 * hh), M["dark"], seg=5, rings=3)
     L["nose"] = tip
     # lips: upper with a cupid's bow, fuller lower lip, a dark parting line between them
     lip = M.get("lip", M["skin"])
@@ -1031,7 +1040,8 @@ def head42(mb, F, S, M):
     V.tube(mb, up_pts, [0.004 * hh, 0.01 * hh, 0.014 * hh, 0.014 * hh, 0.014 * hh, 0.01 * hh, 0.004 * hh], lip, n=5, sx=0.6, up=(0, -1, 0))
     V.tube(mb, lo_pts, [0.004 * hh, 0.012 * hh * S.lips, 0.018 * hh * S.lips, 0.02 * hh * S.lips, 0.018 * hh * S.lips,
                         0.012 * hh * S.lips, 0.004 * hh], lip, n=5, sx=0.6, up=(0, -1, 0))
-    V.tube(mb, line, 0.004 * hh, M["dark"], n=3, cap0=False, cap1=False)
+    if not Q.lod:
+        V.tube(mb, line, 0.004 * hh, M["dark"], n=3, cap0=False, cap1=False)
     L["mouth"] = front_at(0, 0.175)
     # ears: rim (helix) curling round a darker bowl, a lobe
     if S.ears:
@@ -1104,7 +1114,7 @@ def hair42(mb, F, S, M, c, R, shape, seed=3):
         return
     if style == "buzz":
         return
-    n_locks = {"crop": 18, "swept": 18, "bun": 15, "pony": 15, "curly": 0}.get(style, 16)
+    n_locks = 0 if Q.lod else {"crop": 18, "swept": 18, "bun": 15, "pony": 15, "curly": 0}.get(style, 16)
     part = -0.35 if style in ("swept", "crop") else 0.0
     for i in range(n_locks):
         az = -math.pi / 2 + (i + rnd.uniform(-0.3, 0.3)) / n_locks * TAU
@@ -1225,9 +1235,10 @@ def shoe42(mb, F, s, mats, style="boot", scale=1.0, sole_h=None):
     for k in range(9):
         ang = math.pi * (0.1 + 0.8 * k / 8)
         cap.append(Vector((a.x + math.cos(ang) * 0.035 * H, a.y - 0.066 * H - math.sin(ang) * 0.012 * H, sh + 0.026 * H + math.sin(ang) * 0.008 * H)))
-    V.tube(mb, cap, 0.0022 * H, mats.get("seam", sole), n=3, cap0=False, cap1=False)
+    if not Q.lod:
+        V.tube(mb, cap, 0.0022 * H, mats.get("seam", sole), n=3, cap0=False, cap1=False)
     lace = mats.get("lace", sole)
-    for k in range(3):
+    for k in range(0 if Q.lod else 3):
         y0 = a.y - 0.012 * H - k * 0.016 * H
         z0 = sh + 0.074 * H - k * 0.009 * H
         V.tube(mb, [Vector((a.x - 0.017 * H, y0 + 0.004 * H, z0)), Vector((a.x, y0 - 0.003 * H, z0 + 0.004 * H)),
@@ -1285,7 +1296,7 @@ def fur_tail(mb, pts, radii, mats, band=None, tufts=8, seg=8):
         # a soft core whose outline ripples like fur
         rings.append([pts[i] + (N * math.cos(j / nn * TAU) + B * math.sin(j / nn * TAU)) * rr[i] * (0.9 + 0.1 * ((i + j) % 2))
                       for j in range(nn)])
-        if 0 < i < m - 1 and i % 2 == 1:
+        if 0 < i < m - 1 and i % 2 == 1 and not Q.lod:
             for j in range(tufts):   # flat locks lying on the tail, swept toward the tip
                 a = (j + 0.5 * ((i // 2) % 2)) / tufts * TAU
                 d = N * math.cos(a) + B * math.sin(a)
@@ -1379,7 +1390,7 @@ def animal_head42(mb, F, S, M):
             V.tube(mb, pts, radii, ear_fur, n=Q.n(8, 5), sx=1.0, sy=0.36, up=(-s, 0, 0))
             inner = [p + Vector((0, -0.032 * hh, 0)) for p in pts[:-1]]
             V.tube(mb, inner, [r * 0.62 for r in radii[:-1]], ear_in, n=Q.n(6, 4), sx=1.0, sy=0.18, up=(-s, 0, 0))
-            for k in range(3):   # fur tufts inside the ear
+            for k in range(0 if Q.lod else 3):   # fur tufts inside the ear
                 p = inner[1 + k]
                 V.tube(mb, [p, p + Vector((-s * 0.02 * hh, -0.03 * hh, 0.06 * hh))], [radii[1 + k] * 0.25, 0.0], ear_in, n=4)
             if "tip" in M:
@@ -1388,7 +1399,7 @@ def animal_head42(mb, F, S, M):
     return out
 
 
-def bake_ao(objs, rays=24, dist=0.16, strength=0.7, floor=0.45, name="Col"):
+def bake_ao(objs, rays=24, dist=0.16, strength=0.7, floor=0.45, name="Col", near=None):
     """Ambient occlusion per vertex into a colour attribute (r = g = b = shade): rays over the
     hemisphere round each vertex normal against all `objs` together (an arm darkens the torso
     beside it, folds and seams darken their creases). Deterministic (a fixed ray set)."""
@@ -1414,6 +1425,7 @@ def bake_ao(objs, rays=24, dist=0.16, strength=0.7, floor=0.45, name="Col"):
     for o in objs:
         me = o.data
         mw = o.matrix_world
+        reach = (near or {}).get(o.name, dist)   # e.g. a face: only its own creases, not the collar below
         nm = mw.to_3x3().inverted().transposed()
         attr = me.color_attributes.get(name) or me.color_attributes.new(name, "BYTE_COLOR", "POINT")
         me.color_attributes.active_color = attr
@@ -1425,9 +1437,9 @@ def bake_ao(objs, rays=24, dist=0.16, strength=0.7, floor=0.45, name="Col"):
             b = n.cross(t)
             hit = 0.0
             for d in dirs:
-                loc, _, _, dd = tree.ray_cast(p + n * 0.0012, (t * d.x + b * d.y + n * d.z).normalized(), dist)
+                loc, _, _, dd = tree.ray_cast(p + n * 0.0012, (t * d.x + b * d.y + n * d.z).normalized(), reach)
                 if loc is not None:
-                    hit += 1.0 - 0.5 * (dd / dist) ** 2
+                    hit += 1.0 - 0.5 * (dd / reach) ** 2
             vals.append(max(floor, 1.0 - strength * hit / rays))
         for i, ao in enumerate(vals):
             attr.data[i].color = (ao, ao, ao, 1.0)
