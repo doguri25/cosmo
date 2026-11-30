@@ -4,9 +4,14 @@ extends Node3D
 ## Weather keys: clear, rain, dust, spore (labels differ per planet).
 ## The sky is res://shaders/sky.gdshader; per-planet extras (stars, nebula, aurora, ring)
 ## come from the planet's optional "sky" entry (sky_fx() fills defaults).
+## v4.2 §5b: 2–4 textured bodies per sky (Blender maps in assets/textures/sky/body_<map>.png),
+## the sector's night-sky panorama (fades in at night) and weather-driven cloud layers.
 
-const MAX_BODIES := 3
+const MAX_BODIES := 4
 const KIND := {"none": 0, "moon": 1, "giant": 2, "lattice": 3}   # lattice: Architect satellite (glowing grid)
+const SKY_TEX := "res://assets/textures/sky/"
+const RING_STYLE := {"icy": 0, "dusty": 1, "debris": 2, "crystal": 3}   # rows of rings.png (4 px each)
+const PANO_SPIN := TAU / 3600.0     # the fixed stars turn once an hour about the celestial pole
 const DEFAULT_WEIGHTS := {"clear": 0.4, "rain": 0.2, "dust": 0.2, "spore": 0.2}
 const MIN_SEC := 60.0               # random weather lasts 60..150 s (spec v3 §8)
 const MAX_SEC := 150.0
@@ -41,12 +46,19 @@ var _top := Color.BLACK
 var _mid := Color.BLACK
 var _hor := Color.BLACK
 var _stars := 0.0
+var _pano := 0.0
+var _cloud := 0.0
+var _cirrus := 0.0
+var _cloud_lit := Color.WHITE
+var _cloud_shade := Color.GRAY
 var _anim := 0.0
 var _anim_acc := 0.0
 
 static func sky_fx(p: Dictionary) -> Dictionary:
 	var d := {"stars": 0.25, "nebula": "#8b5cf6", "nebula_amt": 0.2, "aurora": "#5eead4", "aurora_amt": 0.0,
-		"ring": "#e9d5ff", "ring_amt": 0.0, "sun_size": 1.0, "sun_halo": 0.6, "meteors": 0.0}
+		"ring": "#e9d5ff", "ring_amt": 0.0, "sun_size": 1.0, "sun_halo": 0.6, "meteors": 0.0,
+		"pano": String(p.get("sector", "boreas")), "pano_amt": 0.8, "pano_day": 0.0, "pano_rot": 0.0,
+		"pano_tint": "#ffffff", "clouds": 0.3, "cirrus": 0.3}
 	d.merge(p.get("sky", {}), true)
 	return d
 
@@ -60,15 +72,19 @@ static func _d4(az: float, el: float, size_deg: float) -> Vector4:
 	var d := dir_from(az, el)
 	return Vector4(d.x, d.y, d.z, deg_to_rad(size_deg))
 
-## Shader arrays/vectors for the planet's celestial bodies (spec v3 §5).
-## bodies: [{kind moon|giant|lattice, az, el, size (angular radius, deg), color, bands, ring, tilt, atmo}]
-##   (lattice: "bands" = grid cells around the disc)
+## Shader arrays/vectors for the planet's celestial bodies (spec v3 §5, v4.2 §5b).
+## bodies: [{kind moon|giant|lattice, az, el, size (angular radius, deg), color, bands, ring, tilt, atmo,
+##   map (body_<map>.png), spin (deg/s), glow (map alpha lights up), bump (map alpha is height),
+##   ring_style icy|dusty|debris|crystal, ring_in / ring_out (planet radii), tint (body colour over the map)}]
+##   (lattice without a map: "bands" = grid cells around the disc)
 ## sun2: {az, el, size, color} · black_hole: {az, el, size, disk_tilt} · galaxy: 0..1
 ## pulsar: {az, el, period (s per beam turn), color} — a small star with two sweeping beams
 static func body_params(sky: Dictionary) -> Dictionary:
 	var dirs := []
 	var cols := []
 	var extra := []
+	var maps := []
+	var rings := []
 	var bodies: Array = sky.get("bodies", [])
 	for i in MAX_BODIES:
 		if i < bodies.size():
@@ -77,11 +93,16 @@ static func body_params(sky: Dictionary) -> Dictionary:
 			dirs.append(_d4(float(b["az"]), float(b["el"]), float(b["size"])))
 			cols.append(Vector4(c.r, c.g, c.b, KIND.get(b.get("kind", "moon"), 1)))
 			extra.append(Vector4(float(b.get("ring", 0.0)), deg_to_rad(float(b.get("tilt", 15.0))), float(b.get("atmo", 0.15)), float(b.get("bands", 8.0))))
+			maps.append(Vector4(1.0 if b.has("map") else 0.0, deg_to_rad(float(b.get("spin", 0.0))), float(b.get("glow", 0.0)), float(b.get("bump", 0.0))))
+			var style := int(RING_STYLE.get(b.get("ring_style", ""), -1))
+			rings.append(Vector4((style * 4.0 + 2.0) / 16.0 if style >= 0 else -1.0, float(b.get("ring_in", 1.35)), float(b.get("ring_out", 2.4)), float(b.get("tint", 0.0))))
 		else:
 			dirs.append(Vector4(0, 1, 0, 0))
 			cols.append(Vector4.ZERO)
 			extra.append(Vector4.ZERO)
-	var out := {"body_dir": dirs, "body_color": cols, "body_extra": extra,
+			maps.append(Vector4.ZERO)
+			rings.append(Vector4(-1.0, 1.35, 2.4, 0.0))
+	var out := {"body_dir": dirs, "body_color": cols, "body_extra": extra, "body_map": maps, "body_ring": rings,
 		"sun2": Vector4(0, 1, 0, 0), "sun2_color": Color(1, 0.7, 0.4), "black_hole": Vector4(0, 1, 0, 0),
 		"bh_disk_normal": Vector3.UP, "galaxy": float(sky.get("galaxy", 0.0)),
 		"pulsar": Vector4(0, 1, 0, 0), "pulsar_color": Color(0.75, 0.9, 1.0),
@@ -103,6 +124,67 @@ static func body_params(sky: Dictionary) -> Dictionary:
 		var tilt := deg_to_rad(float(h.get("disk_tilt", 12.0)))
 		out["bh_disk_normal"] = (Vector3.UP * cos(tilt) + right * sin(tilt)).normalized()
 	return out
+
+## Texture paths of the bodies' maps (body_tex0..3; "" = untextured).
+static func body_textures(sky: Dictionary) -> Array:
+	var out := []
+	var bodies: Array = sky.get("bodies", [])
+	for i in MAX_BODIES:
+		var m: String = String(bodies[i].get("map", "")) if i < bodies.size() else ""
+		out.append(SKY_TEX + "body_%s.png" % m if m != "" else "")
+	return out
+
+## The panorama texture of a sky (the sector's by default; "_low" at low quality).
+static func pano_path(fx_d: Dictionary, quality: String) -> String:
+	return SKY_TEX + "pano_%s%s.png" % [fx_d["pano"], "_low" if quality == "low" else ""]
+
+## World → panorama frame: the panorama's equator (its Milky Way) lies across the sky as the
+## procedural galaxy band does (perpendicular to galaxy_axis), turned by pano_rot degrees.
+static func pano_basis(sky: Dictionary, fx_d: Dictionary) -> Basis:
+	var y := dir_from(float(sky.get("galaxy_az", 60.0)), float(sky.get("galaxy_el", 35.0)))
+	var x := y.cross(Vector3.FORWARD if absf(y.z) < 0.9 else Vector3.RIGHT).normalized()
+	x = x.rotated(y, deg_to_rad(float(fx_d["pano_rot"])))
+	return Basis(x, y, x.cross(y))
+
+## How strongly the panorama shows: full at night, faint (pano_day) in daylight, in between at
+## dawn and dusk; dim suns (twilight worlds) let it through; rain clouds and fog hide it.
+func pano_amount(w: Dictionary) -> float:
+	var night := 1.0 if TimeOfDay.is_night(time_slot) else clampf((1.25 - float(w["sun"])) / 0.9, 0.0, 1.0)
+	var a := lerpf(float(fx["pano_day"]), float(fx["pano_amt"]), night)
+	a *= 1.0 - float(w["rain"]) * 0.85
+	a *= 1.0 - clampf(float(w["fog_density"]) * 50.0, 0.0, 0.7)
+	return maxf(a, 0.0)
+
+## Cumulus cover and cirrus for a weather: the planet's own cover on clear days, overcast in
+## rain, thin and dusty in a dust storm.
+func cloud_amount(key: String, w: Dictionary) -> Vector2:
+	var cov := float(fx["clouds"])
+	var cir := float(fx["cirrus"])
+	var rain := float(w["rain"])
+	if rain > 0.0:
+		cov = maxf(cov + 0.5, 0.72 + rain * 0.3)
+		cir = maxf(cir, 0.5)
+	elif key == "dust":
+		cov *= 0.45
+		cir = maxf(cir, 0.45)
+	elif key == "spore":
+		cov = minf(cov + 0.12, 0.85)
+	return Vector2(clampf(cov, 0.0, 0.97), clampf(cir, 0.0, 0.95))
+
+## Lit and shaded cloud colours from the sun (or moon) and the sky of a graded weather entry.
+static func cloud_colors(w: Dictionary, night: bool) -> Array:
+	var sunc := Color(w["sun_color"])
+	var k := clampf(float(w["sun"]) * 0.9, 0.12, 1.25)
+	var lit := sunc.lerp(Color.WHITE, 0.45).lerp(Color(w["sky_bot"]), 0.12) * k
+	var shade := Color(w.get("sky_mid", w["sky_top"])).lerp(Color(w["fog"]), 0.5).lerp(Color(0.5, 0.52, 0.58), 0.45) * (0.4 + 0.3 * k)
+	if float(w["rain"]) > 0.0:
+		lit = lit.lerp(Color(w["fog"]).lightened(0.35) * k, 0.6)
+	if night:
+		lit = Color(w.get("sky_mid", w["sky_bot"])).lerp(sunc, 0.3) * 0.95   # moonlit tops, a little lighter than the sky
+		shade = Color(w["sky_top"]).lerp(Color(w["fog"]), 0.4) * 0.85
+	lit.a = 1.0
+	shade.a = 1.0
+	return [lit, shade]
 
 ## Stars show when the sun is dim and fade under rain clouds and thick fog.
 func star_amount(w: Dictionary) -> float:
@@ -144,8 +226,26 @@ func setup(p: Dictionary, quality: String) -> void:
 	if not fx_on:
 		bp["galaxy"] = 0.0
 		bp["pulsar"] = Vector4(0, 1, 0, 0)   # beams are an effect like the galaxy band
+	if not fx_on:
+		var maps: Array = bp["body_map"]
+		for i in maps.size():
+			maps[i].w = 0.0   # no bump samples at low quality
 	for k in bp:
 		sky_mat.set_shader_parameter(k, bp[k])
+	var texs := body_textures(p.get("sky", {}))
+	for i in texs.size():
+		if texs[i] != "" and ResourceLoader.exists(texs[i]):
+			sky_mat.set_shader_parameter("body_tex%d" % i, load(texs[i]))
+	sky_mat.set_shader_parameter("ring_tex", load(SKY_TEX + "rings.png"))
+	var pp := pano_path(fx, quality)
+	if ResourceLoader.exists(pp):
+		sky_mat.set_shader_parameter("pano", load(pp))
+	sky_mat.set_shader_parameter("pano_basis", pano_basis(p.get("sky", {}), fx))
+	sky_mat.set_shader_parameter("pano_tint", Color(fx["pano_tint"]))
+	sky_mat.set_shader_parameter("pano_pole", dir_from(float(p.get("sky", {}).get("sun_az", 215.0)) + 180.0, 50.0))
+	sky_mat.set_shader_parameter("pano_spin", PANO_SPIN)
+	sky_mat.set_shader_parameter("cloud_tex", load(SKY_TEX + ("clouds_low.png" if quality == "low" else "clouds.png")))
+	sky_mat.set_shader_parameter("cloud_detail", 1.0 if fx_on else 0.0)
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
@@ -198,7 +298,16 @@ func set_time(slot: String) -> void:
 	if TimeOfDay.is_night(slot):
 		s2.w = 0.0   # the companion star has set too
 	sky_mat.set_shader_parameter("sun2", s2)
+	sky_mat.set_shader_parameter("star_dir", star_dir(planet, slot))
 	set_weather(weather, true)
+
+## Toward the system's star for lighting the bodies: the sun by day (zero: the light itself);
+## at night the sun is below the horizon opposite the noon sun, so the bodies show crescents.
+static func star_dir(p: Dictionary, slot: String) -> Vector3:
+	if not TimeOfDay.is_night(slot):
+		return Vector3.ZERO
+	var noon := TimeOfDay.sun_dir(p, "noon")
+	return dir_from(noon.x + 180.0, -14.0)
 
 func time_name() -> String:
 	return TimeOfDay.name_of(time_slot)
@@ -280,6 +389,13 @@ func _apply(t: float) -> void:
 	_mid = _mid.lerp(Color(w.get("sky_mid", w["sky_top"])), t)
 	_hor = _hor.lerp(Color(w["sky_bot"]), t)
 	_stars = lerpf(_stars, star_amount(w), t)
+	_pano = lerpf(_pano, pano_amount(w), t)
+	var cl := cloud_amount(weather, w)
+	_cloud = lerpf(_cloud, cl.x, t)
+	_cirrus = lerpf(_cirrus, cl.y, t)
+	var cc := cloud_colors(w, TimeOfDay.is_night(time_slot))
+	_cloud_lit = _cloud_lit.lerp(cc[0], t)
+	_cloud_shade = _cloud_shade.lerp(cc[1], t)
 	sun.light_color = sun.light_color.lerp(Color(w["sun_color"]), t)
 	var boost := 1.0 if TimeOfDay.is_night(time_slot) else sun_boost   # a flare does not brighten the moonlight
 	sun.light_energy = lerpf(sun.light_energy, float(w["sun"]) * boost, t)
@@ -293,6 +409,11 @@ func _push_sky() -> void:
 	sky_mat.set_shader_parameter("horizon_color", _hor)
 	sky_mat.set_shader_parameter("ground_color", _top.darkened(0.5))
 	sky_mat.set_shader_parameter("stars", _stars)
+	sky_mat.set_shader_parameter("pano_amt", _pano)
+	sky_mat.set_shader_parameter("cloud_cover", _cloud)
+	sky_mat.set_shader_parameter("cirrus", _cirrus)
+	sky_mat.set_shader_parameter("cloud_lit", _cloud_lit)
+	sky_mat.set_shader_parameter("cloud_shade", _cloud_shade)
 	sky_mat.set_shader_parameter("anim_time", _anim)
 
 func _process(dt: float) -> void:

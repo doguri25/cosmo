@@ -28,6 +28,7 @@ const SH_TRAIL := preload("res://shaders/warp_trail.gdshader")
 const SH_EXHAUST := preload("res://shaders/warp_exhaust.gdshader")
 const SH_SHOCK := preload("res://shaders/warp_shock.gdshader")
 const SH_PLANET := preload("res://shaders/warp_planet.gdshader")
+const Globes = preload("res://data/globes.gd")   # v4.2 §5b: the worlds' globe maps
 const SH_ATMO := preload("res://shaders/warp_atmo.gdshader")
 const SH_SKY := preload("res://shaders/warp_sky.gdshader")
 const SH_HULL := preload("res://shaders/warp_hull.gdshader")
@@ -601,13 +602,13 @@ func _build_tunnel() -> void:
 	_end_glow.position = Vector3(0, 0, -TUBE_LEN + 60.0)
 	add_child(_end_glow)
 
-## A world for the warp backdrop: shader-lit body plus an additive atmosphere shell.
+## A world for the warp backdrop: shader-lit body plus an additive atmosphere shell. v4.2 §5b:
+## the body wears the world's Blender globe map and the shared cloud map (data/globes.gd).
 func _make_planet(view: Dictionary, radius: float, seed_key: String) -> Dictionary:
 	var root := Node3D.new()
 	add_child(root)
-	var g: Dictionary = view.get("ground", {})
-	var liq: Dictionary = view.get("liquid", {})
 	var w: Dictionary = view.get("weather", {}).get("clear", {})
+	var gl := Globes.look(seed_key)
 	var body := MeshInstance3D.new()
 	var sm := SphereMesh.new()
 	sm.radius = radius
@@ -615,21 +616,20 @@ func _make_planet(view: Dictionary, radius: float, seed_key: String) -> Dictiona
 	sm.radial_segments = 48 if low else 80
 	sm.rings = 24 if low else 40
 	var pm := _shader_mat(SH_PLANET)
-	var sea := Color(liq.get("color", "#0e586e"))
-	pm.set_shader_parameter("col_sea", sea)
-	pm.set_shader_parameter("col_deep", sea.darkened(0.55))
-	pm.set_shader_parameter("col_glow", Color(liq.get("emissive", "#000000")))
-	pm.set_shader_parameter("col_low", Color(g.get("low", "#3d6b47")))
-	pm.set_shader_parameter("col_mid", Color(g.get("mid", "#4f7d52")))
-	pm.set_shader_parameter("col_high", Color(g.get("high", "#8a9a8c")).lerp(Color(g.get("rock", "#6b7280")), 0.3))
-	pm.set_shader_parameter("col_sand", Color(g.get("sand", "#c2b280")))
+	var gp := Globes.path(seed_key)
+	if ResourceLoader.exists(gp):
+		pm.set_shader_parameter("globe", load(gp))
+	pm.set_shader_parameter("clouds_tex", load(Globes.CLOUDS))
+	pm.set_shader_parameter("cloud_ch", Globes.cloud_mask(int(gl["cloud"])))
 	var atmo_col := Color(w.get("sky_bot", "#bae6fd")).lerp(Color(w.get("sky_mid", "#38bdf8")), 0.4)
 	pm.set_shader_parameter("col_atmo", atmo_col)
-	pm.set_shader_parameter("col_cloud", Color(1, 1, 1).lerp(Color(w.get("sky_bot", "#ffffff")), 0.12))
+	pm.set_shader_parameter("col_cloud", Color(gl["cloud_col"]) if gl.has("cloud_col") else Color(1, 1, 1).lerp(Color(w.get("sky_bot", "#ffffff")), 0.12))
 	pm.set_shader_parameter("detail", 0.0 if low else 1.0)
-	pm.set_shader_parameter("seed", float(absi(hash(seed_key)) % 1000) * 0.37)
-	pm.set_shader_parameter("sea_level", 0.52 if String(liq.get("kind", "water")) == "water" else 0.47)
-	pm.set_shader_parameter("clouds", 0.48 if float(view.get("weather", {}).get("rain", {}).get("rain", 0.5)) > 0.3 else 0.36)
+	pm.set_shader_parameter("clouds", float(gl["clouds"]))
+	pm.set_shader_parameter("glow", float(gl["glow"]))
+	pm.set_shader_parameter("day_glow", float(gl["day_glow"]))
+	pm.set_shader_parameter("glint", float(gl["glint"]))
+	pm.set_shader_parameter("lon0", float(absi(hash(seed_key)) % 1000) / 1000.0)
 	sm.material = pm
 	body.mesh = sm
 	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -647,7 +647,7 @@ func _make_planet(view: Dictionary, radius: float, seed_key: String) -> Dictiona
 	shell.mesh = ss
 	shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(shell)
-	return {"node": root, "mat": pm, "atmo": am, "r": radius}
+	return {"node": root, "mat": pm, "atmo": am, "r": radius, "globe": gp, "locked": bool(gl["locked"])}
 
 func _build_planets() -> void:
 	if short:
@@ -1329,7 +1329,13 @@ func _animate_world(ph: String, kc: float, ka: float) -> void:
 func _spin(pl: Dictionary, sun_dir: Vector3) -> void:
 	var m: ShaderMaterial = pl["mat"]
 	m.set_shader_parameter("sun_dir", sun_dir)
-	m.set_shader_parameter("spin", _t * 0.02)
+	if pl.get("locked", false):
+		# tidally locked: the map's day side (lon 180°, u = 0.5) stays under the sun
+		var s := sun_dir.normalized()
+		m.set_shader_parameter("lon0", 0.5 - atan2(s.x, s.z) / TAU)
+		m.set_shader_parameter("spin", 0.0)
+	else:
+		m.set_shader_parameter("spin", _t * 0.02)
 	m.set_shader_parameter("cloud_spin", _t * 0.035)
 	pl["atmo"].set_shader_parameter("sun_dir", sun_dir)
 

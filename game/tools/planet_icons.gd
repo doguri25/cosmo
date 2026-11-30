@@ -1,35 +1,41 @@
 extends SceneTree
 ## Planet icons and region thumbnails (v4 §8), rendered offline:
 ##   xvfb-run -a tools/godot.sh --path game --rendering-driver opengl3 -s res://tools/planet_icons.gd [-- id ...]
-## Writes assets/icons/planets/<planet>.png (256², a lit sphere from the planet's ground colours
-## with an atmosphere rim, clouds, rings and its own feature — planet_icon.gdshader) and
-## <planet>__<region>.png (128², the middle of the region's baked map, colour graded) for every
-## region whose map exists. Then run tools/godot.sh --headless --path game --import.
+## Writes assets/icons/planets/<planet>.png (256², a lit sphere wearing the planet's Blender globe
+## map and cloud layer (v4.2 §5b, data/globes.gd) with an atmosphere rim, rings and its own feature
+## — planet_icon.gdshader, rendered at 4× and filtered down) and <planet>__<region>.png (128², the
+## middle of the region's baked map, colour graded) for every region whose map exists, and
+## icon_sources.json (the md5 of the globe map each icon was rendered from). Then run
+## tools/godot.sh --headless --path game --import.
 
 const Planets = preload("res://data/planets.gd")
 const Regions = preload("res://data/regions.gd")
+const Globes = preload("res://data/globes.gd")
 const OUT := "res://assets/icons/planets/"
 const ICON := 256
+const SUPER := 4           # supersampling of the icon render
+const SOURCES := OUT + "icon_sources.json"   # globe map md5 per icon (tests check the icons are current)
 const THUMB := 128
 const CROP := 300          # map pixels (3 m each) around the landing site in a thumbnail
 
-## Per world: share of sea, glowing sea, clouds, polar ice, craters, rings and its feature
-## (1 black hole, 2 pulsar beams, 3 day/night split, 4 twin moons, 5 ring debris, 6 dark nebula, 7 lattice).
+## Per world: rings and its feature (1 black hole, 2 pulsar beams, 3 day/night split, 4 twin moons,
+## 5 ring debris, 6 dark nebula) and optionally lon0, the turn of its globe map (default from the id).
+## The surface, clouds and glow come from the globe maps (data/globes.gd).
 const LOOK := {
-	"novaterra": {"sea": 0.56, "clouds": 0.55, "ice": 0.3},
-	"aether": {"sea": 0.5, "clouds": 0.35, "sea_glow": 0.35},
-	"verdant": {"sea": 0.3, "clouds": 0.6},
-	"solaris": {"sea": 0.05, "clouds": 0.04, "craters": 0.2},
-	"pyro": {"sea": 0.34, "sea_glow": 1.0, "clouds": 0.12},
-	"glacies": {"sea": 0.25, "clouds": 0.3, "ice": 0.95},
-	"architect": {"sea": 0.25, "clouds": 0.15, "ring": 1.0, "feature": 7},
-	"mnemosyne": {"sea": 0.3, "clouds": 0.15, "craters": 0.35},
-	"abyssia": {"sea": 0.32, "clouds": 0.2, "feature": 1},
-	"terminus": {"sea": 0.14, "clouds": 0.08, "feature": 3},
-	"lumen": {"sea": 0.2, "clouds": 0.12, "ring": 1.0, "feature": 2, "sea_glow": 0.4},
-	"thalassia": {"sea": 0.84, "clouds": 0.42, "feature": 4},
-	"meteora": {"sea": 0.04, "clouds": 0.04, "craters": 1.0, "feature": 5},
-	"nyx": {"sea": 0.22, "clouds": 0.08, "feature": 6},
+	"novaterra": {"lon0": 0.62},
+	"aether": {},
+	"verdant": {},
+	"solaris": {},
+	"pyro": {},
+	"glacies": {},
+	"architect": {"ring": 1.0},
+	"mnemosyne": {},
+	"abyssia": {"feature": 1},
+	"terminus": {"feature": 3},
+	"lumen": {"ring": 1.0, "feature": 2},
+	"thalassia": {"feature": 4},
+	"meteora": {"feature": 5},
+	"nyx": {"feature": 6},
 }
 ## Colours of worlds whose data is not in this build yet (the Lyra worlds, v4 plan table).
 const LYRA := {
@@ -48,23 +54,30 @@ func _initialize() -> void:
 	var only := OS.get_cmdline_user_args()
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT))
 	_vp = SubViewport.new()
-	_vp.size = Vector2i(ICON, ICON)
+	_vp.size = Vector2i(ICON * SUPER, ICON * SUPER)
 	_vp.transparent_bg = true
 	_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	root.add_child(_vp)
 	var rect := ColorRect.new()
-	rect.size = Vector2(ICON, ICON)
+	rect.size = Vector2(ICON * SUPER, ICON * SUPER)
 	_mat = ShaderMaterial.new()
 	_mat.shader = load("res://tools/planet_icon.gdshader")
 	rect.material = _mat
 	_vp.add_child(rect)
 	var ids: Array = Regions.REGIONS.keys()
+	var sources := {}   # v4.2: which globe map (md5) each icon was rendered from
+	if FileAccess.file_exists(SOURCES):
+		sources = JSON.parse_string(FileAccess.get_file_as_string(SOURCES))
 	for pid in ids:
 		if not only.is_empty() and not only.has(pid):
 			continue
 		await _icon(pid)
+		sources[pid] = FileAccess.get_md5(Globes.path(pid))
 		for r in Regions.REGIONS[pid]:
 			_thumb(pid, r["id"])
+	var f := FileAccess.open(SOURCES, FileAccess.WRITE)
+	f.store_string(JSON.stringify(sources, "\t", true) + "\n")
+	f.close()
 	quit()
 
 func _look(pid: String) -> Dictionary:
@@ -85,27 +98,47 @@ func _look(pid: String) -> Dictionary:
 		l["ring_col"] = f.get("ring", "#e9d5ff")
 	return l
 
+## The source PNG as a lossless texture (the imported copy is VRAM-compressed).
+func _png(path: String) -> Texture2D:
+	var img := Image.load_from_file(ProjectSettings.globalize_path(path))
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
+
 func _icon(pid: String) -> void:
 	var l := _look(pid)
-	var g: Dictionary = l["ground"]
-	_mat.set_shader_parameter("col_low", Color(g["low"]))
-	_mat.set_shader_parameter("col_mid", Color(g["mid"]))
-	_mat.set_shader_parameter("col_high", Color(g["high"]))
-	_mat.set_shader_parameter("col_sand", Color(g["sand"]))
-	_mat.set_shader_parameter("col_sea", Color(l["sea_col"]))
+	var gl := Globes.look(pid)
+	_mat.set_shader_parameter("globe", _png(Globes.path(pid)))
+	_mat.set_shader_parameter("clouds_tex", _png(Globes.CLOUDS))
+	_mat.set_shader_parameter("cloud_ch", Globes.cloud_mask(int(gl["cloud"])))
+	_mat.set_shader_parameter("clouds", float(gl["clouds"]))
+	_mat.set_shader_parameter("col_cloud", Color(gl.get("cloud_col", "#f4f6fa")))
+	_mat.set_shader_parameter("glow", float(gl["glow"]))
+	_mat.set_shader_parameter("day_glow", float(gl["day_glow"]))
 	_mat.set_shader_parameter("col_atmo", Color(l["atmo"]))
-	_mat.set_shader_parameter("col_glow", Color(l["glow"]))
 	_mat.set_shader_parameter("col_ring", Color(l["ring_col"]))
-	for k in ["sea", "sea_glow", "clouds", "ice", "craters", "ring"]:
-		_mat.set_shader_parameter(k, float(l.get(k, 0.0)))
+	_mat.set_shader_parameter("ring", float(l.get("ring", 0.0)))
 	_mat.set_shader_parameter("atmo", 0.55 if pid in ["meteora", "lumen"] else 1.0)
 	_mat.set_shader_parameter("R", 0.5 if float(l.get("ring", 0.0)) > 0.5 or int(l.get("feature", 0)) == 5 else 0.6)
 	_mat.set_shader_parameter("feature", int(l.get("feature", 0)))
 	_mat.set_shader_parameter("seed", float(hash(pid) % 97))
+	var lon0: float = float(l.get("lon0", float(absi(hash(pid)) % 1000) / 1000.0))
+	if gl["locked"]:
+		# the map's day side (u = 0.5) toward the icon's light from the right (feature 3)
+		var L := Vector3(1.0, 0.15, 0.25).normalized()
+		var s := Vector3(L.x, L.y * cos(0.35) - L.z * sin(0.35), L.y * sin(0.35) + L.z * cos(0.35))
+		lon0 = 0.5 - atan2(s.x, s.z) / TAU
+	_mat.set_shader_parameter("lon0", lon0)
 	for i in 4:
 		await process_frame
 	var img := _vp.get_texture().get_image()
 	img.convert(Image.FORMAT_RGBA8)
+	img.premultiply_alpha()   # filter down without dark fringes, then back to straight alpha
+	img.resize(ICON, ICON, Image.INTERPOLATE_LANCZOS)
+	for y in ICON:
+		for x in ICON:
+			var c := img.get_pixel(x, y)
+			if c.a > 0.0:
+				img.set_pixel(x, y, Color(minf(c.r / c.a, 1.0), minf(c.g / c.a, 1.0), minf(c.b / c.a, 1.0), c.a))
 	img.save_png(ProjectSettings.globalize_path(OUT + pid + ".png"))
 	print("icon ", pid)
 
