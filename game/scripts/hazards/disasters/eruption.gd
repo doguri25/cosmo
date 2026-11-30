@@ -29,6 +29,7 @@ var glow: OmniLight3D = null
 var _acc := 0.0
 var lava_dist := INF         # m from the explorer to the nearest lava (refreshed twice a second)
 var _dist_t := 0.0
+var _lava_look: Array = []   # v4.1: the lava flow's shader and tiles, kept loaded
 
 ## Vent position and crater radius for an eruption on a planet layout.
 static func find_vent(d: Dictionary, lay: Dictionary) -> Dictionary:
@@ -53,6 +54,7 @@ func _build() -> void:
 	vent = v["c"]
 	crater_r = v["r"]
 	var base := Vector3(vent.x, ground(vent), vent.y)
+	_lava_look = LavaLook.warm(low)   # the lava flow's crust tiles, loaded before the lava runs
 	gas = particles(60, 6.0, Color(0.95, 0.92, 0.7, 0.35), 6.0, 14.0)
 	gas.position = base + Vector3(0, 8, 0)
 	gas.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE

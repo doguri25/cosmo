@@ -35,8 +35,10 @@ static func sea_plane(planet: Dictionary, water_level: float) -> MeshInstance3D:
 	pm.subdivide_width = 96
 	pm.subdivide_depth = 96
 	var kind: String = liq["kind"]
-	var emission := 1.4 if kind == "lava" else (0.8 if kind == "plasma" else 0.35)
-	pm.material = material(Color(liq["color"]), Color(liq["emissive"]), kind, emission)
+	if kind == "lava":   # v4.1: a crusted lava sea with glowing cracks in slow convection cells
+		pm.material = LavaLook.sea_material(LavaLook.low_quality())
+	else:
+		pm.material = material(Color(liq["color"]), Color(liq["emissive"]), kind, 0.8 if kind == "plasma" else 0.35)
 	var mi := MeshInstance3D.new()
 	mi.name = "Sea"
 	mi.mesh = pm

@@ -6,8 +6,10 @@ extends Node3D
 ## channel and fans out where the ground flattens. A crater around the vent is first filled to
 ## its spill point (the lowest notch of the rim: a lava lake), so the flow leaves through the
 ## notch. Cells near the cave mouth and the landing pod are blocked (shelters stay safe), and
-## nothing reaches farther than flow_len from the vent. Drawn as a glowing band of quads that
-## hug the terrain; hot lava hurts on contact and cools after the eruption.
+## nothing reaches farther than flow_len from the vent. Drawn (v4.1) as a smooth, rounded sheet
+## of crusted lava with glowing cracks (LavaLook, lava.gdshader) that follows the terrain, with
+## smoke and a heat shimmer at the advancing front; hot lava hurts on contact and cools after the
+## eruption.
 
 const N_HIGH := 64          # cells per side (high quality)
 const N_LOW := 32           # phones: a quarter of the cells over the same ground
@@ -19,6 +21,14 @@ const SHOW := 0.05          # thinner lava is not drawn and does not hurt
 const CAVE_CLEAR := 40.0    # m around the cave mouth the lava never enters
 const POD_CLEAR := 30.0     # nor the landing pod
 const DPS := 35.0           # suit damage per second in hot lava (heat channel), like the lava sea
+const SUB_HIGH := 2         # mesh nodes per cell side (corners and centres: 4.8 m apart at 280 m)
+const SUB_LOW := 1          # phones: one node per cell centre (19 m apart: 1/16 of the vertices)
+const RIM_LEVEL := 0.42     # presence level of the lava's outline
+const RIM_JITTER := 0.2     # a ragged, lobed outline instead of the cell grid
+const LIFT := 0.06          # m above the ground at the outline
+const FRONT_POINTS := 24    # smoke / haze emission points along the advancing front
+const FRONT_HEAT := 0.45    # the front smokes while the lava is this hot
+const SLOWEST := 0.15       # relative crust speed of ponded lava (a crater lake creeps)
 const NEIGHBOURS := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1),
 	Vector2i(1, 1), Vector2i(1, -1), Vector2i(-1, 1), Vector2i(-1, -1)]
 
@@ -38,6 +48,37 @@ var _steps := 0
 var _hf
 var _mesh: MeshInstance3D = null
 var _mat: Material = null
+var main_dir := Vector2(0, 1)       # mean flow direction (phones scroll the crust along it)
+var smoke: CPUParticles3D = null    # front smoke and steam (high quality)
+var haze: CPUParticles3D = null     # front heat shimmer (high quality)
+var _front := PackedVector3Array()  # outline points where the lava advances
+var _pres := PackedFloat32Array()   # per-cell presence 0..1 (rebuild scratch)
+var _fvx := PackedFloat32Array()    # per-cell flow velocity (rebuild scratch)
+var _fvz := PackedFloat32Array()
+var _ground := PackedFloat32Array() # terrain height per mesh node (cached: the ground does not move)
+# mesh build scratch: the node box (_a0, _b0 origin, _an × _bn nodes, _st m apart) and per node
+# the outline value (inside >= 0), surface height, flow velocity, edge weight, shown thickness
+var _a0 := 0
+var _b0 := 0
+var _an := 0
+var _bn := 0
+var _st := 1.0
+var _no := 0.0                      # node offset: node ga sits (ga + _no) × _st from the grid corner
+var sub := SUB_HIGH                 # mesh nodes per cell side
+var _ng := PackedFloat32Array()
+var _ny := PackedFloat32Array()
+var _nfx := PackedFloat32Array()
+var _nfz := PackedFloat32Array()
+var _ne := PackedFloat32Array()
+var _nt := PackedFloat32Array()
+var _vid := PackedInt32Array()      # mesh vertex of each node (-1: none yet)
+var _cut := {}                      # mesh vertex of each outline crossing (inside node, outside node)
+var _mv := PackedVector3Array()
+var _mn := PackedVector3Array()
+var _mc := PackedColorArray()
+var _mi := PackedInt32Array()
+var _ni := 0                        # indices written to _mi
+var _fr := PackedVector3Array()
 
 ## Builds the grid. avoid: [{"c": Vector2, "r": float}] circles the lava must not enter.
 func setup(hf, at: Vector2, flow_len: float, crater_r: float, avoid: Array, low_quality: bool = false) -> void:
@@ -45,6 +86,7 @@ func setup(hf, at: Vector2, flow_len: float, crater_r: float, avoid: Array, low_
 	low = low_quality
 	N = N_LOW if low else N_HIGH
 	rebuild_every = 2 if low else 1
+	sub = SUB_LOW if low else SUB_HIGH
 	vent_xz = at
 	cell = maxf(2.0, flow_len * 2.2 / N)
 	origin = at - Vector2.ONE * cell * N * 0.5
@@ -195,95 +237,400 @@ func dps_at(feet: Vector3) -> float:
 		return 0.0   # on a rock or a ledge above it
 	return DPS * heat
 
-# ------------------------------------------------------------------ look
-## Rebuilds the glowing band: one quad per lava cell, its corners on the terrain or on the lava
-## surface (a lake stays flat), coloured from bright yellow (thick, fresh) to dark red edges.
+# ------------------------------------------------------------------ look (v4.1)
+## Rebuilds the lava surface (spec v4.1 §3.3): a smooth sheet over a mesh grid of `sub` nodes
+## per cell side (the grid always includes the cell centres). Each node takes the cells' lava
+## presence and thickness, interpolated between cell centres; the outline is where the
+## (slightly jittered, so lobed) presence crosses RIM_LEVEL, cut exactly through the triangles
+## so it is not stair-stepped. The sheet rises from the ground there with a rounded profile to
+## its thickness inside and always sits on or above the terrain. Vertex colour (lava.gdshader
+## mode 0): RG = flow velocity × 0.5 + 0.5 (the direction of each cell's downhill outflow,
+## weighted as step() moves lava, times its relative speed), B = edge weight (cooled levees and
+## the rounded front), A = shown thickness / 3 m. The advancing front gets smoke and heat haze.
 func rebuild_mesh() -> void:
 	if _hf == null:
 		return
 	if _mesh == null:
 		_mesh = MeshInstance3D.new()
-		_mesh.name = "LavaBand"
+		_mesh.name = "LavaSurface"
 		_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(_mesh)
 	if _mat == null:
-		_mat = _material()
-	var verts := PackedVector3Array()
-	var cols := PackedColorArray()
-	var corner := {}
+		_mat = LavaLook.flow_material(low)
+		_apply_heat()
+	var x0 := N
+	var x1 := -1
+	var z0 := N
+	var z1 := -1
 	for i in N * N:
-		if t[i] <= SHOW:
-			continue
-		var ix := i % N
-		var iz := i / N
-		var q := [Vector2i(ix, iz), Vector2i(ix + 1, iz), Vector2i(ix + 1, iz + 1), Vector2i(ix, iz + 1)]
-		var p := []
-		for c in q:
-			if not corner.has(c):
-				corner[c] = _corner(c)
-			p.append(corner[c])
-		var hot := clampf(t[i] / 2.5, 0.0, 1.0)
-		var col := Color(1.0, 0.25 + 0.55 * hot, 0.05 + 0.15 * hot).lerp(Color(0.12, 0.06, 0.05), 1.0 - heat)
-		for k in [0, 1, 2, 0, 2, 3]:
-			verts.append(p[k])
-			cols.append(col)
-	if verts.is_empty():
+		if t[i] > SHOW:
+			var ix := i % N
+			var iz := i / N
+			x0 = mini(x0, ix)
+			x1 = maxi(x1, ix)
+			z0 = mini(z0, iz)
+			z1 = maxi(z1, iz)
+	if x1 < 0:
 		_mesh.mesh = null
+		_set_front(PackedVector3Array())
 		return
-	var arr := []
-	arr.resize(Mesh.ARRAY_MAX)
-	arr[Mesh.ARRAY_VERTEX] = verts
-	arr[Mesh.ARRAY_COLOR] = cols
-	var normals := PackedVector3Array()
-	normals.resize(verts.size())
-	normals.fill(Vector3.UP)
-	arr[Mesh.ARRAY_NORMAL] = normals
+	x0 = maxi(x0 - 1, 0)
+	z0 = maxi(z0 - 1, 0)
+	x1 = mini(x1 + 1, N - 1)
+	z1 = mini(z1 + 1, N - 1)
+	_cell_fields(x0, x1, z0, z1)
+	_node_fields(x0, x1, z0, z1)
+	# the triangles, clipped along the outline
+	_mv = PackedVector3Array()
+	_mn = PackedVector3Array()
+	_mc = PackedColorArray()
+	_mi = PackedInt32Array()
+	_fr = PackedVector3Array()
+	_cut = {}
+	_vid.resize(_an * _bn)
+	_vid.fill(-1)
+	var nv := 0
+	for n in _an * _bn:   # a vertex for every node inside the outline
+		if _ng[n] >= 0.0:
+			_vid[n] = nv
+			nv += 1
+	_mv.resize(nv)
+	_mn.resize(nv)
+	_mc.resize(nv)
+	for n in _an * _bn:
+		var k := _vid[n]
+		if k >= 0:
+			_mv[k] = Vector3(origin.x + (_a0 + n % _an + _no) * _st, _ny[n], origin.y + (_b0 + n / _an + _no) * _st)
+			_mn[k] = _node_normal(n)
+			_mc[k] = Color(_nfx[n] * 0.5 + 0.5, _nfz[n] * 0.5 + 0.5, _ne[n], clampf(_nt[n] / 3.0, 0.0, 1.0))
+	_mi.resize((_an - 1) * (_bn - 1) * 12)   # at most two triangles per quad, each clipped into two
+	_ni = 0
+	for b in _bn - 1:
+		for a in _an - 1:
+			var n00 := b * _an + a
+			var n10 := n00 + 1
+			var n01 := n00 + _an
+			var n11 := n01 + 1
+			var v00 := _vid[n00]
+			var v10 := _vid[n10]
+			var v01 := _vid[n01]
+			var v11 := _vid[n11]
+			var even := (a + b) % 2 == 0   # alternate the diagonals: no directional grain
+			if v00 >= 0 and v10 >= 0 and v01 >= 0 and v11 >= 0:
+				_mi[_ni] = v00
+				_mi[_ni + 1] = v10
+				_mi[_ni + 2] = v11 if even else v01
+				_mi[_ni + 3] = v00 if even else v10
+				_mi[_ni + 4] = v11
+				_mi[_ni + 5] = v01
+				_ni += 6
+				continue
+			if v00 < 0 and v10 < 0 and v01 < 0 and v11 < 0:
+				continue
+			if even:
+				_tri(n00, n10, n11)
+				_tri(n00, n11, n01)
+			else:
+				_tri(n00, n10, n01)
+				_tri(n10, n11, n01)
+	_mi.resize(_ni)
+	if _mi.is_empty():
+		_mesh.mesh = null
+		_set_front(PackedVector3Array())
+		return
+	var arrs := []
+	arrs.resize(Mesh.ARRAY_MAX)
+	arrs[Mesh.ARRAY_VERTEX] = _mv
+	arrs[Mesh.ARRAY_NORMAL] = _mn
+	arrs[Mesh.ARRAY_COLOR] = _mc
+	arrs[Mesh.ARRAY_INDEX] = _mi
 	var am := ArrayMesh.new()
-	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrs)
 	am.surface_set_material(0, _mat)
 	_mesh.mesh = am
+	(_mat as ShaderMaterial).set_shader_parameter("main_dir", main_dir)
+	_set_front(_fr)
+
+## Per-cell lava presence (0..1, so the outline grows smoothly as a cell fills) and velocity:
+## the direction of the cell's outflow as step() weights it (the terrain's fall line where the
+## lava stands still; away from the vent on flat ground) times a relative speed from the
+## outflow's strength (SLOWEST for ponded lava), inside the box x0..x1 × z0..z1.
+func _cell_fields(x0: int, x1: int, z0: int, z1: int) -> void:
+	if _pres.size() != N * N:
+		_pres.resize(N * N)
+		_fvx.resize(N * N)
+		_fvz.resize(N * N)
+	_pres.fill(0.0)
+	var mx := 0.0
+	var mz := 0.0
+	for iz in range(z0, z1 + 1):
+		for ix in range(x0, x1 + 1):
+			var i := iz * N + ix
+			if t[i] <= SHOW:
+				continue
+			_pres[i] = smoothstep(SHOW, SHOW + 0.6, t[i])
+			var s := h[i] + t[i]
+			var vx := 0.0
+			var vz := 0.0
+			for d in NEIGHBOURS:
+				var nx: int = ix + d.x
+				var nz: int = iz + d.y
+				if nx < 0 or nz < 0 or nx >= N or nz >= N:
+					continue
+				var o := nz * N + nx
+				if blocked[o] == 1:
+					continue
+				var diag: bool = d.x != 0 and d.y != 0
+				var drop := s - (h[o] + t[o])
+				if diag:
+					drop *= 0.7071
+				if drop > 0.0:
+					var k := drop * drop * (0.7071 if diag else 1.0)
+					vx += k * d.x
+					vz += k * d.y
+			# relative speed: the stronger the outflow, the faster the crust; ponded lava creeps
+			var spd := clampf(1.0 - exp(-sqrt(vx * vx + vz * vz) / 0.8), SLOWEST, 1.0)
+			if vx * vx + vz * vz < 1e-8:
+				vx = h[iz * N + maxi(ix - 1, 0)] - h[iz * N + mini(ix + 1, N - 1)]
+				vz = h[maxi(iz - 1, 0) * N + ix] - h[mini(iz + 1, N - 1) * N + ix]
+			if vx * vx + vz * vz < 1e-8:
+				var away := centre(ix, iz) - vent_xz
+				vx = away.x
+				vz = away.y
+			var l := sqrt(vx * vx + vz * vz)
+			_fvx[i] = vx / l * spd if l > 0.0 else 0.0
+			_fvz[i] = vz / l * spd if l > 0.0 else SLOWEST
+			mx += _fvx[i] * t[i]
+			mz += _fvz[i] * t[i]
+	if mx * mx + mz * mz > 1e-6:
+		main_dir = Vector2(mx, mz).normalized()
+
+## Mesh nodes over the cells x0..x1 × z0..z1: outline value, surface height, flow, edge weight.
+func _node_fields(x0: int, x1: int, z0: int, z1: int) -> void:
+	var S := sub
+	var M := N * S + 1
+	if _ground.size() != M * M:
+		_ground.resize(M * M)
+		_ground.fill(NAN)
+	# node ga sits (ga + _no) / S cells from the grid corner; an odd count per cell puts one on
+	# each cell centre (_no = 0.5), an even count on the corners and centres (_no = 0)
+	_no = 0.5 if S % 2 == 1 else 0.0
+	_a0 = ceili(x0 * S - _no)
+	_b0 = ceili(z0 * S - _no)
+	_an = floori((x1 + 1) * S - _no) - _a0 + 1
+	_bn = floori((z1 + 1) * S - _no) - _b0 + 1
+	_st = cell / S
+	_ng.resize(_an * _bn)
+	_ny.resize(_an * _bn)
+	_nfx.resize(_an * _bn)
+	_nfz.resize(_an * _bn)
+	_ne.resize(_an * _bn)
+	_nt.resize(_an * _bn)
+	# the two cell columns / rows each node lies between (index clamped into the grid; a weight
+	# of 0 marks a side outside it) and its weights
+	var col_i := PackedInt32Array()
+	var col_w := PackedFloat32Array()
+	col_i.resize(_an * 2)
+	col_w.resize(_an * 2)
+	for a in _an:
+		var cx := (_a0 + a + _no) / S - 0.5
+		var i0 := floori(cx)
+		var ux := cx - i0
+		col_i[a * 2] = clampi(i0, 0, N - 1)
+		col_i[a * 2 + 1] = clampi(i0 + 1, 0, N - 1)
+		col_w[a * 2] = (1.0 - ux) if i0 >= 0 else 0.0
+		col_w[a * 2 + 1] = ux if i0 + 1 < N else 0.0
+	for b in _bn:
+		var gb := _b0 + b
+		var cz := (gb + _no) / S - 0.5
+		var j0 := floori(cz)
+		var uz := cz - j0
+		var r0 := clampi(j0, 0, N - 1) * N
+		var r1 := clampi(j0 + 1, 0, N - 1) * N
+		var wz0 := (1.0 - uz) if j0 >= 0 else 0.0
+		var wz1 := uz if j0 + 1 < N else 0.0
+		for a in _an:
+			var ga := _a0 + a
+			var n := b * _an + a
+			var gk := gb * M + ga
+			var ground := _ground[gk]
+			if is_nan(ground):
+				ground = _hf.height_at(origin.x + (ga + _no) * _st, origin.y + (gb + _no) * _st)
+				_ground[gk] = ground
+			var c00 := r0 + col_i[a * 2]
+			var c10 := r0 + col_i[a * 2 + 1]
+			var c01 := r1 + col_i[a * 2]
+			var c11 := r1 + col_i[a * 2 + 1]
+			var w00 := col_w[a * 2] * wz0 * _pres[c00]
+			var w10 := col_w[a * 2 + 1] * wz0 * _pres[c10]
+			var w01 := col_w[a * 2] * wz1 * _pres[c01]
+			var w11 := col_w[a * 2 + 1] * wz1 * _pres[c11]
+			var pp := w00 + w10 + w01 + w11
+			if pp <= 1e-5:   # no lava around: outside the outline, on the ground
+				_ng[n] = -1.0
+				_ny[n] = ground + LIFT
+				_nfx[n] = 0.0
+				_nfz[n] = 1.0
+				_ne[n] = 1.0
+				_nt[n] = 0.0
+				continue
+			var pt := w00 * t[c00] + w10 * t[c10] + w01 * t[c01] + w11 * t[c11]
+			var vx := w00 * _fvx[c00] + w10 * _fvx[c10] + w01 * _fvx[c01] + w11 * _fvx[c11]
+			var vz := w00 * _fvz[c00] + w10 * _fvz[c10] + w01 * _fvz[c01] + w11 * _fvz[c11]
+			var j := float(((ga * 73856093) ^ (gb * 19349663)) & 1023) / 1023.0
+			var gv := pp + (j - 0.5) * RIM_JITTER - RIM_LEVEL
+			var s := clampf(gv / (1.0 - RIM_LEVEL), 0.0, 1.0)
+			var shown := _shown(pt / pp) * sqrt(s)
+			_ng[n] = gv
+			_ny[n] = ground + LIFT + shown
+			var vl := sqrt(vx * vx + vz * vz) / pp      # mean velocity (direction × relative speed)
+			var sp := clampf(vl, SLOWEST, 1.0) / maxf(vl, 1e-6) / pp
+			_nfx[n] = vx * sp if vl > 1e-6 else 0.0
+			_nfz[n] = vz * sp if vl > 1e-6 else SLOWEST
+			_ne[n] = 1.0 - smoothstep(0.0, 0.55, s)
+			_nt[n] = shown
+
+## Shown thickness for lava tt m deep: thin sheets as they are, thick piles squashed (the cells
+## pile lava up behind obstacles), a crater lake at its full depth so it stays level.
+func _shown(tt: float) -> float:
+	var soft := tt if tt < 1.2 else 1.2 + (tt - 1.2) * 0.35
+	return lerpf(soft, tt, smoothstep(3.0, 5.0, tt))
+
+## One mesh triangle of nodes p, q, r crossing the outline: clipped to its inside part (the
+## nodes inside already have their vertices; the crossings get new ones on the ground).
+func _tri(p: int, q: int, r: int) -> void:
+	var tri := [p, q, r]
+	var poly := PackedInt32Array()
+	for k in 3:
+		var u: int = tri[k]
+		var v: int = tri[(k + 1) % 3]
+		if _ng[u] >= 0.0:
+			poly.append(_vid[u])
+		if (_ng[u] >= 0.0) != (_ng[v] >= 0.0):
+			poly.append(_cut_vertex(u, v) if _ng[u] >= 0.0 else _cut_vertex(v, u))
+	for k in range(1, poly.size() - 1):
+		_mi[_ni] = poly[0]
+		_mi[_ni + 1] = poly[k]
+		_mi[_ni + 2] = poly[k + 1]
+		_ni += 3
+
+func _node_xz(n: int) -> Vector2:
+	return origin + Vector2(_a0 + n % _an + _no, _b0 + n / _an + _no) * _st
+
+## Smooth normal of the sheet at node n (central differences of the surface heights).
+func _node_normal(n: int) -> Vector3:
+	var a := n % _an
+	var b := n / _an
+	var al := maxi(a - 1, 0)
+	var ar := mini(a + 1, _an - 1)
+	var bd := maxi(b - 1, 0)
+	var bu := mini(b + 1, _bn - 1)
+	var dx := (_ny[b * _an + ar] - _ny[b * _an + al]) / (_st * maxi(1, ar - al))
+	var dz := (_ny[bu * _an + a] - _ny[bd * _an + a]) / (_st * maxi(1, bu - bd))
+	return Vector3(-dx, 1.0, -dz).normalized()
+
+## A vertex on the outline between an inside node u and an outside node v: on the ground,
+## edge weight 1, thickness 0. Where the lava runs outward there, it is the advancing front.
+func _cut_vertex(u: int, v: int) -> int:
+	var key := u * 1000003 + v
+	if _cut.has(key):
+		return _cut[key]
+	var f := _ng[u] / (_ng[u] - _ng[v])
+	var pu := _node_xz(u)
+	var pv := _node_xz(v)
+	var xz := pu.lerp(pv, f)
+	var y: float = _hf.height_at(xz.x, xz.y) + LIFT
+	_mv.append(Vector3(xz.x, y, xz.y))
+	_mn.append(_node_normal(u).lerp(_node_normal(v), f).normalized())
+	_mc.append(Color(_nfx[u] * 0.5 + 0.5, _nfz[u] * 0.5 + 0.5, 1.0, 0.0))
+	var fv := Vector2(_nfx[u], _nfz[u])
+	if fv.length() > 0.3 and (pv - pu).normalized().dot(fv.normalized()) > 0.6:
+		_fr.append(Vector3(xz.x, y, xz.y))
+	_cut[key] = _mv.size() - 1
+	return _cut[key]
+
+## Smoke, steam and a heat shimmer where the lava advances (high quality only; made with the
+## disaster's particle helper, so only when the flow belongs to one).
+func _set_front(pts: PackedVector3Array) -> void:
+	_front = pts
+	if low:
+		return
+	var host := get_parent()
+	if smoke == null and host != null and host.has_method("particles") and not pts.is_empty():
+		_make_front_fx(host)
+	if smoke == null:
+		return
+	# the farthest reaches of the front, spread along it
+	var far := []
+	for p in pts:
+		far.append([Vector2(p.x, p.z).distance_to(vent_xz), p])
+	far.sort_custom(func(x, y): return x[0] > y[0])
+	var keep := PackedVector3Array()
+	for e in far:
+		var p: Vector3 = e[1]
+		var ok := true
+		for k in keep:
+			if k.distance_to(p) < cell * 0.8:
+				ok = false
+				break
+		if ok:
+			keep.append(p + Vector3(0, 0.4, 0))
+		if keep.size() >= FRONT_POINTS:
+			break
+	if not keep.is_empty():
+		smoke.emission_points = keep
+		haze.emission_points = keep
 	_apply_heat()
 
-## A corner of the band. Inside the flow it sits on the mean lava surface of the cells around it
-## (a lake stays flat); on the edge it drops onto the ground and pulls in toward the lava, with
-## a little jitter, so the band tapers into the terrain with a ragged, not stepped, outline.
-func _corner(c: Vector2i) -> Vector3:
-	var xz: Vector2 = origin + Vector2(c) * cell
-	var sum := 0.0
-	var n := 0
-	var pull := Vector2.ZERO
-	for d in [Vector2i(-1, -1), Vector2i(0, -1), Vector2i(-1, 0), Vector2i(0, 0)]:
-		var nx: int = c.x + d.x
-		var nz: int = c.y + d.y
-		if nx < 0 or nz < 0 or nx >= N or nz >= N:
-			continue
-		var i := nz * N + nx
-		if t[i] > SHOW:
-			sum += (h[i] + minf(t[i], 1.2)) if t[i] < 3.0 else (h[i] + t[i])
-			pull += centre(nx, nz) - xz
-			n += 1
-	if n < 4:
-		var j := float(hash(c) % 1000) / 1000.0
-		xz += pull / maxf(1.0, float(n)) * (0.3 + 0.25 * j)
-		return Vector3(xz.x, _hf.height_at(xz.x, xz.y) + 0.12, xz.y)
-	var ground: float = _hf.height_at(xz.x, xz.y)
-	return Vector3(xz.x, clampf(sum / float(n), ground + 0.25, ground + 8.0), xz.y)
+func _make_front_fx(host: Node) -> void:
+	# steam and smoke: lit warm from below, rising, swelling and greying
+	smoke = host.particles(70, 5.0, Color(1, 1, 1, 0.55), 2.2, 4.5, false)
+	smoke.name = "FrontSmoke"
+	smoke.emission_shape = CPUParticles3D.EMISSION_SHAPE_POINTS
+	smoke.spread = 18.0
+	smoke.initial_velocity_min = 1.2
+	smoke.initial_velocity_max = 2.6
+	smoke.gravity = Vector3(0.35, 0.9, 0.15)
+	smoke.damping_min = 0.3
+	smoke.damping_max = 0.6
+	var grow := Curve.new()
+	grow.max_value = 3.0
+	grow.add_point(Vector2(0.0, 0.35))
+	grow.add_point(Vector2(0.4, 1.1))
+	grow.add_point(Vector2(1.0, 2.4))
+	smoke.scale_amount_curve = grow
+	var ramp := Gradient.new()
+	ramp.offsets = PackedFloat32Array([0.0, 0.1, 0.45, 1.0])
+	ramp.colors = PackedColorArray([Color(1.0, 0.6, 0.35, 0.0), Color(0.82, 0.74, 0.68, 0.5),
+		Color(0.55, 0.52, 0.5, 0.38), Color(0.4, 0.39, 0.38, 0.0)])
+	smoke.color_ramp = ramp
+	add_child(smoke)
+	# heat haze: big, faint, fast-rising warm veils shimmering above the front (the
+	# Compatibility renderer has no screen texture to refract, so the shimmer is drawn)
+	haze = host.particles(26, 1.6, Color(1, 1, 1, 0.07), 4.0, 7.0)
+	haze.name = "FrontHaze"
+	haze.emission_shape = CPUParticles3D.EMISSION_SHAPE_POINTS
+	haze.spread = 8.0
+	haze.initial_velocity_min = 2.5
+	haze.initial_velocity_max = 4.0
+	var hramp := Gradient.new()
+	hramp.offsets = PackedFloat32Array([0.0, 0.25, 1.0])
+	hramp.colors = PackedColorArray([Color(1.0, 0.55, 0.25, 0.0), Color(1.0, 0.7, 0.45, 1.0), Color(1.0, 0.8, 0.6, 0.0)])
+	haze.color_ramp = hramp
+	add_child(haze)
 
-## High quality: the lava river shader (moving crust, glow). Phones: a flat, unshaded colour.
-func _material() -> Material:
-	if low:
-		var m := StandardMaterial3D.new()
-		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		m.vertex_color_use_as_albedo = true
-		return m
-	return Water.material(Color("#ff5a14"), Color("#ff3d00"), "lava", 1.8, 1.0)
+## Front smoke on while the lava is hot and advancing.
+func front_active() -> bool:
+	return smoke != null and smoke.emitting
 
 func _apply_heat() -> void:
 	if _mat is ShaderMaterial:
-		(_mat as ShaderMaterial).set_shader_parameter("emission_strength", 0.2 + 1.6 * heat)
-		(_mat as ShaderMaterial).set_shader_parameter("liquid_color", Color("#ff5a14").lerp(Color("#2a1712"), 1.0 - heat))
-	elif _mat is StandardMaterial3D:
-		(_mat as StandardMaterial3D).albedo_color = Color.WHITE.lerp(Color(0.35, 0.3, 0.3), 1.0 - heat)
+		(_mat as ShaderMaterial).set_shader_parameter("heat", heat)
+	if smoke != null:
+		var on := heat > FRONT_HEAT and not _front.is_empty()
+		if smoke.emitting != on:
+			smoke.emitting = on
+			haze.emitting = on
 
 func set_heat(v: float) -> void:
 	heat = clampf(v, 0.0, 1.0)

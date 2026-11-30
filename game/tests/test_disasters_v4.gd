@@ -373,8 +373,8 @@ func test_low_quality_caps_and_simple_looks() -> void:
 	assert_true(er.column.amount < er_hi.column.amount and er.ash.amount < er_hi.ash.amount, "fewer ash particles on phones (%d < %d)" % [er.column.amount, er_hi.column.amount])
 	hd.event("volcanic_bombs").force_active()
 	hd2.event("volcanic_bombs").force_active()
-	assert_true(er.flow._mat is StandardMaterial3D, "phones: a flat unshaded lava band")
-	assert_true(er_hi.flow._mat is ShaderMaterial, "high: the lava shader")
+	assert_true(er.flow._mat is ShaderMaterial and er.flow._mat.get_shader_parameter("low_quality") == true, "phones: the lava shader's light branch (v4.1)")
+	assert_true(er_hi.flow._mat is ShaderMaterial and er_hi.flow._mat.get_shader_parameter("low_quality") == false, "high: the full lava shader")
 	assert_eq(Boulder.cap("low"), 6, "6 boulders on phones")
 	w.queue_free()
 
