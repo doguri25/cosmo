@@ -82,8 +82,14 @@ func test_warp_sounds_follow_the_phases() -> void:
 		var at := {}
 		for e in Audio._pending:
 			at[e["name"]] = float(e["t"])
-		assert_near(at.get("warp_jump", -1.0), w._charge, 0.01, "jump sound when the jump starts (mk2 %s)" % mk2)
-		assert_near(at.get("warp_arrive", -1.0), w._dur - w._arrive, 0.01, "arrival sound when the arrival starts (mk2 %s)" % mk2)
+		# v4.2 N2: the pending sounds count down with the frames since the warp started; the
+		# warp's own clock (_t) counts the same frames, so remaining + clock = the phase time.
+		# A frame the warp did not see yet (it may join the tree after Audio processed) is allowed.
+		var clock: float = w._t
+		var frame := maxf(tree.root.get_process_delta_time(), 1.0 / 60.0) + 0.001
+		assert_near(at.get("warp_jump", -1.0) + clock, w._charge, frame, "jump sound when the jump starts (mk2 %s, clock %.3f)" % [mk2, clock])
+		assert_near(at.get("warp_arrive", -1.0) + clock, w._dur - w._arrive, frame, "arrival sound when the arrival starts (mk2 %s)" % mk2)
+		assert_near(at.get("warp_arrive", -1.0) - at.get("warp_jump", -1.0), w._dur - w._arrive - w._charge, 0.001, "the jump and the arrival keep the phases' spacing exactly (mk2 %s)" % mk2)
 		vp.queue_free()
 		await tree.process_frame
 	Audio._pending.clear()

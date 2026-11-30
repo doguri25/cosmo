@@ -142,3 +142,12 @@ func test_note_card_sits_at_the_top() -> void:
 			hud.close_note_by_interact()
 		vp.queue_free()
 		await tree.process_frame
+
+# ------------------------------------------------------------------ N1
+## The sound settings are saved on every change from the moment GameState exists, before its
+## _ready (a -s script such as the test runner starts first).
+func test_settings_saving_is_connected_before_ready() -> void:
+	var gs = load("res://autoload/game_state.gd").new()   # never added to the tree: no _ready
+	assert_true(gs.audio_changed.is_connected(gs.save_settings), "audio_changed -> save_settings at creation")
+	gs.free()
+	assert_true(GameState.audio_changed.is_connected(GameState.save_settings), "the autoload is connected")
