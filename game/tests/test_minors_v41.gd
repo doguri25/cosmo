@@ -453,11 +453,13 @@ func test_story_evaluate_skips_when_nothing_changed() -> void:
 	d.evaluate()
 	assert_eq(d.passes, p0, "nothing changed: no second walk")
 	assert_eq(d.cond_checks, n0, "and no condition checked again")
-	GameState.credits += 25
+	GameState.owned["scanner_mk2"] = true   # (v4.2 N4: the researcher's conditions read items, not credits)
 	d.evaluate()
-	assert_true(d.passes > p0 and d.cond_checks > n0, "credits changed: checked again")
-	for change in [func(): GameState.current_region = "outskirts", func(): GameState.story["vars"]["trust_hana"] = 1,
-			func(): GameState.seen_notes["met:acid_rain"] = true, func(): GameState.visited["aether"] = true,
+	assert_true(d.passes > p0 and d.cond_checks > n0, "items changed: checked again")
+	# v4.2 N4: only a change of state some node reads checks nodes again (test_minors_v42 checks
+	# that state no researcher node reads — credits, the region, vars, notes — checks none)
+	for change in [func(): GameState.discovered["lumina_mycelia"] = true, func(): GameState.cores["ignis"] = true,
+			func(): GameState.captured.append("lumina_mycelia"), func(): GameState.visited["aether"] = true,
 			func(): GameState.story["done"]["main_p_arrival"] = true, func(): GameState.current_planet = "aether"]:
 		var p1: int = d.passes
 		var n1: int = d.cond_checks

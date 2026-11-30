@@ -29,12 +29,19 @@ var _current := {}
 var _phase := ""                  # "lines" | "reply"
 var _world: Node = null           # the world paused by an open dialogue
 var _toasts: Array = []           # rewards shown once the dialogue closes
-## v4.1: evaluate() walks the graph only when the state its conditions read has changed
-## (state_signature); these count its work for tests and profiling.
+## v4.2 N4: evaluate() checks again only the nodes whose state keys changed since their last check
+## — what their conditions read (StoryCond.state_keys), whether they and the nodes they follow are
+## done, a mission's own state. A new role, mode or story checks every node. These count its work
+## for tests and profiling.
 const MAX_PASSES := 4             # passes per evaluate() until the state stops changing
-var passes := 0                   # full walks over the graph
+var passes := 0                   # walks over the graph (each checks the nodes whose keys changed)
 var cond_checks := 0              # nodes whose dependencies and conditions those walks checked
-var _checked_sig := 0             # signature of the state last walked (0: walk next time)
+var _keys_of := {}                # node id -> its state keys
+var _readers := {}                # state key -> ids of the nodes that read it (graph order)
+var _key_sig := {}                # state key -> hash of its value at the last check
+var _ctx := ""                    # "role|mode" the index and the hashes belong to ("": rebuild)
+var _story_ref = null             # the story dictionary they belong to
+var _force := {}                  # node ids to check next time whatever their keys (left the queue undone)
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS   # keeps running while it pauses the world
@@ -63,7 +70,8 @@ func reset_runtime() -> void:
 	ending_screen = null
 	_resume_world()
 	world_override = null
-	_checked_sig = 0   # the queue is gone: walk the graph again
+	_ctx = ""   # the queue is gone: check every node again
+	_force.clear()
 
 func world() -> Node:
 	if world_override != null and is_instance_valid(world_override):
@@ -162,32 +170,98 @@ func _deps_done(n: Dictionary, all: Array) -> bool:
 ## A fingerprint of everything a story condition (StoryCond) reads: the role and mode, where the
 ## explorer is (planet, region), the progress GameState keeps (visits, cores, scans, captures,
 ## items, chapters, credits, analyses, quizzes, notes and sites) and the whole story state (vars,
-## done, missions, hazards met, captures). Hashed by content.
+## done, missions, hazards met, captures). Hashed by content. Since v4.2 only the value of the
+## catch-all key "*" (a condition key StoryCond.state_keys does not know).
 func state_signature() -> int:
 	var gs := GameState
 	return hash([role(), gs.mode, gs.current_planet, gs.current_region, gs.visited, gs.visited_regions, gs.cores,
 		gs.discovered, gs.captured, gs.owned, gs.claimed, gs.credits, gs.analyzed_count, gs.quiz_done, gs.seen_notes, gs.story])
 
-## Offers missions, completes them and queues scenes whose moment has come. Skips the walk while
-## the state is unchanged since the last one (v4.1: called on every quest change and twice a
-## second); a walk that changes the state (a mission offered or finished) walks again at once.
+## Offers missions, completes them and queues scenes whose moment has come. Checks only the nodes
+## whose state keys changed since their last check (v4.2 N4; called on every quest change and twice
+## a second); a walk that changes the state (a mission offered or finished) checks its readers at once.
 func evaluate() -> void:
 	if not enabled():
 		return
 	for i in MAX_PASSES:
-		var sig := state_signature()
-		if sig == _checked_sig:
+		var ids := _stale_nodes()
+		if ids.is_empty():
 			return
-		_checked_sig = sig
-		_walk()
+		_walk(ids)
 
-func _walk() -> void:
+## The ids of the nodes to check now: those reading a state key whose value changed since the
+## last check and those forced back in; all of them for a new role, mode or story.
+func _stale_nodes() -> Dictionary:
+	var out := {}
+	var ctx := "%s|%s" % [role(), GameState.mode]
+	if ctx != _ctx or not is_same(_story_ref, GameState.story):
+		_ctx = ctx
+		_story_ref = GameState.story
+		_build_index()
+		_key_sig.clear()
+		for k in _readers:
+			_key_sig[k] = _key_hash(k)
+		_force.clear()
+		for id in _keys_of:
+			out[id] = true
+		return out
+	for k in _readers:
+		var h := _key_hash(k)
+		if h != _key_sig[k]:
+			_key_sig[k] = h
+			for id in _readers[k]:
+				out[id] = true
+	for id in _force:
+		out[id] = true
+	_force.clear()
+	return out
+
+func _key_hash(key: String) -> int:
+	if key == "*":
+		return state_signature()
+	return hash(StoryCond.state_value(key, GameState.story))
+
+## The graph's dependency index: each node's state keys and, per key, the nodes that read it.
+func _build_index() -> void:
+	_keys_of.clear()
+	_readers.clear()
+	var r := role()
+	var all := StoryBook.nodes(r)
+	for n in StoryBook.graph(r):
+		var id: String = n["id"]
+		var keys := {"done:" + id: true}
+		if n["kind"] == "mission":
+			keys["state:" + id] = true
+		_dep_keys(n, all, keys, {})
+		for c in StoryCheck.node_conds(n):
+			StoryCond.state_keys(c, keys)
+		_keys_of[id] = keys.keys()
+		for k in keys:
+			if not _readers.has(k):
+				_readers[k] = []
+			_readers[k].append(id)
+
+## done:<id> of every node n waits for (_deps_done): its dependencies and, through a dormant one,
+## that one's dependencies.
+func _dep_keys(n: Dictionary, all: Array, out: Dictionary, seen: Dictionary) -> void:
+	for d in StoryCheck.expand_deps(n, all):
+		out["done:" + String(d)] = true
+		if seen.has(d):
+			continue
+		seen[d] = true
+		var m := StoryBook.node(role(), String(d))
+		if not m.is_empty() and not StoryCheck.is_live(m):
+			_dep_keys(m, all, out, seen)
+
+func _walk(ids: Dictionary) -> void:
 	passes += 1
 	var r := role()
 	var st: Dictionary = GameState.story
 	var all := StoryBook.nodes(r)
 	for n in StoryBook.graph(r):
 		var id: String = n["id"]
+		if not ids.has(id):
+			continue
 		if st["done"].has(id) or queue.has(id) or (not _current.is_empty() and _current["id"] == id):
 			continue
 		cond_checks += 1
@@ -260,10 +334,11 @@ func _due(n: Dictionary) -> bool:
 
 func _next_due() -> Dictionary:
 	while not queue.is_empty():
-		var n := StoryBook.node(role(), String(queue.pop_front()))
+		var id := String(queue.pop_front())
+		var n := StoryBook.node(role(), id)
 		if not n.is_empty() and _due(n):
 			return n
-		_checked_sig = 0   # dropped from the queue: the next evaluate() may queue it again
+		_force[id] = true   # dropped from the queue: the next evaluate() checks it again
 	return {}
 
 ## Opens the next queued scene if now is calm. Returns whether a dialogue opened.

@@ -223,3 +223,66 @@ func _block_after(code: String, opener: String, at: int) -> String:
 			return code.substr(from, i - from + 1)
 		from = code.rfind(opener, from - 1)
 	return ""
+
+# ------------------------------------------------------------------ N4
+## Open nodes (not done, not queued) of a role's graph whose conditions or dependencies read a key.
+func _open_readers(role: String, key: String) -> Array:
+	var st: Dictionary = GameState.story
+	var all := StoryBook.nodes(role)
+	var out := []
+	for n in StoryBook.graph(role):
+		if st["done"].has(n["id"]) or Story.director.queue.has(n["id"]):
+			continue
+		var keys := {}
+		for c in StoryCheck.node_conds(n):
+			StoryCond.state_keys(c, keys)
+		for dep in StoryCheck.expand_deps(n, all):
+			keys["done:" + String(dep)] = true
+		if keys.has(key):
+			out.append(n["id"])
+	return out
+
+## A change checks again only the scenes and missions that read it: state no node of the role
+## reads checks none; a scan checks the nodes that count scans; a finished scene its followers.
+func test_story_rechecks_only_dependent_scenes() -> void:
+	var d: StoryDirector = Story.director
+	d.reset_runtime()
+	GameState.reset()
+	GameState.start_story("researcher")
+	GameState.current_planet = "novaterra"
+	var c0 := d.cond_checks
+	d.evaluate()
+	var total := StoryBook.graph("researcher").size()
+	assert_true(d.cond_checks - c0 >= total - 2, "a new story checks every node (%d of %d)" % [d.cond_checks - c0, total])
+	for change in [func(): GameState.credits += 40, func(): GameState.current_region = "outskirts",
+			func(): GameState.story["vars"]["trust_hana"] = 2, func(): GameState.seen_notes["met:acid_rain"] = true]:
+		var p := d.passes
+		var n := d.cond_checks
+		change.call()
+		d.evaluate()
+		assert_eq(d.passes, p, "nothing the researcher's nodes read: no walk")
+		assert_eq(d.cond_checks, n, "and no node checked")
+	for step in [["discovered", func(): GameState.discovered["lumina_mycelia"] = true],
+			["done:main_p_arrival", func(): GameState.story["done"]["main_p_arrival"] = true]]:
+		var want := _open_readers("researcher", step[0])
+		var p := d.passes
+		var n := d.cond_checks
+		step[1].call()
+		d.evaluate()
+		assert_true(not want.is_empty() and want.size() < total / 2, "%s: a few readers (%s)" % [step[0], want])
+		assert_eq(d.passes, p + 1, "%s: one walk" % step[0])
+		assert_eq(d.cond_checks - n, want.size(), "%s: only its readers are checked (%d of %d nodes)" % [step[0], d.cond_checks - n, total])
+	# another role reads credits: there a sale checks its credit scenes
+	d.reset_runtime()
+	GameState.reset()
+	GameState.start_story("commercial")
+	GameState.current_planet = "novaterra"
+	d.evaluate()
+	var cw := _open_readers("commercial", "credits")
+	var n2 := d.cond_checks
+	GameState.credits += 40
+	d.evaluate()
+	assert_true(not cw.is_empty(), "the trader's story reads credits")
+	assert_eq(d.cond_checks - n2, cw.size(), "credits check the trader's %d credit nodes" % cw.size())
+	d.reset_runtime()
+	GameState.reset()

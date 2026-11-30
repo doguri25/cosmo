@@ -284,6 +284,77 @@ static func _captured(st: Dictionary) -> Dictionary:
 		out[id] = true
 	return out
 
+# ------------------------------------------------------------------ what a condition reads (v4.2 N4)
+## The state keys a condition reads, added to `out` (StoryDirector re-checks a node only when one
+## of its keys changed). Keys: planet, visited (planets and regions), cores, chapters, discovered,
+## captured, hazards, notes (seen notes and sites), items, credits, analyzed, quiz, var:<name>;
+## "*" for a key this table does not know (StoryDirector then watches the whole state for it).
+## Keep in step with count(): each key here must cover everything its branch there reads.
+static func state_keys(c: Dictionary, out: Dictionary = {}) -> Dictionary:
+	for k in c:
+		if MODIFIERS.has(k):
+			continue
+		match String(k):
+			"any", "all":
+				for sub in c[k]:
+					if sub is Dictionary:
+						state_keys(sub, out)
+			"at":
+				out["planet"] = true
+			"visited", "visited_in", "region", "regions":
+				out["visited"] = true
+			"chapter":   # claimed, or complete (Progression.is_complete: items or cores)
+				out["chapters"] = true
+				out["items"] = true
+				out["cores"] = true
+			"core", "cores", "gate", "final_gate":
+				out["cores"] = true
+			"scanned", "scanned_n", "colossus", "colossi_n":
+				out["discovered"] = true
+			"captured", "captured_n":
+				out["captured"] = true
+			"hazard", "hazards_n", "disaster":
+				out["hazards"] = true
+			"site", "note":
+				out["notes"] = true
+			"item", "items_n":
+				out["items"] = true
+			"credits":
+				out["credits"] = true
+			"analyzed":
+				out["analyzed"] = true
+			"quiz":
+				out["quiz"] = true
+			"var":
+				out["var:" + String(c[k])] = true
+			_:
+				out["*"] = true
+	return out
+
+## The value behind a state key now (st: the story state), for StoryDirector to fingerprint. Also
+## the node keys done:<id> and state:<id> (a node finished, a mission's state).
+static func state_value(key: String, st: Dictionary):
+	match key:
+		"planet": return GameState.current_planet
+		"visited": return [GameState.visited, visited_regions()]
+		"cores": return GameState.cores
+		"chapters": return GameState.claimed
+		"discovered": return GameState.discovered
+		"captured": return [GameState.captured, st.get("captured", {})]
+		"hazards": return st.get("hazards", {})
+		"notes": return GameState.seen_notes
+		"items": return GameState.owned
+		"credits": return GameState.credits
+		"analyzed": return GameState.analyzed_count
+		"quiz": return GameState.quiz_done
+	if key.begins_with("var:"):
+		return st.get("vars", {}).get(key.substr(4))
+	if key.begins_with("done:"):
+		return st.get("done", {}).has(key.substr(5))
+	if key.begins_with("state:"):
+		return st.get("state", {}).get(key.substr(6))
+	return null
+
 ## (have, need) of the first counting key of a mission goal, for the mission list ("3/8").
 static func progress(c: Dictionary, st: Dictionary = {}) -> Vector2i:
 	for k in c:
