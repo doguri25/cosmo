@@ -8,7 +8,7 @@ extends Node
 ## up. A world hook (planet_world.gd HOOKS): setup(world); the world gives player, sky and liquid_at.
 
 const SHADER := preload("res://shaders/underwater.gdshader")
-const FOG := {"water": 0.075, "blackwater": 0.17, "methane": 0.11, "acid": 0.13}   # fog density per liquid
+const FOG := {"water": 0.05, "blackwater": 0.11, "methane": 0.055, "acid": 0.09}   # fog density per liquid
 const KIND_COLOR := {"water": Color("#0e586e"), "blackwater": Color("#1c140c"), "methane": Color("#1e40af"), "acid": Color("#4d7c0f")}
 const BUSES := ["SFX", "Ambience"]
 const CUTOFF_HZ := 650.0
@@ -74,15 +74,16 @@ func _build_motes() -> void:
 	_motes.initial_velocity_min = 0.02
 	_motes.initial_velocity_max = 0.12
 	_motes.gravity = Vector3(0, -0.03, 0)
-	_motes.scale_amount_min = 0.015
-	_motes.scale_amount_max = 0.05
+	_motes.scale_amount_min = 0.5
+	_motes.scale_amount_max = 1.4
 	var q := QuadMesh.new()
-	q.size = Vector2(1, 1)
+	q.size = Vector2(0.035, 0.035)   # specks of a few centimetres
 	_mote_mat = StandardMaterial3D.new()
 	_mote_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_mote_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_mote_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	_mote_mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	_mote_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	_mote_mat.albedo_texture = Creature._glow_texture()   # soft round specks
 	_mote_mat.albedo_color = Color(0.7, 0.9, 1.0, 0.55)
 	q.material = _mote_mat
 	_motes.mesh = q
@@ -189,7 +190,7 @@ func _apply(cam: Camera3D) -> void:
 	if env != null:
 		env.fog_light_color = col
 		env.fog_light_energy = 1.0
-		env.fog_density = float(FOG[kind]) * (1.0 + dk * 0.8) * (1.6 if GameState.quality == "low" else 1.0)
+		env.fog_density = float(FOG[kind]) * (1.0 + dk * 0.8) * (1.25 if GameState.quality == "low" else 1.0)
 		env.fog_sky_affect = 1.0
 		env.fog_sun_scatter = 0.0
 	var fwd := -cam.global_transform.basis.z
@@ -202,7 +203,7 @@ func _apply(cam: Camera3D) -> void:
 	_mat.set_shader_parameter("shafts", 0.75 * dim)
 	_mat.set_shader_parameter("look_up", fwd.y)
 	_mat.set_shader_parameter("sway", atan2(fwd.x, -fwd.z))
-	_mat.set_shader_parameter("strength", 0.36 + (0.18 if kind == "blackwater" else 0.0))
+	_mat.set_shader_parameter("strength", 0.24 + (0.15 if kind == "blackwater" else 0.0))
 
 ## The fog colour in effect now (tests).
 func fog_color() -> Color:

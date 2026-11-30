@@ -21,11 +21,11 @@ void fragment() {
 	float rays = pow(0.5 + 0.5 * sin(ang * 23.0 + t * 0.6 + sin(t * 0.37) * 2.0), 6.0);
 	rays += 0.7 * pow(0.5 + 0.5 * sin(ang * 37.0 - t * 0.45), 8.0);
 	rays += 0.5 * pow(0.5 + 0.5 * sin(ang * 11.0 + t * 0.21), 4.0);
-	float fall = smoothstep(1.1, 0.0, uv.y) * (0.45 + 0.55 * clamp(look_up + 0.5, 0.0, 1.0));
+	float fall = (1.0 - smoothstep(0.0, 1.1, uv.y)) * (0.45 + 0.55 * clamp(look_up + 0.5, 0.0, 1.0));
 	vec3 light = tint.rgb * 1.8 + vec3(0.1);
 	col += light * rays * fall * shafts * 0.4 * (1.0 - depth * 0.8);
 	float caust = sin(uv.x * 41.0 + t * 1.7 + sin(uv.y * 31.0 + t)) * sin(uv.x * 23.0 - t * 1.1 + uv.y * 9.0);
-	col += light * max(caust, 0.0) * 0.05 * shafts * smoothstep(0.55, 0.0, uv.y) * (0.5 + 0.5 * clamp(look_up + 0.5, 0.0, 1.0));
+	col += light * max(caust, 0.0) * 0.05 * shafts * (1.0 - smoothstep(0.0, 0.55, uv.y)) * (0.5 + 0.5 * clamp(look_up + 0.5, 0.0, 1.0));
 	float r = length(uv - 0.5);
 	float vig = smoothstep(0.32, 0.85, r);
 	float a = strength + depth * 0.22 + vig * 0.28 + rays * fall * shafts * 0.05;

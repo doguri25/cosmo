@@ -1350,8 +1350,8 @@ class AttackEdge extends Control:
 
 	func _draw() -> void:
 		var s := size
-		var e := minf(s.x, s.y) * (0.12 + 0.1 * level)
-		var o := Color(COLOR, 0.55)
+		var e := minf(s.x, s.y) * (0.14 + 0.12 * level)
+		var o := Color(COLOR, 0.8)
 		var i := Color(COLOR, 0.0)
 		draw_polygon(PackedVector2Array([Vector2.ZERO, Vector2(s.x, 0), Vector2(s.x - e, e), Vector2(e, e)]), PackedColorArray([o, o, i, i]))
 		draw_polygon(PackedVector2Array([Vector2(0, s.y), Vector2(e, s.y - e), Vector2(s.x - e, s.y - e), s]), PackedColorArray([o, i, i, o]))

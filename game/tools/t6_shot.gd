@@ -10,6 +10,9 @@ extends SceneTree
 ## Env SHOT_SEED=n (default 1234), SHOT_QUALITY=low|high, SHOT_HUD=0 hides the HUD.
 
 const Species := preload("res://data/species.gd")
+const HALF_H := 0.9         # HALF_H (the Player class needs the autoloads: not named here)
+const EYE := 0.65           # EYE
+const OCEAN := 2            # OCEAN
 
 func _initialize() -> void:
 	var a := OS.get_cmdline_user_args()
@@ -45,7 +48,7 @@ func _deep_spot(hf, depth: float) -> Vector2:
 	for x in range(-700, 700, 13):
 		for z in range(-700, 700, 13):
 			var d: float = hf.water_level - hf.height_at(x, z)
-			if d > best_d and hf.biome_at(x, z) == HeightField.BIOME_OCEAN:
+			if d > best_d and hf.biome_at(x, z) == OCEAN:
 				var ok := true
 				for k in 6:
 					var q := Vector2(x, z) + Vector2(cos(k * TAU / 6.0), sin(k * TAU / 6.0)) * 14.0
@@ -69,9 +72,10 @@ func _under(w, a: PackedStringArray) -> void:
 		var uw = w.get_node_or_null("Underwater")
 		if uw:
 			uw.queue_free()
-	w.player.global_position = Vector3(spot.x, w.hf.water_level - depth - Player.EYE_HEIGHT, spot.y)
+	w.player.global_position = Vector3(spot.x, w.hf.water_level - depth - EYE, spot.y)
 	w.player.set_look(yaw, deg_to_rad(float(a[5])))
 	var cam: Vector3 = w.player.camera.global_position
+	var placed := []
 	if not off:
 		for spec in a.slice(7):
 			var p: PackedStringArray = spec.split("@")
@@ -87,6 +91,13 @@ func _under(w, a: PackedStringArray) -> void:
 			w.add_child(c)
 			c.setup(sp, pos, w.hf, w.hf.water_level, float(w.creatures.size()))
 			w.creatures.append(c)
+			placed.append(c)
+	for c in placed:   # a fixed few seconds of swimming (the same picture at any frame rate)
+		c.player = null
+		for i in 75:
+			c._process(1.0 / 30.0)
+		c.player = w.player
+		c.process_mode = Node.PROCESS_MODE_DISABLED
 	for i in 2:
 		await process_frame
 	for l in w.find_children("*", "Label3D", true, false):
@@ -95,13 +106,18 @@ func _under(w, a: PackedStringArray) -> void:
 		w.hud.visible = false
 	for i in 90:   # let them swim (and the fog settle)
 		await process_frame
+		root.get_node("GameState").refill(100.0, 100.0)   # (no drowning while the picture is set up)
 
 func _hostile(w, a: PackedStringArray) -> void:
 	var dist := float(a[3])
 	var yaw := deg_to_rad(float(a[4]))
 	var sp: Dictionary = Species.by_id(a[6])
+	var gs = root.get_node("GameState")
+	gs.seen_notes["first:hostile"] = true   # (the territory note would cover the view)
+	gs.seen_notes["territory"] = true
+	gs.discovered[sp["id"]] = true   # its name on the threat arrow
 	var land := Vector2(w.layout["landing"][0], w.layout["landing"][1]) + Vector2(60, 40)
-	w.player.global_position = Vector3(land.x, w.hf.height_at(land.x, land.y) + Player.CAPSULE_HALF_HEIGHT, land.y)
+	w.player.global_position = Vector3(land.x, w.hf.height_at(land.x, land.y) + HALF_H, land.y)
 	w.player.set_look(yaw, deg_to_rad(-4.0))
 	var fwd := Vector3(-sin(yaw), 0, -cos(yaw))
 	var pos: Vector3 = w.player.global_position + fwd * dist
@@ -122,7 +138,7 @@ func _hostile(w, a: PackedStringArray) -> void:
 		t += 1.0 / 60.0
 		if c.brain.phase == "windup" and c.brain.telegraph() > 0.55:
 			break
-		w.player.global_position = Vector3(w.player.global_position.x, w.hf.height_at(w.player.global_position.x, w.player.global_position.z) + Player.CAPSULE_HALF_HEIGHT, w.player.global_position.z)
+		w.player.global_position = Vector3(w.player.global_position.x, w.hf.height_at(w.player.global_position.x, w.player.global_position.z) + HALF_H, w.player.global_position.z)
 	c.process_mode = Node.PROCESS_MODE_DISABLED
 	for i in 3:
 		await process_frame

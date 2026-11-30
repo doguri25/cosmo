@@ -3,7 +3,7 @@ extends RefCounted
 ## Places creatures by habitat zone (species "zone": shore, ocean, canyon, cave, basin,
 ## plains, volcano). Random per run (GameState.seed_for), the same within a run.
 ## v4: colossi come first (Colossus, see _spawn_colossi), then the ordinary pool.
-## v4.2 §6.4: the swimmers (move "swim") last, in the sea or a lake (_spawn_swimmers): schools
+## v4.2 §6.4: the swimmers (move "swim") after them, in the sea or a lake (_spawn_swimmers): schools
 ## (SwimSchool), solitary swimmers and seabed gardens, each species "max" times.
 
 const COUNT := 96
@@ -20,8 +20,8 @@ static func spawn(parent: Node3D, planet_id: String, hf: HeightField, layout: Di
 	pool = pool.filter(func(sp): return not sp.get("colossal", false))   # those walk as a Colossus, once
 	var swimmers := pool.filter(func(sp): return sp["move"] == "swim")
 	pool = pool.filter(func(sp): return sp["move"] != "swim")
-	_spawn_swimmers(parent, swimmers, hf, layout, player, out, Regions.seed_key(planet_id, region))
 	if pool.is_empty():
+		_spawn_swimmers(parent, swimmers, hf, layout, player, out, Regions.seed_key(planet_id, region))
 		return out
 	var rng := RandomNumberGenerator.new()
 	rng.seed = GameState.seed_for("%s:creatures" % Regions.seed_key(planet_id, region))
@@ -40,6 +40,7 @@ static func spawn(parent: Node3D, planet_id: String, hf: HeightField, layout: Di
 		c.setup(sp, pos, hf, hf.water_level, i * 1.13)
 		out.append(c)
 		spawned[sp["id"]] = spawned.get(sp["id"], 0) + 1
+	_spawn_swimmers(parent, swimmers, hf, layout, player, out, Regions.seed_key(planet_id, region))   # after the land animals
 	return out
 
 ## v4 §5: the colossi (species "colossal"), one each, driven by Colossus: on the main map the

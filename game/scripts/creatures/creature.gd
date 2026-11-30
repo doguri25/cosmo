@@ -76,7 +76,7 @@ var _no_attack := false
 var _threat := false
 var _strike_dir := Vector3.ZERO
 var _hit_done := false
-var _warn_glow: MeshInstance3D = null
+var _warn_glow: Sprite3D = null
 var _rest_y := 0.0
 var spits: Array = []        # glob(s) in flight (tests)
 var _tail: Node3D = null
@@ -660,13 +660,15 @@ func _pose_hostile(dt: float) -> void:
 			_warn_glow.scale = Vector3.ONE * sz
 			(_warn_glow.material_override as StandardMaterial3D).albedo_color = Color(WARN_COLOR, 0.35 + 0.45 * pulse + 0.2 * p)
 
-## An additive billboard glow at the head: the warning light (one per hostile animal).
+## An additive billboard glow at the head: the warning light (one per hostile animal; a sprite,
+## not a mesh, so the creature's meshes stay the rim-lit model).
 func _build_warn_glow(s: float) -> void:
-	_warn_glow = MeshInstance3D.new()
+	_warn_glow = Sprite3D.new()
 	_warn_glow.name = "WarnGlow"
-	var q := QuadMesh.new()
-	q.size = Vector2(1, 1)
-	_warn_glow.mesh = q
+	_warn_glow.texture = _glow_texture()
+	_warn_glow.pixel_size = 1.0 / 64.0   # 1 m across at scale 1
+	_warn_glow.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_warn_glow.shaded = false
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
