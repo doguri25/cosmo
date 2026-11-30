@@ -121,12 +121,15 @@ void fragment() {
 		ROUGHNESS = 0.35;
 	} else {
 		vec3 tx = texture(albedo_tex, UV).rgb;
+		// mushroom caps (fully plant-tinted) keep only a soft hint of the stalk fibres
+		float cap = smoothstep(0.75, 0.98, v_tint);
+		tx = mix(tx, vec3(0.42) + (tx - vec3(0.42)) * 0.3, cap);
 		vec3 tint = mix(vec3(1.0), skin * tint_gain, v_tint);
 		float ao = mix(1.0, v_ao, 0.9);
 		ALBEDO = tx * tint * ao;
 		AO = ao;
 		NORMAL_MAP = texture(normal_tex, UV).rgb;
-		NORMAL_MAP_DEPTH = normal_depth;
+		NORMAL_MAP_DEPTH = normal_depth * (1.0 - cap);
 		ROUGHNESS = rough;
 		SPECULAR = 0.35;
 	}

@@ -618,7 +618,6 @@ class Skeleton:
 		self.branches = []
 		self.clusters = []     # dict(pos, dir, size, cell, sway, phase, crown, kind)
 		self.pods = []         # dict(pos, dir, size, sway, phase)
-		self.extra = []        # callables(model, lod) adding special geometry
 
 
 def frame_rings(curve, ts):
@@ -928,7 +927,7 @@ def jungle_c(rng):
 								"pair": 0, "tip": 1.0, "vine": True})
 	for br in limbs + [trunk]:
 		is_trunk = br is trunk
-		twigs = add_twigs(sk, br, rng, 4 if is_trunk else 6, (0.88, 1.0) if is_trunk else (0.3, 1.0), (1.3, 2.1), (35, 70),
+		add_twigs(sk, br, rng, 4 if is_trunk else 6, (0.88, 1.0) if is_trunk else (0.3, 1.0), (1.3, 2.1), (35, 70),
 						  0.55, ["ribbon", "ribbon", "broad"], (2.7, 3.2), sway_gain=0.35, crown=crown,
 						  extra_clusters=2, droop=-0.4, pods=2, pod_size=(0.5, 0.17), pod_p=0.22)
 	# hanging ribbon sprays: attach at the top of the card
@@ -980,8 +979,6 @@ def mesh_tree(sk, lod, bark_mat="Bark"):
 		if lod and i % 2:
 			continue   # half the pods far away
 		build_pod(m.glow, None if lod else m.bark, p, lod)
-	for fn in sk.extra:
-		fn(m, lod)
 	return m
 
 
@@ -1007,7 +1004,6 @@ def mushroom_cap(m, rng, base, axis, R, H, lod, phase, sway, gills=56, bell=0.0,
 	def under_h(f, a):
 		return top_h(1.0, a) * f + (-0.05 * H) * (1 - f) + 0.25 * H * (1 - f) * f
 
-	col_top = lambda f: (1.0, sway, phase, 1.0)  # noqa: E731
 	# top shell
 	ring_ids = []
 	centre = m.bark.vert(base + axis * top_h(0, 0), (1.0, sway, phase, 1.0))
@@ -1018,7 +1014,7 @@ def mushroom_cap(m, rng, base, axis, R, H, lod, phase, sway, gills=56, bell=0.0,
 			a = math.tau * j / segs
 			r = rim_r(a) * f
 			p = base + axis * top_h(f, a) + (ax * math.cos(a) + ay * math.sin(a)) * r
-			row.append(m.bark.vert(p, col_top(f)))
+			row.append(m.bark.vert(p, (1.0, sway, phase, 1.0)))
 		ring_ids.append(row)
 	# underside back toward the stalk
 	under_ids = []
