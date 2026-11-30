@@ -32,6 +32,7 @@ var _cum: PackedFloat32Array  # cumulative length
 var _total := 1.0
 
 func setup(line: Array, w: float, k: String) -> void:
+	_memo_pos = Vector3.INF
 	width = w
 	kind = k if KINDS.has(k) else "tidal"
 	pts = PackedVector3Array()
@@ -46,8 +47,22 @@ func setup(line: Array, w: float, k: String) -> void:
 func spec() -> Dictionary:
 	return KINDS[kind]
 
-## Closest point on the centreline: {dist, t, point (y = base surface), tangent, index}
+var searches := 0              # centreline searches actually run (tests: one per position)
+var _memo_pos := Vector3.INF
+var _memo := {}
+
+## Closest point on the centreline: {dist, t, point (y = base surface), tangent, index}.
+## The last answer is kept: the many questions asked about the same feet each frame (inside, edge,
+## surface, current, effects) cost one search (v4.1 review).
 func closest(pos: Vector3) -> Dictionary:
+	if pos.distance_squared_to(_memo_pos) < 1e-8:
+		return _memo
+	_memo_pos = pos
+	_memo = _closest(pos)
+	return _memo
+
+func _closest(pos: Vector3) -> Dictionary:
+	searches += 1
 	var best_d := 1e12
 	var best := {}
 	var p2 := Vector2(pos.x, pos.z)
@@ -88,9 +103,10 @@ const EDGE_PUSH := 0.15        # share of the channel's current at the edge
 const EDGE_FULL_DEPTH := 1.2   # m of liquid at which the edge hurts as much as the channel
 
 ## True when pos (feet, standing on ground at ground_h) is in the river's visible edge: outside the
-## channel, within reach, and with the ground under the liquid surface.
-func in_edge(pos: Vector3, ground_h: float) -> bool:
-	if is_dry() or pts.size() < 2:
+## channel, within reach, and with the ground under the liquid surface. Where the ground lies under
+## the sea (sea_level: the world's water level) the sea's own rules hold instead (a river mouth).
+func in_edge(pos: Vector3, ground_h: float, sea_level: float = -INF) -> bool:
+	if is_dry() or pts.size() < 2 or ground_h < sea_level:
 		return false
 	var c := closest(pos)
 	var d: float = c["dist"]

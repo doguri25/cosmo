@@ -55,6 +55,7 @@ static func flow_material(low: bool) -> ShaderMaterial:
 ## A lava river ribbon: UV.x across 0..1, UV.y = metres along the river / 10, flowing along +UV.y.
 static func river_material(low: bool) -> ShaderMaterial:
 	var m := _make(MODE_RIVER, low)
+	m.set_shader_parameter("ribbon_attrs", true)   # RiverSystem's ribbon: UV2 metres, depth in COLOR.g
 	m.set_shader_parameter("flow_speed", 0.9)
 	m.set_shader_parameter("tile_m", 10.0)
 	return m

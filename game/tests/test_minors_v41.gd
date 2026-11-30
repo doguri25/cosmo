@@ -144,7 +144,7 @@ func test_ash_only_on_dry_ground() -> void:
 ## Each disaster decides "safe" (HUD and damage) through Disaster.safe on its own shelter context.
 func test_disaster_shelter_uses_safe() -> void:
 	expect_error("material_get_instance_shader_parameters")
-	# eruption: ash wear unless safe (shelter, or high ground off the lava path)
+	# eruption: safe from the lava off its path on high ground; ash wears the suit unless under a roof
 	var w = await _fake("pyro")
 	var hd := _director(w)
 	var er: Eruption = hd.disaster("volcanic_bombs")
@@ -161,8 +161,8 @@ func test_disaster_shelter_uses_safe() -> void:
 		var ctx: Dictionary = er.shelter_ctx(w.player)
 		var safe := Disaster.safe("eruption", ctx)
 		assert_eq(er.safe_now, safe, "eruption at %s (cave %s): the module's decision is Disaster.safe" % [c[0], c[1]])
-		var wear: float = er.exposure(_feet(w.player), false).get("suit", 0.0)
-		assert_eq(wear > 0.0, not safe, "ash wear only when not safe (%s, ctx %s)" % [c[0], ctx])
+		var wear: float = er.exposure(_feet(w.player), bool(c[1])).get("suit", 0.0)
+		assert_eq(wear > 0.0, not bool(c[1]), "ash wear unless under a roof (%s, ctx %s)" % [c[0], ctx])
 		seen[safe] = true
 	w.cave = false
 	assert_true(seen.has(true) and seen.has(false), "both safe and unsafe places were checked")

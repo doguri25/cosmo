@@ -664,11 +664,33 @@ func surface_override(feet: Vector3) -> String:
 	return hd.surface_override(feet) if hd != null and hd.has_method("surface_override") else ""
 
 ## Sea / lake liquid at the feet, for buoyancy (rivers keep their own currents and depth rules).
+## v4.1: in a river's drawn edge (River.in_edge) the river's own liquid holds the explorer up —
+## the edge of a water-like river is swum, not walked on the bottom (hot rivers only burn).
 func liquid_at(feet: Vector3) -> Dictionary:
+	var er := _edge_river(feet)
+	if er != null:
+		if EDGE_LIQUID.has(er.kind):
+			var d := er.surface_at(feet) - feet.y
+			if d > 0.0:
+				return {"kind": EDGE_LIQUID[er.kind], "depth": d}
+		return {"kind": "", "depth": 0.0}
 	var depth := hf.water_level - feet.y
 	if depth <= 0.0 or _in_any_river(feet):
 		return {"kind": "", "depth": 0.0}
 	return {"kind": planet["liquid"]["kind"], "depth": depth}
+
+## Liquid (PlayerPhysics density) of a river's drawn edge, by river kind; lava and plasma burn
+## instead (RiverSystem._apply_edge).
+const EDGE_LIQUID := {"tidal": "water", "flashflood": "water", "blackwater": "blackwater", "acid": "acid", "methane": "methane"}
+
+## The river whose drawn edge the feet stand in (none over the sea, where the sea's rules hold).
+func _edge_river(feet: Vector3) -> River:
+	for key in ["river", "creek"]:
+		if has_meta(key):
+			var r: River = get_meta(key)
+			if not r.is_inside(feet) and r.in_edge(feet, hf.height_at(feet.x, feet.z), hf.water_level):
+				return r
+	return null
 
 ## The sea surface as baked; set_sea_level() moves it (tsunami recession and flood) and every
 ## system that reads hf.water_level (wading, swimming, drowning, surfaces) follows.
@@ -705,15 +727,20 @@ func in_shallow_river(feet: Vector3) -> bool:
 	for key in ["river", "creek"]:
 		if has_meta(key):
 			var r: River = get_meta(key)
-			if not r.kind in ["lava", "plasma"] and (r.is_inside(feet) or r.in_edge(feet, hf.height_at(feet.x, feet.z))):
+			if r.kind in ["lava", "plasma"]:
+				continue
+			if r.is_inside(feet):
 				return true
+			var g := hf.height_at(feet.x, feet.z)
+			if r.in_edge(feet, g, hf.water_level) and r.surface_at(feet) - g < PlayerPhysics.SWIM_DEPTH:
+				return true   # a shallow edge: wading (deeper, the explorer swims: liquid_at)
 	return false
 
 func _in_any_river(feet: Vector3) -> bool:
 	for key in ["river", "creek"]:
 		if has_meta(key):
 			var r: River = get_meta(key)
-			if r.is_inside(feet) or r.in_edge(feet, hf.height_at(feet.x, feet.z)):
+			if r.is_inside(feet) or r.in_edge(feet, hf.height_at(feet.x, feet.z), hf.water_level):
 				return true
 	return false
 

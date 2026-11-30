@@ -202,13 +202,14 @@ func shelter_ctx(pl: Node3D, at = null) -> Dictionary:
 	ctx["in_lava_path"] = flow != null and flow.heat > 0.4 and flow.distance_to_lava(xz) < PATH_R
 	return ctx
 
-## Ash fall: lower visibility, and suit wear unless safe (Disaster.safe: a shelter, or high ground
-## off the lava's path) — sheltered is the director's own shelter test (pod, cave).
+## Ash fall: lower visibility, and suit wear unless under a roof — sheltered is the director's own
+## shelter test (pod, cave). Ash falls on high ground too: being off the lava's path
+## (Disaster.safe, safe_now) is safety from the lava, not from the ash (v4.1 review).
 func exposure(_pos: Vector3, sheltered: bool) -> Dictionary:
 	if not ash_falling():
 		return {}
 	var out := {"visibility": ASH_VIS}
-	if not (sheltered or safe_now):
+	if not sheltered:
 		var r: float = director.resist("gas") if director != null else 1.0
 		out["suit"] = ASH_SUIT * r
 		out["o2"] = ASH_O2 * r
@@ -254,7 +255,9 @@ func status_lines() -> Array:
 	if phase == HazardEvent.WARNING:
 		out.append("▲ 지면 융기 +%d cm · SO₂ 증가 · 미진" % int(round(bulge_cm())))
 	if ash_falling():
-		out.append("■ 화산재 — 안전한 곳 (경로 밖 고지대·대피처)" if safe_now else "■ 화산재 — 시야 감소 · 슈트 손상")
+		out.append("■ 화산재 — 시야 감소 · 슈트 손상 (동굴·탐사정에서 피하기)")
+		if safe_now:
+			out.append("● 용암류 경로 밖 — 용암에서는 안전")
 	if flow != null and lava_dist < 80.0:
 		out.append("▲ 용암류 %d m — 경로 밖 높은 곳으로" % int(lava_dist))
 	return out

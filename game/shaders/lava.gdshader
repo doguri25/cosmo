@@ -19,6 +19,7 @@ uniform bool low_quality = false;
 uniform float heat : hint_range(0.0, 1.0) = 1.0;
 uniform float flow_speed = 0.5;          // m/s of the crust in the middle of the flow
 uniform float tile_m = 9.0;              // metres per texture tile
+uniform bool ribbon_attrs = true;        // mode 1: the ribbon carries UV2 metres and depth colour
 uniform float river_width = 21.0;        // m across a river ribbon (mode 1)
 uniform vec2 main_dir = vec2(0.0, 1.0);  // low quality, mode 0: one scroll direction (world xz)
 uniform float glow = 2.6;                // emission strength of the hottest cracks
@@ -73,12 +74,11 @@ void vertex() {
 	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_across = 0.0;
 	if (mode == 1) {
-		// the river ribbon (RiverSystem): UV2.x = metres across / 10 (signed), COLOR.g = depth
-		// 0 at the waterline .. 1 in the channel; a ribbon without them falls back to UV.x
-		bool ribbon = abs(UV2.x) > 0.0001 || COLOR.g < 0.999;
-		v_uv = vec2((ribbon ? UV2.x * 10.0 : UV.x * river_width), UV.y * 10.0) / tile_m;
+		// the river ribbon (RiverSystem, ribbon_attrs): UV2.x = metres across / 10 (signed), COLOR.g =
+		// depth 0 at the waterline .. 1 in the channel; a plain ribbon (UV.x 0..1 across) otherwise
+		v_uv = vec2((ribbon_attrs ? UV2.x * 10.0 : UV.x * river_width), UV.y * 10.0) / tile_m;
 		v_dir = vec2(0.0, 1.0);
-		v_across = ribbon ? clamp(1.0 - COLOR.g, 0.0, 1.0) : UV.x * 2.0 - 1.0;
+		v_across = ribbon_attrs ? clamp(1.0 - COLOR.g, 0.0, 1.0) : UV.x * 2.0 - 1.0;
 		v_edge = 0.0;
 		v_thick = 1.0;
 		v_speed = 1.0;

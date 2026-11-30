@@ -370,9 +370,11 @@ const WET_CELL := 16.0
 const WET_N := 96
 var _rivers: Array = []            # River (rules only; never dry) for the river and the creek
 var _wet_mask := PackedByteArray()
+var _sea := -INF
 
 func _setup_rivers(hf: HeightField, layout: Dictionary) -> void:
 	_free_rivers()
+	_sea = hf.water_level
 	for pair in [["river_line", "river"], ["creek_line", "creek"]]:
 		var line: Array = hf.get(pair[0])
 		var lay = layout.get(pair[1], {})
@@ -402,7 +404,7 @@ func _wet(x: float, z: float, h: float) -> bool:
 		return false
 	var p := Vector3(x, h, z)
 	for r in _rivers:
-		if r.is_inside(p) or r.in_edge(p, h):
+		if r.is_inside(p) or r.in_edge(p, h, _sea):
 			return true
 	return false
 

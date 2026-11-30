@@ -80,6 +80,7 @@ var mesh_inst: MeshInstance3D
 var mat: Material
 var bubbles: Array = []        # [{pos: Vector3 (surface), fx: CPUParticles3D, regrow: float}]
 var arches: Array = []         # [{centre: Vector3 (river surface), nrm: Vector3 (across), half: float, top: float}]
+var crossings: Array = []      # {c, kind, centre, nrm} of every crossing built (tests, v4.1)
 var creek: River = null         # a planet's second, small river (layout "creek": Pyro's acid creek)
 var creek_mat: Material
 var creek_name := ""
@@ -405,12 +406,26 @@ func _update_sky(force: bool = false) -> void:
 			m.set_shader_parameter("horizon_color", hor)
 
 # ------------------------------------------------------------------ crossings
+## Distance (m from the centreline, along nrm·side, starting at `from`) to the first ground at or
+## above the river's surface: where a crossing must reach to set the explorer down out of the drawn
+## edge (v4.1 review). Capped at the edge's reach.
+static func bank_distance(r: River, hf: HeightField, centre: Vector3, nrm: Vector3, side: float, from: float) -> float:
+	var d := from
+	var cap := r.width * 0.5 + River.EDGE_REACH + 2.0
+	while d < cap:
+		var g := hf.height_at(centre.x + nrm.x * d * side, centre.z + nrm.z * d * side)
+		if g >= centre.y + 0.05:
+			return d
+		d += 1.0
+	return cap
+
 func _build_crossing(c: Vector2, kind: String) -> void:
 	var cl := river.closest(Vector3(c.x, 0, c.y))
 	var t: Vector3 = cl["tangent"]
 	var nrm := Vector3(-t.z, 0, t.x)
 	var centre: Vector3 = cl["point"]
 	var hf: HeightField = world.hf
+	crossings.append({"c": c, "kind": kind, "centre": centre, "nrm": nrm})
 	var style: Dictionary = PropsScatter.STYLE.get(world.planet_id, PropsScatter.STYLE["aether"])
 	if kind == "bridge":
 		var span := river.width + 16.0
@@ -431,23 +446,38 @@ func _build_crossing(c: Vector2, kind: String) -> void:
 		body.position = b.position
 		body.rotation.y = b.rotation.y
 		add_child(body)
-		# ramps down to the banks
+		# ramps down to the banks: out past the drawn edge to dry ground (v4.1), a stone causeway
+		var slab := StandardMaterial3D.new()
+		slab.albedo_color = Color(style["rock"]).lightened(0.2)
+		slab.roughness = 0.95
 		for side in [-1, 1]:
 			var end: Vector3 = b.position + nrm * side * 17.0
-			var ground := hf.height_at(end.x, end.z)
-			if deck_y - ground > 0.4:
+			var bank := bank_distance(river, hf, centre, nrm, side, 17.0)
+			var run := maxf(8.0, bank + 1.0 - 17.0)
+			var foot: Vector3 = end + nrm * side * run
+			var ground := hf.height_at(foot.x, foot.z)
+			if deck_y - ground > 0.4 or bank > 17.0:   # down to the bank, or across a strip of edge
 				var ramp := StaticBody3D.new()
+				ramp.name = "BridgeRamp"
 				var rcs := CollisionShape3D.new()
 				var rsh := BoxShape3D.new()
-				var run := 8.0
-				rsh.size = Vector3(4.0, 0.4, sqrt(run * run + pow(deck_y - ground, 2)))
+				var ramp_len := sqrt(run * run + pow(deck_y - ground, 2))
+				rsh.size = Vector3(4.0, 0.4, ramp_len)
 				rcs.shape = rsh
 				ramp.add_child(rcs)
 				ramp.position = (end + nrm * side * run * 0.5)
 				ramp.position.y = (deck_y + ground) * 0.5
 				ramp.rotation.y = b.rotation.y
 				ramp.rotate_object_local(Vector3.RIGHT, side * atan2(deck_y - ground, run))
-				add_child(ramp)
+				add_child(ramp, true)
+				if run > 8.5:   # longer than the bridge model's own ramp: draw the causeway
+					var mi := MeshInstance3D.new()
+					var bm := BoxMesh.new()
+					bm.size = Vector3(4.2, 0.7, ramp_len)
+					bm.material = slab
+					mi.mesh = bm
+					mi.transform = ramp.transform.translated_local(Vector3(0, -0.15, 0))
+					add_child(mi)
 		var tag := ModelLib.label3d("설계자 다리", 34, Color(style["glow"]))
 		tag.position = b.position + Vector3(0, 4, 0)
 		tag.visibility_range_end = 90.0
@@ -522,14 +552,16 @@ static func arch_height(g0: float, g1: float, rise: float, s: float) -> float:
 
 func _build_arch(centre: Vector3, nrm: Vector3, t: Vector3, style: Dictionary) -> void:
 	var hf: HeightField = world.hf
-	var half := river.width * 0.5 + 10.0
+	# the feet stand on dry ground past the drawn edge (v4.1)
+	var half := maxf(river.width * 0.5 + 10.0, maxf(bank_distance(river, hf, centre, nrm, -1.0, river.width * 0.5), bank_distance(river, hf, centre, nrm, 1.0, river.width * 0.5)) + 1.0)
 	var g0 := 0.0
 	var g1 := 0.0
 	var top := 0.0
 	var rise := 0.0
 	for _pass in 4:
-		g0 = hf.height_at(centre.x - nrm.x * half, centre.z - nrm.z * half)
-		g1 = hf.height_at(centre.x + nrm.x * half, centre.z + nrm.z * half)
+		# the walkway never dips under the river's surface, even where a bank lies far out
+		g0 = maxf(hf.height_at(centre.x - nrm.x * half, centre.z - nrm.z * half), centre.y + 0.3)
+		g1 = maxf(hf.height_at(centre.x + nrm.x * half, centre.z + nrm.z * half), centre.y + 0.3)
 		top = maxf(centre.y + River.SURGE_HEIGHT + ARCH_CLEARANCE, maxf(g0, g1) + 2.0)
 		rise = top - (g0 + g1) * 0.5
 		var need := (2.0 * rise + absf(g1 - g0) * 0.5) / ARCH_MAX_SLOPE
@@ -944,7 +976,7 @@ func _physics_process(dt: float) -> void:
 				Events.science_note.emit("river_" + river.kind)
 	_was_inside = inside
 	var ground: float = world.hf.height_at(feet.x, feet.z)
-	var edge := not inside and not wading and river.in_edge(feet, ground)
+	var edge := not inside and not wading and river.in_edge(feet, ground, world.hf.water_level)
 	if edge:
 		_apply_edge(pl, river, feet, ground, dt, Planets.get_planet(world.planet_id)["river"]["name"])
 	if edge and not _was_edge and river.kind in ["lava", "plasma", "acid", "methane"]:
@@ -980,5 +1012,5 @@ func _apply_creek(pl: Player, feet: Vector3, dt: float) -> void:
 	_in_creek = in_creek
 	if not in_creek:
 		var ground: float = world.hf.height_at(feet.x, feet.z)
-		if creek.in_edge(feet, ground):
+		if creek.in_edge(feet, ground, world.hf.water_level):
 			_apply_edge(pl, creek, feet, ground, dt, creek_name)
