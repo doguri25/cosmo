@@ -27,19 +27,25 @@ func test_market_murmur_plays_regardless_of_mute() -> void:
 	w.queue_free()
 	await tree.process_frame
 
-# R2: on screens wider than 16:9 the science card stays centred in the free space
+# R2: on screens wider than 16:9 the science card stays centred in the free space — since v4.2 §3
+# at the top, between the left column and the radar (the toast column starts under the radar)
 func test_wide_cards_centred_in_free_space() -> void:
 	for sz in [Vector2i(1600, 720), Vector2i(1280, 720)]:
 		var hud = load("res://scripts/ui/hud.gd").new()
 		var vp := _in_viewport(sz, hud)
 		await tree.process_frame
 		hud.apply_layout(Vector2(sz))
+		Events.science_note.emit("acid")
 		await tree.process_frame
-		var left: float = HUD.LEFT_W + 12.0
-		var right: float = sz.x - 16.0 - HUD.TOAST_W - 12.0
+		await tree.process_frame
+		var left: float = HUD.LEFT_W - 16.0 + HUD.CARD_GAP
+		var right: float = sz.x - HUD.RIGHT_W + 16.0 - HUD.CARD_GAP
 		var r: Rect2 = hud.science_card.get_global_rect()
-		assert_true(r.end.x <= right + 1.0, "%s card ends left of the toast column" % sz)
-		assert_true(absf(r.get_center().x - (left + right) * 0.5) < 2.0, "%s card centred between the left panel and the toasts (%.0f vs %.0f)" % [sz, r.get_center().x, (left + right) * 0.5])
+		assert_true(r.position.x >= left - 1.0 and r.end.x <= right + 1.0, "%s card between the left column and the radar (%s)" % [sz, r])
+		assert_true(r.size.x <= sz.x * 0.5 + 1.0, "%s at most half the screen wide (%.0f)" % [sz, r.size.x])
+		assert_true(absf(r.get_center().x - (left + right) * 0.5) < 2.0, "%s card centred between the left panel and the radar (%.0f vs %.0f)" % [sz, r.get_center().x, (left + right) * 0.5])
+		var toasts: Rect2 = hud.toast_box.get_global_rect()
+		assert_true(r.end.y <= toasts.position.y, "%s card above the toast column (%.0f vs %.0f)" % [sz, r.end.y, toasts.position.y])
 		vp.queue_free()
 		await tree.process_frame
 

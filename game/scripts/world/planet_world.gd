@@ -531,6 +531,8 @@ func set_tool_active(on: bool) -> void:
 		tools.holding = on
 
 func interact() -> void:
+	if hud != null and hud.close_note_by_interact():   # v4.2 §3: an open science note takes the press
+		return
 	var best = _nearest_interactable()
 	if best != null:
 		best["action"].call()

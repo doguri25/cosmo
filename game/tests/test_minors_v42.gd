@@ -1,0 +1,144 @@
+extends "res://tests/test_case.gd"
+## v4.2 T1 (spec v4.2 §3, §9): the science-note popup (10 s, closed by the interact key, a compact
+## card at the top of the screen) and the deferred v4.1 minors N1, N2, N4, N5, N6, N7, N9, N10, N11.
+
+const HUDScript = preload("res://scripts/ui/hud.gd")
+
+func _in_viewport(sz: Vector2i, node: Node) -> SubViewport:
+	var vp := SubViewport.new()
+	vp.size = sz
+	tree.root.add_child(vp)
+	vp.add_child(node)
+	return vp
+
+func _settle(sec: float = 0.5) -> void:
+	await tree.create_timer(sec).timeout
+	await tree.process_frame
+
+# ------------------------------------------------------------------ science note (§3)
+## A note stays 10 s (still open at 9 s), each new note gets its own 10 s, and the interact key
+## (E, the touch '상호' button) closes it — that press does nothing else.
+func test_note_closes_after_10s_and_on_interact() -> void:
+	var hud = HUDScript.new()
+	var vp := _in_viewport(Vector2i(1280, 720), hud)
+	await tree.process_frame
+	Events.science_note.emit("acid")
+	assert_true(hud.science_card.visible, "the note opens")
+	hud.tick_cards(9.0)
+	assert_true(hud.science_card.visible, "still open at 9 s")
+	hud.tick_cards(1.01)
+	assert_false(hud.science_card.visible, "closed after 10 s")
+	# a queued note gets its own 10 s once it shows
+	Events.science_note.emit("acid")
+	hud.tick_cards(6.0)
+	Events.science_note.emit("crevasse")   # waits behind the open one
+	hud.tick_cards(4.01)
+	assert_true(hud.science_card.visible and hud._note_id == "crevasse", "the waiting note shows when the first one closes")
+	hud.tick_cards(9.0)
+	assert_true(hud.science_card.visible, "the second note has a fresh 10 s (9 s in)")
+	hud.tick_cards(1.01)
+	assert_false(hud.science_card.visible, "and closes after its own 10 s")
+	# the interact key closes it and is used up
+	assert_false(hud.close_note_by_interact(), "nothing to close: the key is not used")
+	Events.science_note.emit("acid")
+	Events.science_note.emit("crevasse")
+	assert_true(hud.close_note_by_interact(), "a note is open: the key closes it")
+	assert_true(hud.science_card.visible and hud._note_id == "crevasse", "the queue goes on: the next note shows")
+	assert_true(hud.close_note_by_interact(), "and closes the next one")
+	assert_false(hud.science_card.visible, "all closed")
+	# the picture card behaves alike: 10 s, closed by the key
+	Events.info_card.emit("설계자 벽화", "설명", "")
+	assert_true(hud.info_card.visible, "a picture card opens")
+	hud.tick_cards(9.0)
+	assert_true(hud.info_card.visible, "a picture card is still open at 9 s")
+	hud.tick_cards(1.01)
+	assert_false(hud.info_card.visible, "and closes after 10 s")
+	Events.info_card.emit("설계자 벽화", "설명", "")
+	assert_true(hud.close_note_by_interact() and not hud.info_card.visible, "the key closes a picture card too")
+	vp.queue_free()
+	await tree.process_frame
+
+## The world's interact input (E) and the touch '상호' button go to the note first.
+func test_interact_key_and_touch_button_close_the_note_first() -> void:
+	var w = load("res://scripts/world/planet_world.gd").new()
+	w.headless_fast = true
+	tree.root.add_child(w)
+	w.player = Player.new()
+	w.add_child(w.player)
+	w.player.set_physics_process(false)
+	w.hud = HUDScript.new()
+	w.add_child(w.hud)
+	await tree.process_frame
+	var used := [0]
+	w.interactables = [{"pos": w.player.global_position, "r": 50.0, "prompt": "E · 시험", "action": func(): used[0] += 1}]
+	var ev := InputEventAction.new()
+	ev.action = "interact"
+	ev.pressed = true
+	Events.science_note.emit("acid")
+	w._unhandled_input(ev)
+	assert_false(w.hud.science_card.visible, "E closes the note")
+	assert_eq(used[0], 0, "and that press does not interact")
+	w._unhandled_input(ev)
+	assert_eq(used[0], 1, "with no note open, E interacts")
+	var touch = load("res://scripts/player/touch_controls.gd").new()
+	touch.world = w
+	w.add_child(touch)
+	Events.science_note.emit("crevasse")
+	touch._button("interact", true)
+	assert_false(w.hud.science_card.visible, "the touch '상호' button closes the note")
+	assert_eq(used[0], 1, "without interacting")
+	touch._button("interact", true)
+	assert_eq(used[0], 2, "then it interacts again")
+	w.queue_free()
+	await tree.process_frame
+
+## The note and picture cards sit at the top: on 1280×720 in the upper part of the screen, about
+## half the width, clear of the status panel, the radar and the compass; stacked under the hazard
+## band, with the lens-quiz notice under them. 4:3: in the gap between the panels. Portrait: nearly
+## full width at the very top (over the top panels for its few seconds, not over the view's middle).
+func test_note_card_sits_at_the_top() -> void:
+	for sz in [Vector2i(1280, 720), Vector2i(1600, 720), Vector2i(720, 1280), Vector2i(960, 720)]:
+		var hud = HUDScript.new()
+		var vp := _in_viewport(sz, hud)
+		await tree.process_frame
+		var tag := "%dx%d" % [sz.x, sz.y]
+		var screen := Rect2(Vector2.ZERO, Vector2(sz))
+		var status: Rect2 = hud.root.find_child("StatusPanel", true, false).get_global_rect()
+		var radar: Rect2 = hud.root.find_child("RadarPanel", true, false).get_global_rect()
+		var mode: String = HUDScript.mode_for(Vector2(sz))
+		for with_band in [false, true]:
+			if with_band:
+				Events.hazard_warning.emit("lava_bomb", 6.0, "화산탄 낙하 — 바위 뒤로 대피")
+				hud._on_quiz_ready()
+			Events.science_note.emit("acid")
+			await _settle()
+			var card: Rect2 = hud.science_card.get_global_rect()
+			var t2 := "%s%s" % [tag, " (band)" if with_band else ""]
+			assert_true(screen.encloses(card), "%s card on screen (%s)" % [t2, card])
+			if mode != "portrait":
+				assert_false(card.intersects(status), "%s card clear of the status panel (%s vs %s)" % [t2, card, status])
+				assert_false(card.intersects(radar), "%s card clear of the radar (%s vs %s)" % [t2, card, radar])
+			if hud.compass.visible:
+				assert_false(card.intersects(hud.compass.get_global_rect()), "%s card below the compass" % t2)
+			if mode == "wide":
+				assert_true(card.end.y < sz.y * 0.45, "%s card in the top part (bottom %.0f)" % [t2, card.end.y])
+				assert_true(card.size.x >= sz.x * 0.44 and card.size.x <= sz.x * 0.53, "%s about half the width (%.0f)" % [t2, card.size.x])
+			elif mode == "portrait":
+				assert_true(card.size.x >= sz.x * 0.9, "%s nearly full width (%.0f)" % [t2, card.size.x])
+				assert_true(card.end.y < sz.y * 0.25, "%s at the very top (%.0f)" % [t2, card.end.y])
+			if with_band:
+				assert_false(card.intersects(hud.warn_band.get_global_rect()), "%s card under the hazard band" % t2)
+				var qt: Rect2 = hud.quiz_toast.get_global_rect()
+				assert_false(card.intersects(qt), "%s the quiz notice stacks clear of the card (%s vs %s)" % [t2, qt, card])
+			assert_true(hud.note_body.max_lines_visible > 0 and hud.note_body.text_overrun_behavior != TextServer.OVERRUN_NO_TRIMMING, "%s a long note is cut with …" % t2)
+			hud.close_note_by_interact()
+			# the picture card takes the same place
+			Events.info_card.emit("설계자 벽화", "설명 문장", "")
+			await _settle(0.3)
+			var ic: Rect2 = hud.info_card.get_global_rect()
+			assert_true(absf(ic.position.y - card.position.y) < 1.0 and absf(ic.position.x - card.position.x) < 1.0, "%s the picture card sits where the note does (%s vs %s)" % [t2, ic, card])
+			if mode != "portrait":
+				assert_false(ic.intersects(status) or ic.intersects(radar), "%s picture card clear of the panels" % t2)
+			hud.close_note_by_interact()
+		vp.queue_free()
+		await tree.process_frame
