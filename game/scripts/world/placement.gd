@@ -3,6 +3,17 @@ extends RefCounted
 ## Finds sites for ruins, fossils and floating islands at run time (spec v3.1 §2.3):
 ## inside the world, away from the landing pod, the cave entrance and each other, on dry,
 ## flat ground that is not a river, sea, lake, crater, cave, landing pad or hazard zone.
+##
+## v4.2 grounding (spec v4.2 §4): structures stand on the ground, not above it. ground_y() is the
+## lowest ground under a footprint; ground_structure() sets a structure's base a little below the
+## ground at its centre (never under the lowest foot) and, on a slope, gives every foot whose
+## ground falls away below that base a footing (add_footing: a stone plinth, or an earth mound)
+## reaching FOOT_SINK below the lowest ground under it, so no foot shows a gap. Each grounded
+## node keeps its feet as meta "footprint" ([{c, r, bottom}]) for the tests.
+
+const FOOT_SINK := 0.4    # m a footing reaches below the lowest ground under its foot
+const FOOT_GAP := 0.05    # a foot whose ground lies this much below the base gets a footing
+static var _footing_mats := {}
 
 const LIMIT := 640.0
 const TRIES := 300
@@ -82,3 +93,111 @@ static func find_site(hf: HeightField, layout: Dictionary, opts: Dictionary, tak
 		return {"c": c, "fallback": false}
 	# nothing passed: the least bad dry candidate seen, else the layout position
 	return {"c": best if best_bad < INF else opts.get("fallback", land + Vector2(near, 0)), "fallback": true}
+
+# ------------------------------------------------------------------ v4.2 grounding
+## The lowest ground under a footprint: the centre, 8 points at half the radius and 16 on the rim.
+static func ground_y(hf: HeightField, center: Vector2, radius: float) -> float:
+	var lo := hf.height_at(center.x, center.y)
+	if radius <= 0.0:
+		return lo
+	for i in 16:
+		var d := Vector2.from_angle(i / 16.0 * TAU)
+		var p := center + d * radius
+		lo = minf(lo, hf.height_at(p.x, p.y))
+		if i % 2 == 0:
+			var q := center + d * radius * 0.5
+			lo = minf(lo, hf.height_at(q.x, q.y))
+	return lo
+
+## Lowest point of a node's meshes below its origin, in its parent's units (scale and turn included).
+static func model_bottom(node: Node3D) -> float:
+	var lo := INF
+	var basis := node.transform.basis
+	for mi in node.find_children("*", "MeshInstance3D", true, false):
+		var rel := Transform3D.IDENTITY
+		var n: Node = mi
+		while n != node and n is Node3D:
+			rel = (n as Node3D).transform * rel
+			n = n.get_parent()
+		var aabb: AABB = (mi as MeshInstance3D).get_aabb()
+		for k in 8:
+			lo = minf(lo, (basis * (rel * aabb.get_endpoint(k))).y)
+	return 0.0 if lo == INF else lo
+
+## Grounds `node` (already at its x, z, turn and scale): feet are the parts that touch the ground,
+## [{"c": Vector2 (world), "r": float}]. The base goes `sink` m below the ground at the node's centre,
+## kept between the lowest and highest ground under the feet; the node's lowest point sits on it.
+## A foot whose ground drops below the base gets a footing under it (box: a plinth turned with
+## `yaw`, else round; mound: earth instead of stone). `center`: the node's place in the world when its
+## position is local to a parent that is not at the world origin. Returns the base height.
+static func ground_structure(hf: HeightField, parent: Node3D, node: Node3D, feet: Array, color: Color,
+		sink: float = 0.3, box: bool = false, yaw: float = 0.0, mound: bool = false, center: Vector2 = Vector2(INF, INF)) -> float:
+	var at: Vector2 = center
+	if not is_finite(at.x):
+		at = Vector2(node.position.x, node.position.z) if node != null else feet[0]["c"]
+	var lo := INF
+	var hi := -INF
+	var lows := []
+	for f in feet:
+		var g := ground_y(hf, f["c"], f["r"])
+		lows.append(g)
+		lo = minf(lo, g)
+		hi = maxf(hi, hf.height_at(f["c"].x, f["c"].y))
+	var base := clampf(hf.height_at(at.x, at.y) - sink, lo, maxf(lo, hi - sink))
+	if node != null:
+		node.position.y = base - model_bottom(node)
+	var prints := []
+	for i in feet.size():
+		var f: Dictionary = feet[i]
+		var bottom := base
+		if base - float(lows[i]) > FOOT_GAP:
+			bottom = float(lows[i]) - FOOT_SINK
+			var top := base + 0.15   # overlaps the structure's foot: no seam
+			add_footing(parent, Vector3(f["c"].x, top, f["c"].y), float(f["r"]) * 1.08, top - bottom, color, yaw, box, mound)
+		prints.append({"c": f["c"], "r": float(f["r"]), "bottom": bottom})
+	if node != null:
+		node.set_meta("footprint", prints)
+		node.set_meta("footprint_base", base)
+	return base
+
+## A footing whose top centre is at `pos`, reaching `depth` m down: a stone plinth (box turned by
+## `yaw`, or an eight-sided pier) a little wider at the foot, or an earth mound (a flat cone).
+static func add_footing(parent: Node3D, pos: Vector3, radius: float, depth: float, color: Color,
+		yaw: float = 0.0, box: bool = false, mound: bool = false) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.name = "Footing"
+	if mound:
+		var cm := CylinderMesh.new()
+		cm.top_radius = radius * 0.8
+		cm.bottom_radius = radius + depth * 1.1
+		cm.height = depth
+		cm.radial_segments = 14
+		cm.rings = 1
+		mi.mesh = cm
+	elif box:
+		var bm := BoxMesh.new()
+		bm.size = Vector3(radius * 2.0, depth, radius * 2.0)
+		mi.mesh = bm
+	else:
+		var pm := CylinderMesh.new()
+		pm.top_radius = radius
+		pm.bottom_radius = radius * 1.12
+		pm.height = depth
+		pm.radial_segments = 8
+		pm.rings = 1
+		mi.mesh = pm
+	mi.material_override = footing_material(color, mound)
+	mi.position = pos - Vector3(0, depth * 0.5, 0)
+	mi.rotation.y = yaw
+	mi.set_meta("footing_bottom", pos.y - depth)
+	parent.add_child(mi)
+	return mi
+
+static func footing_material(color: Color, mound: bool) -> Material:
+	var key := color.to_html() + ("m" if mound else "s")
+	if not _footing_mats.has(key):
+		var m := StandardMaterial3D.new()
+		m.albedo_color = color.darkened(0.06) if not mound else color   # the structure's own stone, a shade darker
+		m.roughness = 0.92
+		_footing_mats[key] = m
+	return _footing_mats[key]

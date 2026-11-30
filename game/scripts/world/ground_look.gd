@@ -67,6 +67,19 @@ static func texture(quality: String = "high") -> TextureLayered:
 		_tex[q] = load(TEXTURE_LOW if q == "low" else TEXTURE) as TextureLayered
 	return _tex[q]
 
+## v4.2 strata colours [a, b, c] for the cliff beds: the planet's `ground.strata` (three colours)
+## when given, else drawn from its rock colour — a pale bed toward the sand, a dark one, and one
+## toward the high ground's colour.
+static func strata_colors(p: Dictionary) -> Array:
+	var g: Dictionary = p.get("ground", {})
+	var given = g.get("strata", [])
+	if given is Array and given.size() >= 3:
+		return [Color(given[0]), Color(given[1]), Color(given[2])]
+	var rock := Color(g.get("rock", "#6b7280"))
+	var sand := Color(g.get("sand", "#c2b280"))
+	var high := Color(g.get("high", "#888888"))
+	return [rock.lerp(sand, 0.55).lightened(0.06), rock.darkened(0.28), rock.lerp(high, 0.5)]
+
 ## Sets the v3.2 material uniforms of the terrain ShaderMaterial.
 static func apply(m: ShaderMaterial, p: Dictionary, quality: String) -> void:
 	var g: Dictionary = p.get("ground", {})
@@ -82,3 +95,8 @@ static func apply(m: ShaderMaterial, p: Dictionary, quality: String) -> void:
 	m.set_shader_parameter("snow_amount", snow_for(p))
 	m.set_shader_parameter("col_snow", Color(g.get("snow_color", "#e9f0f6")))
 	m.set_shader_parameter("wet_strength", wet_for(p))
+	var st := strata_colors(p)
+	m.set_shader_parameter("strata_a", st[0])
+	m.set_shader_parameter("strata_b", st[1])
+	m.set_shader_parameter("strata_c", st[2])
+	m.set_shader_parameter("strata_strength", 1.0)

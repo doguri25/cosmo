@@ -16,7 +16,7 @@ const LIFE := 24.0
 const CAP := 12
 const CAP_LOW := 6
 const GROUP := "boulders"
-const MODEL := "res://assets/models/props/rock_b.glb"
+const MODEL := "res://assets/models/props/boulder.glb"   # v4.2: its own worn, rounded Blender boulder
 const Items = preload("res://data/items.gd")
 
 var radius := 0.8

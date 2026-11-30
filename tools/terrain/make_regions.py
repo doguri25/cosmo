@@ -25,6 +25,7 @@ import sys
 import numpy as np
 
 import bake_planets as bp
+import landforms as lf
 from make_layout import auto_ramps, rot
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -223,6 +224,38 @@ REGIONS = {
 }
 
 
+# v4.2 landforms per region (spec v4.2 §5, landforms.py), in the spirit of each region's name
+LANDFORMS = {
+    "novaterra": {"outskirts": {"terraces": {"n": 3}, "sinkholes": {"n": 2, "wet": True}}},
+    "aether": {"tidal": {"terraces": {"n": 2, "river": True}, "sinkholes": {"n": 2, "wet": True}},
+               "highland": {"mesas": {"n": 2, "buttes": 3}, "canyons": {"n": 1}}},
+    "verdant": {"swamp": {"sinkholes": {"n": 3, "wet": True}, "karst": {"groups": 2, "h": (24, 40)}},
+                "canopy": {"karst": {"groups": 3}, "terraces": {"n": 1}}},
+    "solaris": {"dunes": {"dune_sea": {"r": 600, "h": 20.0, "wind": 25.0, "wl": 170.0, "c": [0, 0]}, "mesas": {"n": 0, "buttes": 3}},
+                "salt": {"mesas": {"n": 3, "buttes": 4}, "canyons": {"n": 1}}},
+    "pyro": {"caldera": {"columns": {"n": 2}},
+             "ashfield": {"sinkholes": {"n": 3}, "columns": {"n": 1}}},
+    "glacies": {"icefall": {"canyons": {"n": 2}, "mesas": {"n": 1, "buttes": 2}},
+                "aurora": {"terraces": {"n": 2}, "sinkholes": {"n": 2}}},
+    "architect": {"spire": {"karst": {"groups": 4}},
+                  "rift": {"canyons": {"n": 2}, "terraces": {"n": 1}}},
+    "mnemosyne": {"tideflat": {"terraces": {"n": 2, "river": True}, "sinkholes": {"n": 2, "wet": True}},
+                  "mesa": {"mesas": {"n": 4, "buttes": 4}, "canyons": {"n": 1}}},
+    "abyssia": {"ossuary": {"sinkholes": {"n": 3}, "columns": {"n": 1}},
+                "shore": {"columns": {"n": 2}, "terraces": {"n": 1}}},
+    "terminus": {"dayside": {"dune_sea": {"r": 560, "h": 16.0, "wind": 95.0, "wl": 150.0}, "mesas": {"n": 2, "buttes": 3}},
+                 "nightside": {"canyons": {"n": 2}, "mesas": {"n": 1, "buttes": 2}}},
+    "lumen": {"crystal": {"karst": {"groups": 4, "h": (26, 44)}},
+              "pulsar": {"mesas": {"n": 2, "buttes": 2}, "columns": {"n": 1}}},
+    "thalassia": {"reef": {"sinkholes": {"n": 3, "wet": True, "r": (14, 22)}},
+                  "abyss": {"columns": {"n": 2}, "terraces": {"n": 1}}},
+    "meteora": {"ring": {"terraces": {"n": 2}, "columns": {"n": 1}},
+                "vents": {"columns": {"n": 2}, "sinkholes": {"n": 2}}},
+    "nyx": {"strider": {"canyons": {"n": 2}, "sinkholes": {"n": 2}},
+            "sanctum": {"terraces": {"n": 2}, "sinkholes": {"n": 2, "wet": True}}},
+}
+
+
 def tf(p, cfg):
     """Template point -> world point (mirror x, then rotate)."""
     x = -p[0] if cfg.get("mirror") else p[0]
@@ -291,6 +324,15 @@ def region_layout(pid, rid, cfg, auto=None):
     if out["tidal_lock"]:
         out["sun_az"] = cfg["sun_az"]
         out["tidal_offset"] = cfg.get("tidal_offset", 0.0)
+    spec = LANDFORMS.get(pid, {}).get(rid)
+    if spec:   # v4.2
+        ctx = {"landing": [0, 0], "cave": None, "ocean": dict(t["ocean"], r=t["ocean"]["r"] * cfg.get("ocean_scale", 1.0)),
+               "lake": dict(t["lake"], r=t["lake"]["r"] * cfg.get("lake_scale", 1.0)),
+               "rivers": [] if cfg.get("no_river") else [(t["river"]["points"], t["river"]["width"] * 3.0)],
+               "craters": cfg.get("volcanoes", []) + t["craters"] + cfg.get("extra_craters", []),
+               "pois": [p["c"] for p in t["pois"]], "zones": cfg.get("zones", []),
+               "avoid": [(x["c"], 30.0) for k in ("ruins", "horror") for x in cfg.get(k, [])]}
+        out.update(lf.transform(lf.generate(spec, cfg["seed"], ctx), lambda p: tf(p, cfg), r, mirror))
     return out
 
 

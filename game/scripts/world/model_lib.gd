@@ -30,6 +30,8 @@ static func parts(path: String) -> Array:
 ## Material for a slot name with the given tint. Glow gets emission in the same hue.
 static func tinted(base: Material, skin: Color, glow: Color) -> Material:
 	var name := base.resource_name if base else ""
+	if name.begins_with("RockBaked"):   # v4.2 Blender rocks: baked normals / AO, moss and dust (RockLook)
+		return RockLook.material(skin, glow)
 	var m := StandardMaterial3D.new()
 	m.roughness = 0.8
 	if name.begins_with("Glow"):

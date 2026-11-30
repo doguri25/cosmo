@@ -428,25 +428,32 @@ func _build_pois() -> void:
 		if h < hf.water_level + 0.5 or hf.biome_at(p.x, p.y) == HeightField.BIOME_RIVER:
 			continue
 		var n: Node3D
+		var stone := Color(style["rock"])   # v4.2: grounded on the lowest foot, footings on slopes
 		match poi["type"]:
 			"arch":
 				n = ModelLib.instance_tinted("res://assets/models/props/ruin_arch.glb", Color(style["rock"]), Color(style["glow"]))
 				n.scale = Vector3.ONE * 1.8
+				n.position = Vector3(p.x, h, p.y)
+				var base := Placement.ground_structure(hf, self, n, [{"c": p + Vector2(-10.8, 0), "r": 1.45}, {"c": p + Vector2(10.8, 0), "r": 1.45}], stone, 0.3, true)
 				for side in [-1, 1]:
-					_static_box(Vector3(p.x + side * 10.8, h + 8, p.y), Vector3(3, 16, 3))
+					_static_box(Vector3(p.x + side * 10.8, base + 8, p.y), Vector3(3, 16, 3))
 			"ruin":
 				n = ModelLib.instance_tinted("res://assets/models/props/monolith.glb", Color(style["rock"]).darkened(0.2), Color(style["glow"]))
 				n.scale = Vector3.ONE * 1.6
-				_static_box(Vector3(p.x, h + 6, p.y), Vector3(3.6, 12, 1.4))
+				n.position = Vector3(p.x, h, p.y)
+				var base := Placement.ground_structure(hf, self, n, [{"c": p, "r": 1.75}], stone.darkened(0.2), 0.3, true)
+				_static_box(Vector3(p.x, base + 6, p.y), Vector3(3.6, 12, 1.4))
 			_:
 				n = Node3D.new()
+				n.position = Vector3(p.x, 0, p.y)
 				for k in 3:
 					var m := ModelLib.instance_tinted("res://assets/models/props/monolith.glb", Color(style["rock"]).darkened(0.2), Color(style["glow"]))
 					var a := k * TAU / 3.0
 					m.position = Vector3(cos(a) * 6, 0, sin(a) * 6)
 					m.rotation.y = -a
+					var at := p + Vector2(cos(a), sin(a)) * 6.0
+					Placement.ground_structure(hf, self, m, [{"c": at, "r": 1.2}], stone.darkened(0.2), 0.3, true, -a, false, at)
 					n.add_child(m)
-		n.position = Vector3(p.x, h - 0.3, p.y)
 		add_child(n)
 		extra_shelters.append({"pos": Vector3(p.x, h, p.y), "r": 9.0})
 		var key := "%s_poi_%d" % [Regions.seed_key(planet_id, region_id).replace(":", "_"), i]

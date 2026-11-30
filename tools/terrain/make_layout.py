@@ -12,6 +12,8 @@ import json
 import math
 import pathlib
 
+import landforms as lf
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 OUT = ROOT / "game" / "data" / "world_layout.json"
 # v4.1: escape ramps found by auto_ramps.py ({map: [ramp, ...]}), appended to a layout's "ramps"
@@ -227,6 +229,40 @@ PLANETS = {
 }
 
 
+# v4.2 landforms per planet (spec v4.2 §5; landforms.py places them, the baker shapes them), chosen
+# for each world's geology: dune seas and mesas in the sandstone desert, basalt column steps on the
+# lava plateau, gorges in the ice, karst towers and cenotes in the limestone jungle, ...
+LANDFORMS_MAIN = {
+    "novaterra": {"terraces": {"n": 2}, "sinkholes": {"n": 2, "wet": True}},
+    "aether": {"canyons": {"n": 1}, "terraces": {"n": 2, "river": True}},
+    "verdant": {"karst": {"groups": 3}, "sinkholes": {"n": 3, "wet": True}},
+    "solaris": {"dune_sea": {"r": 560, "h": 18.0, "wind": 62.0, "wl": 160.0}, "mesas": {"n": 2, "buttes": 3}},
+    "pyro": {"columns": {"n": 2}, "mesas": {"n": 1, "buttes": 2}},
+    "glacies": {"canyons": {"n": 2}, "terraces": {"n": 1}},
+    "architect": {"terraces": {"n": 3, "step": (2.6, 3.4)}, "columns": {"n": 1}},
+    "mnemosyne": {"mesas": {"n": 3, "buttes": 3}, "terraces": {"n": 2, "river": True}},
+    "abyssia": {"columns": {"n": 2}, "canyons": {"n": 1}},
+    "terminus": {"canyons": {"n": 2}, "mesas": {"n": 2, "buttes": 2}},
+    "lumen": {"karst": {"groups": 2, "h": (26, 44)}, "terraces": {"n": 2}},
+    "thalassia": {"columns": {"n": 2, "r": (40, 60)}, "sinkholes": {"n": 2, "wet": True, "r": (14, 20)}},
+    "meteora": {"terraces": {"n": 2}, "columns": {"n": 1}},
+    "nyx": {"sinkholes": {"n": 3}, "canyons": {"n": 1}},
+}
+
+
+def landform_ctx(t, cfg):
+    """The places a main map's landforms keep clear of, in template coordinates."""
+    craters = [dict(c) for c in t["craters"]] + cfg.get("impact_craters", [])
+    if cfg.get("volcano"):
+        craters[0] = {"c": t["craters"][0]["c"], "r": 110, "depth": -40}
+    rivers = [(t["river"]["points"], t["river"]["width"] * 3.0)]
+    if "creek" in cfg:
+        rivers.append((cfg["creek"]["points"], cfg["creek"]["width"] * 2.5))
+    avoid = [(f["c"], f["r"] * 4.0) for f in cfg.get("formations", [])]
+    return {"landing": t["landing"], "cave": t["cave"]["entrance"], "rivers": rivers, "ocean": t["ocean"], "lake": t["lake"],
+            "craters": craters, "pois": [p["c"] for p in t["pois"]], "zones": cfg.get("zones", []), "avoid": avoid}
+
+
 def rot(p, deg):
     a = math.radians(deg)
     x, z = p[0], p[1]
@@ -289,6 +325,9 @@ def wild(pid, cfg, auto=None):
     if out["volcano"]:
         out["craters"][0]["r"] = 110
         out["craters"][0]["depth"] = -40  # negative depth = cone with caldera
+    spec = LANDFORMS_MAIN.get(pid)
+    if spec:   # v4.2
+        out.update(lf.transform(lf.generate(spec, cfg["seed"], landform_ctx(t, cfg)), lambda p: rot(p, r), r))
     return out
 
 
@@ -311,6 +350,10 @@ def build(auto=None):
             }
         },
     }
+    nt = data["planets"]["novaterra"]
+    nt.update(lf.generate(LANDFORMS_MAIN["novaterra"], nt["seed"],
+                          {"landing": nt["landing"], "city": nt["city"], "cave": None, "rivers": [], "ocean": nt["ocean"],
+                           "lake": nt["lake"], "craters": [], "pois": [], "zones": []}))
     if auto.get("novaterra"):
         data["planets"]["novaterra"]["ramps"] = auto["novaterra"]
     for pid, cfg in PLANETS.items():
