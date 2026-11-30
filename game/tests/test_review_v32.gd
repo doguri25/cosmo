@@ -27,19 +27,25 @@ func test_market_murmur_plays_regardless_of_mute() -> void:
 	w.queue_free()
 	await tree.process_frame
 
-# R2: on screens wider than 16:9 the science card stays centred in the free space
+# R2: on screens wider than 16:9 the science card stays centred in the free space — since v4.2 §3
+# at the top, between the left column and the radar (the toast column starts under the radar)
 func test_wide_cards_centred_in_free_space() -> void:
 	for sz in [Vector2i(1600, 720), Vector2i(1280, 720)]:
 		var hud = load("res://scripts/ui/hud.gd").new()
 		var vp := _in_viewport(sz, hud)
 		await tree.process_frame
 		hud.apply_layout(Vector2(sz))
+		Events.science_note.emit("acid")
 		await tree.process_frame
-		var left: float = HUD.LEFT_W + 12.0
-		var right: float = sz.x - 16.0 - HUD.TOAST_W - 12.0
+		await tree.process_frame
+		var left: float = HUD.LEFT_W - 16.0 + HUD.CARD_GAP
+		var right: float = sz.x - HUD.RIGHT_W + 16.0 - HUD.CARD_GAP
 		var r: Rect2 = hud.science_card.get_global_rect()
-		assert_true(r.end.x <= right + 1.0, "%s card ends left of the toast column" % sz)
-		assert_true(absf(r.get_center().x - (left + right) * 0.5) < 2.0, "%s card centred between the left panel and the toasts (%.0f vs %.0f)" % [sz, r.get_center().x, (left + right) * 0.5])
+		assert_true(r.position.x >= left - 1.0 and r.end.x <= right + 1.0, "%s card between the left column and the radar (%s)" % [sz, r])
+		assert_true(r.size.x <= sz.x * 0.5 + 1.0, "%s at most half the screen wide (%.0f)" % [sz, r.size.x])
+		assert_true(absf(r.get_center().x - (left + right) * 0.5) < 2.0, "%s card centred between the left panel and the radar (%.0f vs %.0f)" % [sz, r.get_center().x, (left + right) * 0.5])
+		var toasts: Rect2 = hud.toast_box.get_global_rect()
+		assert_true(r.end.y <= toasts.position.y, "%s card above the toast column (%.0f vs %.0f)" % [sz, r.end.y, toasts.position.y])
 		vp.queue_free()
 		await tree.process_frame
 
@@ -76,8 +82,14 @@ func test_warp_sounds_follow_the_phases() -> void:
 		var at := {}
 		for e in Audio._pending:
 			at[e["name"]] = float(e["t"])
-		assert_near(at.get("warp_jump", -1.0), w._charge, 0.01, "jump sound when the jump starts (mk2 %s)" % mk2)
-		assert_near(at.get("warp_arrive", -1.0), w._dur - w._arrive, 0.01, "arrival sound when the arrival starts (mk2 %s)" % mk2)
+		# v4.2 N2: the pending sounds count down with the frames since the warp started; the
+		# warp's own clock (_t) counts the same frames, so remaining + clock = the phase time.
+		# A frame the warp did not see yet (it may join the tree after Audio processed) is allowed.
+		var clock: float = w._t
+		var frame := maxf(tree.root.get_process_delta_time(), 1.0 / 60.0) + 0.001
+		assert_near(at.get("warp_jump", -1.0) + clock, w._charge, frame, "jump sound when the jump starts (mk2 %s, clock %.3f)" % [mk2, clock])
+		assert_near(at.get("warp_arrive", -1.0) + clock, w._dur - w._arrive, frame, "arrival sound when the arrival starts (mk2 %s)" % mk2)
+		assert_near(at.get("warp_arrive", -1.0) - at.get("warp_jump", -1.0), w._dur - w._arrive - w._charge, 0.001, "the jump and the arrival keep the phases' spacing exactly (mk2 %s)" % mk2)
 		vp.queue_free()
 		await tree.process_frame
 	Audio._pending.clear()

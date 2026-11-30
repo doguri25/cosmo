@@ -29,10 +29,11 @@ var column: CPUParticles3D = null
 var ash: CPUParticles3D = null
 var glow: OmniLight3D = null
 var _acc := 0.0
-var lava_dist := INF         # m from the explorer to the nearest lava (refreshed twice a second)
-var _dist_t := 0.0
+var lava_dist := INF         # m from the explorer to the nearest hot lava (refreshed twice a second)
 var safe_now := false        # Disaster.safe("eruption", shelter_ctx), refreshed twice a second (ash wear, HUD)
 var _safe_t := 0.0
+var _dist_key := []          # [flow, flow revision, x, z] of the last lava distance measured (v4.2 N10)
+var _dist_val := INF
 var _lava_look: Array = []   # v4.1: the lava flow's shader and tiles, kept loaded
 
 ## Vent position and crater radius for an eruption on a planet layout.
@@ -144,14 +145,15 @@ func _start_flow() -> void:
 		avoid.append({"c": cv, "r": LavaFlow.CAVE_CLEAR})
 	add_child(flow)
 	flow.setup(hf(), vent, float(def.get("flow_len", 260.0)), crater_r, avoid, low)
-	flow.rebuild_mesh()
+	flow.request_rebuild()   # built over the next frames (v4.2 N5), like every later one
 	_acc = 0.0
 
 func tick(dt: float, pl: Player, sheltered: bool) -> void:
 	super.tick(dt, pl, sheltered)
 	_safe_t -= dt
-	if pl != null and _safe_t <= 0.0:
+	if pl != null and _safe_t <= 0.0:   # twice a second: the lava distance once, then the shelter decision (which reuses it)
 		_safe_t = 0.5
+		lava_dist = lava_dist_at(Vector2(pl.global_position.x, pl.global_position.z))
 		safe_now = Disaster.safe("eruption", shelter_ctx(pl))
 	var falling := ash_falling()
 	if ash.emitting != falling:
@@ -174,13 +176,10 @@ func tick(dt: float, pl: Player, sheltered: bool) -> void:
 			if stepped:
 				flow._steps += 1
 				if flow._steps % flow.rebuild_every == 0:
-					flow.rebuild_mesh()
+					flow.request_rebuild()
+		flow.rebuild_tick()   # v4.2 N5: the mesh is rebuilt a slice a frame (LavaFlow.SLICE_USEC)
 		if phase == HazardEvent.COOLDOWN or phase == HazardEvent.IDLE:
 			flow.set_heat(1.0 - t / COOL_SEC if phase == HazardEvent.COOLDOWN else 0.0)
-		_dist_t -= dt
-		if pl != null and _dist_t <= 0.0:
-			_dist_t = 0.5
-			lava_dist = flow.distance_to_lava(Vector2(pl.global_position.x, pl.global_position.z)) if flow.heat > 0.4 else INF
 		if pl != null:
 			var feet := pl.global_position - Vector3(0, Player.CAPSULE_HALF_HEIGHT, 0)
 			var dps := flow.dps_at(feet)
@@ -199,8 +198,19 @@ func shelter_ctx(pl: Node3D, at = null) -> Dictionary:
 		return ctx
 	var xz := Vector2(pl.global_position.x, pl.global_position.z)
 	ctx["high"] = ground(xz) - base_sea() >= HIGH_M
-	ctx["in_lava_path"] = flow != null and flow.heat > 0.4 and flow.distance_to_lava(xz) < PATH_R
+	ctx["in_lava_path"] = lava_dist_at(xz) < PATH_R
 	return ctx
+
+## m from a point to the nearest hot lava (INF: no flow, or it has cooled): measured once per
+## place and lava state — the 0.5 s refresh (lava_dist) and the shelter decision share it.
+func lava_dist_at(xz: Vector2) -> float:
+	if flow == null or flow.heat <= 0.4:
+		return INF
+	var key := [flow.get_instance_id(), flow.revision, xz.x, xz.y]
+	if key != _dist_key:
+		_dist_key = key
+		_dist_val = flow.distance_to_lava(xz)
+	return _dist_val
 
 ## Ash fall: lower visibility, and suit wear unless under a roof — sheltered is the director's own
 ## shelter test (pod, cave). Ash falls on high ground too: being off the lava's path

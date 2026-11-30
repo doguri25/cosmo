@@ -16,6 +16,14 @@ const TOAST_W := 380.0
 const LEFT_W := 372.0          # left column (16 + 340 + 16)
 const RIGHT_W := 282.0         # radar column (16 + 250 + 16)
 const BOTTOM_CLEAR := 190.0    # interact prompt + hotbar live below this line
+## v4.2 §3: the education popups (science note, picture card) are a compact card at the top of
+## the screen; each stays NOTE_SEC (a new one gets its own), and the interact key closes it.
+const NOTE_SEC := 10.0
+const CARD_TOP := 70.0         # wide layout: under the compass (16..58)
+const CARD_GAP := 12.0
+const CARD_LINES := 4          # body lines shown; a longer note ends in "…" (the terminal keeps it whole)
+const CARD_LINES_NARROW := 6   # in the narrow gap between the panels of a 4:3 screen
+const INFO_IMG := Vector2(148, 96)   # the picture card's image, beside its text
 
 var world: Node = null
 var root: Control
@@ -44,6 +52,10 @@ var info_body: Label
 var quiz_toast: PanelContainer    # "렌즈 퀴즈 도착 — 지금 풀기 Y"
 var _info_pending: Array = []
 var _info_token := 0
+var _info_left := 0.0          # seconds the picture card stays (tick_cards)
+var _note_left := 0.0          # seconds the science note stays (tick_cards)
+var _card_x := 0.0             # the education card's column (apply_layout)
+var _card_w := 480.0
 var _quiz_token := 0
 var hotbar: HBoxContainer
 var minimap: Control
@@ -56,6 +68,7 @@ var hazard_icons: Label
 var rocket_box: VBoxContainer
 var rocket_bar: ProgressBar
 var rocket_twr: Label
+var note_tag: Label             # "SCIENCE NOTE" (left out in a narrow card: the title needs the room)
 var note_title: Label
 var note_body: Label
 var death_cause: Label
@@ -133,35 +146,17 @@ func apply_layout(sz: Vector2) -> void:
 	for st in _stripes:
 		st.custom_minimum_size.x = 24.0 if _mode == "cramped" else 64.0
 	warn_banner.add_theme_font_size_override("font_size", 20 if _mode == "cramped" else 24)
-	# science card
-	var w := minf(560.0, sz.x - 32.0)
-	if _mode == "portrait":
-		science_card.anchor_top = 0.0
-		science_card.anchor_bottom = 0.0
-		science_card.offset_top = 16.0
-		science_card.offset_bottom = 16.0
-		science_card.grow_vertical = Control.GROW_DIRECTION_END
-	else:
-		if _mode == "wide":
-			w = minf(560.0, centre_w - 24.0)
-		science_card.anchor_top = 1.0
-		science_card.anchor_bottom = 1.0
-		science_card.offset_bottom = -BOTTOM_CLEAR
-		science_card.offset_top = -BOTTOM_CLEAR
-		science_card.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	var cx := LEFT_W + centre_w * 0.5 if _mode == "wide" else sz.x * 0.5
-	if _mode == "wide":   # v3.2 §1.5: end left of the toast column so no toast hides under the card
-		var right := sz.x - 16.0 - TOAST_W - 12.0
-		w = minf(w, right - (LEFT_W + 12.0))
-		cx = (LEFT_W + 12.0 + right) * 0.5   # centred in the free space between the panels
-	science_card.anchor_left = 0.0
-	science_card.anchor_right = 0.0
-	science_card.offset_left = cx - w * 0.5
-	science_card.offset_right = cx + w * 0.5
-	note_body.custom_minimum_size.x = w - 34.0
-	for k in ["anchor_top", "anchor_bottom", "offset_top", "offset_bottom", "grow_vertical", "anchor_left", "anchor_right", "offset_left", "offset_right"]:
-		info_card.set(k, science_card.get(k))   # the info card takes the science card's place
-	info_body.custom_minimum_size.x = w - 34.0
+	# education cards (science note, picture card): one compact card at the top (v4.2 §3); its
+	# height follows its text, so _layout_dynamic places it every frame
+	var span := card_span(sz, _mode)
+	_card_x = span.x
+	_card_w = span.y
+	var lines := CARD_LINES if _card_w >= 420.0 else CARD_LINES_NARROW
+	note_tag.visible = _card_w >= 420.0
+	note_body.max_lines_visible = lines
+	info_body.max_lines_visible = lines - 1
+	note_body.custom_minimum_size.x = _card_w - 34.0
+	_size_info_body()
 	# toast column
 	toast_box.anchor_top = 0.0
 	toast_box.anchor_bottom = 1.0
@@ -210,7 +205,7 @@ func _layout_dynamic() -> void:
 	var radar_end := _radar.position.y + _radar.size.y
 	match _mode:
 		"wide":
-			warn_band.offset_top = 70.0
+			warn_band.offset_top = CARD_TOP
 			toast_box.offset_top = radar_end + 12.0
 			toast_box.offset_bottom = -BOTTOM_CLEAR
 		"cramped":
@@ -222,22 +217,92 @@ func _layout_dynamic() -> void:
 			warn_band.offset_top = below
 			toast_box.offset_top = (below + warn_band.size.y + 12.0) if warn_band.visible else below
 			toast_box.offset_bottom = -BOTTOM_CLEAR
-	_place_quiz_toast(get_viewport().get_visible_rect().size)
+	var card_end := _place_edu_card()
+	if card_end > 0.0 and _mode == "cramped":   # the card heads the centre column; the rest stacks under it
+		toast_box.offset_top = maxf(toast_box.offset_top, card_end)
+	_place_quiz_toast(get_viewport().get_visible_rect().size, card_end)
 	_place_capture_card(get_viewport().get_visible_rect().size)
+
+## Where the education card goes across the screen: (x, width). Wide: centred in the free space
+## between the left column and the radar, at most half the screen wide; cramped (4:3): the gap
+## between them; portrait: nearly full width (it covers the top panels for its few seconds — below
+## them it would cover the middle of the view).
+static func card_span(sz: Vector2, mode: String) -> Vector2:
+	if mode == "portrait":
+		return Vector2(16.0, sz.x - 32.0)
+	var left := LEFT_W - 16.0 + CARD_GAP           # the left column ends at LEFT_W - 16
+	var right := sz.x - RIGHT_W + 16.0 - CARD_GAP  # the radar starts at sz.x - RIGHT_W + 16
+	var w := right - left
+	if mode == "wide":
+		w = minf(w, sz.x * 0.5)
+	return Vector2((left + right - w) * 0.5, w)
+
+## The open education card (science note or picture card; never both), or null.
+func edu_card() -> Control:
+	if science_card.visible:
+		return science_card
+	return info_card if info_card.visible else null
+
+## Places the open education card at the top: under the hazard band (wide and cramped: the band
+## heads the centre column), at the very top in portrait. Returns the y under it (0: none open).
+func _place_edu_card() -> float:
+	var card := edu_card()
+	if card == null:
+		return 0.0
+	var top := 16.0
+	if _mode != "portrait":
+		top = warn_band.offset_top + (warn_band.size.y + CARD_GAP if warn_band.visible else 0.0)
+	var ch := card.get_combined_minimum_size().y
+	card.position = Vector2(_card_x, top)
+	card.size = Vector2(_card_w, ch)
+	return top + ch + CARD_GAP
+
+## The picture card's text sits beside its image (when it has one).
+func _size_info_body() -> void:
+	var img := INFO_IMG.x + 12.0 if info_image.visible else 0.0
+	info_body.custom_minimum_size.x = _card_w - 34.0 - img
+
+## An education card's title: one line, cut with "…" when it does not fit beside the close key.
+func _card_title(col: Color) -> Label:
+	var l := UIStyle.label("", 21, col, "heavy")
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	return l
+
+## An education card's text: a few wrapped lines (max_lines_visible, set by apply_layout), the
+## last one cut with "…" when there is more.
+func _card_body() -> Label:
+	var l := UIStyle.label("", 17)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.max_lines_visible = CARD_LINES
+	l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	l.custom_minimum_size = Vector2(_card_w - 34.0, 0)
+	return l
+
+## The close key of an education card ("닫기 E": the interact key closes it too).
+func _card_close(col: Color, cb: Callable) -> Button:
+	var b := UIStyle.style_button(Button.new(), col, 15)
+	b.text = button_text("닫기", "E", DisplayServer.is_touchscreen_available())
+	_tight(b, 14.0)
+	b.focus_mode = Control.FOCUS_NONE
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	b.pressed.connect(cb)
+	return b
 
 ## The lens-quiz notice (v3.1 review: at a fixed top-centre spot it covered the status panel on
 ## 4:3 and portrait screens). Wide layout: top of the centre column, under the hazard band.
 ## Otherwise: the head of the toast column, which those layouts keep clear of the panels; the
 ## toasts stack below it while it is shown.
-func _place_quiz_toast(sz: Vector2) -> void:
+func _place_quiz_toast(sz: Vector2, card_end: float = 0.0) -> void:
 	if quiz_toast == null:
 		return
 	var w := _toast_w
 	var at := Vector2(toast_box.offset_left, toast_box.offset_top)
-	if _mode == "wide":
+	if _mode == "wide":   # under the band, and under an open education card (v4.2: both at the top)
 		var centre_w := sz.x - LEFT_W - RIGHT_W
 		w = minf(TOAST_W, centre_w - 24.0)
-		at = Vector2(LEFT_W + (centre_w - w) * 0.5, warn_band.offset_top + (warn_band.size.y + 12.0 if warn_band.visible else 0.0))
+		at = Vector2(LEFT_W + (centre_w - w) * 0.5, maxf(warn_band.offset_top + (warn_band.size.y + 12.0 if warn_band.visible else 0.0), card_end))
 	quiz_toast.custom_minimum_size.x = w
 	var qh := quiz_toast.get_combined_minimum_size().y
 	quiz_toast.position = at
@@ -584,32 +649,27 @@ func _build_warning() -> void:
 func _build_cards() -> void:
 	_build_info_cards()
 	_build_capture_card()
+	# v4.2 §3: a compact card at the top — tag, title and close key on one row, a few body lines
 	science_card = PanelContainer.new()
 	science_card.name = "ScienceCard"
 	science_card.add_theme_stylebox_override("panel", UIStyle.panel(0.95, UIStyle.HIGHLIGHT))
+	science_card.set_anchors_preset(Control.PRESET_TOP_LEFT)   # placed by _place_edu_card
 	science_card.visible = false
 	root.add_child(science_card)
 	var sv := VBoxContainer.new()
-	sv.add_theme_constant_override("separation", 8)
+	sv.add_theme_constant_override("separation", 4)
 	science_card.add_child(sv)
-	var tag := HBoxContainer.new()
-	tag.add_theme_constant_override("separation", 10)
-	tag.add_child(UIStyle.kicker("SCIENCE NOTE", UIStyle.HIGHLIGHT))
-	tag.add_child(UIStyle.label("과학 노트", 16, UIStyle.MUTED))
-	sv.add_child(tag)
-	note_title = UIStyle.label("", 26, UIStyle.HIGHLIGHT, "heavy")
-	sv.add_child(note_title)
-	note_body = UIStyle.label("", 18)
-	note_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	note_body.custom_minimum_size = Vector2(480, 0)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 10)
+	note_tag = UIStyle.kicker("SCIENCE NOTE", UIStyle.HIGHLIGHT)
+	note_tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(note_tag)
+	note_title = _card_title(UIStyle.HIGHLIGHT)
+	head.add_child(note_title)
+	head.add_child(_card_close(UIStyle.HIGHLIGHT, _close_note))
+	sv.add_child(head)
+	note_body = _card_body()
 	sv.add_child(note_body)
-	var sclose := UIStyle.style_button(Button.new(), UIStyle.HIGHLIGHT)
-	sclose.text = "확인"
-	sclose.focus_mode = Control.FOCUS_NONE
-	sclose.size_flags_horizontal = Control.SIZE_SHRINK_END
-	sclose.custom_minimum_size = Vector2(140, 52)
-	sclose.pressed.connect(_close_note)
-	sv.add_child(sclose)
 
 	death_dim = ColorRect.new()
 	death_dim.color = Color(UIStyle.BG, 0.6)
@@ -698,6 +758,7 @@ func _process(dt: float) -> void:
 			b.modulate = Color.WHITE if on else Color(1, 1, 1, 0.72)
 		target_bar.add_theme_stylebox_override("fill", _bar_fill(UIStyle.ROSE if cur == "laser" else (UIStyle.PRIMARY if cur != "" else UIStyle.GREEN)))
 	_update_reticle(cur, dt)
+	tick_cards(dt)
 	_layout_dynamic()
 	_stack_toasts(dt)
 
@@ -723,25 +784,35 @@ func _stack_toasts(dt: float) -> void:
 		t.set_meta("placed", true)
 		y += t.size.y + 8.0
 
+## Picture / fact card (spec v3.1 §7), compact at the top like the science note (v4.2): the image
+## beside the title and a few lines of text.
 func _build_info_cards() -> void:
 	info_card = PanelContainer.new()
 	info_card.name = "InfoCard"
 	info_card.add_theme_stylebox_override("panel", UIStyle.panel(0.95, UIStyle.VIOLET))
+	info_card.set_anchors_preset(Control.PRESET_TOP_LEFT)   # placed by _place_edu_card
 	info_card.visible = false
 	root.add_child(info_card)
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 8)
-	info_card.add_child(v)
-	info_title = UIStyle.label("", 22, UIStyle.VIOLET, "heavy")
-	v.add_child(info_title)
+	var irow := HBoxContainer.new()
+	irow.add_theme_constant_override("separation", 12)
+	info_card.add_child(irow)
 	info_image = TextureRect.new()
-	info_image.custom_minimum_size = Vector2(320, 160)
+	info_image.custom_minimum_size = INFO_IMG
 	info_image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	info_image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	v.add_child(info_image)
-	info_body = UIStyle.label("", 18)
-	info_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	info_body.custom_minimum_size = Vector2(480, 0)
+	info_image.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	irow.add_child(info_image)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 4)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	irow.add_child(v)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 10)
+	info_title = _card_title(UIStyle.VIOLET)
+	head.add_child(info_title)
+	head.add_child(_card_close(UIStyle.VIOLET, _close_info))
+	v.add_child(head)
+	info_body = _card_body()
 	v.add_child(info_body)
 	quiz_toast = PanelContainer.new()
 	quiz_toast.name = "QuizToast"
@@ -773,12 +844,20 @@ func _on_info_card(title: String, body: String, image_path: String) -> void:
 	info_body.text = body
 	info_image.texture = load(image_path) if image_path != "" and ResourceLoader.exists(image_path) else null
 	info_image.visible = info_image.texture != null
+	_size_info_body()
 	_info_current = [title, body, image_path]
 	info_card.visible = true
 	UIStyle.slide_in(info_card, 0.0, Vector2.ZERO)
 	_info_token += 1
-	var token := _info_token
-	get_tree().create_timer(8.0).timeout.connect(func(): if token == _info_token: info_card.visible = false)
+	_info_left = NOTE_SEC
+
+## Closes the picture card (its close key, the interact key, its time); a waiting one follows.
+func _close_info() -> void:
+	info_card.visible = false
+	_info_token += 1
+	if not science_card.visible and not _info_pending.is_empty():
+		var c: Array = _info_pending.pop_front()
+		_on_info_card(c[0], c[1], c[2])
 
 func _on_quiz_ready() -> void:
 	quiz_toast.visible = true
@@ -926,10 +1005,19 @@ func _on_note(note_id: String) -> void:
 	science_card.visible = true
 	UIStyle.slide_in(science_card, 0.0, Vector2.ZERO)
 	note_token += 1
-	var token := note_token
-	var tw := create_tween()
-	tw.tween_interval(12.0)
-	tw.tween_callback(func(): _auto_close(token))
+	_note_left = NOTE_SEC   # each note gets its own NOTE_SEC (v4.2 §3)
+
+## Counts the open education card's time down (called every frame; tests drive it): a note closes
+## after NOTE_SEC — the next waiting note or picture card follows — and so does a picture card.
+func tick_cards(dt: float) -> void:
+	if science_card.visible:
+		_note_left -= dt
+		if _note_left <= 0.0:
+			_auto_close(note_token)
+	elif info_card.visible:
+		_info_left -= dt
+		if _info_left <= 0.0:
+			_close_info()
 
 ## Closes the note only if it is still the one this timer was started for.
 func _auto_close(token: int) -> void:
@@ -944,6 +1032,17 @@ func _close_note() -> void:
 	elif not _info_pending.is_empty():
 		var c: Array = _info_pending.pop_front()
 		_on_info_card(c[0], c[1], c[2])
+
+## The interact key (E, the touch '상호' button) closes an open education card first (v4.2 §3):
+## true when it did — the world then uses the press for nothing else.
+func close_note_by_interact() -> bool:
+	if science_card.visible:
+		_close_note()
+		return true
+	if info_card.visible:
+		_close_info()
+		return true
+	return false
 
 func _on_flash(col: Color, strength: float) -> void:
 	flash.color = Color(col.r, col.g, col.b, clampf(strength, 0.0, 0.8))

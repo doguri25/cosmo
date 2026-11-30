@@ -79,13 +79,17 @@ func _notification(what: int) -> void:
 		if Engine.has_meta("warp_ship_scene"):
 			Engine.remove_meta("warp_ship_scene")
 
+## Every change of the sound settings is kept at once. Connected when the autoload is made, not
+## in _ready (v4.2 N1): a script run with -s (the test runner) starts before the autoloads' _ready.
+func _init() -> void:
+	audio_changed.connect(save_settings)
+
 func _ready() -> void:
 	if run_seed == 0:
 		run_seed = (randi() & 0x7fffffff) | 1
 	var saved = read_settings()
 	if saved is Dictionary:
 		audio = parse_audio(saved.get("audio"))
-	audio_changed.connect(save_settings)   # every change of the sound settings is kept at once
 
 ## Seed for one purpose of one planet in this run, e.g. seed_for("aether:props").
 func seed_for(key: String) -> int:

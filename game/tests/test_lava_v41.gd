@@ -220,7 +220,9 @@ func test_flow_mesh_is_lighter_on_phones() -> void:
 		counts.append((_arrays(flow)[Mesh.ARRAY_VERTEX] as PackedVector3Array).size())
 		assert_true(flow._mat is ShaderMaterial and flow._mat.get_shader_parameter("low_quality") == low, "the flow's material follows the quality")
 		flow.free()
-	assert_true(counts[1] * 4 < counts[0], "phones draw far fewer lava vertices (%d vs %d)" % [counts[1], counts[0]])
+	# (v4.2 N6: phones' nodes are 9.6 m apart, not 19 m — at 19 m the flat triangles let the terrain
+	# poke through — so a third of the vertices, not a sixteenth)
+	assert_true(counts[1] * 3 < counts[0], "phones draw far fewer lava vertices (%d vs %d)" % [counts[1], counts[0]])
 
 func test_flow_cools_through_its_material() -> void:
 	expect_error("material_get_instance_shader_parameters")

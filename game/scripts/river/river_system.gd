@@ -132,6 +132,7 @@ func setup(w: Node) -> void:
 		creek_name = cl.get("name", "개울")
 		creek_note = cl.get("note", "")
 		creek_sections = ribbon_sections(creek, hf, 1.5)
+		creek.set_ribbon(creek_sections)   # v4.2 N7: its edge is where its ribbon is drawn
 		var cm := _ribbon(creek, 1.5, "CreekMesh", creek_sections)
 		creek_mat = cm.mesh.surface_get_material(0)
 		w.set_meta("creek", creek)
@@ -140,6 +141,7 @@ func setup(w: Node) -> void:
 
 func _build_mesh(plan: Array = []) -> void:
 	sections = ribbon_sections(river, world.hf, 1.5)
+	river.set_ribbon(sections)   # v4.2 N7: its edge is where its ribbon is drawn
 	mesh_inst = _ribbon(river, 1.5, "RiverMesh", sections, churn_points(plan))
 	mat = mesh_inst.mesh.surface_get_material(0)
 	var l: Array = LIQUID[river.kind]

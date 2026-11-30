@@ -30,9 +30,15 @@ var fords: Array = []         # Vector2 xz centres of ford crossings (on the cen
 var pts: PackedVector3Array   # x, surface, z
 var _cum: PackedFloat32Array  # cumulative length
 var _total := 1.0
+## v4.2 N7: the drawn ribbon (RiverSystem.ribbon_sections), when one is drawn for this river: the
+## RIBBON_POINTS points of each cross-section, section after section (x, drawn height, z).
+const RIBBON_POINTS := 7
+const RIBBON_SLOPE := 10.0      # m past EDGE_REACH the drawn surface may still run (its face into the bank)
+var _rib := PackedVector3Array()
 
 func setup(line: Array, w: float, k: String) -> void:
 	_memo_pos = Vector3.INF
+	_rib = PackedVector3Array()
 	width = w
 	kind = k if KINDS.has(k) else "tidal"
 	pts = PackedVector3Array()
@@ -105,15 +111,92 @@ const EDGE_FULL_DEPTH := 1.2   # m of liquid at which the edge hurts as much as 
 ## True when pos (feet, standing on ground at ground_h) is in the river's visible edge: outside the
 ## channel, within reach, and with the ground under the liquid surface. Where the ground lies under
 ## the sea (sea_level: the world's water level) the sea's own rules hold instead (a river mouth).
+## v4.2 N7: with a drawn ribbon (set_ribbon) the surface is the drawn one — where the ribbon does
+## not reach (past the ends of the line, beyond its banks) there is no edge, and a surge lifts it
+## as it lifts the ribbon. Without one (a bare River) the surface is the centreline's level.
 func in_edge(pos: Vector3, ground_h: float, sea_level: float = -INF) -> bool:
 	if is_dry() or pts.size() < 2 or ground_h < sea_level:
 		return false
 	var c := closest(pos)
 	var d: float = c["dist"]
-	if d < width * 0.5 or d > width * 0.5 + EDGE_REACH:
+	if d < width * 0.5 or d > width * 0.5 + EDGE_REACH + (RIBBON_SLOPE if not _rib.is_empty() else 0.0):
 		return false
-	var surf := float(c["point"].y) + surge * SURGE_HEIGHT
+	var surf: float
+	if _rib.is_empty():
+		surf = float(c["point"].y) + surge * SURGE_HEIGHT
+	else:
+		surf = ribbon_surface(pos)
+		if is_nan(surf):
+			return false
 	return ground_h < surf - 0.05 and pos.y < surf + 0.2
+
+## Takes the drawn ribbon's cross-sections (RiverSystem.ribbon_sections: p, acr, lat, y per
+## centreline point) as the river's visible surface.
+func set_ribbon(secs: Array) -> void:
+	_rib = PackedVector3Array()
+	if secs.size() != pts.size():
+		return
+	for sec in secs:
+		var p: Vector3 = sec["p"]
+		var acr: Vector3 = sec["acr"]
+		var lat: PackedFloat32Array = sec["lat"]
+		var ys: PackedFloat32Array = sec["y"]
+		for k in RIBBON_POINTS:
+			_rib.append(Vector3(p.x + acr.x * lat[k], ys[k], p.z + acr.z * lat[k]))
+	_memo_rib_pos = Vector3.INF
+
+var _memo_rib_pos := Vector3.INF
+var _memo_rib := NAN
+
+## Height of the drawn ribbon at pos (with the surge's lift), or NAN where it is not drawn (no
+## ribbon, past the ends, beyond its banks). The ribbon's triangles of the sections around the
+## nearest centreline segment are searched (as ribbon_arrays lays them out).
+func ribbon_surface(pos: Vector3) -> float:
+	if _rib.is_empty():
+		return NAN
+	if pos.distance_squared_to(_memo_rib_pos) >= 1e-8:
+		_memo_rib_pos = pos
+		_memo_rib = NAN   # the drawn height without the surge (which may change between questions)
+		var i: int = closest(pos)["index"]
+		var p := Vector2(pos.x, pos.z)
+		var n := pts.size()
+		for j in [i, i - 1, i + 1, i - 2, i + 2]:
+			if j < 0 or j > n - 2:
+				continue
+			var y := _strip_y(j, p)
+			if not is_nan(y):
+				_memo_rib = y
+				break
+	return _memo_rib + surge * SURGE_HEIGHT
+
+## The drawn height over p between sections j and j + 1 (NAN when p is outside that strip).
+func _strip_y(j: int, p: Vector2) -> float:
+	var m := RIBBON_POINTS
+	var b := j * m
+	for k in m - 1:
+		var a := _rib[b + k]
+		var bb := _rib[b + k + 1]
+		var c := _rib[b + k + m]
+		var d := _rib[b + k + m + 1]
+		var y := _tri_y(a, bb, c, p)   # the strip's two triangles per quad (ribbon_arrays)
+		if is_nan(y):
+			y = _tri_y(bb, d, c, p)
+		if not is_nan(y):
+			return y
+	return NAN
+
+static func _tri_y(a: Vector3, b: Vector3, c: Vector3, p: Vector2) -> float:
+	var ab := Vector2(b.x - a.x, b.z - a.z)
+	var ac := Vector2(c.x - a.x, c.z - a.z)
+	var den := ab.cross(ac)
+	if absf(den) < 1e-9:
+		return NAN
+	var ap := Vector2(p.x - a.x, p.y - a.z)
+	var u := ap.cross(ac) / den
+	var v := ab.cross(ap) / den
+	if u < -1e-5 or v < -1e-5 or u + v > 1.00001:
+		return NAN
+	return a.y + (b.y - a.y) * u + (c.y - a.y) * v
 
 ## Per-second effects in the edge (see effects()), for liquid `depth` m deep there.
 func edge_effects(pos: Vector3, depth: float) -> Dictionary:
