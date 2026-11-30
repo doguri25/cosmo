@@ -26,7 +26,7 @@ const SUB_LOW := 1          # phones: one node per cell centre (19 m apart: 1/16
 const RIM_LEVEL := 0.42     # presence level of the lava's outline
 const RIM_JITTER := 0.2     # a ragged, lobed outline instead of the cell grid
 const LIFT := 0.06          # m above the ground at the outline
-const FRONT_POINTS := 24    # smoke / haze emission points along the advancing front
+const FRONT_POINTS := 16    # smoke / haze emission points along the advancing front
 const FRONT_HEAT := 0.45    # the front smokes while the lava is this hot
 const SLOWEST := 0.15       # relative crust speed of ponded lava (a crater lake creeps)
 const NEIGHBOURS := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1),
@@ -400,8 +400,34 @@ func _cell_fields(x0: int, x1: int, z0: int, z1: int) -> void:
 			var l := sqrt(vx * vx + vz * vz)
 			_fvx[i] = vx / l * spd if l > 0.0 else 0.0
 			_fvz[i] = vz / l * spd if l > 0.0 else SLOWEST
-			mx += _fvx[i] * t[i]
-			mz += _fvz[i] * t[i]
+	# smooth the velocities once over the lava cells (3 × 3): sharp turns from cell to cell would
+	# swirl the flow-mapped crust
+	var sx := _fvx.duplicate()
+	var sz := _fvz.duplicate()
+	for iz in range(z0, z1 + 1):
+		for ix in range(x0, x1 + 1):
+			var i := iz * N + ix
+			if _pres[i] <= 0.0:
+				continue
+			var ax := _fvx[i]
+			var az := _fvz[i]
+			var wsum := 1.0
+			for d in NEIGHBOURS:
+				var nx: int = ix + d.x
+				var nz: int = iz + d.y
+				if nx < x0 or nz < z0 or nx > x1 or nz > z1:
+					continue
+				var o := nz * N + nx
+				if _pres[o] > 0.0:
+					ax += _fvx[o] * 0.5
+					az += _fvz[o] * 0.5
+					wsum += 0.5
+			sx[i] = ax / wsum
+			sz[i] = az / wsum
+			mx += sx[i] * t[i]
+			mz += sz[i] * t[i]
+	_fvx = sx
+	_fvz = sz
 	if mx * mx + mz * mz > 1e-6:
 		main_dir = Vector2(mx, mz).normalized()
 
@@ -584,7 +610,7 @@ func _set_front(pts: PackedVector3Array) -> void:
 
 func _make_front_fx(host: Node) -> void:
 	# steam and smoke: lit warm from below, rising, swelling and greying
-	smoke = host.particles(90, 5.0, Color(1, 1, 1, 0.8), 2.5, 5.0, false)
+	smoke = host.particles(140, 5.0, Color(1, 1, 1, 0.5), 3.0, 6.0, false)
 	smoke.name = "FrontSmoke"
 	smoke.emission_shape = CPUParticles3D.EMISSION_SHAPE_POINTS
 	smoke.spread = 18.0
@@ -601,7 +627,7 @@ func _make_front_fx(host: Node) -> void:
 	smoke.scale_amount_curve = grow
 	var ramp := Gradient.new()
 	ramp.offsets = PackedFloat32Array([0.0, 0.1, 0.45, 1.0])
-	ramp.colors = PackedColorArray([Color(1.0, 0.6, 0.35, 0.0), Color(0.85, 0.76, 0.7, 0.62),
+	ramp.colors = PackedColorArray([Color(0.95, 0.75, 0.6, 0.0), Color(0.82, 0.76, 0.72, 0.6),
 		Color(0.56, 0.53, 0.51, 0.5), Color(0.4, 0.39, 0.38, 0.0)])
 	smoke.color_ramp = ramp
 	add_child(smoke)

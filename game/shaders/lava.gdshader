@@ -23,7 +23,7 @@ uniform float river_width = 21.0;        // m across a river ribbon (mode 1)
 uniform vec2 main_dir = vec2(0.0, 1.0);  // low quality, mode 0: one scroll direction (world xz)
 uniform float glow = 2.6;                // emission strength of the hottest cracks
 uniform float crust = 0.55;              // crust brightness (the tiles hold sunlit basalt)
-uniform float phase_sec = 5.0;           // seconds per flow-map cycle (shorter: less stretching)
+uniform float phase_sec = 6.0;           // seconds per flow-map cycle (shorter: less stretching)
 uniform sampler2D crust_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D heat_mask : hint_default_black, filter_linear_mipmap, repeat_enable;
 uniform sampler2D crust_normal : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -127,11 +127,15 @@ void fragment() {
 		alb = texture(crust_albedo, uv);
 		hm = texture(heat_mask, uv).r;
 	} else {
-		float jitter = texture(noise_tex, v_uv * 0.17).r * 2.3;
+		// the phase shift varies slowly over space: a fast one would warp the texture (the offsets
+		// would differ a lot between neighbouring pixels)
+		float jitter = texture(noise_tex, v_uv * 0.035).r * 1.5;
 		float t = TIME / phase_sec + jitter;
 		float p0 = fract(t);
 		float p1 = fract(t + 0.5);
-		float w = abs(p0 * 2.0 - 1.0);                  // phase 1's weight: 1 while phase 0 resets
+		// phase 1's weight: 1 while phase 0 resets; a short cross-fade, so two crack networks
+		// overlap only briefly
+		float w = smoothstep(0.25, 0.75, abs(p0 * 2.0 - 1.0));
 		vec2 o0 = dir * spd * speed * phase_sec * (p0 - 0.5);
 		vec2 o1 = dir * spd * speed * phase_sec * (p1 - 0.5);
 		vec2 uv0 = v_uv - o0;
