@@ -333,7 +333,7 @@ func _static_box(pos: Vector3, size: Vector3, rot_y: float = 0.0) -> void:
 func _build_pod() -> void:
 	var l := Layout.v2(layout["landing"])
 	_pod_pos = Vector3(l.x, hf.height_at(l.x, l.y), l.y)
-	var pod: Node3D = load("res://assets/thirdparty/crew_lander.glb").instantiate()
+	var pod: Node3D = load("res://assets/models/ship/lander.glb").instantiate()   # v4.2 §7b: the Arcadia's own lander (gen_v42_lander.py)
 	pod.name = "LandingPod"
 	pod.position = _pod_pos
 	add_child(pod)
