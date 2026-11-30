@@ -59,7 +59,7 @@ func test_citizens_face_where_they_walk() -> void:
 		var f2 := Vector2(front.x, front.z).normalized()
 		assert_true(f2.dot(dir) > 0.7, "citizen %d (%s) faces its walking direction (front %s, walking %s)" % [i, p["type"], f2, dir])
 		checked += 1
-	assert_true(checked >= 20, "checked %d walking citizens" % checked)
+	assert_true(checked >= 12, "checked %d walking citizens (v4.2: most are busy at a spot)" % checked)
 	await _free(w)
 
 func test_vendors_face_the_street() -> void:

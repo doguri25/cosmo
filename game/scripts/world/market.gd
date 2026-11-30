@@ -3,6 +3,9 @@ extends Node3D
 ## Nova Terra market street (spec v3 §9): 12 stalls between the plaza and the landing pod,
 ## vendors with speech bubbles (planet goods + a science fact each), lantern strings,
 ## holo signs, cargo drones and shuttles overhead, a crowd and a positional murmur.
+## v4.2 §7: the crowd runs errands between activity spots (activity_spots(): stall fronts,
+## benches, chat circles, holo signs, the analysis drone, the landing pad, cargo piles and the
+## stalls' crate stacks) instead of walking loops.
 
 const M := "res://assets/models/market/"
 const C := "res://assets/models/citizens/citizen_%s.glb"
@@ -10,6 +13,15 @@ const CROWD_HIGH := 60
 const CROWD_LOW := 30
 const STALL_Z := [48.0, 55.0, 62.0, 69.0, 76.0, 83.0]
 const STALL_X := 12.0
+const SIGNS := [[Vector2(-8, 44), 0.4], [Vector2(8, 44), -0.4], [Vector2(-8, 88), 2.7], [Vector2(8, 88), -2.7]]
+## v4.2 crowd furniture and spots: benches (seat centre, yaw: the sitter faces +Z turned by yaw),
+## two cargo piles behind the landing pod, and the centres of chat circles.
+const BENCHES := [[Vector2(-11.6, 30.0), PI * 0.5], [Vector2(11.6, 30.5), -PI * 0.5], [Vector2(-5.2, 20.6), 0.0],
+	[Vector2(5.0, 20.4), 0.0], [Vector2(-6.9, 91.3), PI * 0.5], [Vector2(6.6, 85.8), -PI * 0.5]]
+const CARGO := [[Vector2(-4.6, 99.2), 0.25], [Vector2(4.9, 99.6), -0.4]]
+const CHATS := [Vector2(-4.6, 26.6), Vector2(4.4, 25.2), Vector2(-6.6, 36.2), Vector2(6.2, 36.6), Vector2(0.0, 41.6),
+	Vector2(0.2, 54.2), Vector2(0.6, 66.4), Vector2(-0.5, 78.2)]
+const NAV_AREA := Rect2(-21, 17, 42, 85)   # where the citizens walk (the deck and the plaza)
 const CLOTH := ["#f43f5e", "#38e0f8", "#fbbf24", "#a78bfa", "#34d399", "#fb923c"]
 
 ## name, goods, citizen type, tint, lines (the first one is the bubble text)
@@ -65,9 +77,12 @@ func build(w: Node) -> void:
 			var lz: float = (STALL_Z[i] + STALL_Z[i + 1]) * 0.5
 			var lx: float = side * (STALL_X - 0.5)
 			_place(M + "lantern_string.glb", Vector3(lx, hf.height_at(lx, lz), lz), PI * 0.5)
-	for spec in [[Vector3(-8, 0, 44), 0.4], [Vector3(8, 0, 44), -0.4], [Vector3(-8, 0, 88), 2.7], [Vector3(8, 0, 88), -2.7]]:
-		var p: Vector3 = spec[0]
-		_place(M + "holo_sign.glb", Vector3(p.x, hf.height_at(p.x, p.z), p.z), spec[1])
+	for spec in SIGNS:
+		var p: Vector2 = spec[0]
+		_place(M + "holo_sign.glb", Vector3(p.x, hf.height_at(p.x, p.y), p.y), spec[1])
+	for spec in CARGO:   # v4.2: cargo piles by the pad (porters fetch and deliver crates)
+		var c: Vector2 = spec[0]
+		_place(M + "crate_stack.glb", Vector3(c.x, hf.height_at(c.x, c.y), c.y), spec[1])
 	_rng.seed = GameState.seed_for("novaterra:flyers")
 	for i in 6:
 		_flyer(M + "cargo_drone.glb", "drone")
@@ -93,7 +108,8 @@ func build(w: Node) -> void:
 	for side in [-1, 1]:
 		for z in STALL_Z:
 			stops.append(Vector2(side * 6.8, z))   # the outer street lane, in front of the baskets
-	crowd.setup(paths(), CROWD_LOW if GameState.quality == "low" else CROWD_HIGH, hf, w.player, stops)
+	crowd.setup(paths(), CROWD_LOW if GameState.quality == "low" else CROWD_HIGH, hf, w.player, stops,
+		GameState.seed_for("novaterra:crowd"), {"spots": activity_spots(), "benches": BENCHES, "world": w, "area": NAV_AREA})
 
 ## Walking loops, kept clear of the stalls, baskets, holo signs, NPCs and the landing pod
 ## (test_crowd_clears_obstacles_and_walks_smoothly): two street loops between the stall
@@ -110,6 +126,42 @@ static func paths() -> Array:
 		PackedVector2Array([Vector2(15.8, 46), Vector2(19.2, 46), Vector2(19.2, 85), Vector2(15.8, 85)]),
 		ring,
 	]
+
+## v4.2 §7: where citizens stop to do something. Each spot: kind, centre "at" (a blocked slot
+## steps back from it), slots [position, point to face] and an optional head pitch "look"
+## (+ down). The crowd adds the bench seats itself (BENCHES).
+static func activity_spots() -> Array:
+	var out := []
+	for side in [-1, 1]:
+		for k in STALL_Z.size():
+			var z: float = STALL_Z[k]
+			# two shoppers at the counter (street side), clear of the basket / crates at z + 1.1
+			out.append({"kind": "stall", "at": Vector2(side * 9.0, z - 1.8), "look": 0.12, "slots": [
+				[Vector2(side * 9.25, z - 1.1), Vector2(side * 12.0, z - 0.8)],
+				[Vector2(side * 9.3, z - 2.5), Vector2(side * 11.2, z - 1.4)]]})
+			if k % 2 == 1:   # the crate stacks (build: k odd) take and give goods
+				out.append({"kind": "stock", "at": Vector2(side * 9.8, z + 1.1), "slots": [
+					[Vector2(side * 7.5, z + 1.1), Vector2(side * 9.8, z + 1.1)]]})
+	for spec in SIGNS:   # read the holo signs
+		var p: Vector2 = spec[0]
+		var f := Vector2(sin(spec[1]), cos(spec[1]))
+		var a := Vector2(f.y, -f.x)
+		out.append({"kind": "watch", "at": p, "look": -0.12, "slots": [[p + f * 2.6 + a * 0.6, p], [p + f * 2.7 - a * 0.65, p]]})
+	out.append({"kind": "watch", "at": Vector2(0, 32), "look": -0.42, "slots": [   # the analysis drone overhead
+		[Vector2(-2.4, 29.2), Vector2(0, 32)], [Vector2(2.5, 29.6), Vector2(0, 32)], [Vector2(0.6, 35.2), Vector2(0, 32)]]})
+	out.append({"kind": "pad", "at": Vector2(0, 90), "slots": [   # look over and service the landing pod
+		[Vector2(-5.0, 89.4), Vector2(0, 90)], [Vector2(4.7, 88.2), Vector2(0, 90)], [Vector2(0.6, 84.9), Vector2(0, 89)],
+		[Vector2(-1.8, 95.2), Vector2(0, 91)], [Vector2(2.4, 95.4), Vector2(0, 91)]]})
+	for spec in CARGO:
+		var cp: Vector2 = spec[0]
+		out.append({"kind": "cargo", "at": cp, "slots": [[cp + Vector2(0.0, -2.0), cp], [cp + Vector2(-cp.x * 0.45, -0.4), cp]]})
+	for cc in CHATS:   # pairs face each other across the circle, a third joins at the side
+		var a0 := fposmod(cc.x * 1.7 + cc.y * 0.37, PI)
+		var ss := []
+		for a in [a0, a0 + PI, a0 + PI * 0.5]:
+			ss.append([cc + Vector2(cos(a), sin(a)) * 0.62, cc])
+		out.append({"kind": "chat", "at": cc, "slots": ss})
+	return out
 
 func _place(path: String, pos: Vector3, rot: float) -> Node3D:
 	if not ResourceLoader.exists(path):
@@ -137,6 +189,11 @@ func _vendor(i: int, pos: Vector3, side: int) -> void:
 	if ResourceLoader.exists(path):
 		body = ModelLib.instance_tinted(path, Color(d[3]), Color("#7dd3fc"))
 		_dress(body, d[2], i, Color(d[3]))
+		for mi in body.find_children("*", "MeshInstance3D", true, false):   # v4.2: the models' baked shading (vertex colours)
+			for s in mi.mesh.get_surface_count():
+				var om = mi.get_surface_override_material(s)
+				if om is StandardMaterial3D:
+					om.vertex_color_use_as_albedo = true
 		var up: Node3D = body.find_child("UpperArm_R*", true, false)
 		var fa: Node3D = body.find_child("Forearm_R*", true, false)
 		if up and fa:   # parts are siblings in the model: hang the forearm on the upper arm to gesture
