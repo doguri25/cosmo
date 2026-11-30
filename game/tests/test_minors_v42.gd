@@ -352,3 +352,132 @@ func test_meteor_cluster_keeps_up_with_a_runner() -> void:
 	hd.queue_free()
 	w.queue_free()
 	await tree.process_frame
+
+# ------------------------------------------------------------------ N5, N6
+const VENT := Vector2(-183.5, 558.9)   # Pyro's volcano
+
+func _pyro_flow(low: bool, steps: int) -> LavaFlow:
+	var hf := HeightField.load_planet("pyro")
+	var lay := Layout.get_planet("pyro")
+	var flow := LavaFlow.new()
+	flow.setup(hf, VENT, 280.0, 110.0, [{"c": Layout.v2(lay["cave"]["entrance"]), "r": LavaFlow.CAVE_CLEAR},
+		{"c": Layout.v2(lay["landing"]), "r": LavaFlow.POD_CLEAR}], low)
+	for i in steps:
+		flow.step(LavaFlow.EMIT)
+	return flow
+
+func _verts(flow: LavaFlow) -> PackedVector3Array:
+	var m := flow._mesh.mesh as ArrayMesh
+	return m.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] if m != null else PackedVector3Array()
+
+## The eruption rebuilds its lava mesh a slice a frame: a minute of lava (about 12 ms of work on
+## high) takes several frames, and the mesh is the one rebuild_mesh() makes at once. A frame's
+## slice is SLICE_USEC plus at most the step it is on: the steps stay small (95% under 0.5 ms) and
+## the median frame over several rebuilds stays under 2 ms (wall-clock times: other programs on
+## the machine can stall a single step, so no single one is held to it).
+func test_lava_rebuild_is_spread_over_frames() -> void:
+	expect_error("material_get_instance_shader_parameters")
+	assert_true(LavaFlow.SLICE_USEC <= 1500, "the slice budget leaves room under 2 ms")
+	for low in [false, true]:
+		var tag := "low" if low else "high"
+		var flow := _pyro_flow(low, 300)
+		flow.rebuild_mesh()   # warm (terrain samples are cached)
+		var whole := _verts(flow)
+		flow.request_rebuild()
+		var n := 0
+		while flow.rebuilding() and n < 1000:
+			flow.rebuild_tick()
+			n += 1
+		assert_eq(_verts(flow), whole, tag + ": the sliced rebuild draws the same mesh")
+		if not low:
+			assert_true(n >= 3, tag + ": spread over several frames (%d)" % n)
+		var frames := []
+		var steps := []
+		for r in 8:
+			flow.step(LavaFlow.EMIT)
+			flow.request_rebuild()
+			while flow.rebuilding():
+				var t0 := Time.get_ticks_usec()
+				flow.rebuild_tick()
+				frames.append((Time.get_ticks_usec() - t0) / 1000.0)
+			flow.step(LavaFlow.EMIT)
+			flow._begin()
+			while flow._phase != LavaFlow.Phase.IDLE:
+				var t1 := Time.get_ticks_usec()
+				flow._unit()
+				steps.append((Time.get_ticks_usec() - t1) / 1000.0)
+		frames.sort()
+		steps.sort()
+		var p95: float = steps[int(steps.size() * 0.95)]
+		assert_true(p95 <= 0.5, tag + ": rebuild steps are small (95%% under %.2f ms, slowest %.2f ms)" % [p95, steps[-1]])
+		assert_true(frames[frames.size() / 2] <= 2.0, tag + ": a frame's share of the rebuild: median %.2f ms over %d frames (at most 2 ms)" % [frames[frames.size() / 2], frames.size()])
+		flow.free()
+	# the eruption drives it: a request per step, a slice per tick, and the mesh follows the lava
+	GameState.reset()
+	var w = await _fake("pyro")
+	var hd := HazardDirector.new()
+	w.add_child(hd)
+	hd.setup(w)
+	var er: Eruption = hd.disaster("volcanic_bombs")
+	hd.event("volcanic_bombs").force_active()
+	for i in 60:
+		hd._process(0.1)
+	assert_true(er.flow.builds > 3 and er.flow.slices > er.flow.builds, "the eruption builds its mesh in slices (%d builds, %d slices)" % [er.flow.builds, er.flow.slices])
+	assert_true(_verts(er.flow).size() > 20, "and draws the lava")
+	hd.queue_free()
+	w.queue_free()
+	await tree.process_frame
+
+## Area of the drawn lava sheet (sampled about every 2 m²) under which the terrain rises above it.
+func _show_through(flow: LavaFlow) -> Vector2:
+	var arr := (flow._mesh.mesh as ArrayMesh).surface_get_arrays(0)
+	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+	var hf = flow._hf
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var under := 0.0
+	var total := 0.0
+	for k in range(0, idx.size(), 3):
+		var a := v[idx[k]]
+		var b := v[idx[k + 1]]
+		var c := v[idx[k + 2]]
+		var area := absf(0.5 * Vector2(b.x - a.x, b.z - a.z).cross(Vector2(c.x - a.x, c.z - a.z)))
+		var n := maxi(1, ceili(area * 0.5))
+		for j in n:
+			var r1 := rng.randf()
+			var r2 := rng.randf()
+			if r1 + r2 > 1.0:
+				r1 = 1.0 - r1
+				r2 = 1.0 - r2
+			var p := a + (b - a) * r1 + (c - a) * r2
+			total += area / n
+			if hf.height_at(p.x, p.z) > p.y:
+				under += area / n
+	return Vector2(under, total)
+
+## Phones' lava sheet covers the terrain: at most 1% of it lets the ground show through (7% in
+## v4.1, nodes 19 m apart), at several sizes of the flow, and it never floats more than LIFT_MAX
+## above its lava. High quality stays covered too.
+func test_low_quality_lava_hides_the_terrain() -> void:
+	expect_error("material_get_instance_shader_parameters")
+	for low in [true, false]:
+		for steps in [60, 140, 300]:
+			var flow := _pyro_flow(low, steps)
+			flow.rebuild_mesh()
+			var st := _show_through(flow)
+			var tag := "%s %d steps" % ["low" if low else "high", steps]
+			assert_true(st.y > 5000.0, tag + ": a big flow (%.0f m²)" % st.y)
+			assert_true(st.x <= st.y * 0.01, tag + ": the terrain shows through %.2f%% of the sheet (at most 1%%)" % (100.0 * st.x / st.y))
+			var cols: PackedColorArray = (flow._mesh.mesh as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+			var verts := _verts(flow)
+			var hf = flow._hf
+			var high := 0
+			for k in verts.size():
+				if cols[k].a > 0.99:
+					continue   # thicker than 3 m: the colour no longer tells the thickness
+				var over: float = verts[k].y - hf.height_at(verts[k].x, verts[k].z) - cols[k].a * 3.0
+				if over > LavaFlow.LIFT + LavaFlow.LIFT_MAX + 0.03:   # (the colour holds 1/255 steps: 1.2 cm)
+					high += 1
+			assert_eq(high, 0, tag + ": no vertex floats more than %.1f m above its lava" % LavaFlow.LIFT_MAX)
+			flow.free()

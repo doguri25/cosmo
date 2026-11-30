@@ -22,13 +22,20 @@ const CAVE_CLEAR := 40.0    # m around the cave mouth the lava never enters
 const POD_CLEAR := 30.0     # nor the landing pod
 const DPS := 35.0           # suit damage per second in hot lava (heat channel), like the lava sea
 const SUB_HIGH := 2         # mesh nodes per cell side (corners and centres: 4.8 m apart at 280 m)
-const SUB_LOW := 1          # phones: one node per cell centre (19 m apart: 1/16 of the vertices)
+const SUB_LOW := 2          # phones: corners and centres of their 19 m cells, 9.6 m apart (a quarter of
+                            # the vertices; v4.2 N6: one node per cell, 19 m apart, let 7% of the terrain
+                            # poke through the flat triangles)
 const RIM_LEVEL := 0.42     # presence level of the lava's outline
 const RIM_JITTER := 0.2     # a ragged, lobed outline instead of the cell grid
 const LIFT := 0.06          # m above the ground at the outline
 const FRONT_POINTS := 16    # smoke / haze emission points along the advancing front
 const FRONT_HEAT := 0.45    # the front smokes while the lava is this hot
 const SLOWEST := 0.15       # relative crust speed of ponded lava (a crater lake creeps)
+const SLICE_USEC := 1200    # µs of mesh rebuild per frame (v4.2 N5: a frame's share stays under 2 ms)
+const LIFT_MIN_ST := 8.0    # m between mesh nodes from which the sheet is lifted over bumps (v4.2 N6: phones)
+const LIFT_SAMPLE := 3.0    # m between terrain samples measuring a bump (the height field's step)
+const LIFT_QUADS := 2       # lift quads measured per rebuild step
+const LIFT_MAX := 1.2       # m at most: a rougher bump may show rather than the sheet float above the ground
 const NEIGHBOURS := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1),
 	Vector2i(1, 1), Vector2i(1, -1), Vector2i(-1, 1), Vector2i(-1, -1)]
 
@@ -81,6 +88,26 @@ var _mc := PackedColorArray()
 var _mi := PackedInt32Array()
 var _ni := 0                        # indices written to _mi
 var _fr := PackedVector3Array()
+# the rebuild job (v4.2 N5): its phase and row, the lava snapshot it draws, its cell box
+enum Phase { IDLE, CELLS, SMOOTH, NODES, LIFTS, RAISE, VERTS, TRIS, COMMIT }
+var _phase := Phase.IDLE
+var _row := 0
+var _col := 0
+var _wanted := false
+var _ts := PackedFloat32Array()
+var _bx0 := 0
+var _bx1 := 0
+var _bz0 := 0
+var _bz1 := 0
+var _mx := 0.0                      # mean flow (main_dir), summed while smoothing
+var _mz := 0.0
+var _sx := PackedFloat32Array()     # smoothed velocities, written row by row
+var _sz := PackedFloat32Array()
+var _col_i := PackedInt32Array()    # per node column: the two cell columns it lies between
+var _col_w := PackedFloat32Array()  # and their weights
+var _qlift := PackedFloat32Array()  # per quad of the node grid: the terrain's rise above its triangles (NAN: not measured)
+var slices := 0                     # rebuild_tick calls that did work (tests, profiling)
+var builds := 0                     # meshes finished
 
 ## Builds the grid. avoid: [{"c": Vector2, "r": float}] circles the lava must not enter.
 func setup(hf, at: Vector2, flow_len: float, crater_r: float, avoid: Array, low_quality: bool = false) -> void:
@@ -111,6 +138,11 @@ func setup(hf, at: Vector2, flow_len: float, crater_r: float, avoid: Array, low_
 	spill = h[vent]
 	if crater_r > 0.0:
 		_fill_crater(crater_r)
+	_phase = Phase.IDLE
+	_wanted = false
+	_ground = PackedFloat32Array()
+	_qlift = PackedFloat32Array()
+	_ensure_look()
 
 func centre(ix: int, iz: int) -> Vector2:
 	return origin + (Vector2(ix, iz) + Vector2.ONE * 0.5) * cell
@@ -241,7 +273,7 @@ func dps_at(feet: Vector3) -> float:
 		return 0.0   # on a rock or a ledge above it
 	return DPS * heat
 
-# ------------------------------------------------------------------ look (v4.1)
+# ------------------------------------------------------------------ look (v4.1, v4.2)
 ## Rebuilds the lava surface (spec v4.1 §3.3): a smooth sheet over a mesh grid of `sub` nodes
 ## per cell side (the grid always includes the cell centres). Each node takes the cells' lava
 ## presence and thickness, interpolated between cell centres; the outline is where the
@@ -251,9 +283,42 @@ func dps_at(feet: Vector3) -> float:
 ## mode 0): RG = flow velocity × 0.5 + 0.5 (the direction of each cell's downhill outflow,
 ## weighted as step() moves lava, times its relative speed), B = edge weight (cooled levees and
 ## the rounded front), A = shown thickness / 3 m. The advancing front gets smoke and heat haze.
+## v4.2 N5: the rebuild runs in phases, a row at a time, over a snapshot of the lava, so the
+## eruption spreads it over frames (request_rebuild, then rebuild_tick every frame: at most
+## SLICE_USEC of work a frame); rebuild_mesh() still builds it all at once. N6: where the nodes are
+## far apart (phones, 19 m) each node is lifted by the most the terrain rises above the flat
+## triangles around it, so no bump between the nodes pokes through the sheet.
 func rebuild_mesh() -> void:
-	if _hf == null:
-		return
+	_begin()
+	while _phase != Phase.IDLE:
+		_unit()
+
+## Asks for a mesh of the lava as it is now; rebuild_tick() builds it over the next frames (a
+## request during a rebuild is served by a new one when that one is done).
+func request_rebuild() -> void:
+	_wanted = true
+	_ensure_look()
+
+## Runs the rebuild for at most budget_usec (and the row it is on): starts a requested one when idle.
+func rebuild_tick(budget_usec: int = SLICE_USEC) -> void:
+	if _phase == Phase.IDLE:
+		if not _wanted:
+			return
+		_wanted = false
+		_begin()
+	var t0 := Time.get_ticks_usec()
+	slices += 1
+	while _phase != Phase.IDLE:
+		_unit()
+		if Time.get_ticks_usec() - t0 >= budget_usec:
+			return
+
+## A rebuild is running or waiting.
+func rebuilding() -> bool:
+	return _phase != Phase.IDLE or _wanted
+
+## The mesh node and the material (made at setup: the material is there before the first mesh).
+func _ensure_look() -> void:
 	if _mesh == null:
 		_mesh = MeshInstance3D.new()
 		_mesh.name = "LavaSurface"
@@ -262,12 +327,20 @@ func rebuild_mesh() -> void:
 	if _mat == null:
 		_mat = LavaLook.flow_material(low)
 		_apply_heat()
+
+## Starts a rebuild: snapshots the lava (steps may run while it is built) and finds its cell box.
+func _begin() -> void:
+	_phase = Phase.IDLE
+	if _hf == null:
+		return
+	_ensure_look()
+	_ts = t.duplicate()
 	var x0 := N
 	var x1 := -1
 	var z0 := N
 	var z1 := -1
 	for i in N * N:
-		if t[i] > SHOW:
+		if _ts[i] > SHOW:
 			var ix := i % N
 			var iz := i / N
 			x0 = mini(x0, ix)
@@ -277,66 +350,364 @@ func rebuild_mesh() -> void:
 	if x1 < 0:
 		_mesh.mesh = null
 		_set_front(PackedVector3Array())
+		builds += 1
 		return
-	x0 = maxi(x0 - 1, 0)
-	z0 = maxi(z0 - 1, 0)
-	x1 = mini(x1 + 1, N - 1)
-	z1 = mini(z1 + 1, N - 1)
-	_cell_fields(x0, x1, z0, z1)
-	_node_fields(x0, x1, z0, z1)
-	# the triangles, clipped along the outline
+	_bx0 = maxi(x0 - 1, 0)
+	_bz0 = maxi(z0 - 1, 0)
+	_bx1 = mini(x1 + 1, N - 1)
+	_bz1 = mini(z1 + 1, N - 1)
+	if _pres.size() != N * N:
+		_pres.resize(N * N)
+		_fvx.resize(N * N)
+		_fvz.resize(N * N)
+	_pres.fill(0.0)
+	_mx = 0.0
+	_mz = 0.0
 	_mv = PackedVector3Array()
 	_mn = PackedVector3Array()
 	_mc = PackedColorArray()
 	_mi = PackedInt32Array()
 	_fr = PackedVector3Array()
 	_cut = {}
-	_vid.resize(_an * _bn)
-	_vid.fill(-1)
-	var nv := 0
-	for n in _an * _bn:   # a vertex for every node inside the outline
-		if _ng[n] >= 0.0:
-			_vid[n] = nv
-			nv += 1
-	_mv.resize(nv)
-	_mn.resize(nv)
-	_mc.resize(nv)
-	for n in _an * _bn:
-		var k := _vid[n]
-		if k >= 0:
-			_mv[k] = Vector3(origin.x + (_a0 + n % _an + _no) * _st, _ny[n], origin.y + (_b0 + n / _an + _no) * _st)
-			_mn[k] = _node_normal(n)
-			_mc[k] = Color(_nfx[n] * 0.5 + 0.5, _nfz[n] * 0.5 + 0.5, _ne[n], clampf(_nt[n] / 3.0, 0.0, 1.0))
-	_mi.resize((_an - 1) * (_bn - 1) * 12)   # at most two triangles per quad, each clipped into two
 	_ni = 0
-	for b in _bn - 1:
-		for a in _an - 1:
-			var n00 := b * _an + a
-			var n10 := n00 + 1
-			var n01 := n00 + _an
-			var n11 := n01 + 1
-			var v00 := _vid[n00]
-			var v10 := _vid[n10]
-			var v01 := _vid[n01]
-			var v11 := _vid[n11]
-			var even := (a + b) % 2 == 0   # alternate the diagonals: no directional grain
-			if v00 >= 0 and v10 >= 0 and v01 >= 0 and v11 >= 0:
-				_mi[_ni] = v00
-				_mi[_ni + 1] = v10
-				_mi[_ni + 2] = v11 if even else v01
-				_mi[_ni + 3] = v00 if even else v10
-				_mi[_ni + 4] = v11
-				_mi[_ni + 5] = v01
-				_ni += 6
+	_phase = Phase.CELLS
+	_row = _bz0
+
+## One step of the rebuild: a row of cells, nodes, vertices or triangles, a few lift quads, or
+## the final mesh.
+func _unit() -> void:
+	match _phase:
+		Phase.CELLS:
+			_cell_row(_row)
+			_row += 1
+			if _row > _bz1:
+				_sx = _fvx.duplicate()
+				_sz = _fvz.duplicate()
+				_phase = Phase.SMOOTH
+				_row = _bz0
+		Phase.SMOOTH:
+			_smooth_row(_row)
+			_row += 1
+			if _row > _bz1:
+				_fvx = _sx
+				_fvz = _sz
+				if _mx * _mx + _mz * _mz > 1e-6:
+					main_dir = Vector2(_mx, _mz).normalized()
+				_node_setup()
+				_phase = Phase.NODES
+				_row = 0
+		Phase.NODES:
+			_node_row(_row)
+			_row += 1
+			if _row >= _bn:
+				_phase = Phase.LIFTS if lifting() else Phase.VERTS
+				_row = 0
+				_col = 0
+		Phase.LIFTS:
+			if _lift_row():
+				_row += 1
+				_col = 0
+				if _row >= _bn - 1:
+					_phase = Phase.RAISE
+					_row = 0
+		Phase.RAISE:
+			_raise_row(_row)
+			_row += 1
+			if _row >= _bn:
+				_phase = Phase.VERTS
+				_row = 0
+		Phase.VERTS:
+			_vert_row(_row)
+			_row += 1
+			if _row >= _bn:
+				_mi.resize((_an - 1) * (_bn - 1) * 12)   # at most two triangles per quad, each clipped into two
+				_phase = Phase.TRIS
+				_row = 0
+		Phase.TRIS:
+			if _row < _bn - 1:
+				_tri_row(_row)
+			_row += 1
+			if _row >= _bn - 1:
+				_phase = Phase.COMMIT
+		Phase.COMMIT:
+			_commit()
+			_phase = Phase.IDLE
+
+## Per-cell lava presence (0..1, so the outline grows smoothly as a cell fills) and velocity:
+## the direction of the cell's outflow as step() weights it (the terrain's fall line where the
+## lava stands still; away from the vent on flat ground) times a relative speed from the
+## outflow's strength (SLOWEST for ponded lava), for the cells of row iz in the box.
+func _cell_row(iz: int) -> void:
+	for ix in range(_bx0, _bx1 + 1):
+		var i := iz * N + ix
+		var ti := _ts[i]
+		if ti <= SHOW:
+			continue
+		_pres[i] = smoothstep(SHOW, SHOW + 0.6, ti)
+		var s := h[i] + ti
+		var vx := 0.0
+		var vz := 0.0
+		for d in NEIGHBOURS:
+			var nx: int = ix + d.x
+			var nz: int = iz + d.y
+			if nx < 0 or nz < 0 or nx >= N or nz >= N:
 				continue
-			if v00 < 0 and v10 < 0 and v01 < 0 and v11 < 0:
+			var o := nz * N + nx
+			if blocked[o] == 1:
 				continue
-			if even:
-				_tri(n00, n10, n11)
-				_tri(n00, n11, n01)
-			else:
-				_tri(n00, n10, n01)
-				_tri(n10, n11, n01)
+			var diag: bool = d.x != 0 and d.y != 0
+			var drop := s - (h[o] + _ts[o])
+			if diag:
+				drop *= 0.7071
+			if drop > 0.0:
+				var k := drop * drop * (0.7071 if diag else 1.0)
+				vx += k * d.x
+				vz += k * d.y
+		# relative speed: the stronger the outflow, the faster the crust; ponded lava creeps
+		var spd := clampf(1.0 - exp(-sqrt(vx * vx + vz * vz) / 0.8), SLOWEST, 1.0)
+		if vx * vx + vz * vz < 1e-8:
+			vx = h[iz * N + maxi(ix - 1, 0)] - h[iz * N + mini(ix + 1, N - 1)]
+			vz = h[maxi(iz - 1, 0) * N + ix] - h[mini(iz + 1, N - 1) * N + ix]
+		if vx * vx + vz * vz < 1e-8:
+			var away := centre(ix, iz) - vent_xz
+			vx = away.x
+			vz = away.y
+		var l := sqrt(vx * vx + vz * vz)
+		_fvx[i] = vx / l * spd if l > 0.0 else 0.0
+		_fvz[i] = vz / l * spd if l > 0.0 else SLOWEST
+
+## Smooths the velocities of row iz once over the lava cells (3 × 3): sharp turns from cell to
+## cell would swirl the flow-mapped crust. Sums the mean flow direction (main_dir) on the way.
+func _smooth_row(iz: int) -> void:
+	for ix in range(_bx0, _bx1 + 1):
+		var i := iz * N + ix
+		if _pres[i] <= 0.0:
+			continue
+		var ax := _fvx[i]
+		var az := _fvz[i]
+		var wsum := 1.0
+		for d in NEIGHBOURS:
+			var nx: int = ix + d.x
+			var nz: int = iz + d.y
+			if nx < _bx0 or nz < _bz0 or nx > _bx1 or nz > _bz1:
+				continue
+			var o := nz * N + nx
+			if _pres[o] > 0.0:
+				ax += _fvx[o] * 0.5
+				az += _fvz[o] * 0.5
+				wsum += 0.5
+		_sx[i] = ax / wsum
+		_sz[i] = az / wsum
+		_mx += _sx[i] * _ts[i]
+		_mz += _sz[i] * _ts[i]
+
+## The mesh nodes over the box: where they start, how many, how far apart, and the two cell
+## columns each node column lies between (index clamped into the grid; a weight of 0 marks a side
+## outside it) with their weights.
+func _node_setup() -> void:
+	var S := sub
+	var M := N * S + 1
+	if _ground.size() != M * M:
+		_ground.resize(M * M)
+		_ground.fill(NAN)
+	if _qlift.size() != (M - 1) * (M - 1):
+		_qlift.resize((M - 1) * (M - 1))
+		_qlift.fill(NAN)
+	# node ga sits (ga + _no) / S cells from the grid corner; an odd count per cell puts one on
+	# each cell centre (_no = 0.5), an even count on the corners and centres (_no = 0)
+	_no = 0.5 if S % 2 == 1 else 0.0
+	_a0 = ceili(_bx0 * S - _no)
+	_b0 = ceili(_bz0 * S - _no)
+	_an = floori((_bx1 + 1) * S - _no) - _a0 + 1
+	_bn = floori((_bz1 + 1) * S - _no) - _b0 + 1
+	_st = cell / S
+	_ng.resize(_an * _bn)
+	_ny.resize(_an * _bn)
+	_nfx.resize(_an * _bn)
+	_nfz.resize(_an * _bn)
+	_ne.resize(_an * _bn)
+	_nt.resize(_an * _bn)
+	_vid.resize(_an * _bn)
+	_col_i.resize(_an * 2)
+	_col_w.resize(_an * 2)
+	for a in _an:
+		var cx := (_a0 + a + _no) / S - 0.5
+		var i0 := floori(cx)
+		var ux := cx - i0
+		_col_i[a * 2] = clampi(i0, 0, N - 1)
+		_col_i[a * 2 + 1] = clampi(i0 + 1, 0, N - 1)
+		_col_w[a * 2] = (1.0 - ux) if i0 >= 0 else 0.0
+		_col_w[a * 2 + 1] = ux if i0 + 1 < N else 0.0
+
+## Nodes this far apart (m) and farther are lifted over the terrain between them (v4.2 N6).
+func lifting() -> bool:
+	return _st >= LIFT_MIN_ST
+
+func _ground_at(ga: int, gb: int) -> float:
+	var gk := gb * (N * sub + 1) + ga
+	var g := _ground[gk]
+	if is_nan(g):
+		_ground[gk] = _hf.height_at(origin.x + (ga + _no) * _st, origin.y + (gb + _no) * _st)
+		g = _ground[gk]   # as stored (32-bit): every rebuild draws the same heights
+	return g
+
+## The lift quads of row _row of the box's quads (those with a node inside the outline: the
+## ones drawn), from _col on: at most LIFT_QUADS new ones per call (each samples the terrain).
+## True when the row is done.
+func _lift_row() -> bool:
+	var q := N * sub   # quads per side
+	var b := _row
+	if b >= _bn - 1:
+		return true
+	var made := 0
+	while _col < _an - 1:
+		var a := _col
+		_col += 1
+		var n00 := b * _an + a
+		if _ng[n00] < 0.0 and _ng[n00 + 1] < 0.0 and _ng[n00 + _an] < 0.0 and _ng[n00 + _an + 1] < 0.0:
+			continue
+		var k := (_b0 + b) * q + _a0 + a
+		if not is_nan(_qlift[k]):
+			continue
+		_qlift[k] = _quad_excess(_a0 + a, _b0 + b)
+		made += 1
+		if made >= LIFT_QUADS:
+			return _col >= _an - 1
+	return true
+
+## The most the terrain rises above the mesh's two flat triangles over quad (qa, qb) — the same
+## diagonal _tri_row draws — sampled every LIFT_SAMPLE m (0 when it stays below).
+func _quad_excess(qa: int, qb: int) -> float:
+	var g00 := _ground_at(qa, qb)
+	var g10 := _ground_at(qa + 1, qb)
+	var g01 := _ground_at(qa, qb + 1)
+	var g11 := _ground_at(qa + 1, qb + 1)
+	var even := (qa + qb) % 2 == 0
+	var n := maxi(1, ceili(_st / LIFT_SAMPLE))
+	var best := 0.0
+	for j in n + 1:
+		var v := float(j) / n
+		for i in n + 1:
+			var u := float(i) / n
+			var plane: float
+			if even:   # diagonal 00 - 11
+				plane = (g00 + (g10 - g00) * u + (g11 - g10) * v) if u >= v else (g00 + (g01 - g00) * v + (g11 - g01) * u)
+			else:      # diagonal 10 - 01
+				plane = (g00 + (g10 - g00) * u + (g01 - g00) * v) if u + v <= 1.0 else (g11 + (g01 - g11) * (1.0 - u) + (g10 - g11) * (1.0 - v))
+			var x := origin.x + (qa + u + _no) * _st
+			var z := origin.y + (qb + v + _no) * _st
+			best = maxf(best, _hf.height_at(x, z) - plane)
+	return best
+
+## Lifts the nodes of row b by the largest rise of the measured quads around them (each drawn
+## triangle's three corners are raised at least by its own quad's rise, so the flat sheet clears
+## the terrain inside it).
+func _raise_row(b: int) -> void:
+	var q := N * sub
+	for a in _an:
+		var out := 0.0
+		for qb in range(maxi(b - 1, 0), mini(b, _bn - 2) + 1):
+			for qa in range(maxi(a - 1, 0), mini(a, _an - 2) + 1):
+				var e := _qlift[(_b0 + qb) * q + _a0 + qa]
+				if not is_nan(e):
+					out = maxf(out, e)
+		_ny[b * _an + a] += minf(out, LIFT_MAX)
+
+## Mesh nodes of row b of the box: outline value, surface height, flow, edge weight.
+func _node_row(b: int) -> void:
+	var S := sub
+	var gb := _b0 + b
+	var cz := (gb + _no) / S - 0.5
+	var j0 := floori(cz)
+	var uz := cz - j0
+	var r0 := clampi(j0, 0, N - 1) * N
+	var r1 := clampi(j0 + 1, 0, N - 1) * N
+	var wz0 := (1.0 - uz) if j0 >= 0 else 0.0
+	var wz1 := uz if j0 + 1 < N else 0.0
+	for a in _an:
+		var ga := _a0 + a
+		var n := b * _an + a
+		var ground := _ground_at(ga, gb) + LIFT   # (+ the lift over bumps, RAISE)
+		var c00 := r0 + _col_i[a * 2]
+		var c10 := r0 + _col_i[a * 2 + 1]
+		var c01 := r1 + _col_i[a * 2]
+		var c11 := r1 + _col_i[a * 2 + 1]
+		var w00 := _col_w[a * 2] * wz0 * _pres[c00]
+		var w10 := _col_w[a * 2 + 1] * wz0 * _pres[c10]
+		var w01 := _col_w[a * 2] * wz1 * _pres[c01]
+		var w11 := _col_w[a * 2 + 1] * wz1 * _pres[c11]
+		var pp := w00 + w10 + w01 + w11
+		if pp <= 1e-5:   # no lava around: outside the outline, on the ground
+			_ng[n] = -1.0
+			_ny[n] = ground
+			_nfx[n] = 0.0
+			_nfz[n] = 1.0
+			_ne[n] = 1.0
+			_nt[n] = 0.0
+			continue
+		var pt := w00 * _ts[c00] + w10 * _ts[c10] + w01 * _ts[c01] + w11 * _ts[c11]
+		var vx := w00 * _fvx[c00] + w10 * _fvx[c10] + w01 * _fvx[c01] + w11 * _fvx[c11]
+		var vz := w00 * _fvz[c00] + w10 * _fvz[c10] + w01 * _fvz[c01] + w11 * _fvz[c11]
+		var jt := float(((ga * 73856093) ^ (gb * 19349663)) & 1023) / 1023.0
+		var gv := pp + (jt - 0.5) * RIM_JITTER - RIM_LEVEL
+		var s := clampf(gv / (1.0 - RIM_LEVEL), 0.0, 1.0)
+		var shown := _shown(pt / pp) * sqrt(s)
+		_ng[n] = gv
+		_ny[n] = ground + shown
+		var vl := sqrt(vx * vx + vz * vz) / pp      # mean velocity (direction × relative speed)
+		var sp := clampf(vl, SLOWEST, 1.0) / maxf(vl, 1e-6) / pp
+		_nfx[n] = vx * sp if vl > 1e-6 else 0.0
+		_nfz[n] = vz * sp if vl > 1e-6 else SLOWEST
+		_ne[n] = 1.0 - smoothstep(0.0, 0.55, s)
+		_nt[n] = shown
+
+## A vertex for every node of row b inside the outline.
+func _vert_row(b: int) -> void:
+	for a in _an:
+		var n := b * _an + a
+		if _ng[n] < 0.0:
+			_vid[n] = -1
+			continue
+		_vid[n] = _mv.size()
+		_mv.append(Vector3(origin.x + (_a0 + a + _no) * _st, _ny[n], origin.y + (_b0 + b + _no) * _st))
+		_mn.append(_node_normal(n))
+		_mc.append(Color(_nfx[n] * 0.5 + 0.5, _nfz[n] * 0.5 + 0.5, _ne[n], clampf(_nt[n] / 3.0, 0.0, 1.0)))
+
+## The triangles of the quads between node rows b and b + 1, clipped along the outline. The
+## diagonals alternate by the global node index (no directional grain, and they stay put as the
+## box grows — the lift above is measured on them).
+func _tri_row(b: int) -> void:
+	for a in _an - 1:
+		var n00 := b * _an + a
+		var n10 := n00 + 1
+		var n01 := n00 + _an
+		var n11 := n01 + 1
+		var v00 := _vid[n00]
+		var v10 := _vid[n10]
+		var v01 := _vid[n01]
+		var v11 := _vid[n11]
+		var even := (_a0 + a + _b0 + b) % 2 == 0
+		if v00 >= 0 and v10 >= 0 and v01 >= 0 and v11 >= 0:
+			_mi[_ni] = v00
+			_mi[_ni + 1] = v10
+			_mi[_ni + 2] = v11 if even else v01
+			_mi[_ni + 3] = v00 if even else v10
+			_mi[_ni + 4] = v11
+			_mi[_ni + 5] = v01
+			_ni += 6
+			continue
+		if v00 < 0 and v10 < 0 and v01 < 0 and v11 < 0:
+			continue
+		if even:
+			_tri(n00, n10, n11)
+			_tri(n00, n11, n01)
+		else:
+			_tri(n00, n10, n01)
+			_tri(n10, n11, n01)
+
+## The finished arrays become the lava's mesh; the front gets its smoke.
+func _commit() -> void:
+	builds += 1
 	_mi.resize(_ni)
 	if _mi.is_empty():
 		_mesh.mesh = null
@@ -354,171 +725,6 @@ func rebuild_mesh() -> void:
 	_mesh.mesh = am
 	(_mat as ShaderMaterial).set_shader_parameter("main_dir", main_dir)
 	_set_front(_fr)
-
-## Per-cell lava presence (0..1, so the outline grows smoothly as a cell fills) and velocity:
-## the direction of the cell's outflow as step() weights it (the terrain's fall line where the
-## lava stands still; away from the vent on flat ground) times a relative speed from the
-## outflow's strength (SLOWEST for ponded lava), inside the box x0..x1 × z0..z1.
-func _cell_fields(x0: int, x1: int, z0: int, z1: int) -> void:
-	if _pres.size() != N * N:
-		_pres.resize(N * N)
-		_fvx.resize(N * N)
-		_fvz.resize(N * N)
-	_pres.fill(0.0)
-	var mx := 0.0
-	var mz := 0.0
-	for iz in range(z0, z1 + 1):
-		for ix in range(x0, x1 + 1):
-			var i := iz * N + ix
-			if t[i] <= SHOW:
-				continue
-			_pres[i] = smoothstep(SHOW, SHOW + 0.6, t[i])
-			var s := h[i] + t[i]
-			var vx := 0.0
-			var vz := 0.0
-			for d in NEIGHBOURS:
-				var nx: int = ix + d.x
-				var nz: int = iz + d.y
-				if nx < 0 or nz < 0 or nx >= N or nz >= N:
-					continue
-				var o := nz * N + nx
-				if blocked[o] == 1:
-					continue
-				var diag: bool = d.x != 0 and d.y != 0
-				var drop := s - (h[o] + t[o])
-				if diag:
-					drop *= 0.7071
-				if drop > 0.0:
-					var k := drop * drop * (0.7071 if diag else 1.0)
-					vx += k * d.x
-					vz += k * d.y
-			# relative speed: the stronger the outflow, the faster the crust; ponded lava creeps
-			var spd := clampf(1.0 - exp(-sqrt(vx * vx + vz * vz) / 0.8), SLOWEST, 1.0)
-			if vx * vx + vz * vz < 1e-8:
-				vx = h[iz * N + maxi(ix - 1, 0)] - h[iz * N + mini(ix + 1, N - 1)]
-				vz = h[maxi(iz - 1, 0) * N + ix] - h[mini(iz + 1, N - 1) * N + ix]
-			if vx * vx + vz * vz < 1e-8:
-				var away := centre(ix, iz) - vent_xz
-				vx = away.x
-				vz = away.y
-			var l := sqrt(vx * vx + vz * vz)
-			_fvx[i] = vx / l * spd if l > 0.0 else 0.0
-			_fvz[i] = vz / l * spd if l > 0.0 else SLOWEST
-	# smooth the velocities once over the lava cells (3 × 3): sharp turns from cell to cell would
-	# swirl the flow-mapped crust
-	var sx := _fvx.duplicate()
-	var sz := _fvz.duplicate()
-	for iz in range(z0, z1 + 1):
-		for ix in range(x0, x1 + 1):
-			var i := iz * N + ix
-			if _pres[i] <= 0.0:
-				continue
-			var ax := _fvx[i]
-			var az := _fvz[i]
-			var wsum := 1.0
-			for d in NEIGHBOURS:
-				var nx: int = ix + d.x
-				var nz: int = iz + d.y
-				if nx < x0 or nz < z0 or nx > x1 or nz > z1:
-					continue
-				var o := nz * N + nx
-				if _pres[o] > 0.0:
-					ax += _fvx[o] * 0.5
-					az += _fvz[o] * 0.5
-					wsum += 0.5
-			sx[i] = ax / wsum
-			sz[i] = az / wsum
-			mx += sx[i] * t[i]
-			mz += sz[i] * t[i]
-	_fvx = sx
-	_fvz = sz
-	if mx * mx + mz * mz > 1e-6:
-		main_dir = Vector2(mx, mz).normalized()
-
-## Mesh nodes over the cells x0..x1 × z0..z1: outline value, surface height, flow, edge weight.
-func _node_fields(x0: int, x1: int, z0: int, z1: int) -> void:
-	var S := sub
-	var M := N * S + 1
-	if _ground.size() != M * M:
-		_ground.resize(M * M)
-		_ground.fill(NAN)
-	# node ga sits (ga + _no) / S cells from the grid corner; an odd count per cell puts one on
-	# each cell centre (_no = 0.5), an even count on the corners and centres (_no = 0)
-	_no = 0.5 if S % 2 == 1 else 0.0
-	_a0 = ceili(x0 * S - _no)
-	_b0 = ceili(z0 * S - _no)
-	_an = floori((x1 + 1) * S - _no) - _a0 + 1
-	_bn = floori((z1 + 1) * S - _no) - _b0 + 1
-	_st = cell / S
-	_ng.resize(_an * _bn)
-	_ny.resize(_an * _bn)
-	_nfx.resize(_an * _bn)
-	_nfz.resize(_an * _bn)
-	_ne.resize(_an * _bn)
-	_nt.resize(_an * _bn)
-	# the two cell columns / rows each node lies between (index clamped into the grid; a weight
-	# of 0 marks a side outside it) and its weights
-	var col_i := PackedInt32Array()
-	var col_w := PackedFloat32Array()
-	col_i.resize(_an * 2)
-	col_w.resize(_an * 2)
-	for a in _an:
-		var cx := (_a0 + a + _no) / S - 0.5
-		var i0 := floori(cx)
-		var ux := cx - i0
-		col_i[a * 2] = clampi(i0, 0, N - 1)
-		col_i[a * 2 + 1] = clampi(i0 + 1, 0, N - 1)
-		col_w[a * 2] = (1.0 - ux) if i0 >= 0 else 0.0
-		col_w[a * 2 + 1] = ux if i0 + 1 < N else 0.0
-	for b in _bn:
-		var gb := _b0 + b
-		var cz := (gb + _no) / S - 0.5
-		var j0 := floori(cz)
-		var uz := cz - j0
-		var r0 := clampi(j0, 0, N - 1) * N
-		var r1 := clampi(j0 + 1, 0, N - 1) * N
-		var wz0 := (1.0 - uz) if j0 >= 0 else 0.0
-		var wz1 := uz if j0 + 1 < N else 0.0
-		for a in _an:
-			var ga := _a0 + a
-			var n := b * _an + a
-			var gk := gb * M + ga
-			var ground := _ground[gk]
-			if is_nan(ground):
-				ground = _hf.height_at(origin.x + (ga + _no) * _st, origin.y + (gb + _no) * _st)
-				_ground[gk] = ground
-			var c00 := r0 + col_i[a * 2]
-			var c10 := r0 + col_i[a * 2 + 1]
-			var c01 := r1 + col_i[a * 2]
-			var c11 := r1 + col_i[a * 2 + 1]
-			var w00 := col_w[a * 2] * wz0 * _pres[c00]
-			var w10 := col_w[a * 2 + 1] * wz0 * _pres[c10]
-			var w01 := col_w[a * 2] * wz1 * _pres[c01]
-			var w11 := col_w[a * 2 + 1] * wz1 * _pres[c11]
-			var pp := w00 + w10 + w01 + w11
-			if pp <= 1e-5:   # no lava around: outside the outline, on the ground
-				_ng[n] = -1.0
-				_ny[n] = ground + LIFT
-				_nfx[n] = 0.0
-				_nfz[n] = 1.0
-				_ne[n] = 1.0
-				_nt[n] = 0.0
-				continue
-			var pt := w00 * t[c00] + w10 * t[c10] + w01 * t[c01] + w11 * t[c11]
-			var vx := w00 * _fvx[c00] + w10 * _fvx[c10] + w01 * _fvx[c01] + w11 * _fvx[c11]
-			var vz := w00 * _fvz[c00] + w10 * _fvz[c10] + w01 * _fvz[c01] + w11 * _fvz[c11]
-			var j := float(((ga * 73856093) ^ (gb * 19349663)) & 1023) / 1023.0
-			var gv := pp + (j - 0.5) * RIM_JITTER - RIM_LEVEL
-			var s := clampf(gv / (1.0 - RIM_LEVEL), 0.0, 1.0)
-			var shown := _shown(pt / pp) * sqrt(s)
-			_ng[n] = gv
-			_ny[n] = ground + LIFT + shown
-			var vl := sqrt(vx * vx + vz * vz) / pp      # mean velocity (direction × relative speed)
-			var sp := clampf(vl, SLOWEST, 1.0) / maxf(vl, 1e-6) / pp
-			_nfx[n] = vx * sp if vl > 1e-6 else 0.0
-			_nfz[n] = vz * sp if vl > 1e-6 else SLOWEST
-			_ne[n] = 1.0 - smoothstep(0.0, 0.55, s)
-			_nt[n] = shown
 
 ## Shown thickness for lava tt m deep: thin sheets as they are, thick piles squashed (the cells
 ## pile lava up behind obstacles), a crater lake at its full depth so it stays level.

@@ -145,7 +145,7 @@ func _start_flow() -> void:
 		avoid.append({"c": cv, "r": LavaFlow.CAVE_CLEAR})
 	add_child(flow)
 	flow.setup(hf(), vent, float(def.get("flow_len", 260.0)), crater_r, avoid, low)
-	flow.rebuild_mesh()
+	flow.request_rebuild()   # built over the next frames (v4.2 N5), like every later one
 	_acc = 0.0
 
 func tick(dt: float, pl: Player, sheltered: bool) -> void:
@@ -176,7 +176,8 @@ func tick(dt: float, pl: Player, sheltered: bool) -> void:
 			if stepped:
 				flow._steps += 1
 				if flow._steps % flow.rebuild_every == 0:
-					flow.rebuild_mesh()
+					flow.request_rebuild()
+		flow.rebuild_tick()   # v4.2 N5: the mesh is rebuilt a slice a frame (LavaFlow.SLICE_USEC)
 		if phase == HazardEvent.COOLDOWN or phase == HazardEvent.IDLE:
 			flow.set_heat(1.0 - t / COOL_SEC if phase == HazardEvent.COOLDOWN else 0.0)
 		if pl != null:
