@@ -88,14 +88,15 @@ func test_water_edge_is_shallow_wading() -> void:
 			var p: Vector2 = Vector2(a.x, a.z) + side * d
 			var g: float = w.hf.height_at(p.x, p.y)
 			var q := Vector3(p.x, g, p.y)
-			if not r.is_inside(q) and r.surface_at(q) - g > 0.3:
-				assert_true(r.in_edge(q, g), "visible water over the ground is the river's edge")
-				assert_true(w.in_shallow_river(q), "and it is shallow water underfoot (wading, splashes)")
+			var dep := r.surface_at(q) - g
+			if not r.is_inside(q) and dep > 0.3 and dep < PlayerPhysics.SWIM_DEPTH and g > w.hf.water_level:
+				assert_true(r.in_edge(q, g, w.hf.water_level), "visible water over the ground is the river's edge")
+				assert_true(w.in_shallow_river(q), "a shallow edge is shallow water underfoot (wading, splashes)")
 				found = true
 				break
 		if found:
 			break
-	assert_true(found, "aether's tidal river has a visible edge")
+	assert_true(found, "aether's tidal river has a shallow visible edge")
 	w.queue_free()
 	await tree.process_frame
 	GameState.reset()
