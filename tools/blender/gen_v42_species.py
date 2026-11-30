@@ -313,10 +313,12 @@ def ribbon_eel():
             head.ellipsoid((s * 0.088, -1.0 + k * 0.1, 0.03), 0.008, "Glow", seg=6, rings=4)
     for i in range(1, 4):
         seg = K.Part("Seg_%d" % i, pivot=(0, ys[i], 0), uv=1.0, tris=900)
-        y0, y1 = ys[i] - 0.04, ys[i + 1] + (0.03 if i < 3 else 0.0)
+        # each segment starts a little inside the one before it (slimmer, open end hidden in the
+        # other's rounded end), so the body reads as one smooth tube while it undulates
+        y0, y1 = ys[i] - 0.1, ys[i + 1] + (0.03 if i < 3 else 0.0)
         r0, r1 = rad[i], rad[i + 1]
-        seg.tube([(0, y0, 0), (0, (y0 + y1) / 2, 0), (0, y1, 0)], [r0, (r0 + r1) / 2, r1], "Skin", n=14, per=3, sx=0.75,
-                 cap0="round", cap1="round" if i < 3 else "point")
+        seg.tube([(0, y0, 0), (0, ys[i] + 0.02, 0), (0, (ys[i] + y1) / 2, 0), (0, y1, 0)], [r0 * 0.93, r0, (r0 + r1) / 2, r1], "Skin",
+                 n=14, per=3, sx=0.75, cap0="round" if i == 1 else None, cap1="round" if i < 3 else "point")
         for sgn in (1, -1):   # the ribbon fin above and below
             seg.sheet(lambda u, v, y0=y0, y1=y1, r0=r0, r1=r1, sgn=sgn: (0.0, y0 + (y1 - y0) * u,
                       sgn * ((r0 + (r1 - r0) * u) * 0.85 + (0.09 - 0.03 * u * (i == 3)) * v * (1 + 0.15 * math.sin(u * 9)))),

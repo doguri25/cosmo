@@ -47,6 +47,7 @@ func setup(sp: Dictionary, pos: Vector3, field, wl: float, phase: float) -> void
 	_phase = phase
 	hp = float(sp["max_hp"])
 	position = pos
+	_boid_acc = fposmod(phase * 0.37, 1.0) / BOID_HZ   # schools run their rules on different frames
 	_rng.seed = hash("%s:%d:%d:%d" % [sp["id"], int(pos.x), int(pos.z), GameState.run_seed])
 	var r: Array = sp.get("school", [12, 18])
 	capacity = _rng.randi_range(int(r[0]), int(r[1]))
