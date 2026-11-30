@@ -147,3 +147,26 @@ func test_old_ship_is_no_longer_loaded() -> void:
 	var w = r[0]
 	assert_eq(w._ship.scene_file_path, SHIP, "the warp shows arcadia.glb")
 	await _done(r)
+
+# final review (Important): the ship's 2048² lossless textures held ~64 MB of video memory for the
+# whole session on every quality — they are VRAM-compressed (emission and ORM at 1024), and phones
+# (low quality) do not keep the ship loaded between warps
+func test_ship_textures_are_compressed_and_small() -> void:
+	var total := 0
+	for part in ["albedo", "orm", "normal", "emission"]:
+		var tex: Texture2D = load("res://assets/models/ship/arcadia_%s.png" % part)
+		var img := tex.get_image()
+		assert_true(img.is_compressed(), "%s is VRAM-compressed (format %d)" % [part, img.get_format()])
+		if part in ["orm", "emission"]:
+			assert_true(tex.get_width() <= 1024, "%s is at most 1024² (%d)" % [part, tex.get_width()])
+		total += img.get_data_size()
+	assert_true(total <= 16 * 1024 * 1024, "the ship's textures fit in 16 MB with mips (%.1f MB)" % (total / 1048576.0))
+
+func test_low_quality_does_not_keep_the_ship_loaded() -> void:
+	Engine.remove_meta("warp_ship_scene") if Engine.has_meta("warp_ship_scene") else null
+	var r = await _warp("aether", "novaterra", "low")
+	assert_false(Engine.has_meta("warp_ship_scene"), "phones load the ship for the warp and let it go after")
+	await _done(r)
+	r = await _warp("aether", "novaterra", "high")
+	assert_true(Engine.has_meta("warp_ship_scene"), "high quality keeps it for the next warp")
+	await _done(r)

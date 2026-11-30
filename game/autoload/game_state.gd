@@ -72,6 +72,13 @@ var mode := "free"
 var story := {}          # story progress (StoryBook.fresh / parse), story mode only
 var saved_at := 0.0      # unix time of the last save: "continue" picks the newest slot
 
+## The warp ship kept for the session (warp.gd ship_scene) is let go at exit, so its textures
+## are not reported leaked at shutdown.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE or what == NOTIFICATION_WM_CLOSE_REQUEST:
+		if Engine.has_meta("warp_ship_scene"):
+			Engine.remove_meta("warp_ship_scene")
+
 func _ready() -> void:
 	if run_seed == 0:
 		run_seed = (randi() & 0x7fffffff) | 1

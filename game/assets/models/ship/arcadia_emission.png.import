@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://drc8bl2jtwt5t"
-path="res://.godot/imported/arcadia_emission.png-741cee1aa1a2b8869315606f1e637fc9.ctex"
+path.s3tc="res://.godot/imported/arcadia_emission.png-741cee1aa1a2b8869315606f1e637fc9.s3tc.ctex"
+path.etc2="res://.godot/imported/arcadia_emission.png-741cee1aa1a2b8869315606f1e637fc9.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "b81cc481b038d6d2692b0f3ab88808e7"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/ship/arcadia_emission.png"
-dest_files=["res://.godot/imported/arcadia_emission.png-741cee1aa1a2b8869315606f1e637fc9.ctex"]
+dest_files=["res://.godot/imported/arcadia_emission.png-741cee1aa1a2b8869315606f1e637fc9.s3tc.ctex", "res://.godot/imported/arcadia_emission.png-741cee1aa1a2b8869315606f1e637fc9.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -39,5 +41,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=0
+process/size_limit=1024
 detect_3d/compress_to=1

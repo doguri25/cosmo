@@ -6,7 +6,7 @@ under **CC0 1.0 Universal** (free for any use, no attribution required). Recorde
 | File | Title | Used for | Source |
 |---|---|---|---|
 | crew_lander.glb | Crew lander with ascent cabin | 탐사정(착륙선) — 모든 행성 | https://3dassets.dev/assets/lunar-surface-colony-and-rovers-crew-lander-add08b1e (CC0 1.0) |
-| cruiser_core.glb | Cruiser hull core | 아르카디아호 — 워프 장면 | https://3dassets.dev/assets/interstellar-fleet-modular-starships-cruiser-core-ad801515 (CC0 1.0) |
+| cruiser_core.glb | Cruiser hull core | 인트로·스토리 결말 스틸의 함선(v4.1부터 워프 장면은 자체 모델 `ship/arcadia.glb`) | https://3dassets.dev/assets/interstellar-fleet-modular-starships-cruiser-core-ad801515 (CC0 1.0) |
 | colony_overview.glb | Lunar Colony Overview | 노바 테라 중심 기지 | https://3dassets.dev/assets/lunar-surface-colony-and-rovers-colony-o-5943a18b-starter-scene (CC0 1.0) |
 | dome_hab.glb | Inflatable dome habitat | 노바 테라 거주 돔 | https://3dassets.dev/assets/lunar-surface-colony-and-rovers-inflatable-dome-habita-f86f5d7b (CC0 1.0) |
 | cyl_hab.glb | Rigid cylinder crew habitat on legs | 노바 테라 거주 모듈 | https://3dassets.dev/assets/lunar-surface-colony-and-rovers-rigid-cylinder-habitat-9b2fdbb4 (CC0 1.0) |

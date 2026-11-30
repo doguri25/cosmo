@@ -338,13 +338,22 @@ static func _aim_light(l: DirectionalLight3D, toward_light: Vector3) -> void:
 	l.basis = Basis.looking_at(-toward_light.normalized(), Vector3.UP if absf(toward_light.normalized().y) < 0.99 else Vector3.FORWARD)
 
 ## A soft additive billboard (its own material, so each can glow on its own).
-## The ship model, loaded once and kept for the session (Engine meta): every warp after the first
-## starts without a disk load, and tearing a warp scene down frees no 2K textures or meshes (a long
-## frame there would push the next warp's sound schedule off its phase times).
-static func ship_scene() -> PackedScene:
+## The ship model. High quality keeps it for the session (Engine meta): every warp after the first
+## starts without a disk load. Low quality (phones) loads it for the warp and lets it go with the
+## warp scene, so its textures (VRAM-compressed, ~10 MB) don't stay in memory while exploring.
+static func ship_scene(low_quality: bool = false) -> PackedScene:
+	if low_quality:
+		if Engine.has_meta("warp_ship_scene"):
+			Engine.remove_meta("warp_ship_scene")
+		return load(SHIP_PATH)
 	if not Engine.has_meta("warp_ship_scene"):
 		Engine.set_meta("warp_ship_scene", load(SHIP_PATH))
 	return Engine.get_meta("warp_ship_scene")
+
+## Lets the kept ship go (game exit), so no textures are reported leaked at shutdown.
+static func release_ship() -> void:
+	if Engine.has_meta("warp_ship_scene"):
+		Engine.remove_meta("warp_ship_scene")
 
 ## ToolFX.sprite_material with the soft texture shared between sprites of the same colours.
 func _sprite_material(inner: Color, outer: Color) -> StandardMaterial3D:
@@ -407,7 +416,7 @@ func _sky_tint(view: Dictionary) -> void:
 	_sky_mat.set_shader_parameter("tint2", b)
 
 func _build_ship() -> void:
-	_ship = ship_scene().instantiate()
+	_ship = ship_scene(low).instantiate()
 	_ship.name = "Arcadia"
 	_ship.rotation.y = PI     # the model faces +Z; the warp flies toward -Z
 	_rig.add_child(_ship)

@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cm87onx61bo6y"
-path="res://.godot/imported/arcadia_albedo.png-9cb19315f7667dc3173cb9bf53fb51b4.ctex"
+path.s3tc="res://.godot/imported/arcadia_albedo.png-9cb19315f7667dc3173cb9bf53fb51b4.s3tc.ctex"
+path.etc2="res://.godot/imported/arcadia_albedo.png-9cb19315f7667dc3173cb9bf53fb51b4.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "27c55426f5eaf0c3cca34ec567cd0390"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/ship/arcadia_albedo.png"
-dest_files=["res://.godot/imported/arcadia_albedo.png-9cb19315f7667dc3173cb9bf53fb51b4.ctex"]
+dest_files=["res://.godot/imported/arcadia_albedo.png-9cb19315f7667dc3173cb9bf53fb51b4.s3tc.ctex", "res://.godot/imported/arcadia_albedo.png-9cb19315f7667dc3173cb9bf53fb51b4.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
