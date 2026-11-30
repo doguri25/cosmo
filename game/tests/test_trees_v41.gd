@@ -145,8 +145,11 @@ func test_verdant_mixes_variants_and_keeps_colliders() -> void:
 			jungle += int(p.placed_by_model[m])
 		elif m.begins_with("alien_tree_mushroom"):
 			mush += int(p.placed_by_model[m])
-	assert_eq(jungle, 520, "the jungle entry keeps its count (variants share it)")
-	assert_eq(mush, 200, "the mushroom entry keeps its count")
+	# v4.2 N8: a spot in a river keeps its turn (and its share of the count) but grows nothing
+	var wet_j := int(p.wet_dropped.get("alien_tree_jungle", 0))
+	var wet_m := int(p.wet_dropped.get("alien_tree_mushroom", 0))
+	assert_eq(jungle + wet_j, 520, "the jungle entry keeps its count (variants share it; %d in the river)" % wet_j)
+	assert_eq(mush + wet_m, 200, "the mushroom entry keeps its count (%d in the river)" % wet_m)
 	var tree_cols := 0
 	for c in p.colliders:
 		var m: String = c["model"]
@@ -157,7 +160,7 @@ func test_verdant_mixes_variants_and_keeps_colliders() -> void:
 		elif m.begins_with("alien_tree_mushroom"):
 			tree_cols += 1
 			assert_true(float(c["r"]) >= 0.7 * 0.6 - 0.001 and float(c["r"]) <= 0.7 * 1.4 + 0.001, "mushroom collider radius %.2f" % c["r"])
-	assert_eq(tree_cols, 720, "every tree keeps its collider")
+	assert_eq(tree_cols, 720 - wet_j - wet_m, "every tree keeps its collider")
 	assert_true(p.fern_count > 300, "ferns under the jungle trees (%d)" % p.fern_count)
 	await _free(w)
 
@@ -181,8 +184,14 @@ func test_lod_instances_exist() -> void:
 		var n := String(mmi.name)
 		if not (n.begins_with("alien_tree") or n.begins_with("fern")):
 			continue
-		var mat: ShaderMaterial = mmi.material_override
-		assert_true(mat != null and mat.shader.resource_path.contains("tree_sway"), n + " uses a tree_sway shader")
+		# v4.2 N3: one node per cell; the parts are surfaces of one mesh, each with its material
+		var mesh: Mesh = mmi.multimesh.mesh
+		assert_true(mesh.get_surface_count() >= 2, n + " draws the merged parts (%d surfaces)" % mesh.get_surface_count())
+		var mat: ShaderMaterial = mesh.surface_get_material(0)
+		for s in mesh.get_surface_count():
+			var sm: ShaderMaterial = mesh.surface_get_material(s)
+			assert_true(sm != null and sm.shader.resource_path.contains("tree_sway"), n + " uses a tree_sway shader")
+			assert_eq(sm.get_shader_parameter("lod_mode"), mat.get_shader_parameter("lod_mode"), n + " one LOD mode per node")
 		var mode: int = mat.get_shader_parameter("lod_mode")
 		if n.begins_with("fern"):
 			ferns += 1
@@ -197,7 +206,7 @@ func test_lod_instances_exist() -> void:
 		else:
 			near += 1
 			assert_eq(mode, 1, n + " detailed model only near")
-			assert_true(mmi.visibility_range_end <= p.lod_near + PropsScatter.TREE_REACH + 0.01, n + " cell culled beyond its reach")
+			assert_true(mmi.visibility_range_end <= p.lod_near + PropsScatter.LOD_BAND * 0.5 + PropsScatter.TREE_REACH + 0.01, n + " cell culled beyond its reach")
 			assert_true(mmi.visibility_range_end >= p.lod_near + PropsScatter.TREE_CELL * 0.7, n + " cell reaches every instance within lod_near")
 	assert_true(near > 20 and far > 20, "near and LOD cells (%d, %d)" % [near, far])
 	assert_true(ferns > 0, "fern cells")

@@ -144,7 +144,7 @@ func setup(w: Node) -> void:
 					var p := c + Vector2(cos(face + PI * 0.5), sin(face + PI * 0.5)) * ((k - 1) * 10.5)
 					_prop("aqueduct_arch", Vector3(p.x, w.hf.height_at(p.x, p.y) - 0.3, p.y), face + PI * 0.5, 1.0, Vector3(10, 10, 2), "")
 			"rib_fossil":
-				_prop("rib_fossil", Vector3(c.x, y - 0.4, c.y), c.angle(), 1.2, Vector3(6, 9, 18), "거대 늑골 화석")
+				_prop("rib_fossil", Vector3(c.x, y - 0.4, c.y), c.angle(), 1.2, Vector3(6, 9, 18), "거대 늑골 화석", 0.4)
 				var key := "fossil_%s_%d" % [site_id(), fossil_i]   # by index: sites move every run
 				fossil_i += 1
 				w.poi_targets.append({"pos": Vector3(c.x, y + 5.0, c.y), "radius": 8.0, "title": "거대 늑골 화석", "sub": "스캔하여 기록",
@@ -161,15 +161,41 @@ func site_id() -> String:
 func _mural_for(pid: String) -> String:
 	return "mural_seed" if pid == "verdant" else "mural_starway"
 
-func _prop(model: String, pos: Vector3, rot: float, s: float, box: Vector3, tag: String) -> Node3D:
+## v4.2 grounding (spec v4.2 §4): the parts of each structure that touch the ground, in its own frame
+## before scaling: [x, z, radius] (m). Placement.ground_structure sets the base and adds footings.
+const FEET := {
+	"mural_wall": [[-6.0, 0.0, 1.4], [0.0, 0.0, 1.4], [6.0, 0.0, 1.4]],
+	"statue_seated": [[0.0, 0.0, 5.0]],
+	"obelisk_glyph": [[0.0, 0.0, 1.15]],
+	"observatory_stone": [[0.0, 0.0, 0.9]],
+	"aqueduct_arch": [[-6.0, 0.0, 1.4], [0.0, 0.0, 1.4], [6.0, 0.0, 1.4]],
+	"rib_fossil": [[-8.0, -4.4, 1.3], [0.0, -4.4, 1.3], [8.0, -4.4, 1.3], [-8.0, 4.4, 1.3], [0.0, 4.4, 1.3], [8.0, 4.4, 1.3]],
+}
+
+## Feet of `model` at pos (x, z), turned by rot and scaled by s, in world coordinates.
+static func feet_of(model: String, pos: Vector3, rot: float, s: float) -> Array:
+	var out := []
+	for f in FEET.get(model, [[0.0, 0.0, 1.0]]):
+		var off := Vector3(f[0], 0.0, f[1]).rotated(Vector3.UP, rot) * s
+		out.append({"c": Vector2(pos.x + off.x, pos.z + off.z), "r": float(f[2]) * s})
+	return out
+
+## pos.y is not used: the structure is grounded (sink m below the ground at its centre, footings on
+## slopes; rib fossils on earth mounds).
+func _prop(model: String, pos: Vector3, rot: float, s: float, box: Vector3, tag: String, sink: float = 0.3) -> Node3D:
 	var style: Dictionary = PropsScatter.STYLE.get(world.planet_id, PropsScatter.STYLE["aether"])
 	var path := P + model + ".glb"
 	var n: Node3D = null
+	var stone := Color(style["rock"]).lightened(0.15)
 	if ResourceLoader.exists(path):
-		n = ModelLib.instance_tinted(path, Color(style["rock"]).lightened(0.15), Color(style["glow"]))
+		n = ModelLib.instance_tinted(path, stone, Color(style["glow"]))
 		n.position = pos
 		n.rotation.y = rot
 		n.scale = Vector3.ONE * s
+	var fossil := model == "rib_fossil"
+	var ground: Color = Color(world.planet.get("ground", {}).get("mid", "#665544")) if fossil and world.get("planet") is Dictionary else stone
+	pos.y = Placement.ground_structure(world.hf, self, n, feet_of(model, pos, rot, s), ground, sink, not fossil, rot, fossil)
+	if n:
 		add_child(n)
 	if box != Vector3.ZERO:
 		world._static_box(pos + Vector3(0, box.y * s * 0.5, 0), box * s, rot)   # centre the scaled box on the prop
@@ -181,7 +207,7 @@ func _prop(model: String, pos: Vector3, rot: float, s: float, box: Vector3, tag:
 	return n
 
 func _mural(c: Vector2, y: float, face: float, mural: String, i: int) -> void:
-	var n := _prop("mural_wall", Vector3(c.x, y - 0.2, c.y), face, 1.0, Vector3(14, 8, 1.5), "")
+	var n := _prop("mural_wall", Vector3(c.x, y - 0.2, c.y), face, 1.0, Vector3(14, 8, 1.5), "", 0.2)
 	if n:
 		var tex_path := "res://assets/murals/%s.png" % mural
 		if ResourceLoader.exists(tex_path):
@@ -214,7 +240,7 @@ static func obelisk_key(planet_id: String, region_id: String, i: int) -> String:
 	return "obelisk_%s_%d" % [Regions.seed_key(planet_id, region_id).replace(":", "_"), i]
 
 func _obelisk(c: Vector2, y: float, face: float, i: int) -> void:
-	_prop("obelisk_glyph", Vector3(c.x, y - 0.2, c.y), face, 1.0, Vector3(2.2, 8, 2.2), "6진법 오벨리스크")
+	_prop("obelisk_glyph", Vector3(c.x, y - 0.2, c.y), face, 1.0, Vector3(2.2, 8, 2.2), "6진법 오벨리스크", 0.2)
 	var key := obelisk_key(world.planet_id, Regions.region_of(world), i)
 	world.interactables.append({"pos": Vector3(c.x, y, c.y), "r": 5.0, "prompt": "E · 6진법 오벨리스크 해독",
 		"action": func(): Events.open_terminal.emit("puzzle:" + key)})
@@ -225,11 +251,11 @@ func _observatory(c: Vector2, y: float) -> void:
 	for k in range(1, 9):   # slot 0 (at the sun's azimuth) stays open
 		var a := gap + k / 9.0 * TAU
 		var p := c + Vector2(sin(a), -cos(a)) * 14.0
-		_prop("observatory_stone", Vector3(p.x, world.hf.height_at(p.x, p.y) - 0.2, p.y), atan2(c.x - p.x, c.y - p.y), 1.0, Vector3(2, 5, 1.2), "")
+		_prop("observatory_stone", Vector3(p.x, world.hf.height_at(p.x, p.y) - 0.2, p.y), atan2(c.x - p.x, c.y - p.y), 1.0, Vector3(2, 5, 1.2), "", 0.2)
 	for side in [-1.0, 1.0]:   # marker stones: sunrise at the solstices (spec v3 §3)
 		var a: float = gap + deg_to_rad(SOLSTICE_SWING) * side
 		var p := c + Vector2(sin(a), -cos(a)) * 19.0
-		var m := _prop("observatory_stone", Vector3(p.x, world.hf.height_at(p.x, p.y) - 0.2, p.y), atan2(c.x - p.x, c.y - p.y), 0.6, Vector3(2, 5, 1.2), "")
+		var m := _prop("observatory_stone", Vector3(p.x, world.hf.height_at(p.x, p.y) - 0.2, p.y), atan2(c.x - p.x, c.y - p.y), 0.6, Vector3(2, 5, 1.2), "", 0.2)
 		if m:
 			m.set_meta("solstice", "summer" if side < 0.0 else "winter")
 	world.poi_targets.append({"pos": Vector3(c.x, y + 2.5, c.y), "radius": 10.0, "title": "별 관측소", "sub": "스캔하여 기록",
