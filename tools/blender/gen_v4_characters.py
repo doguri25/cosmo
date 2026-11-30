@@ -3,7 +3,7 @@
 Run: /root/tools/bpyenv/bin/python tools/blender/gen_v4_characters.py [group ...]
 Groups: citizens heroes portraits   (no arguments = all groups)
 
-  citizens   game/assets/models/citizens/citizen_<type>.glb   7 types, ~3,500 triangles each
+  citizens   game/assets/models/citizens/citizen_<type>.glb   7 types, ~6-9k triangles (+ _lod.glb, ~1.5k)
   heroes     game/assets/models/characters/<id>.glb           6 protagonists + 4 NPCs (npc_<id>)
   portraits  game/assets/portraits/<id>.png                   512x512 bust renders (Cycles, transparent)
 
@@ -28,7 +28,6 @@ from charkit import Q, Fig, HeadSpec, fbox, ell, flat  # noqa: E402
 
 PORTRAITS = C.ROOT / "game" / "assets" / "portraits"
 REPORT = []
-CITIZEN_BUDGET = 3500
 
 
 def mat(name, col, rough=0.7, metal=0.0):
@@ -117,47 +116,7 @@ def arms(parts, F, sleeve, skin, cuff=None, girth=1.0, fingers=4, paw=False, han
         K.hand(parts["Forearm_" + nm], F, s, F.side(F.wr, s), hm, fingers=fingers, paw=paw)
 
 
-# ================================================================== citizens
-def colonist():
-    """Colony worker: zipped field jacket over an undersuit, utility belt, life-support pack, boots."""
-    C.reset()
-    F = Fig(H=1.74, heads=6.7)
-    M = K.mats_std((0.86, 0.66, 0.52))
-    cloth = mat("Cloth", (0.2, 0.42, 0.55), 0.75)
-    dark = mat("ClothDark", (0.12, 0.25, 0.33), 0.75)
-    pants = mat("ClothB", (0.24, 0.25, 0.28), 0.8)
-    under = mat("Undersuit", (0.1, 0.1, 0.12), 0.7)
-    leather = mat("Leather", (0.3, 0.2, 0.12), 0.6)
-    metal = mat("Metal", (0.6, 0.62, 0.66), 0.35, 0.7)
-    packc = mat("Pack", (0.28, 0.3, 0.33), 0.5, 0.4)
-    boot = mat("Boot", (0.2, 0.15, 0.11), 0.6)
-    sole = mat("Sole", (0.07, 0.07, 0.07), 0.9)
-    P = K.new_parts()
-    b = P["Body"]
-    neck(b, F, M["skin"])
-    trousers_top(b, F, pants)
-    secs = jacket(b, F, cloth, hem=0.505, dark=dark, open_front=under)
-    zf = K.torso_front(F.torso(inflate=0.008), F.H * 0.66)
-    fbox(b, zf + Vector((0, -0.004, 0.06 * F.H)), (0.006 * F.H, 0.006, 0.24 * F.H), metal)        # zip
-    belt(b, F, leather, metal)
-    for x in (-0.05, 0.05):
-        pocket(b, F, 0.705, x, cloth, dark)
-    gp = K.torso_front(F.torso(inflate=0.012), F.H * 0.735, 0.05 * F.H)
-    fbox(b, gp + Vector((0, -0.004, 0)), (0.026 * F.H, 0.006, 0.01 * F.H), M["glow"])              # badge light
-    for x in (-0.075, 0.075):                                                                     # belt pouches
-        p = K.torso_point(F.torso(inflate=0.02), F.H * 0.565, -math.pi / 2 + math.copysign(0.75, x))
-        fbox(b, p + Vector((0, -0.004, 0)), (0.04 * F.H, 0.03 * F.H, 0.045 * F.H), leather)
-    # slim life-support pack on the back
-    bp = K.torso_point(F.torso(inflate=0.01), F.H * 0.71, math.pi / 2)
-    fbox(b, bp + Vector((0, 0.026 * F.H, 0)), (0.14 * F.H, 0.05 * F.H, 0.17 * F.H), packc, bev=0.008)
-    fbox(b, bp + Vector((0, 0.061 * F.H, 0.02 * F.H)), (0.1 * F.H, 0.006, 0.012 * F.H), M["glow"])
-    K.human_head(P["Head"], F, HeadSpec(hair="crop"), M)
-    legs(P, F, pants, {"upper": boot, "sole": sole, "cuff": dark})
-    arms(P, F, cloth, M["skin"], cuff=dark)
-    K.build_parts(P, F)
-    finish("citizens", "citizen_colonist", CITIZEN_BUDGET)
-
-
+# ================================================================== shared by the protagonists
 def coat_skirt(b, F, cloth, hem_z, hem_w, hem_d, top=0.56, inflate=0.012, cy=0.006):
     """Flared coat skirt from the waist down to hem_z (the legs swing inside it)."""
     H = F.H
@@ -167,6 +126,7 @@ def coat_skirt(b, F, cloth, hem_z, hem_w, hem_d, top=0.56, inflate=0.012, cy=0.0
             (0, w[1], w[2], w[3], w[4])]
     V.loft_z(b, secs, cloth, n=Q.n(16, 10), p=2.3, cap0=False, cap1=False)
     return secs
+
 
 
 def coat_opening(b, F, mat_, top, bottom, x=0.0, inflate=0.016, hem=None):
@@ -184,146 +144,6 @@ def coat_opening(b, F, mat_, top, bottom, x=0.0, inflate=0.016, hem=None):
             V.beam(b, p0, p1, 0.008 * H, 0.004, mat_, up=(0, -1, 0))
 
 
-def trader():
-    """Caravan trader: long flared travel coat, shawl, head wrap, big pack with bedroll and lantern."""
-    C.reset()
-    F = Fig(H=1.7, heads=6.6, shoulders=0.96)
-    M = K.mats_std((0.78, 0.56, 0.4), hair_col=(0.08, 0.06, 0.05))
-    M["wrap"] = mat("ClothB", (0.78, 0.6, 0.3), 0.85)
-    cloth = mat("Cloth", (0.45, 0.16, 0.18), 0.8)
-    trim = mat("Trim", (0.82, 0.62, 0.25), 0.5, 0.5)
-    shawl = M["wrap"]
-    trous = mat("Trousers", (0.26, 0.2, 0.15), 0.85)
-    leather = mat("Leather", (0.33, 0.21, 0.12), 0.6)
-    roll = mat("Bedroll", (0.36, 0.42, 0.3), 0.9)
-    sole = mat("Sole", (0.1, 0.08, 0.07), 0.9)
-    P = K.new_parts()
-    b = P["Body"]
-    H = F.H
-    neck(b, F, M["skin"])
-    trousers_top(b, F, trous)
-    jacket(b, F, cloth, hem=0.53, dark=trim, collar=False)
-    coat_skirt(b, F, cloth, H * 0.33, 0.13, 0.125)
-    coat_opening(b, F, trim, H * 0.78, H * 0.335, hem=(H * 0.33, 0.13, 0.125))
-    K.ring_band(b, H * 0.33 - 0.002, H * 0.33 + 0.012 * H, 0.131 * H, 0.126 * H, trim, cy=0.006 * H, n=16)
-    belt(b, F, leather, trim, z=0.585, inflate=0.016)
-    # shawl over the shoulders: a draped band and a hanging end
-    V.loft_z(b, [(0, 0.006 * H, H * 0.765, 0.112 * H, 0.074 * H), (0, 0.01 * H, H * 0.805, 0.1 * H, 0.062 * H),
-                 (0, 0.014 * H, F.neck_base + 0.012 * H, 0.056 * H, 0.046 * H)], shawl, n=Q.n(16, 10), p=2.2, cap0=False, cap1=False)
-    f = K.torso_front(F.torso(inflate=0.02), H * 0.7, 0.04 * H)
-    V.tube(b, [f + Vector((0, -0.005, 0.08 * H)), f + Vector((0.004, -0.012, -0.02 * H)), f + Vector((0.012, -0.01, -0.12 * H))],
-           [0.024 * H, 0.03 * H, 0.026 * H], shawl, n=Q.n(6, 4), sx=0.35, up=(0, -1, 0))
-    # pack: a tall bag, bedroll on top, side pouches, a hanging lantern
-    bp = K.torso_point(F.torso(inflate=0.01), H * 0.68, math.pi / 2)
-    fbox(b, bp + Vector((0, 0.07 * H, 0)), (0.22 * H, 0.13 * H, 0.27 * H), leather)
-    V.tube(b, [bp + Vector((-0.15 * H, 0.08 * H, 0.17 * H)), bp + Vector((0.15 * H, 0.08 * H, 0.17 * H))], [0.055 * H, 0.055 * H],
-           roll, n=Q.n(10, 6))
-    for x in (-1, 1):
-        fbox(b, bp + Vector((x * 0.125 * H, 0.06 * H, -0.06 * H)), (0.04 * H, 0.09 * H, 0.11 * H), roll)
-        V.tube(b, [K.torso_point(F.torso(inflate=0.02), H * 0.79, -math.pi / 2 + x * 0.6),
-                   K.torso_point(F.torso(inflate=0.02), H * 0.66, -math.pi / 2 + x * 0.55)], [0.014 * H, 0.014 * H], leather, n=4,
-               sx=0.3, up=(0, -1, 0))
-    lc = bp + Vector((0.13 * H, 0.15 * H, -0.12 * H))
-    V.tube(b, [lc + Vector((0, 0, 0.08 * H)), lc + Vector((0, 0, 0.03 * H))], [0.003 * H, 0.003 * H], trim, n=3)
-    ell(b, lc, (0.03 * H, 0.03 * H, 0.038 * H), M["glow"], seg=6, rings=4)
-    hs = HeadSpec(hair="wrap", jaw=0.7, nose=1.12, brow=1.2)
-    K.human_head(P["Head"], F, hs, M)
-    legs(P, F, trous, {"upper": leather, "sole": sole}, style="shoe")
-    arms(P, F, cloth, M["skin"], cuff=trim, cuff_at=0.82)
-    K.build_parts(P, F)
-    finish("citizens", "citizen_trader", CITIZEN_BUDGET)
-
-
-def alien():
-    """Tall slender visitor: long tunic with glowing trim, sash, three-fingered hands, dark almond eyes."""
-    C.reset()
-    F = Fig(H=1.92, heads=6.5, shoulders=0.86, hips=0.92, girth=0.84, skull_top=1.0)
-    M = K.mats_std((0.55, 0.86, 0.62))
-    cloth = mat("Cloth", (0.3, 0.3, 0.48), 0.7)
-    sash = mat("ClothB", (0.62, 0.5, 0.86), 0.7)
-    trous = mat("Leggings", (0.16, 0.16, 0.22), 0.7)
-    sole = mat("Sole", (0.12, 0.12, 0.16), 0.8)
-    P = K.new_parts()
-    b = P["Body"]
-    H = F.H
-    neck(b, F, M["skin"], r=0.03)
-    trousers_top(b, F, trous)
-    jacket(b, F, cloth, hem=0.53, dark=cloth, collar=True, collar_mat=sash)
-    coat_skirt(b, F, cloth, H * 0.36, 0.12, 0.115)
-    K.ring_band(b, H * 0.36 - 0.002, H * 0.36 + 0.008 * H, 0.121 * H, 0.116 * H, M["glow"], cy=0.006 * H, n=16)
-    # sash across the chest
-    a = K.torso_point(F.torso(inflate=0.014), H * 0.79, -math.pi / 2 + 0.75)
-    b2 = K.torso_point(F.torso(inflate=0.016), H * 0.58, -math.pi / 2 - 0.9)
-    V.tube(b, [a, a * 0.5 + b2 * 0.5 + Vector((0, -0.01, 0)), b2], [0.018 * H, 0.02 * H, 0.018 * H], sash, n=Q.n(6, 4), sx=0.4,
-           up=(0, -1, 0))
-    belt(b, F, sash, M["glow"], z=0.58, inflate=0.014)
-    gp = K.torso_front(F.torso(inflate=0.014), H * 0.73)
-    ell(b, gp + Vector((0, -0.004, 0)), (0.02 * H, 0.008 * H, 0.02 * H), M["glow"], seg=6, rings=4)
-    K.alien_head(P["Head"], F, M)
-    legs(P, F, trous, {"upper": trous, "sole": sole}, style="shoe", girth=0.86)
-    arms(P, F, cloth, M["skin"], cuff=M["glow"], fingers=3, girth=0.84, cuff_at=0.8)
-    K.build_parts(P, F)
-    finish("citizens", "citizen_alien", CITIZEN_BUDGET)
-
-
-def porter():
-    """Burly cargo porter: hi-vis vest with reflective bands, gloves, knee pads, ear defenders and a
-    cargo frame with a strapped crate."""
-    C.reset()
-    F = Fig(H=1.82, heads=6.6, shoulders=1.16, hips=1.06, girth=1.14)
-    M = K.mats_std((0.72, 0.5, 0.36), hair_col=(0.1, 0.08, 0.06))
-    vest = mat("Cloth", (0.98, 0.55, 0.1), 0.7)
-    shirt = mat("ClothB", (0.24, 0.27, 0.3), 0.85)
-    refl = mat("Reflect", (0.82, 0.84, 0.86), 0.25, 0.6)
-    glove = mat("Glove", (0.16, 0.15, 0.14), 0.8)
-    pad = mat("Pad", (0.1, 0.1, 0.11), 0.6)
-    metal = mat("Metal", (0.5, 0.52, 0.56), 0.4, 0.6)
-    crate = mat("Crate", (0.55, 0.42, 0.26), 0.85)
-    strap = mat("Leather", (0.14, 0.12, 0.1), 0.7)
-    boot = mat("Boot", (0.25, 0.2, 0.14), 0.6)
-    sole = mat("Sole", (0.06, 0.06, 0.06), 0.9)
-    P = K.new_parts()
-    b = P["Body"]
-    H = F.H
-    neck(b, F, M["skin"], r=0.04)
-    trousers_top(b, F, shirt)
-    jacket(b, F, vest, hem=0.52, inflate=0.012, dark=shirt, collar=True, collar_mat=shirt)
-    for z in (0.62, 0.7):
-        w = [x for x in F.torso(inflate=0.015) if x[2] <= H * z][-1]
-        K.ring_band(b, H * z - 0.008 * H, H * z + 0.008 * H, w[3], w[4], refl, cy=w[1], n=12)
-    belt(b, F, strap, metal, z=0.565, inflate=0.02)
-    # cargo frame and crate on the back
-    bp = K.torso_point(F.torso(inflate=0.02), H * 0.66, math.pi / 2)
-    for x in (-1, 1):
-        K.fbeam(b, bp + Vector((x * 0.09 * H, 0.02 * H, -0.16 * H)), bp + Vector((x * 0.09 * H, 0.02 * H, 0.2 * H)), 0.014 * H,
-                0.014 * H, metal)
-        V.tube(b, [K.torso_point(F.torso(inflate=0.022), H * 0.805, -math.pi / 2 + x * 0.55),
-                   K.torso_point(F.torso(inflate=0.022), H * 0.72, -math.pi / 2 + x * 0.52),
-                   K.torso_point(F.torso(inflate=0.022), H * 0.62, -math.pi / 2 + x * 0.5)], [0.016 * H] * 3, strap, n=4,
-               sx=0.3, up=(0, -1, 0))
-    K.fbeam(b, bp + Vector((-0.11 * H, 0.06 * H, -0.16 * H)), bp + Vector((0.11 * H, 0.06 * H, -0.16 * H)), 0.014 * H, 0.08 * H, metal)
-    fbox(b, bp + Vector((0, 0.1 * H, 0.02 * H)), (0.24 * H, 0.15 * H, 0.32 * H), crate)
-    fbox(b, bp + Vector((0, 0.1 * H, 0.02 * H)), (0.246 * H, 0.156 * H, 0.02 * H), strap)
-    fbox(b, bp + Vector((0, 0.18 * H, 0.08 * H)), (0.05 * H, 0.004 * H, 0.03 * H), M["glow"])
-    hd = K.human_head(P["Head"], F, HeadSpec(hair="buzz", jaw=0.78, chin=1.3, nose=1.1, brow=1.3, ears=False), M)
-    hh = F.hh
-    hd["ear_l"] = hd["surf"](-4, 0.46)
-    hd["ear_r"] = hd["surf"](-176, 0.46)
-    for s in (-1, 1):   # ear defenders (over the ears) on a band over the head
-        ec = hd["ear_" + ("l" if s > 0 else "r")]
-        ell(P["Head"], ec + Vector((s * 0.02 * hh, 0, 0)), (0.07 * hh, 0.15 * hh, 0.18 * hh), metal, seg=6, rings=4)
-        ell(P["Head"], ec + Vector((s * 0.08 * hh, -0.06 * hh, 0.05 * hh)), 0.03 * hh, M["glow"], seg=4, rings=3)
-    top = hd["c"] + Vector((0, 0, hd["R"].z + 0.012 * hh))
-    V.tube(P["Head"], V.smooth([hd["ear_l"] + Vector((0.03 * hh, 0, 0.12 * hh)), top,
-                                hd["ear_r"] + Vector((-0.03 * hh, 0, 0.12 * hh))], 2), 0.015 * hh, metal, n=4)
-    legs(P, F, shirt, {"upper": boot, "sole": sole, "cuff": boot}, girth=1.1, shoe_scale=1.05)
-    for s, nm in ((1, "L"), (-1, "R")):
-        k = F.side(F.knee, s)
-        ell(P["Shin_" + nm], k + Vector((0, -0.028 * H, 0.0)), (0.03 * H, 0.016 * H, 0.04 * H), pad, seg=5, rings=3)
-    arms(P, F, shirt, glove, cuff=glove, girth=1.12, hand_mats={"skin": glove}, cuff_at=0.8)
-    K.build_parts(P, F)
-    finish("citizens", "citizen_porter", CITIZEN_BUDGET)
-
 
 def _animal_mats(fur_col, pale_col=(0.95, 0.93, 0.9), dark_col=(0.07, 0.06, 0.06), iris=(0.55, 0.36, 0.12), nose=None,
                  ear_in=(0.2, 0.15, 0.14)):
@@ -337,138 +157,676 @@ def _animal_mats(fur_col, pale_col=(0.95, 0.93, 0.9), dark_col=(0.07, 0.06, 0.06
     return M
 
 
+
+# ================================================================== citizens (v4.2 §7)
+# Built with the v4.2 kit (charkit.py): round lofted garments with folds and seams, patch pockets,
+# rounded bags, jointed fingers, sculpted faces and hair, laced shoes, furry heads and tails.
+# Each model is exported twice: citizen_<type>.glb (about 6-9k triangles, vertex colours =
+# baked ambient occlusion) and citizen_<type>_lod.glb (the same parts and pivots decimated to
+# about 1.5k triangles) for the crowd beyond 25 m and at low quality.
+CITIZEN_BUDGET = 9000
+LOD_TRIS = 1450
+TAU = math.tau
+
+
+def neck42(b, F, skin, r=0.036):
+    H = F.H
+    K.tube42(b, [Vector((0, 0.01 * H, F.neck_base - 0.035 * H)), Vector((0, 0.012 * H, (F.neck_base + F.chin) * 0.5)),
+                 Vector((0, 0.014 * H, F.chin + 0.06 * F.hh))], [r * H * 1.08, r * H * 0.94, r * H * 0.9], skin, n=14, per=2)
+
+
+def wrinkles(F, amp=1.0, waist=0.6, drape=True):
+    """Cloth folds on a torso garment: soft horizontal wrinkles above the waist, diagonal drape
+    folds from the armpits down the front, a little give at the small of the back."""
+    H = F.H
+
+    def disp(z, a):
+        f = max(0.0, -math.sin(a))            # front
+        side = abs(math.cos(a))
+        d = 0.0045 * math.sin(a * 6.0 + z * 95.0) * K.gauss((z - H * waist) / H, 0.035)
+        if drape:
+            d += 0.004 * math.sin(a * 9.0 - z * 55.0) * K.gauss((z - H * 0.7) / H, 0.05) * (0.4 + 0.6 * side) * (0.5 + 0.5 * f)
+        d += 0.002 * math.sin(a * 13.0 + z * 31.0)
+        return d * amp
+    return disp
+
+
+def garment(b, F, mat, bottom, top=None, inflate=0.009, folds=1.0, waist=0.6, hem_w=1.02, n=24):
+    """A torso garment from `bottom` (absolute z) up to the neck base, with folds."""
+    H = F.H
+    secs = F.torso(inflate=inflate, bottom=H * 0.515, top=top)
+    if bottom < H * 0.515 - 1e-6:
+        s0 = secs[0]
+        secs = [(s0[0], s0[1], bottom, s0[3] * hem_w, s0[4] * hem_w)] + secs
+    K.loft42(b, secs, mat, n=n, p=2.15, disp=wrinkles(F, folds, waist) if folds else None, per=2)
+    return secs
+
+
+def hem_band(b, secs, z, mat, h=0.016, out=0.003):
+    if Q.lod:
+        return
+    z = z + h * 0.5
+    w = [s for s in secs if s[2] <= z + 1e-6]
+    s = w[-1] if w else secs[0]
+    K.loft42(b, [(s[0], s[1], z - h * 0.5, s[3] + out, s[4] + out), (s[0], s[1], z + h * 0.5, s[3] + out, s[4] + out)], mat, n=26, p=2.15,
+             per=1, cap0=False, cap1=False)
+
+
+def collar42(b, F, mat, turned=True, h=0.024, w=0.056, d=0.046):
+    """A stand collar and, if turned, two turned-down points over the collarbones."""
+    H = F.H
+    z = F.neck_base
+    K.loft42(b, [(0, 0.012 * H, z - 0.016 * H, w * H, d * H), (0, 0.014 * H, z + 0.004 * H, (w - 0.008) * H, (d - 0.004) * H),
+                 (0, 0.016 * H, z + h * H * 0.7, (w - 0.005) * H, (d - 0.002) * H)], mat, n=22, p=2.1, per=1, cap0=False, cap1=False)
+    if turned and not Q.lod:   # collar points lying flat on the chest
+        secs = F.torso(inflate=0.012)
+        for s in (-1, 1):
+            p0 = K.torso_point(secs, z - 0.004 * H, -math.pi / 2 + s * 0.55) + Vector((0, -0.002, 0.004 * H))
+            p1 = K.torso_front(secs, z - 0.02 * H, s * 0.032 * H) + Vector((0, -0.003, 0))
+            p2 = K.torso_front(secs, z - 0.042 * H, s * 0.018 * H) + Vector((0, -0.003, 0))
+            V.tube(b, [p0, p1, p2], [0.011 * H, 0.012 * H, 0.002 * H], mat, n=5, sx=0.25, sy=1.0, up=(0, -1, 0))
+
+
+def side_seams(b, F, secs, mat, z0, z1=None):
+    H = F.H
+    z1 = z1 or H * 0.75
+    zs = [z0 + (z1 - z0) * k / 6 for k in range(7)]
+    for a in (0.0, math.pi):
+        K.seam(b, K.torso_line(secs, zs, a, out=0.0015), mat, r=0.0022 * H)
+
+
+def front_line(b, F, secs, mat, z0, z1, x=0.0, r=0.0026, out=0.002):
+    if Q.lod:
+        return
+    H = F.H
+    pts = [K.torso_front(secs, z0 + (z1 - z0) * k / 6, x) + Vector((0, -out, 0)) for k in range(7)]
+    K.seam(b, pts, mat, r=r * H / 1.74)
+
+
+def belt42(b, F, leather, buckle, z=0.575, inflate=0.012, h=0.024):
+    H = F.H
+    secs = F.torso(inflate=inflate)
+    w = [s for s in secs if s[2] <= H * z][-1]
+    K.loft42(b, [(0, w[1], H * z - h * 0.5 * H, w[3] + 0.004, w[4] + 0.004), (0, w[1], H * z + h * 0.5 * H, w[3] + 0.004, w[4] + 0.004)],
+             leather, n=26, p=2.15, per=1, cap0=False, cap1=False)
+    p = K.torso_point(secs, H * z, -math.pi / 2)
+    K.sq(b, p + Vector((0, -0.007, 0)), (0.04 * H, 0.012, 0.032 * H), buckle, e=0.25, seg=10, rings=6)
+    return secs
+
+
+def pouch(b, p, size, mat, rot=(0, 0, 0), flap=None):
+    K.sq(b, p, size, mat, rot=rot, e=0.35, seg=8, rings=5)
+    if flap is not None and not Q.lod:
+        K.sq(b, p + Vector((0, -size[1] * 0.08, size[2] * 0.3)), (size[0] * 1.04, size[1] * 0.95, size[2] * 0.42), flap, rot=rot, e=0.3,
+             seg=8, rings=3)
+
+
+def upper_arm42(b, F, s, mat, girth=1.0, seam_mat=None, folds=1.0):
+    """Sleeve over the upper arm: a deltoid cap, the biceps, gathers at the elbow; an armhole seam."""
+    H = F.H
+    sh = F.side(F.sh, s)
+    el = F.side(F.el, s)
+    top = sh + Vector((-s * 0.026 * H, 0.0, -0.002 * H))
+    mid = sh * 0.5 + el * 0.5 + Vector((s * 0.004 * H, -0.002 * H, 0))
+    g = girth
+
+    def disp(t, a):
+        d = 0.08 * K.gauss(t - 0.42, 0.16) * max(0.0, -math.sin(a + 0.3))   # biceps in front
+        return d + folds * K.fold_ring(t, a, 0.92, amp=0.07, width=0.12)
+    K.tube42(b, [top, sh + Vector((0, 0, -0.01 * H)), mid, el + Vector((0, 0, 0.012 * H)), el], [0.026 * H * g, 0.033 * H * g, 0.031 * H * g,
+             0.026 * H * g, 0.025 * H * g], mat, n=12, per=2, disp=disp)
+    if seam_mat is not None and not Q.lod:   # the armhole seam round the top of the sleeve
+        ring = []
+        for k in range(9):
+            a = k / 8 * TAU
+            ring.append(sh + Vector((math.cos(a) * 0.033 * H * g, math.sin(a) * 0.035 * H * g, -0.02 * H)))
+        K.seam(b, ring, seam_mat, r=0.002 * H)
+    return sh, el
+
+
+def forearm42(b, F, s, mat, girth=1.0, stop=0.9, folds=1.0, cuff=None, cuff_w=0.016):
+    """Sleeve over the forearm: gathers below the elbow, tapering to the cuff."""
+    H = F.H
+    el = F.side(F.el, s)
+    wr = F.side(F.wr, s)
+    end = el + (wr - el) * stop
+    g = girth
+
+    def disp(t, a):
+        return folds * (K.fold_ring(t, a, 0.1, amp=0.06, width=0.13, phase=1.3) + 0.04 * K.gauss(t - 0.85, 0.12) * math.sin(a * 3 + 2.0))
+    K.tube42(b, [el + (el - wr).normalized() * 0.02 * H, el, el + (wr - el) * 0.3 + Vector((0, -0.003 * H, 0)), end],
+             [0.024 * H * g, 0.027 * H * g, 0.027 * H * g, 0.021 * H * g], mat, n=12, per=2, disp=disp)
+    if cuff is not None and not Q.lod:
+        d = (wr - el).normalized()
+        V.tube(b, [end - d * cuff_w * H, end + d * 0.002 * H], [0.0235 * H * g, 0.0235 * H * g], cuff, n=K.Q.n(12, 6))
+
+
+def thigh42(b, F, s, mat, girth=1.0, folds=1.0):
+    H = F.H
+    h = F.side(F.hip, s)
+    k = F.side(F.knee, s)
+    mid = h * 0.45 + k * 0.55 + Vector((0, -0.008 * H, 0))
+    g = girth
+
+    def disp(t, a):
+        quad = 0.05 * K.gauss(t - 0.4, 0.2) * max(0.0, -math.sin(a))   # the front of the thigh
+        return quad + folds * (K.fold_ring(t, a, 0.95, amp=0.05, width=0.1) + 0.03 * K.gauss(t - 0.05, 0.1) * math.sin(a * 4))
+    K.tube42(b, [h + Vector((-s * 0.004 * H, 0, 0.035 * H)), h, mid, k], [0.05 * H * g, 0.054 * H * g, 0.043 * H * g, 0.034 * H * g], mat,
+             n=14, per=2, disp=disp)
+    return h, k
+
+
+def shin42(b, F, s, mat, girth=1.0, stop=None, folds=1.0, kneecap=True, n=12):
+    """Trouser leg over the shin (knee, calf) with the cloth bunching above the shoe."""
+    H = F.H
+    k = F.side(F.knee, s)
+    a = F.side(F.ank, s)
+    stop = a.z + 0.06 * H if stop is None else stop
+    t_end = (k.z - stop) / max(1e-6, k.z - a.z)
+    end = k + (a - k) * t_end
+    calf = k + (a - k) * 0.32 + Vector((0, 0.01 * H, 0))
+    g = girth
+
+    def disp(t, ang):
+        c = 0.07 * K.gauss(t - 0.32, 0.15) * max(0.0, math.sin(ang))   # the calf at the back
+        return c + folds * K.fold_ring(t, ang, 0.9, amp=0.08, width=0.12, phase=0.7)
+    K.tube42(b, [k + Vector((0, 0, 0.03 * H)), k, calf, end], [0.031 * H * g, 0.033 * H * g, 0.035 * H * g, 0.027 * H * g], mat,
+             n=n, per=2, disp=disp)
+    if kneecap:
+        ell(b, k + Vector((0, -0.021 * H * g, 0.002 * H)), (0.019 * H, 0.012 * H, 0.021 * H), mat, seg=6, rings=4)
+    return k, end
+
+
+def legs42(P, F, cloth, shoe_mats, style="boot", girth=1.0, shoe_scale=1.0, seam_mat=None):
+    for s, nm in ((1, "L"), (-1, "R")):
+        thigh42(P["Thigh_" + nm], F, s, cloth, girth=girth)
+        shin42(P["Shin_" + nm], F, s, cloth, girth=girth)
+        K.shoe42(P["Shin_" + nm], F, s, shoe_mats, style=style, scale=shoe_scale)
+        if seam_mat is not None:   # the outer trouser seam
+            H = F.H
+            h, k = F.side(F.hip, s), F.side(F.knee, s)
+            K.seam(P["Thigh_" + nm], [h + Vector((s * 0.05 * H, 0, 0.02 * H)), h.lerp(k, 0.5) + Vector((s * 0.044 * H, 0, 0)),
+                                       k + Vector((s * 0.033 * H, 0, 0.004 * H))], seam_mat, r=0.002 * H)
+
+
+def arms42(P, F, sleeve, skin, cuff=None, girth=1.0, fingers=4, paw=False, hand_mats=None, cuff_at=0.86, fore=None, seam_mat=None,
+           length=1.0, curl=0.3):
+    for s, nm in ((1, "L"), (-1, "R")):
+        upper_arm42(P["UpperArm_" + nm], F, s, sleeve, girth=girth, seam_mat=seam_mat)
+        forearm42(P["Forearm_" + nm], F, s, fore or sleeve, girth=girth, stop=cuff_at + 0.04, cuff=cuff)
+        K.hand42(P["Forearm_" + nm], F, s, F.side(F.wr, s), hand_mats or {"skin": skin}, fingers=fingers, paw=paw, length=length, curl=curl)
+
+
+def colonist():
+    """Colony worker: a zipped field jacket with chest pockets over an undersuit, a utility belt
+    with pouches, a slim life-support pack, cargo trousers and laced boots."""
+    C.reset()
+    F = Fig(H=1.74, heads=6.7)
+    H = F.H
+    M = K.mats_std((0.86, 0.66, 0.52))
+    cloth = mat("Cloth", (0.2, 0.42, 0.55), 0.75)
+    dark = mat("ClothDark", (0.12, 0.25, 0.33), 0.75)
+    pants = mat("ClothB", (0.24, 0.25, 0.28), 0.8)
+    pdark = mat("ClothBDark", (0.15, 0.16, 0.18), 0.8)
+    leather = mat("Leather", (0.3, 0.2, 0.12), 0.6)
+    metal = mat("Metal", (0.6, 0.62, 0.66), 0.35, 0.7)
+    packc = mat("Pack", (0.28, 0.3, 0.33), 0.5, 0.4)
+    boot = mat("Boot", (0.2, 0.15, 0.11), 0.6)
+    sole = mat("Sole", (0.07, 0.07, 0.07), 0.9)
+    P = K.new_parts()
+    b = P["Body"]
+    neck42(b, F, M["skin"])
+    K.loft42(b, F.torso(inflate=0.003, top=H * 0.6), pants, n=20, p=2.15, per=1)
+    secs = garment(b, F, cloth, H * 0.505)
+    hem_band(b, secs, H * 0.505, dark)
+    collar42(b, F, dark)
+    front_line(b, F, secs, metal, H * 0.51, F.neck_base - 0.01 * H, r=0.0032)
+    side_seams(b, F, secs, dark, H * 0.52)
+    for x in (-1, 1):
+        K.patch(b, secs, H * 0.665, H * 0.725, -math.pi / 2 + x * 0.42, 0.2, cloth, rim=dark, flap=dark, button=metal)
+    gp = K.torso_point(secs, H * 0.745, -math.pi / 2 + 0.45)
+    K.sq(b, gp + Vector((0, -0.006, 0)), (0.024 * H, 0.006, 0.01 * H), M["glow"], e=0.3, seg=8, rings=4)
+    bs = belt42(b, F, leather, metal)
+    for x in (-1, 1):
+        p = K.torso_point(bs, H * 0.565, -math.pi / 2 + x * 0.85)
+        pouch(b, p + Vector((0, 0, -0.02 * H)) + Vector((math.cos(-math.pi / 2 + x * 0.85), math.sin(-math.pi / 2 + x * 0.85), 0)) * 0.012,
+              (0.045 * H, 0.03 * H, 0.05 * H), leather, rot=(0, 0, x * 0.55), flap=leather)
+    bp = K.torso_point(secs, H * 0.71, math.pi / 2)
+    K.sq(b, bp + Vector((0, 0.028 * H, 0)), (0.15 * H, 0.055 * H, 0.18 * H), packc, e=0.22, seg=12, rings=6)
+    K.sq(b, bp + Vector((0, 0.057 * H, 0.03 * H)), (0.1 * H, 0.008 * H, 0.014 * H), M["glow"], e=0.3, seg=8, rings=4)
+    for x in (-1, 1):   # pack straps down the front of the shoulders
+        V.tube(b, K.torso_line(secs, [H * 0.8, H * 0.76, H * 0.71, H * 0.665], -math.pi / 2 + x * 0.78, out=0.004), 0.009 * H, packc, n=4,
+               sx=0.35, up=(0, -1, 0))
+    K.head42(P["Head"], F, HeadSpec(hair="crop"), M)
+    legs42(P, F, pants, {"upper": boot, "sole": sole, "cuff": dark, "seam": boot, "lace": sole}, seam_mat=pdark)
+    for s, nm in ((1, "L"), (-1, "R")):   # cargo pockets on the thighs
+        h, k = F.side(F.hip, s), F.side(F.knee, s)
+        pouch(P["Thigh_" + nm], h.lerp(k, 0.5) + Vector((s * 0.045 * H, -0.004 * H, 0)), (0.016 * H, 0.05 * H, 0.06 * H), pants, flap=pdark)
+    arms42(P, F, cloth, M["skin"], cuff=dark, seam_mat=dark)
+    K.build_parts(P, F)
+    finish42("citizen_colonist")
+
+
+def coat_skirt42(b, F, cloth, hem_z, hem_w, hem_d, top=0.56, inflate=0.012, cy=0.006, flutes=8, amp=0.012, opening=True):
+    """A flared coat skirt from the waist to hem_z with flutes deepening toward the hem; the
+    front stays open (the legs swing inside)."""
+    H = F.H
+    w = [x for x in F.torso(inflate=inflate) if x[2] <= H * top][-1]
+    secs = [(0, cy * H, hem_z, hem_w * H, hem_d * H),
+            (0, cy * H, hem_z + (w[2] - hem_z) * 0.35, hem_w * H * 0.8 + w[3] * 0.2, hem_d * H * 0.8 + w[4] * 0.2),
+            (0, cy * H, (hem_z + w[2]) * 0.5 + 0.02 * H, (hem_w * H + w[3]) * 0.5, (hem_d * H + w[4]) * 0.5),
+            (0, w[1], w[2], w[3], w[4])]
+
+    def disp(z, a):
+        t = max(0.0, min(1.0, (w[2] - z) / max(1e-6, w[2] - hem_z)))
+        return amp * t ** 1.4 * math.sin(a * flutes + 0.6) + 0.003 * math.sin(a * 17 + z * 40)
+    K.loft42(b, secs, cloth, n=28, p=2.1, disp=disp, per=2, cap0=False, cap1=False)
+    return secs
+
+
+def trader():
+    """Caravan trader: a long flared travel coat with gold trim, a shawl, a head wrap and a big
+    pack with a bedroll, pouches and a hanging lantern."""
+    C.reset()
+    F = Fig(H=1.7, heads=6.6, shoulders=0.96)
+    H = F.H
+    M = K.mats_std((0.78, 0.56, 0.4), hair_col=(0.08, 0.06, 0.05))
+    M["wrap"] = mat("ClothB", (0.78, 0.6, 0.3), 0.85)
+    cloth = mat("Cloth", (0.45, 0.16, 0.18), 0.8)
+    cdark = mat("ClothDark", (0.3, 0.1, 0.12), 0.8)
+    trim = mat("Trim", (0.82, 0.62, 0.25), 0.5, 0.5)
+    shawl = M["wrap"]
+    trous = mat("Trousers", (0.26, 0.2, 0.15), 0.85)
+    leather = mat("Leather", (0.33, 0.21, 0.12), 0.6)
+    roll = mat("Bedroll", (0.36, 0.42, 0.3), 0.9)
+    sole = mat("Sole", (0.1, 0.08, 0.07), 0.9)
+    P = K.new_parts()
+    b = P["Body"]
+    neck42(b, F, M["skin"])
+    K.loft42(b, F.torso(inflate=0.003, top=H * 0.6), trous, n=20, p=2.15, per=1)
+    secs = garment(b, F, cloth, H * 0.53, inflate=0.011)
+    coat_skirt42(b, F, cloth, H * 0.33, 0.13, 0.125)
+    hem_band(b, [(0, 0.006 * H, H * 0.33, 0.13 * H, 0.125 * H)], H * 0.335, trim, h=0.014)
+    front_line(b, F, secs, trim, H * 0.54, H * 0.78, r=0.004)
+    V.tube(b, [Vector((0, -0.125 * H - 0.004, H * 0.335)), Vector((0, -0.118 * H, H * 0.43)), K.torso_front(secs, H * 0.54) + Vector((0, -0.004, 0))],
+           0.004 * H, trim, n=4)
+    side_seams(b, F, secs, cdark, H * 0.54)
+    belt42(b, F, leather, trim, z=0.585, inflate=0.016)
+    K.loft42(b, [(0, 0.006 * H, H * 0.75, 0.115 * H, 0.078 * H), (0, 0.008 * H, H * 0.785, 0.112 * H, 0.072 * H),
+                 (0, 0.01 * H, H * 0.81, 0.1 * H, 0.064 * H), (0, 0.014 * H, F.neck_base + 0.014 * H, 0.058 * H, 0.048 * H)],
+             shawl, n=22, p=2.1, per=2, cap0=False, cap1=False, disp=lambda z, a: 0.004 * math.sin(a * 7 + z * 50))
+    f = K.torso_front(secs, H * 0.7, 0.04 * H)
+    K.tube42(b, [f + Vector((0, -0.006, 0.09 * H)), f + Vector((0.004, -0.014, -0.02 * H)), f + Vector((0.012, -0.012, -0.13 * H))],
+             [0.026 * H, 0.032 * H, 0.026 * H], shawl, n=8, per=2, sx=0.32, up=(0, -1, 0), disp=lambda t, a: 0.15 * math.sin(a * 2 + t * 6))
+    bp = K.torso_point(secs, H * 0.68, math.pi / 2)
+    K.sq(b, bp + Vector((0, 0.075 * H, 0)), (0.23 * H, 0.14 * H, 0.28 * H), leather, e=0.28, seg=12, rings=7)
+    K.sq(b, bp + Vector((0, 0.145 * H, -0.02 * H)), (0.16 * H, 0.012 * H, 0.15 * H), leather, e=0.3, seg=10, rings=6)
+    K.tube42(b, [bp + Vector((-0.16 * H, 0.085 * H, 0.18 * H)), bp + Vector((0.16 * H, 0.085 * H, 0.18 * H))], 0.058 * H, roll, n=12, per=1,
+             disp=lambda t, a: 0.05 * math.sin(t * 25))
+    for x in (-1, 1):
+        V.tube(b, [bp + Vector((x * 0.08 * H, 0.03 * H, 0.24 * H)), bp + Vector((x * 0.08 * H, 0.15 * H, 0.18 * H)),
+                   bp + Vector((x * 0.08 * H, 0.03 * H, 0.12 * H))], 0.006 * H, leather, n=4, cap0=False, cap1=False)
+        K.sq(b, bp + Vector((x * 0.13 * H, 0.06 * H, -0.06 * H)), (0.05 * H, 0.09 * H, 0.11 * H), roll, e=0.35, seg=10, rings=6)
+        V.tube(b, V.smooth([K.torso_point(secs, H * 0.79, -math.pi / 2 + x * 0.6) + Vector((0, -0.004, 0)),
+                            K.torso_point(secs, H * 0.72, -math.pi / 2 + x * 0.55) + Vector((0, -0.006, 0)),
+                            K.torso_point(secs, H * 0.64, -math.pi / 2 + x * 0.6) + Vector((0, -0.004, 0))], 2),
+               0.013 * H, leather, n=4, sx=0.3, up=(0, -1, 0), cap0=False, cap1=False)
+    lc = bp + Vector((0.14 * H, 0.16 * H, -0.12 * H))
+    V.tube(b, [lc + Vector((0, 0, 0.08 * H)), lc + Vector((0, 0, 0.035 * H))], [0.003 * H, 0.003 * H], trim, n=3)
+    K.sq(b, lc, (0.05 * H, 0.05 * H, 0.07 * H), M["glow"], e=0.6, seg=8, rings=6)
+    K.sq(b, lc + Vector((0, 0, 0.038 * H)), (0.06 * H, 0.06 * H, 0.012 * H), trim, e=0.4, seg=8, rings=4)
+    K.head42(P["Head"], F, HeadSpec(hair="wrap", jaw=0.7, nose=1.12, brow=1.2), M)
+    legs42(P, F, trous, {"upper": leather, "sole": sole, "seam": sole, "lace": leather}, style="shoe")
+    arms42(P, F, cloth, M["skin"], cuff=trim, cuff_at=0.82, seam_mat=cdark)
+    K.build_parts(P, F)
+    finish42("citizen_trader")
+
+
+def alien():
+    """Tall slender visitor: a long tunic with a glowing hem, a sash, three long fingers and a
+    smooth tall cranium with dark almond eyes."""
+    C.reset()
+    F = Fig(H=1.92, heads=6.5, shoulders=0.86, hips=0.92, girth=0.84, skull_top=1.0)
+    H = F.H
+    M = K.mats_std((0.55, 0.86, 0.62))
+    cloth = mat("Cloth", (0.3, 0.3, 0.48), 0.7)
+    cdark = mat("ClothDark", (0.2, 0.2, 0.32), 0.7)
+    sash = mat("ClothB", (0.62, 0.5, 0.86), 0.7)
+    trous = mat("Leggings", (0.16, 0.16, 0.22), 0.7)
+    sole = mat("Sole", (0.12, 0.12, 0.16), 0.8)
+    P = K.new_parts()
+    b = P["Body"]
+    neck42(b, F, M["skin"], r=0.03)
+    K.loft42(b, F.torso(inflate=0.003, top=H * 0.6), trous, n=20, p=2.15, per=1)
+    secs = garment(b, F, cloth, H * 0.53, folds=0.8)
+    coat_skirt42(b, F, cloth, H * 0.36, 0.12, 0.115, flutes=10, amp=0.008)
+    hem_band(b, [(0, 0.006 * H, H * 0.36, 0.12 * H, 0.115 * H)], H * 0.362, M["glow"], h=0.008)
+    collar42(b, F, sash, turned=False, h=0.04)
+    side_seams(b, F, secs, cdark, H * 0.54)
+    a = K.torso_point(F.torso(inflate=0.016), H * 0.79, -math.pi / 2 + 0.75)
+    b2 = K.torso_point(F.torso(inflate=0.018), H * 0.58, -math.pi / 2 - 0.9)
+    K.tube42(b, [a, a * 0.5 + b2 * 0.5 + Vector((0, -0.01, 0)), b2], [0.02 * H, 0.022 * H, 0.02 * H], sash, n=8, per=3, sx=0.35,
+             up=(0, -1, 0), disp=lambda t, ang: 0.12 * math.sin(t * 18 + ang))
+    belt42(b, F, sash, M["glow"], z=0.58, inflate=0.014)
+    gp = K.torso_front(F.torso(inflate=0.014), H * 0.73)
+    K.sq(b, gp + Vector((0, -0.006, 0)), (0.04 * H, 0.016 * H, 0.04 * H), M["glow"], e=0.7, seg=10, rings=6)
+    k0 = Q.k
+    Q.k = k0 * 1.5
+    K.alien_head(P["Head"], F, M)
+    Q.k = k0
+    legs42(P, F, trous, {"upper": trous, "sole": sole, "seam": cdark, "lace": cdark}, style="shoe", girth=0.86)
+    arms42(P, F, cloth, M["skin"], cuff=M["glow"], fingers=3, girth=0.84, cuff_at=0.8, seam_mat=cdark, length=1.15, curl=0.22)
+    K.build_parts(P, F)
+    finish42("citizen_alien")
+
+
+def porter():
+    """Burly cargo porter: a hi-vis vest with reflective bands over a work shirt, gloves, knee
+    pads, ear defenders and a cargo frame with a strapped crate."""
+    C.reset()
+    F = Fig(H=1.82, heads=6.6, shoulders=1.16, hips=1.06, girth=1.14)
+    H = F.H
+    M = K.mats_std((0.72, 0.5, 0.36), hair_col=(0.1, 0.08, 0.06))
+    vest = mat("Cloth", (0.98, 0.55, 0.1), 0.7)
+    vdark = mat("ClothDark", (0.6, 0.33, 0.06), 0.7)
+    shirt = mat("ClothB", (0.24, 0.27, 0.3), 0.85)
+    sdark = mat("ClothBDark", (0.15, 0.17, 0.19), 0.85)
+    refl = mat("Reflect", (0.82, 0.84, 0.86), 0.25, 0.6)
+    glove = mat("Glove", (0.16, 0.15, 0.14), 0.8)
+    pad = mat("Pad", (0.1, 0.1, 0.11), 0.6)
+    metal = mat("Metal", (0.5, 0.52, 0.56), 0.4, 0.6)
+    crate = mat("Crate", (0.55, 0.42, 0.26), 0.85)
+    strap = mat("Leather", (0.14, 0.12, 0.1), 0.7)
+    boot = mat("Boot", (0.25, 0.2, 0.14), 0.6)
+    sole = mat("Sole", (0.06, 0.06, 0.06), 0.9)
+    P = K.new_parts()
+    b = P["Body"]
+    neck42(b, F, M["skin"], r=0.04)
+    K.loft42(b, F.torso(inflate=0.004, top=H * 0.6), shirt, n=20, p=2.15, per=1)
+    garment(b, F, shirt, H * 0.52, inflate=0.004, folds=0.25)
+    collar42(b, F, shirt, turned=True)
+    secs = garment(b, F, vest, H * 0.52, top=H * 0.79, inflate=0.018, folds=0.5)
+    hem_band(b, secs, H * 0.52, vdark, h=0.014)
+    for z in (0.62, 0.7):
+        w = [x for x in F.torso(inflate=0.017) if x[2] <= H * z][-1]
+        K.loft42(b, [(0, w[1], H * z - 0.008 * H, w[3] + 0.002, w[4] + 0.002), (0, w[1], H * z + 0.008 * H, w[3] + 0.002, w[4] + 0.002)],
+                 refl, n=26, p=2.15, per=1, cap0=False, cap1=False)
+    front_line(b, F, secs, vdark, H * 0.53, H * 0.77, r=0.003, out=0.004)
+    for x in (-1, 1):
+        K.patch(b, secs, H * 0.55, H * 0.6, -math.pi / 2 + x * 0.55, 0.22, vest, rim=vdark, out=0.003)
+    belt42(b, F, strap, metal, z=0.565, inflate=0.02)
+    bp = K.torso_point(F.torso(inflate=0.02), H * 0.66, math.pi / 2)
+    for x in (-1, 1):
+        K.tube42(b, [bp + Vector((x * 0.09 * H, 0.02 * H, -0.16 * H)), bp + Vector((x * 0.09 * H, 0.02 * H, 0.2 * H))], 0.008 * H, metal,
+                 n=8, per=1)
+        V.tube(b, V.smooth([K.torso_point(F.torso(inflate=0.022), H * 0.805, -math.pi / 2 + x * 0.55),
+                            K.torso_point(F.torso(inflate=0.022), H * 0.72, -math.pi / 2 + x * 0.52),
+                            K.torso_point(F.torso(inflate=0.022), H * 0.62, -math.pi / 2 + x * 0.5)], 2), 0.016 * H, strap, n=4,
+               sx=0.3, up=(0, -1, 0))
+    K.tube42(b, [bp + Vector((-0.11 * H, 0.06 * H, -0.16 * H)), bp + Vector((0.11 * H, 0.06 * H, -0.16 * H))], 0.009 * H, metal, n=8, per=1)
+    cc = bp + Vector((0, 0.1 * H, 0.02 * H))
+    K.sq(b, cc, (0.24 * H, 0.15 * H, 0.32 * H), crate, e=0.12, seg=12, rings=8)
+    for z in (-0.1, 0.1):
+        K.sq(b, cc + Vector((0, 0, z * H)), (0.248 * H, 0.158 * H, 0.022 * H), strap, e=0.15, seg=12, rings=3)
+    K.sq(b, cc + Vector((0, 0.079 * H, 0.06 * H)), (0.05 * H, 0.006 * H, 0.03 * H), M["glow"], e=0.3, seg=8, rings=4)
+    hd = K.head42(P["Head"], F, HeadSpec(hair="buzz", jaw=0.78, chin=1.3, nose=1.1, brow=1.3, ears=False), M)
+    hh = F.hh
+    for s in (-1, 1):   # ear defenders on a band over the head
+        ec = hd["surf"](-90 + s * 90 - s * 4, 0.46)
+        K.sq(P["Head"], ec + Vector((s * 0.035 * hh, 0, 0)), (0.11 * hh, 0.26 * hh, 0.32 * hh), metal, e=0.45, seg=10, rings=6)
+        K.sq(P["Head"], ec + Vector((s * 0.008 * hh, 0, 0)), (0.06 * hh, 0.28 * hh, 0.34 * hh), pad, e=0.6, seg=10, rings=6)
+        ell(P["Head"], ec + Vector((s * 0.09 * hh, -0.07 * hh, 0.06 * hh)), 0.03 * hh, M["glow"], seg=5, rings=3)
+        hd["ear_" + ("l" if s > 0 else "r")] = ec
+    top = hd["c"] + Vector((0, 0, hd["R"].z + 0.016 * hh))
+    K.tube42(P["Head"], [hd["ear_l"] + Vector((0.04 * hh, 0, 0.14 * hh)), top, hd["ear_r"] + Vector((-0.04 * hh, 0, 0.14 * hh))],
+             0.018 * hh, metal, n=6, per=3, sx=0.4, up=(0, 1, 0))
+    legs42(P, F, shirt, {"upper": boot, "sole": sole, "cuff": boot, "seam": sole, "lace": sole}, girth=1.1, shoe_scale=1.05, seam_mat=sdark)
+    for s, nm in ((1, "L"), (-1, "R")):
+        k = F.side(F.knee, s)
+        K.sq(P["Shin_" + nm], k + Vector((0, -0.03 * H, 0.0)), (0.06 * H, 0.03 * H, 0.08 * H), pad, e=0.4, seg=10, rings=6)
+        V.tube(P["Shin_" + nm], [k + Vector((s * 0.034 * H, -0.01 * H, 0.0)), k + Vector((0, 0.035 * H, 0.0)),
+                                 k + Vector((-s * 0.034 * H, -0.01 * H, 0.0))], 0.006 * H, strap, n=4, cap0=False, cap1=False)
+    arms42(P, F, shirt, glove, cuff=glove, girth=1.12, hand_mats={"skin": glove}, cuff_at=0.8, seam_mat=sdark, curl=0.4)
+    K.build_parts(P, F)
+    finish42("citizen_porter")
+
+
+def _animal_mats42(fur_col, **kw):
+    M = _animal_mats(fur_col, **kw)
+    M["claw"] = mat("Claw", (0.12, 0.1, 0.09), 0.4)
+    M["ear_tuft"] = mat("EarFur", (0.95, 0.93, 0.9), 0.9)   # "Ear" in the name: left out of head heights
+    return M
+
+
 def raccoon():
-    """Raccoon-folk engineer: stocky, masked face, round ears, work vest and tool belt, goggles,
-    dark hands and bare paws, a ringed bushy tail."""
+    """Raccoon-folk engineer: stocky, masked furry face, round ears, a work vest with pockets and
+    a tool belt, goggles up, dark hands and bare paws, a ringed bushy tail."""
     C.reset()
     F = Fig(H=1.52, heads=6.3, shoulders=1.02, hips=1.12, girth=1.12, skull_top=1.0)
-    M = _animal_mats((0.55, 0.55, 0.58), iris=(0.3, 0.2, 0.1))
+    H = F.H
+    M = _animal_mats42((0.55, 0.55, 0.58), iris=(0.3, 0.2, 0.1))
     M["mask"] = mat("Mask", (0.07, 0.07, 0.08), 0.8)
     dark = M["mask"]
     vest = mat("Cloth", (0.32, 0.38, 0.22), 0.8)
+    vdark = mat("ClothDark", (0.2, 0.24, 0.14), 0.8)
     pants = mat("ClothB", (0.36, 0.3, 0.22), 0.85)
+    pdark = mat("ClothBDark", (0.24, 0.2, 0.14), 0.85)
     leather = mat("Leather", (0.32, 0.2, 0.12), 0.7)
     metal = mat("Metal", (0.55, 0.57, 0.6), 0.35, 0.7)
     P = K.new_parts(tail=True)
     b = P["Body"]
-    H = F.H
     fur = M["skin"]
-    neck(b, F, fur, r=0.044)
-    V.loft_z(b, F.torso(inflate=0.0, top=H * 0.83, bottom=H * 0.74), fur, n=Q.n(14, 8), p=2.3)
-    K.fluff(b, K.torso_front(F.torso(), H * 0.785) + Vector((0, 0.022 * H, 0)), Vector((0.05 * H, 0.03 * H, 0.04 * H)), M["pale"],
-            seg=7, rings=4)
-    secs = F.torso(inflate=0.014, bottom=H * 0.54, top=H * 0.77)
-    V.loft_z(b, secs[:-1], vest, n=Q.n(14, 8), p=2.4, cap0=True)
-    trousers_top(b, F, pants, top=0.58)
-    belt(b, F, leather, metal, z=0.555, inflate=0.016)
+    neck42(b, F, fur, r=0.046)
+    K.loft42(b, F.torso(inflate=0.0, top=H * 0.83, bottom=H * 0.72), fur, n=24, p=2.2, per=2,
+             disp=lambda z, a: 0.006 * max(0.0, math.sin(a * 11 + z * 60)))
+    K.fluff(b, K.torso_front(F.torso(), H * 0.785) + Vector((0, 0.02 * H, 0)), Vector((0.055 * H, 0.032 * H, 0.045 * H)), M["pale"], seg=9, rings=5,
+            tufts=0.25)
+    K.loft42(b, F.torso(inflate=0.003, top=H * 0.6), pants, n=20, p=2.15, per=1)
+    secs = garment(b, F, vest, H * 0.54, top=H * 0.77, inflate=0.016, folds=0.7)
+    hem_band(b, secs, H * 0.54, vdark, h=0.014)
+    for x in (-1, 1):
+        K.patch(b, secs, H * 0.6, H * 0.66, -math.pi / 2 + x * 0.5, 0.24, vest, rim=vdark, flap=vdark, button=metal)
+        V.tube(b, [K.torso_point(secs, H * 0.765, -math.pi / 2 + x * 0.42) + Vector((0, -0.003, 0)),
+                   K.torso_point(secs, H * 0.55, -math.pi / 2 + x * 0.3) + Vector((0, -0.004, 0))], 0.003 * H, vdark, n=4)
+    bs = belt42(b, F, leather, metal, z=0.555, inflate=0.018)
     for a in (-0.9, 0.6, 1.2):
-        p = K.torso_point(F.torso(inflate=0.03), H * 0.535, -math.pi / 2 + a)
-        fbox(b, p, (0.035 * H, 0.03 * H, 0.04 * H), leather)
-    w0 = K.torso_point(F.torso(inflate=0.03), H * 0.53, -math.pi / 2 + 1.5)
-    V.tube(b, [w0, w0 + Vector((0.004, -0.004, -0.08 * H))], [0.006 * H, 0.005 * H], metal, n=4)
-    hd = K.animal_head(P["Head"], F, K.MuzzleSpec(kind="raccoon", muzzle=0.42, ears="round", mask=True), M)
-    gz = hd["c"] + Vector((0, -hd["R"].y * 0.7, hd["R"].z * 0.55))   # goggles pushed up on the forehead
+        p = K.torso_point(bs, H * 0.535, -math.pi / 2 + a) + Vector((math.cos(-math.pi / 2 + a), math.sin(-math.pi / 2 + a), 0)) * 0.016
+        pouch(b, p, (0.038 * H, 0.03 * H, 0.045 * H), leather, rot=(0, 0, a), flap=leather)
+    w0 = K.torso_point(bs, H * 0.53, -math.pi / 2 + 1.55) + Vector((0.012, 0, 0))
+    K.tube42(b, [w0, w0 + Vector((0.004, -0.004, -0.09 * H))], [0.006 * H, 0.005 * H], metal, n=6, per=1)
+    K.sq(b, w0 + Vector((0.004, -0.004, -0.1 * H)), (0.02 * H, 0.012 * H, 0.024 * H), metal, e=0.4, seg=8, rings=4)
+    hd = K.animal_head42(P["Head"], F, K.MuzzleSpec(kind="raccoon", muzzle=0.42, ears="round", mask=True), M)
+    gz = hd["c"] + Vector((0, -hd["R"].y * 0.66, hd["R"].z * 0.6))
     for s in (-1, 1):
-        ell(P["Head"], gz + Vector((s * 0.07 * F.hh, -0.02 * F.hh, 0)), (0.06 * F.hh, 0.03 * F.hh, 0.05 * F.hh), M["glow"],
-            seg=5, rings=3)
-    K.ring_band(P["Head"], gz.z - 0.02 * F.hh, gz.z + 0.025 * F.hh, hd["R"].x * 1.02, hd["R"].y * 0.98, leather,
-                cy=hd["c"].y, n=12)
+        g = gz + Vector((s * 0.075 * F.hh, -0.02 * F.hh, 0))
+        K.tube42(P["Head"], [g + Vector((0, 0.02 * F.hh, 0)), g + Vector((0, -0.04 * F.hh, 0))], 0.062 * F.hh, metal, n=12, per=1)
+        ell(P["Head"], g + Vector((0, -0.04 * F.hh, 0)), (0.055 * F.hh, 0.018 * F.hh, 0.055 * F.hh), M["glow"], seg=10, rings=4)
+    K.loft42(P["Head"], [(0, hd["c"].y, gz.z - 0.025 * F.hh, hd["R"].x * 1.04, hd["R"].y * 0.99),
+                         (0, hd["c"].y, gz.z + 0.025 * F.hh, hd["R"].x * 1.03, hd["R"].y * 0.98)], leather, n=20, p=2.0, per=1,
+             cap0=False, cap1=False)
     for s, nm in ((1, "L"), (-1, "R")):
-        K.thigh(P["Thigh_" + nm], F, s, pants, girth=1.1)
-        K.shin(P["Shin_" + nm], F, s, pants, girth=1.05, stop=F.ank.z + 0.14 * H)
-        K.shin(P["Shin_" + nm], F, s, fur, girth=0.92, n=8, kneecap=False, stop=F.ank.z + 0.012 * H)
-        K.shoe(P["Shin_" + nm], F, s, {"upper": dark, "pad": M["pad"]}, style="paw")
-    arms(P, F, fur, dark, girth=1.06, paw=True, hand_mats={"skin": dark, "pad": M["pad"]}, cuff_at=0.86)
+        thigh42(P["Thigh_" + nm], F, s, pants, girth=1.1)
+        shin42(P["Shin_" + nm], F, s, pants, girth=1.05, stop=F.ank.z + 0.14 * H)
+        k, a = F.side(F.knee, s), F.side(F.ank, s)
+        hem = k + (a - k) * ((k.z - F.ank.z - 0.14 * H) / (k.z - a.z))
+        V.tube(P["Shin_" + nm], [hem + Vector((0, 0, -0.006 * H)), hem + Vector((0, 0, 0.014 * H))], 0.038 * H * 1.05, pdark, n=12)
+        K.tube42(P["Shin_" + nm], [hem + Vector((0, 0, 0.01 * H)), a + Vector((0, 0, 0.012 * H))], [0.026 * H, 0.024 * H], fur, n=10, per=1,
+                 disp=lambda t, ang: 0.08 * max(0.0, math.sin(ang * 7 + t * 9)))
+        K.shoe42(P["Shin_" + nm], F, s, {"upper": dark, "pad": M["pad"], "claw": M["claw"]}, style="paw")
+    arms42(P, F, fur, dark, girth=1.06, paw=True, hand_mats={"skin": dark, "pad": M["pad"]}, cuff_at=0.86)
     for s, nm in ((1, "L"), (-1, "R")):
-        K.cuff(P["UpperArm_" + nm], F, s, vest, at=0.02, r=0.036, w=0.04)
+        K.cuff(P["UpperArm_" + nm], F, s, vest, at=0.02, r=0.038, w=0.045)
     root = Vector((0, 0.06 * H, H * 0.5))
-    K.bushy_tail(P["Tail"], [root, root + Vector((0, 0.14 * H, -0.08 * H)), root + Vector((0, 0.3 * H, -0.06 * H)),
-                             root + Vector((0, 0.4 * H, 0.06 * H)), root + Vector((0, 0.42 * H, 0.18 * H))],
-                 [0.04 * H, 0.075 * H, 0.08 * H, 0.07 * H, 0.03 * H], [fur, dark], n=9, tufts=0.1)
+    K.fur_tail(P["Tail"], [root, root + Vector((0, 0.14 * H, -0.08 * H)), root + Vector((0, 0.3 * H, -0.06 * H)),
+                           root + Vector((0, 0.4 * H, 0.06 * H)), root + Vector((0, 0.42 * H, 0.18 * H))],
+               [0.034 * H, 0.06 * H, 0.064 * H, 0.055 * H, 0.024 * H], [fur, dark], band=lambda t: int(t * 7) % 2, tufts=7)
     K.build_parts(P, F, tail_root=root)
-    finish("citizens", "citizen_raccoon", CITIZEN_BUDGET)
+    finish42("citizen_raccoon")
 
 
 def fox():
-    """Fox-folk merchant: long coat with a brooch and scarf, white chest ruff and cheeks, tall dark-tipped
-    ears, dark paws in boots, a big brush with a white tip."""
+    """Fox-folk merchant: a long coat with a brooch and a scarf, a white chest ruff and cheeks, tall
+    dark-tipped ears, dark paws, boots and a big brush with a white tip."""
     C.reset()
     F = Fig(H=1.72, heads=6.5, shoulders=0.94, hips=0.96, girth=0.94, skull_top=1.0)
-    M = _animal_mats((0.92, 0.48, 0.18), iris=(0.85, 0.55, 0.1))
+    H = F.H
+    M = _animal_mats42((0.92, 0.48, 0.18), iris=(0.85, 0.55, 0.1))
     M["tip"] = mat("EarTip", (0.08, 0.06, 0.05), 0.8)
     coat = mat("Cloth", (0.16, 0.34, 0.4), 0.75)
+    cdark = mat("ClothDark", (0.1, 0.22, 0.27), 0.75)
     scarf = mat("ClothB", (0.95, 0.7, 0.22), 0.8)
     boot = mat("Boot", (0.18, 0.12, 0.09), 0.6)
     sole = mat("Sole", (0.07, 0.06, 0.05), 0.9)
     dark = mat("PawDark", (0.1, 0.07, 0.06), 0.8)
     P = K.new_parts(tail=True)
     b = P["Body"]
-    H = F.H
     fur = M["skin"]
-    neck(b, F, fur, r=0.036)
-    trousers_top(b, F, coat)
-    jacket(b, F, coat, hem=0.53, collar=False)
-    coat_skirt(b, F, coat, H * 0.34, 0.125, 0.12)
-    coat_opening(b, F, mat("ClothDark", (0.1, 0.22, 0.27), 0.75), H * 0.72, H * 0.345, hem=(H * 0.34, 0.125, 0.12))
-    K.fluff(b, K.torso_front(F.torso(inflate=0.01), H * 0.77) + Vector((0, 0.008 * H, 0)), Vector((0.042 * H, 0.025 * H, 0.06 * H)),
-            M["pale"], seg=7, rings=4)
-    V.loft_z(b, [(0, 0.008 * H, F.neck_base - 0.02 * H, 0.06 * H, 0.05 * H), (0, 0.012 * H, F.neck_base + 0.01 * H, 0.055 * H, 0.047 * H)],
-             scarf, n=Q.n(14, 8), p=2.2, cap0=False, cap1=False)
-    f = K.torso_front(F.torso(inflate=0.02), H * 0.76, 0.03 * H)
-    V.tube(b, [f + Vector((0, -0.004, 0.02 * H)), f + Vector((0.01, -0.01, -0.06 * H)), f + Vector((0.02, -0.006, -0.14 * H))],
-           [0.02 * H, 0.024 * H, 0.02 * H], scarf, n=Q.n(6, 4), sx=0.35, up=(0, -1, 0))
-    ell(b, K.torso_front(F.torso(inflate=0.02), H * 0.71, -0.035 * H) + Vector((0, -0.006, 0)), 0.014 * H, M["glow"], seg=6, rings=4)
-    belt(b, F, mat("Leather", (0.3, 0.2, 0.12), 0.6), scarf, z=0.58, inflate=0.016)
-    K.animal_head(P["Head"], F, K.MuzzleSpec(kind="fox", muzzle=0.62, ears="tall", ear_len=0.62), M)
-    legs(P, F, coat, {"upper": boot, "sole": sole, "cuff": coat}, girth=0.92)
-    arms(P, F, coat, dark, cuff=M["pale"], girth=0.94, paw=True, hand_mats={"skin": dark, "pad": M["pad"]}, cuff_at=0.84)
+    neck42(b, F, fur, r=0.036)
+    K.loft42(b, F.torso(inflate=0.003, top=H * 0.6), coat, n=20, p=2.15, per=1)
+    secs = garment(b, F, coat, H * 0.53)
+    coat_skirt42(b, F, coat, H * 0.34, 0.125, 0.12)
+    front_line(b, F, secs, cdark, H * 0.54, H * 0.72, x=0.006 * H, r=0.0035)
+    V.tube(b, [Vector((0.006 * H, -0.12 * H - 0.004, H * 0.345)), Vector((0.006 * H, -0.112 * H, H * 0.44)),
+               K.torso_front(secs, H * 0.54, 0.006 * H) + Vector((0, -0.004, 0))], 0.0035 * H, cdark, n=4)
+    hem_band(b, [(0, 0.006 * H, H * 0.34, 0.125 * H, 0.12 * H)], H * 0.344, cdark, h=0.012)
+    side_seams(b, F, secs, cdark, H * 0.54)
+    for x in (-1, 1):
+        K.patch(b, F.torso(inflate=0.012), H * 0.47, H * 0.52, -math.pi / 2 + x * 0.62, 0.2, coat, rim=cdark, flap=cdark, out=0.012)
+    K.fluff(b, K.torso_front(F.torso(inflate=0.01), H * 0.77) + Vector((0, 0.006 * H, 0)), Vector((0.045 * H, 0.027 * H, 0.065 * H)),
+            M["pale"], seg=9, rings=5, tufts=0.3)
+    K.loft42(b, [(0, 0.008 * H, F.neck_base - 0.022 * H, 0.062 * H, 0.052 * H), (0, 0.01 * H, F.neck_base - 0.004 * H, 0.06 * H, 0.05 * H),
+                 (0, 0.012 * H, F.neck_base + 0.012 * H, 0.056 * H, 0.047 * H)], scarf, n=22, p=2.1, per=1, cap0=False, cap1=False,
+             disp=lambda z, a: 0.006 * math.sin(a * 5 + z * 80))
+    f = K.torso_front(secs, H * 0.76, 0.03 * H)
+    K.tube42(b, [f + Vector((0, -0.006, 0.02 * H)), f + Vector((0.01, -0.012, -0.06 * H)), f + Vector((0.02, -0.008, -0.15 * H))],
+             [0.022 * H, 0.026 * H, 0.022 * H], scarf, n=8, per=2, sx=0.32, up=(0, -1, 0), disp=lambda t, a: 0.12 * math.sin(a * 2 + t * 7))
+    K.sq(b, K.torso_front(secs, H * 0.71, -0.035 * H) + Vector((0, -0.008, 0)), (0.026 * H, 0.012 * H, 0.03 * H), M["glow"], e=0.6, seg=10,
+         rings=6)
+    belt42(b, F, mat("Leather", (0.3, 0.2, 0.12), 0.6), scarf, z=0.58, inflate=0.016)
+    K.animal_head42(P["Head"], F, K.MuzzleSpec(kind="fox", muzzle=0.62, ears="tall", ear_len=0.62), M)
+    legs42(P, F, coat, {"upper": boot, "sole": sole, "cuff": coat, "seam": sole, "lace": sole}, girth=0.92)
+    arms42(P, F, coat, dark, cuff=M["pale"], girth=0.94, paw=True, hand_mats={"skin": dark, "pad": M["pad"]}, cuff_at=0.84, seam_mat=cdark)
     root = Vector((0, 0.08 * H, H * 0.5))
-    K.bushy_tail(P["Tail"], [root, root + Vector((0, 0.14 * H, -0.1 * H)), root + Vector((0, 0.32 * H, -0.16 * H)),
-                             root + Vector((0, 0.46 * H, -0.12 * H)), root + Vector((0, 0.54 * H, -0.04 * H))],
-                 [0.035 * H, 0.08 * H, 0.105 * H, 0.08 * H, 0.0], [fur, fur, fur, fur, M["pale"]], n=10, tufts=0.1)
+    K.fur_tail(P["Tail"], [root, root + Vector((0, 0.14 * H, -0.1 * H)), root + Vector((0, 0.32 * H, -0.16 * H)),
+                           root + Vector((0, 0.46 * H, -0.12 * H)), root + Vector((0, 0.54 * H, -0.04 * H))],
+               [0.032 * H, 0.07 * H, 0.086 * H, 0.066 * H, 0.0], [fur, M["pale"]], band=lambda t: 1 if t > 0.8 else 0, tufts=8)
     K.build_parts(P, F, tail_root=root)
-    finish("citizens", "citizen_fox", CITIZEN_BUDGET)
+    finish42("citizen_fox")
 
 
 def rabbit():
-    """Rabbit-folk courier: short jacket, leggings, crossbody bag and headset light, very long ears
-    with pink insides, long bare hind feet, a cotton tail."""
+    """Rabbit-folk courier: a short jacket, leggings, a crossbody bag and a headset light, very long
+    ears with pink insides, long bare hind feet and a cotton tail."""
     C.reset()
     F = Fig(H=1.6, heads=6.4, shoulders=0.92, hips=1.0, girth=0.92, skull_top=1.0, fem=0.4)
-    M = _animal_mats((0.88, 0.8, 0.7), iris=(0.3, 0.16, 0.12), nose=(0.92, 0.55, 0.6), ear_in=(0.95, 0.62, 0.66))
-    jacket_m = mat("Cloth", (0.26, 0.55, 0.9), 0.7)
-    legg = mat("ClothB", (0.2, 0.22, 0.3), 0.8)
-    bag = mat("Bag", (0.95, 0.5, 0.15), 0.7)
-    P = K.new_parts(tail=True)
-    b = P["Body"]
     H = F.H
     hh = F.hh
+    M = _animal_mats42((0.88, 0.8, 0.7), iris=(0.3, 0.16, 0.12), nose=(0.92, 0.55, 0.6), ear_in=(0.95, 0.62, 0.66))
+    jacket_m = mat("Cloth", (0.26, 0.55, 0.9), 0.7)
+    jdark = mat("ClothDark", (0.16, 0.34, 0.56), 0.7)
+    legg = mat("ClothB", (0.2, 0.22, 0.3), 0.8)
+    ldark = mat("ClothBDark", (0.12, 0.13, 0.18), 0.8)
+    bag = mat("Bag", (0.95, 0.5, 0.15), 0.7)
+    metal = mat("Metal", (0.6, 0.62, 0.66), 0.35, 0.7)
+    P = K.new_parts(tail=True)
+    b = P["Body"]
     fur = M["skin"]
-    neck(b, F, fur, r=0.034)
-    trousers_top(b, F, legg)
-    jacket(b, F, jacket_m, hem=0.54, collar=True)
-    K.fluff(b, K.torso_front(F.torso(inflate=0.01), H * 0.805) + Vector((0, 0.02 * H, 0)), Vector((0.04 * H, 0.022 * H, 0.03 * H)),
-            M["pale"], seg=7, rings=4)
-    a = K.torso_point(F.torso(inflate=0.018), H * 0.8, -math.pi / 2 - 0.7)
-    b2 = K.torso_point(F.torso(inflate=0.02), H * 0.56, -math.pi / 2 + 1.1)
-    V.tube(b, [a, a * 0.5 + b2 * 0.5 + Vector((0, -0.012, 0)), b2], [0.012 * H, 0.013 * H, 0.012 * H], bag, n=4, sx=0.4, up=(0, -1, 0))
-    fbox(b, b2 + Vector((0.03 * H, 0.02 * H, -0.03 * H)), (0.06 * H, 0.17 * H, 0.12 * H), bag, bev=0.008)
-    hd = K.animal_head(P["Head"], F, K.MuzzleSpec(kind="rabbit", muzzle=0.22, ears="long", ear_len=1.45, width=1.04), M)
-    ec = hd["c"] + Vector((0.31 * hh, 0.02 * hh, -0.05 * hh))   # headset: ear cup, boom, light
-    ell(P["Head"], ec, (0.03 * hh, 0.08 * hh, 0.1 * hh), jacket_m, seg=6, rings=4)
-    V.tube(P["Head"], [ec + Vector((0, -0.05 * hh, -0.04 * hh)), hd["c"] + Vector((0.18 * hh, -0.4 * hh, -0.22 * hh))],
-           [0.01 * hh, 0.008 * hh], jacket_m, n=3)
-    ell(P["Head"], hd["c"] + Vector((0.17 * hh, -0.41 * hh, -0.22 * hh)), 0.03 * hh, M["glow"], seg=4, rings=3)
+    neck42(b, F, fur, r=0.034)
+    K.loft42(b, F.torso(inflate=0.003, top=H * 0.6), legg, n=20, p=2.15, per=1)
+    secs = garment(b, F, jacket_m, H * 0.54)
+    hem_band(b, secs, H * 0.54, jdark, h=0.02)
+    collar42(b, F, jdark, turned=False, h=0.035)
+    front_line(b, F, secs, metal, H * 0.545, F.neck_base - 0.02 * H, r=0.003)
+    side_seams(b, F, secs, jdark, H * 0.55)
+    K.patch(b, secs, H * 0.69, H * 0.735, -math.pi / 2 + 0.45, 0.18, jacket_m, rim=jdark, flap=jdark)
+    K.fluff(b, K.torso_front(F.torso(inflate=0.01), H * 0.805) + Vector((0, 0.018 * H, 0)), Vector((0.042 * H, 0.024 * H, 0.032 * H)),
+            M["pale"], seg=9, rings=5, tufts=0.3)
+    a = K.torso_point(F.torso(inflate=0.02), H * 0.8, -math.pi / 2 - 0.7)
+    b2 = K.torso_point(F.torso(inflate=0.022), H * 0.56, -math.pi / 2 + 1.1)
+    K.tube42(b, [a, a * 0.5 + b2 * 0.5 + Vector((0, -0.012, 0)), b2], 0.013 * H, bag, n=6, per=3, sx=0.35, up=(0, -1, 0))
+    bc = b2 + Vector((0.03 * H, 0.02 * H, -0.03 * H))
+    K.sq(b, bc, (0.065 * H, 0.17 * H, 0.12 * H), bag, e=0.3, seg=14, rings=8)
+    K.sq(b, bc + Vector((0.034 * H, 0, 0.03 * H)), (0.012 * H, 0.172 * H, 0.07 * H), bag, e=0.3, seg=10, rings=6)
+    K.sq(b, bc + Vector((0.04 * H, 0, 0.01 * H)), (0.006 * H, 0.03 * H, 0.016 * H), metal, e=0.3, seg=8, rings=4)
+    hd = K.animal_head42(P["Head"], F, K.MuzzleSpec(kind="rabbit", muzzle=0.22, ears="long", ear_len=1.45, width=1.04), M)
+    ec = hd["c"] + Vector((0.31 * hh, 0.02 * hh, -0.05 * hh))
+    K.sq(P["Head"], ec, (0.07 * hh, 0.17 * hh, 0.21 * hh), jacket_m, e=0.5, seg=10, rings=6)
+    K.tube42(P["Head"], [ec + Vector((0, -0.06 * hh, -0.04 * hh)), ec + Vector((-0.04 * hh, -0.25 * hh, -0.14 * hh)),
+                         hd["c"] + Vector((0.18 * hh, -0.4 * hh, -0.22 * hh))], [0.012 * hh, 0.01 * hh, 0.008 * hh], jacket_m, n=5, per=2)
+    ell(P["Head"], hd["c"] + Vector((0.17 * hh, -0.41 * hh, -0.22 * hh)), 0.03 * hh, M["glow"], seg=6, rings=4)
     for s, nm in ((1, "L"), (-1, "R")):
-        K.thigh(P["Thigh_" + nm], F, s, legg, girth=1.0)
-        K.shin(P["Shin_" + nm], F, s, legg, girth=0.95, stop=F.ank.z + 0.1 * H)
-        K.shin(P["Shin_" + nm], F, s, fur, girth=0.85, n=8, kneecap=False, stop=F.ank.z + 0.012 * H)
-        K.shoe(P["Shin_" + nm], F, s, {"upper": fur, "pad": M["pad"]}, style="paw", scale=1.18)
-    arms(P, F, jacket_m, fur, cuff=jacket_m, girth=0.9, paw=True, hand_mats={"skin": fur, "pad": M["pad"]}, cuff_at=0.84)
+        thigh42(P["Thigh_" + nm], F, s, legg, girth=1.0, folds=0.6)
+        shin42(P["Shin_" + nm], F, s, legg, girth=0.95, stop=F.ank.z + 0.1 * H, folds=0.6)
+        k, an = F.side(F.knee, s), F.side(F.ank, s)
+        hem = k + (an - k) * ((k.z - F.ank.z - 0.1 * H) / (k.z - an.z))
+        V.tube(P["Shin_" + nm], [hem + Vector((0, 0, -0.004 * H)), hem + Vector((0, 0, 0.012 * H))], 0.031 * H, ldark, n=12)
+        K.tube42(P["Shin_" + nm], [hem + Vector((0, 0, 0.008 * H)), an + Vector((0, 0, 0.012 * H))], [0.026 * H, 0.022 * H], fur, n=10, per=1,
+                 disp=lambda t, ang: 0.08 * max(0.0, math.sin(ang * 7 + t * 9)))
+        K.shoe42(P["Shin_" + nm], F, s, {"upper": fur, "pad": M["pad"], "claw": M["claw"]}, style="long", scale=1.12)
+    arms42(P, F, jacket_m, fur, cuff=jdark, girth=0.9, paw=True, hand_mats={"skin": fur, "pad": M["pad"]}, cuff_at=0.84, seam_mat=jdark)
     root = Vector((0, 0.075 * H, H * 0.49))
-    K.fluff(P["Tail"], root + Vector((0, 0.04 * H, 0.0)), Vector((0.05 * H, 0.05 * H, 0.05 * H)), M["pale"], seg=8, rings=6, tufts=0.3)
+    K.fluff(P["Tail"], root + Vector((0, 0.045 * H, 0.0)), Vector((0.055 * H, 0.055 * H, 0.055 * H)), M["pale"], seg=12, rings=8, tufts=0.35)
     K.build_parts(P, F, tail_root=root)
-    finish("citizens", "citizen_rabbit", CITIZEN_BUDGET)
+    finish42("citizen_rabbit")
+
+
+def finish42(name):
+    """Shades creases (vertex-colour ambient occlusion) and exports the detailed model; in the LOD
+    build (Q.lod, see build_citizens) decimates every part to about LOD_TRIS in all and exports
+    <name>_lod.glb (same part names and pivots)."""
+    objs = sorted((o for o in bpy.context.scene.objects if o.type == "MESH"), key=lambda o: o.name)
+    K.bake_ao(objs, near={"Head": 0.045})
+    tris = C.tri_count()
+    if Q.lod:
+        _finish_lod(name, objs, tris)
+        return
+    over = "" if tris <= CITIZEN_BUDGET else f"   !!! OVER BUDGET {CITIZEN_BUDGET}"
+    print(f"[citizens] {name}: tris={tris}/{CITIZEN_BUDGET}{over}")
+    for o in objs:
+        o.data.calc_loop_triangles()
+        print(f"    {o.name:11s} {len(o.data.loop_triangles):5d}")
+    REPORT.append(("citizens", name, tris, CITIZEN_BUDGET, [o.name for o in objs]))
+    _export42(name)
+
+
+def _finish_lod(name, objs, tris):
+    ratio = min(1.0, LOD_TRIS / max(1, tris))
+    for o in objs:
+        m = o.modifiers.new("lod", "DECIMATE")
+        m.ratio = ratio
+        bpy.context.view_layer.objects.active = o
+        bpy.ops.object.select_all(action="DESELECT")
+        o.select_set(True)
+        bpy.ops.object.modifier_apply(modifier="lod")
+    lt = C.tri_count()
+    print(f"[citizens] {name}_lod: tris={lt}")
+    REPORT.append(("citizens", name + "_lod", lt, LOD_TRIS, [o.name for o in objs]))
+    _export42(name + "_lod")
+
+
+CITIZENS = (colonist, trader, alien, porter, raccoon, fox, rabbit)
+
+
+def build_citizens(only=None):
+    """Each citizen twice: the detailed model, then the far one (fewer segments, no small
+    details, decimated)."""
+    for fn in CITIZENS:
+        if only and fn.__name__ != only:
+            continue
+        fn()
+        Q.lod, Q.k = True, 0.6
+        try:
+            fn()
+        finally:
+            Q.lod, Q.k = False, 1.0
+
+
+def _export42(name):
+    out = C.MODELS / "citizens"
+    out.mkdir(parents=True, exist_ok=True)
+    bpy.ops.object.select_all(action="SELECT")
+    bpy.ops.export_scene.gltf(filepath=str(out / f"{name}.glb"), export_format="GLB", use_selection=True, export_apply=True,
+                              export_yup=True, export_vertex_color="ACTIVE")
 
 
 # ================================================================== protagonists and NPCs (v4 §3, §9)
@@ -1096,18 +1454,19 @@ def build_portraits():
 
 
 GROUPS = {
-    "citizens": (colonist, trader, alien, porter, raccoon, fox, rabbit),
+    "citizens": (build_citizens,),
     "heroes": (build_heroes,),
     "portraits": (build_portraits,),
 }
 
 if __name__ == "__main__":
     wanted = sys.argv[1:2] if sys.argv[1:2] == ["portraits"] else (sys.argv[1:] or list(GROUPS))
+    one = {fn.__name__: (lambda n=fn.__name__: build_citizens(n)) for fn in CITIZENS}   # one type: citizen:<type>
     for g in wanted:
-        if g not in GROUPS:
-            sys.exit(f"unknown group {g!r}; choose from {', '.join(GROUPS)}")
+        if g not in GROUPS and not (g.startswith("citizen:") and g[8:] in one):
+            sys.exit(f"unknown group {g!r}; choose from {', '.join(GROUPS)} or citizen:<{'|'.join(one)}>")
     for g in wanted:
-        for fn in GROUPS[g]:
+        for fn in (GROUPS[g] if g in GROUPS else (one[g[8:]],)):
             fn()
     print("\nsummary")
     for group, name, tris, budget, objs in REPORT:

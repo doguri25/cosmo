@@ -70,8 +70,11 @@ class flat:
 
 
 class Q:
-    """Detail level: segment counts scale with Q.k (1 = crowd citizen, ~1.7 = protagonist)."""
+    """Detail level: segment counts scale with Q.k (1 = crowd citizen, ~1.7 = protagonist).
+    lod = True (v4.2): the far model of a citizen; small details (seams, laces, lids, locks of hair
+    and fur, pocket rims) are left out so decimation does not turn them into shards."""
     k = 1.0
+    lod = False
 
     @staticmethod
     def n(base, lo=3):
@@ -779,3 +782,664 @@ def alien_head(mb, F, M, crest=True):
                    [0.01 * hh, 0.03 * hh, 0.03 * hh, 0.02 * hh, 0.004 * hh], M["skin"], n=4)
     out.update({"c": c, "R": R})
     return out
+
+
+# ================================================================== v4.2 detail kit (spec v4.2 §7)
+# The v4 citizens read as wooden blocks: boxy torso sections, ten-sided limbs, paddle hands,
+# flat-shaded boxes for pockets and packs. The functions below build the v4.2 citizens: round
+# lofted bodies with cloth folds and seams, patch pockets, superellipsoid bags, hands with
+# jointed fingers, sculpted faces (nose, lips, lids, ears), hair in clumps, laced shoes, furry
+# animal heads and tails. bake_ao() then shades creases into the vertex colours (the crowd
+# shader multiplies them in). The v4 functions above stay as they were (protagonists, colossi).
+
+def _cr(rows, per):
+    """Catmull-Rom resample of tuples (any length); row i lands on output index i * per."""
+    P = [tuple(r) for r in rows]
+    if per <= 1 or len(P) < 3:
+        return P
+    out = []
+    for i in range(len(P) - 1):
+        p0, p1, p2, p3 = P[max(i - 1, 0)], P[i], P[i + 1], P[min(i + 2, len(P) - 1)]
+        for k in range(per):
+            t = k / per
+            t2, t3 = t * t, t * t * t
+            out.append(tuple(0.5 * ((2 * b) + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3)
+                             for a, b, c, d in zip(p0, p1, p2, p3)))
+    out.append(P[-1])
+    return out
+
+
+def sq(mb, c, size, mat, rot=(0, 0, 0), e=0.3, seg=12, rings=8):
+    """Rounded box (superellipsoid) of full size `size`: e = 0.1 nearly a box .. 1 an ellipsoid."""
+    hx, hy, hz = size[0] / 2, size[1] / 2, size[2] / 2
+    seg, rings = Q.n(seg, 6), Q.n(rings, 4)
+
+    def f(w, m):
+        return math.copysign(abs(w) ** m, w)
+    pts = []
+    for i in range(rings + 1):
+        v = -math.pi / 2 + math.pi * i / rings
+        ring = []
+        for j in range(seg):
+            u = -math.pi + TAU * (j + 0.5) / seg
+            ring.append(Vector((f(math.cos(v), e) * f(math.cos(u), e) * hx, f(math.cos(v), e) * f(math.sin(u), e) * hy,
+                                f(math.sin(v), e) * hz)))
+        if i in (0, rings):
+            ring = [sum(ring, Vector()) / len(ring)]
+        pts.append(ring)
+    return V.rings_mesh(mb, pts, mat, M=V.xform(c, rot))
+
+
+def loft42(mb, secs, mat, n=24, p=2.1, disp=None, per=2, cap0=True, cap1=True):
+    """Vertical loft through sections [(cx, cy, z, hw, hd)] (bottom -> top), smoothed between them
+    (Catmull-Rom, `per` rows per section). disp(z, a) -> outward offset in metres (folds); a is
+    the angle about the section centre (0 = +X, -pi/2 = front)."""
+    n = Q.n(n, 8)
+    rows = _cr(secs, per)
+    rings = []
+    for cx, cy, z, w, d in rows:
+        if w <= 1e-6:
+            rings.append([Vector((cx, cy, z))])
+            continue
+        ring = []
+        for j in range(n):
+            a = math.pi / n + j / n * TAU
+            ca, sa = math.cos(a), math.sin(a)
+            x = math.copysign(abs(ca) ** (2 / p), ca) * w
+            y = math.copysign(abs(sa) ** (2 / p), sa) * d
+            off = disp(z, a) if disp else 0.0
+            nrm = Vector((x / max(w * w, 1e-6), y / max(d * d, 1e-6), 0.0))
+            nrm = nrm.normalized() if nrm.length > 1e-9 else Vector((ca, sa, 0))
+            ring.append(Vector((cx + x, cy + y, z)) + nrm * off)
+        rings.append(ring)
+    return V.rings_mesh(mb, rings, mat, cap0, cap1)
+
+
+def tube42(mb, pts, radii, mat, n=12, per=2, disp=None, up=None, sx=1.0, sy=1.0, cap0=True, cap1=True):
+    """Smooth tapered tube (Catmull-Rom through pts, `per` rings per point); disp(t, a) -> radius
+    factor - 1 (folds, muscles): t = 0..1 along the tube, a = angle of the ring vertex."""
+    pts = V.smooth([Vector(p) for p in pts], per) if per > 1 and len(pts) > 2 else [Vector(p) for p in pts]
+    rr = V.interp(list(radii), len(pts)) if isinstance(radii, (list, tuple)) else [radii] * len(pts)
+    n = Q.n(n, 4)
+    m = len(pts)
+    prof = None
+    if disp:
+        def prof(j, i):
+            return 1.0 + disp(i / max(1, m - 1), j / n * TAU)
+    return V.tube(mb, pts, rr, mat, n=n, prof=prof, up=up, sx=sx, sy=sy, cap0=cap0, cap1=cap1)
+
+
+def seam(mb, pts, mat, r=0.0035, n=4):
+    """A stitched seam or piping: a thin tube along points lying on a garment."""
+    if Q.lod:
+        return None
+    pts = [Vector(p) for p in pts]
+    return V.tube(mb, V.smooth(pts, 2) if len(pts) > 2 else pts, r, mat, n=n, cap0=False, cap1=False)
+
+
+def torso_line(secs, zs, a, out=0.0, k=1.0):
+    """Points down (or up) a lofted garment at angle a for each height in zs, pushed `out`."""
+    d = Vector((math.cos(a), math.sin(a), 0))
+    return [torso_point(secs, z, a, k) + d * out for z in zs]
+
+
+def torso_ring(secs, z, out=0.0, n=24, a0=-math.pi, a1=math.pi):
+    """Points around a lofted garment at height z (angles a0..a1), pushed `out` metres outward."""
+    pts = []
+    for i in range(n + 1):
+        a = a0 + (a1 - a0) * i / n
+        pts.append(torso_point(secs, z, a) + Vector((math.cos(a), math.sin(a), 0)) * out)
+    return pts
+
+
+def patch(mb, secs, z0, z1, a_mid, half, mat, out=0.004, bulge=0.005, rim=None, rows=3, cols=4, flap=None, button=None):
+    """A patch pocket (or panel) on a lofted garment: a curved slightly bulging panel from z0 to z1
+    and a_mid +- half (radians about the torso), a stitched rim, an optional flap and button."""
+    rows, cols = Q.n(rows, 2), Q.n(cols, 3)
+    grid = []
+    for i in range(rows + 1):
+        u = i / rows
+        z = z0 + (z1 - z0) * u
+        row = []
+        for j in range(cols + 1):
+            v = j / cols
+            a = a_mid - half + 2 * half * v
+            p = torso_point(secs, z, a)
+            d = Vector((math.cos(a), math.sin(a), 0))
+            row.append(p + d * (out + bulge * math.sin(math.pi * u) * math.sin(math.pi * v)))
+        grid.append(row)
+    verts, faces = [], []
+    for row in grid:
+        verts.extend(row)
+    for i in range(rows):
+        for j in range(cols):
+            a = i * (cols + 1) + j
+            faces.append((a, a + 1, a + cols + 2, a + cols + 1))
+    mb.add(verts, faces, mat)
+    border = [grid[0][j] for j in range(cols + 1)] + [grid[i][cols] for i in range(1, rows + 1)] + \
+             [grid[rows][j] for j in range(cols - 1, -1, -1)] + [grid[i][0] for i in range(rows - 1, -1, -1)]
+    if Q.lod:
+        return
+    if rim is not None:
+        V.tube(mb, border, 0.0026, rim, n=4, cap0=False, cap1=False)
+    if flap is not None:
+        fz = z1 + (z1 - z0) * 0.04
+        fl = []
+        for j in range(cols + 1):
+            a = a_mid - half * 1.06 + 2 * half * 1.06 * j / cols
+            p = torso_point(secs, fz, a)
+            fl.append(p + Vector((math.cos(a), math.sin(a), 0)) * (out + 0.004))
+        V.tube(mb, fl, [0.006 + 0.004 * math.sin(math.pi * j / cols) for j in range(cols + 1)], flap, n=5, sx=1.0, sy=0.45,
+               up=(0, 0, 1))
+    if button is not None:
+        p = torso_point(secs, z1 - (z1 - z0) * 0.02, a_mid)
+        ell(mb, p + Vector((math.cos(a_mid), math.sin(a_mid), 0)) * (out + 0.009), 0.0065, button, seg=6, rings=3)
+
+
+def head42(mb, F, S, M):
+    """A sculpted human head: skull with brow ridge, eye sockets, cheekbones, jaw angle and chin;
+    eyeballs with iris, pupil, lids and a lash line; a lofted nose with wings and nostrils; full
+    lips with a cupid's bow; ears with rim, bowl and lobe. Returns landmarks like human_head."""
+    hh = F.hh
+    skull_h = F.skull_top - F.chin
+    R = Vector((0.335 * hh * S.width, 0.43 * hh * S.depth, skull_h / 2))
+    c = Vector((0, 0.006 * F.H, F.chin + R.z))
+
+    def shape(p):
+        h = (p.z + R.z) / (2 * R.z)
+        front = max(0.0, -p.y / R.y)
+        side = min(1.0, abs(p.x) / R.x)
+        k = S.jaw + (1 - S.jaw) * smoothstep(0.02, 0.5, h)
+        x, y = p.x * k, p.y
+        if p.y < 0:
+            y *= 0.84 + 0.12 * smoothstep(0.62, 0.98, h)
+        else:
+            y *= 1.0 + 0.13 * gauss(h - 0.64, 0.18)                # occiput
+            y *= 1.0 - 0.42 * (1.0 - smoothstep(0.08, 0.52, h))     # nape and jaw angle
+        y -= 0.08 * R.y * front * gauss(h - 0.06, 0.07) * S.chin    # chin
+        y -= 0.03 * R.y * front * gauss(h - 0.2, 0.08) * (1 - side)  # mouth area
+        x *= 1.0 + 0.07 * gauss(h - 0.47, 0.08) * front * S.cheek   # cheekbones
+        x *= 1.0 - 0.05 * gauss(h - 0.66, 0.08) * (1 - front)       # temples
+        for s in (-1, 1):                                            # eye sockets
+            dx = (p.x - s * 0.38 * R.x) / (0.25 * R.x)
+            dz = (h - S.eye_h) / 0.08
+            y += 0.085 * R.y * math.exp(-(dx * dx + dz * dz)) * front
+        y -= 0.045 * R.y * front * gauss(h - (S.eye_h + 0.09), 0.04) * (1 - side * 0.6) * S.brow   # brow ridge
+        z = p.z
+        if h < 0.12 and p.y > -0.2 * R.y:
+            z += (0.12 - h) * 0.5 * R.z * (1 - front)
+        return Vector((x, y, z))
+
+    shell(mb, c, R, M["skin"], Q.n(20, 10), Q.n(15, 8), shape=shape, a0=0.0)
+
+    def surf(az_deg, h, push=0.0):
+        v = math.acos(max(-1.0, min(1.0, 1 - 2 * h)))
+        a = math.radians(az_deg)
+        p = Vector((math.cos(a) * math.sin(v) * R.x, math.sin(a) * math.sin(v) * R.y, -math.cos(v) * R.z))
+        q = shape(p)
+        return c + q + q.normalized() * push
+
+    def front_at(x, h):
+        best, bd = None, 1e9
+        for i in range(90):
+            q = surf(-90 + math.copysign(i, x if x != 0 else 1), h)
+            if abs(q.x - x) < bd:
+                best, bd = q, abs(q.x - x)
+        return best
+
+    L = {"front_at": front_at}
+    er = 0.06 * hh
+    lash = M.get("dark")
+    for s, nm in ((1, "l"), (-1, "r")):
+        ex = s * 0.37 * R.x
+        fz = c.z - R.z + 2 * R.z * S.eye_h
+        ctr = Vector((ex, front_at(ex, S.eye_h).y + er * 0.55, fz))
+        ell(mb, ctr, (er, er * 0.95, er * 0.92), M["white"], seg=9, rings=6)
+        iris_c = ctr + Vector((0, -er * 0.86, 0))
+        ell(mb, iris_c, (er * 0.5, er * 0.16, er * 0.5), M["iris"], seg=8, rings=3)
+        ell(mb, iris_c + Vector((0, -er * 0.12, 0)), (er * 0.24, er * 0.07, er * 0.24), M["pupil"], seg=6, rings=3)
+        # lids: upper cap over the top third, a thinner lower rim, a dark lash line on the upper edge
+        shell(mb, ctr + Vector((0, -er * 0.05, er * 0.1)), Vector((er * 1.13, er * 1.1, er * 1.0)) * S.lid, M["skin"],
+              Q.n(9, 6), Q.n(3, 2), v0=math.pi * 0.6, cap0=False)
+        lid_pts = [ctr + Vector((s * er * k, -er * (0.92 - 0.25 * abs(k)), er * (0.34 - 0.1 * k * k))) for k in (-1.05, -0.5, 0, 0.5, 1.05)]
+        if lash is not None and not Q.lod:
+            V.tube(mb, lid_pts, [er * 0.06, er * 0.11, er * 0.11, er * 0.08, er * 0.03], lash, n=4, cap0=False, cap1=False)
+        low = [ctr + Vector((s * er * k, -er * (0.86 - 0.3 * abs(k)), -er * (0.62 - 0.12 * k * k))) for k in (-0.95, -0.4, 0.2, 0.9)]
+        if not Q.lod:
+            V.tube(mb, low, er * 0.13, M["skin"], n=4)
+        b0 = front_at(ex - s * er * 1.05, S.eye_h + 0.1) + Vector((0, -0.002, 0))
+        b1 = front_at(ex + s * er * 0.2, S.eye_h + 0.125) + Vector((0, -0.003, 0))
+        b2 = front_at(ex + s * er * 1.45, S.eye_h + 0.1) + Vector((0, -0.001, 0))
+        V.tube(mb, V.smooth([b0, b1, b2], 2), [0.22 * er * S.brow, 0.3 * er * S.brow, 0.28 * er * S.brow, 0.2 * er * S.brow, 0.08 * er * S.brow],
+               M["brow"], n=5, sx=0.42, up=(0, -1, 0))
+        L["eye_" + nm] = ctr
+    # nose: a loft from the root between the eyes to the tip, wings and nostrils
+    nz = S.nose
+    root = surf(-90, S.eye_h - 0.01, 0.0) + Vector((0, 0.006 * hh, 0))
+    tip = surf(-90, 0.3, 0.0) + Vector((0, -0.055 * hh * nz, 0.0))
+    mid = root.lerp(tip, 0.55) + Vector((0, -0.008 * hh * nz, 0))
+    V.tube(mb, V.smooth([root, mid, tip], 2), [0.022 * hh, 0.026 * hh * nz, 0.03 * hh * nz, 0.034 * hh * nz, 0.032 * hh * nz],
+           M["skin"], n=Q.n(7, 5), sx=1.0, sy=0.8, up=(0, -1, 0))
+    ell(mb, tip + Vector((0, 0.008 * hh, -0.016 * hh)), (0.045 * hh * nz, 0.04 * hh, 0.036 * hh), M["skin"], seg=8, rings=5)
+    for s in (-1, 1):
+        ell(mb, tip + Vector((s * 0.047 * hh * nz, 0.03 * hh, -0.028 * hh)), (0.026 * hh, 0.03 * hh, 0.026 * hh), M["skin"], seg=6, rings=4)
+        if not Q.lod:
+            ell(mb, tip + Vector((s * 0.024 * hh, 0.018 * hh, -0.046 * hh)), (0.015 * hh, 0.014 * hh, 0.007 * hh), M["dark"], seg=5, rings=3)
+    L["nose"] = tip
+    # lips: upper with a cupid's bow, fuller lower lip, a dark parting line between them
+    lip = M.get("lip", M["skin"])
+    mw = 0.13 * hh
+    up_pts, lo_pts, line = [], [], []
+    for i in range(7):
+        u = i / 6 - 0.5
+        q = front_at(u * 2 * mw, 0.175)
+        bow = 0.008 * hh * math.cos(u * math.pi * 3.0) * (1 - abs(u) * 2)
+        up_pts.append(q + Vector((0, 0.002 * hh, 0.014 * hh + bow)))
+        lo_pts.append(q + Vector((0, 0.003 * hh, -0.015 * hh)))
+        line.append(q + Vector((0, -0.006 * hh * (1 - abs(u) * 1.6), 0.0)))
+    V.tube(mb, up_pts, [0.004 * hh, 0.01 * hh, 0.014 * hh, 0.014 * hh, 0.014 * hh, 0.01 * hh, 0.004 * hh], lip, n=5, sx=0.6, up=(0, -1, 0))
+    V.tube(mb, lo_pts, [0.004 * hh, 0.012 * hh * S.lips, 0.018 * hh * S.lips, 0.02 * hh * S.lips, 0.018 * hh * S.lips,
+                        0.012 * hh * S.lips, 0.004 * hh], lip, n=5, sx=0.6, up=(0, -1, 0))
+    if not Q.lod:
+        V.tube(mb, line, 0.004 * hh, M["dark"], n=3, cap0=False, cap1=False)
+    L["mouth"] = front_at(0, 0.175)
+    # ears: rim (helix) curling round a darker bowl, a lobe
+    if S.ears:
+        for s in (-1, 1):
+            ec = surf(-90 + s * 90 - s * 6, 0.47, 0.0) + Vector((s * 0.006 * hh, 0.02 * hh, 0))
+            out = Vector((s, 0.12, 0)).normalized()
+            ell(mb, ec + out * 0.01 * hh, (0.028 * hh, 0.07 * hh, 0.11 * hh), M.get("lip", M["dark"]), seg=6, rings=4,
+                rot=(0.1, 0, -s * 0.15))
+            rim = []
+            for k in range(7):
+                a = -0.5 * math.pi + k / 6 * 1.45 * math.pi
+                rim.append(ec + out * 0.03 * hh + Vector((0, math.cos(a) * 0.075 * hh, math.sin(a) * 0.13 * hh + 0.01 * hh)))
+            V.tube(mb, rim, V.interp([0.018 * hh, 0.026 * hh, 0.026 * hh, 0.02 * hh, 0.006 * hh], len(rim)), M["skin"], n=4)
+            ell(mb, ec + out * 0.02 * hh + Vector((0, 0.01 * hh, -0.12 * hh)), (0.022 * hh, 0.03 * hh, 0.038 * hh), M["skin"], seg=6, rings=4)
+            L["ear_" + ("l" if s > 0 else "r")] = ec
+    L.update({"c": c, "R": R, "surf": surf, "shape": shape})
+    hair42(mb, F, S, M, c, R, shape)
+    if S.beard:
+        beard(mb, F, S, M, surf)
+    return L
+
+
+def hair42(mb, F, S, M, c, R, shape, seed=3):
+    """Hair as a cap with sculpted clumps: tapered flattened locks laid over the skull from the
+    crown and the part line down to the hairline (crop, bun, pony, swept); buzz is the cap alone;
+    wrap is a cloth head wrap of climbing bands and a knot."""
+    import random
+    rnd = random.Random(seed)
+    style = S.hair
+    if style in (None, "none"):
+        return
+    hm = M[S.hair_mat] if S.hair_mat in M else M["hair"]
+    hh = F.hh
+    if style == "wrap":
+        hm = M["wrap"]
+    thick = {"buzz": 0.012, "crop": 0.03, "bun": 0.026, "pony": 0.026, "curly": 0.06, "swept": 0.04, "wrap": 0.06}.get(style, 0.03) * hh
+    front_h = {"swept": 0.8, "buzz": 0.84, "curly": 0.78, "wrap": 0.7}.get(style, 0.8)
+
+    def edge(a):
+        f = max(0.0, -math.sin(a))
+        b = max(0.0, math.sin(a))
+        h = 0.62 * (1 - f - b) + front_h * f + (0.3 if style != "buzz" else 0.4) * b
+        return math.acos(max(-1.0, min(1.0, 1 - 2 * h)))
+
+    def scalp(az, h, lift):
+        v = math.acos(max(-1.0, min(1.0, 1 - 2 * h)))
+        p = Vector((math.cos(az) * math.sin(v) * R.x, math.sin(az) * math.sin(v) * R.y, -math.cos(v) * R.z))
+        q = shape(p)
+        return c + q + q.normalized() * lift
+
+    def hshape(p):
+        q = shape(p)
+        h = (p.z + R.z) / (2 * R.z)
+        lo = 0.75 if style == "wrap" else 0.25
+        return q + q.normalized() * (thick * (lo + (1 - lo) * smoothstep(0.3, 0.75, h)) * 0.55 + 0.0015)
+
+    shell(mb, c, R, hm, Q.n(18, 10), Q.n(5, 3), shape=hshape, bottom_fn=edge, a0=0.0, cap0=False)
+    if style == "wrap":   # wrapped cloth: overlapping bands that climb round the head, and a knot
+        for b in range(4):
+            pts = []
+            for k in range(13):
+                az = -math.pi / 2 + k / 12 * TAU + b * 0.7
+                h = 0.66 + 0.06 * b + 0.05 * math.sin(az + b)
+                pts.append(scalp(az, min(h, 0.93), thick * (0.75 + 0.1 * b)))
+            V.tube(mb, pts, thick * 0.45, hm, n=Q.n(6, 4), sx=0.55, cap0=False, cap1=False)
+        kc = scalp(math.pi / 2 + 0.4, 0.62, thick * 1.2)
+        ell(mb, kc, (0.11 * hh, 0.09 * hh, 0.1 * hh), hm, seg=8, rings=5)
+        V.tube(mb, [kc, kc + Vector((0.02 * hh, 0.1 * hh, -0.18 * hh)), kc + Vector((0.05 * hh, 0.12 * hh, -0.42 * hh))],
+               [0.05 * hh, 0.045 * hh, 0.02 * hh], hm, n=5, sx=0.4, up=(0, 1, 0))
+        return
+    if style == "buzz":
+        return
+    n_locks = 0 if Q.lod else {"crop": 18, "swept": 18, "bun": 15, "pony": 15, "curly": 0}.get(style, 16)
+    part = -0.35 if style in ("swept", "crop") else 0.0
+    for i in range(n_locks):
+        az = -math.pi / 2 + (i + rnd.uniform(-0.3, 0.3)) / n_locks * TAU
+        f = max(0.0, -math.sin(az))
+        b = max(0.0, math.sin(az))
+        h_end = 0.62 * (1 - f - b) + front_h * f + 0.32 * b + rnd.uniform(-0.02, 0.02)
+        p0 = scalp(az + (part if f > 0.3 else 0.0) * 0.2, 0.97, thick * 0.6)
+        p1 = scalp(az, 0.85, thick * 0.95)
+        p2 = scalp(az + rnd.uniform(-0.08, 0.08), (0.85 + h_end) * 0.5, thick * 0.9)
+        p3 = scalp(az + rnd.uniform(-0.1, 0.1) + (0.25 if style == "swept" and f > 0.3 else 0.0), h_end - 0.02, thick * 0.4)
+        w = thick * rnd.uniform(0.9, 1.25)
+        V.tube(mb, [p0, p1, p2, p3], [w * 0.55, w, w * 0.8, 0.0], hm, n=Q.n(5, 4), sx=0.42, up=(c - p1).normalized())
+    if style == "curly":
+        for i in range(40):
+            ell(mb, scalp(rnd.uniform(-math.pi, math.pi), rnd.uniform(0.62, 0.98), thick * 0.8), thick * rnd.uniform(0.45, 0.7), hm,
+                seg=6, rings=4)
+    if style == "bun":
+        bc = c + Vector((0, R.y * 0.78, R.z * 0.6))
+        ell(mb, bc, (0.15 * hh, 0.14 * hh, 0.14 * hh), hm, seg=10, rings=7)
+    if style == "pony":
+        p0 = c + Vector((0, R.y * 0.92, R.z * 0.35))
+        V.tube(mb, V.smooth([p0, p0 + Vector((0, 0.1 * hh, -0.22 * hh)), p0 + Vector((0, 0.07 * hh, -0.62 * hh)),
+                             p0 + Vector((0, 0.02 * hh, -0.85 * hh))], 2),
+               [0.06 * hh, 0.085 * hh, 0.09 * hh, 0.08 * hh, 0.06 * hh, 0.04 * hh, 0.0], hm, n=Q.n(7, 5))
+
+
+def hand42(mb, F, s, wrist, mats, fingers=4, paw=False, length=1.0, curl=0.3, width=1.0, spread=0.06):
+    """A relaxed hand hanging at the side (palm toward the body, thumb to the front): a rounded
+    palm with a thumb mound, knuckles, jointed fingers (three phalanges each, curling more
+    toward the tips) and an opposed thumb. paw=True: shorter, thicker digits with pads."""
+    H = F.H
+    skin = mats["skin"]
+    L = 0.108 * H * length
+    W = 0.05 * H * width
+    T = 0.021 * H
+    pl = 0.5 * L
+    w = Vector(wrist)
+    inward = Vector((-s, 0, 0))
+    secs = []
+    for t, kw, kt, dy in ((0.0, 0.66, 0.82, 0.0), (0.25, 0.92, 1.0, -0.06), (0.55, 1.0, 1.0, -0.02), (0.85, 1.0, 0.9, 0.0), (1.0, 0.94, 0.72, 0.0)):
+        secs.append((w.x + inward.x * T * 0.18 * t, w.y + dy * W, w.z - t * pl, T * 0.5 * kt, W * 0.5 * kw))
+    rings = []
+    for cx, cy, z, hw, hd in reversed(secs):
+        rings.append(V.section((cx, cy, z), (1, 0, 0), (0, 1, 0), hw, hd, Q.n(10, 6), 2.2))
+    V.rings_mesh(mb, rings, skin)
+    ell(mb, Vector((w.x + inward.x * T * 0.45, w.y - W * 0.3, w.z - pl * 0.35)), (T * 0.3, W * 0.22, pl * 0.3), skin, seg=6, rings=4)
+    base_z = w.z - pl
+    fl = (L - pl) * (0.82 if paw else 1.0)
+    for i in range(fingers):
+        f = (i + 0.5) / fingers
+        y = w.y + (f - 0.5) * W * 0.84
+        ln = fl * (0.84 + 0.16 * math.sin(math.pi * f)) * (0.9 if i == fingers - 1 else 1.0)
+        r = W / fingers * 0.5 * (1.08 if paw else 0.86)
+        p = Vector((w.x + inward.x * T * 0.12, y, base_z + 0.004 * H))
+        d = Vector((0, (f - 0.5) * spread, -1)).normalized()
+        pts = [p]
+        bend = 0.0
+        for seg_len, cv in ((0.46, 0.35), (0.3, 0.55), (0.24, 0.6)):
+            bend += curl * cv
+            p = p + (d + inward * math.sin(bend) * 1.2).normalized() * ln * seg_len
+            pts.append(p)
+        V.tube(mb, pts, [r * 1.12, r * 0.98, r * 0.9, r * 0.74], skin, n=Q.n(6, 4))
+        if paw:
+            ell(mb, pts[-1] + inward * r * 0.5, (r * 0.55, r * 0.7, r * 0.6), mats.get("pad", skin), seg=5, rings=3)
+    t0 = Vector((w.x + inward.x * T * 0.3, w.y - W * 0.4, w.z - pl * 0.3))
+    t1 = t0 + Vector((inward.x * 0.004 * H, -0.008 * H, -0.013 * H))
+    t2 = t1 + Vector((inward.x * 0.005 * H, -0.003 * H, -0.012 * H))
+    t3 = t2 + Vector((inward.x * 0.004 * H, 0.001 * H, -0.009 * H))
+    rt = W * 0.12
+    V.tube(mb, [t0, t1, t2, t3], [rt * 1.3, rt * 1.05, rt * 0.92, rt * 0.62], skin, n=Q.n(6, 4))
+
+
+def shoe42(mb, F, s, mats, style="boot", scale=1.0, sole_h=None):
+    """A shoe: a rounded upper on a sole, a toe-cap seam and laces (boot: a shaft and a padded
+    collar). paw / long: a bare animal foot with toes, claws and pads."""
+    H = F.H * scale
+    a = F.side(F.ank, s)
+    up = mats["upper"]
+    sole = mats.get("sole", up)
+    sh = 0.014 * H if sole_h is None else sole_h
+    rows = [(0.042, 0.032, 0.021, 0.026), (0.03, 0.04, 0.03, 0.035), (0.012, 0.045, 0.033, 0.041), (-0.012, 0.04, 0.035, 0.036),
+            (-0.04, 0.032, 0.036, 0.029), (-0.07, 0.025, 0.037, 0.022), (-0.094, 0.02, 0.033, 0.017), (-0.108, 0.018, 0.024, 0.013),
+            (-0.116, 0.017, 0.012, 0.009)]
+    if style == "long":
+        rows = [(r[0] * (1.5 if r[0] < 0 else 1.0), r[1] * 0.8, r[2] * 0.92, r[3] * 0.85) for r in rows]
+    if style == "paw":
+        rows = [(r[0] * 0.92, r[1] * 0.85, r[2] * 1.05, r[3] * 0.9) for r in rows]
+    bare = style in ("paw", "long")
+    rings = []
+    for y, z, hw, hz in rows:
+        cc = Vector((a.x, a.y + y * H, z * H if bare else sh + z * H * 0.9))
+        rings.append(V.section(cc, (1, 0, 0), (0, 0, 1), hw * H, hz * H, Q.n(12, 6), 2.1))
+    V.rings_mesh(mb, rings, up)
+    toe_y = a.y + rows[-1][0] * H
+    heel_y = a.y + rows[0][0] * H
+    if bare:
+        pad = mats.get("pad", up)
+        claw = mats.get("claw", pad)
+        for i in range(4):
+            f = (i + 0.5) / 4 - 0.5
+            tc = Vector((a.x + f * 0.052 * H, toe_y + 0.014 * H, 0.012 * H))
+            ell(mb, tc, (0.01 * H, 0.014 * H, 0.012 * H), up, seg=6, rings=4)
+            ell(mb, tc + Vector((0, -0.012 * H, -0.004 * H)), (0.004 * H, 0.006 * H, 0.004 * H), claw, seg=4, rings=3)
+        ell(mb, Vector((a.x, toe_y + 0.036 * H, 0.003 * H)), (0.023 * H, 0.017 * H, 0.004 * H), pad, seg=6, rings=3)
+        ell(mb, Vector((a.x, heel_y - 0.012 * H, 0.003 * H)), (0.015 * H, 0.013 * H, 0.004 * H), pad, seg=6, rings=3)
+        return toe_y, heel_y
+    outline = []
+    m = Q.n(16, 10)
+    for i in range(m):
+        t = i / m * TAU
+        yy = 0.5 - 0.5 * math.cos(t)
+        y = heel_y + 0.006 * H + (toe_y - heel_y - 0.004 * H) * yy
+        k = 0.64 + 0.38 * smoothstep(0.2, 0.75, yy) - 0.1 * gauss(yy - 0.42, 0.12) - 0.2 * smoothstep(0.9, 1.0, yy)
+        outline.append((a.x + math.sin(t) * 0.039 * H * k, y))
+    with flat(mb):
+        V.prism(mb, outline, 0.0, sh, sole)
+    cap = []
+    for k in range(9):
+        ang = math.pi * (0.1 + 0.8 * k / 8)
+        cap.append(Vector((a.x + math.cos(ang) * 0.035 * H, a.y - 0.066 * H - math.sin(ang) * 0.012 * H, sh + 0.026 * H + math.sin(ang) * 0.008 * H)))
+    if not Q.lod:
+        V.tube(mb, cap, 0.0022 * H, mats.get("seam", sole), n=3, cap0=False, cap1=False)
+    lace = mats.get("lace", sole)
+    for k in range(0 if Q.lod else 3):
+        y0 = a.y - 0.012 * H - k * 0.016 * H
+        z0 = sh + 0.074 * H - k * 0.009 * H
+        V.tube(mb, [Vector((a.x - 0.017 * H, y0 + 0.004 * H, z0)), Vector((a.x, y0 - 0.003 * H, z0 + 0.004 * H)),
+                    Vector((a.x + 0.017 * H, y0 - 0.006 * H, z0))], 0.0028 * H, lace, n=4)
+    if style == "boot":
+        top = a + Vector((0, 0.004 * H, 0.1 * H))
+        tube42(mb, [a + Vector((0, 0.008 * H, 0.03 * H)), a + Vector((0, 0.006 * H, 0.065 * H)), top],
+               [0.036 * H, 0.033 * H, 0.032 * H], up, n=12, per=1, cap0=False, cap1=False,
+               disp=lambda t, ang: 0.05 * math.sin(ang * 3.0 + 1.0) * t)
+        V.tube(mb, [top + Vector((0, 0, -0.008 * H)), top + Vector((0, 0, 0.006 * H))], [0.0345 * H, 0.0345 * H],
+               mats.get("cuff", sole), n=Q.n(12, 6), cap0=False, cap1=False)
+    return toe_y, heel_y
+
+
+def fold_ring(t, a, at, amp=0.06, width=0.12, phase=0.0):
+    """Ring folds round a sleeve or trouser leg near t = at (a radius factor - 1)."""
+    g = math.exp(-((t - at) / width) ** 2)
+    return amp * g * (0.55 + 0.45 * math.sin(t * 38.0 + a * 1.0 + phase)) * (0.7 + 0.3 * math.cos(a * 2.0 + phase))
+
+
+def fur_shell(mb, c, R, mat, seg=14, rings=10, tufts=0.12, shape=None, seed=0.0):
+    """An ellipsoid with a furry outline: tufts that stick out most round the middle."""
+    def sh(p):
+        q = shape(p) if shape else p
+        a = math.atan2(q.y, q.x)
+        h = (p.z + R.z) / (2 * R.z)
+        k = 1.0 + tufts * max(0.0, math.sin(a * 9.0 + p.z * 70.0 + seed)) * (0.4 + 0.6 * math.sin(math.pi * h))
+        return Vector((q.x * k, q.y * k, q.z))
+    return shell(mb, c, R, mat, Q.n(seg, 8), Q.n(rings, 6), shape=sh)
+
+
+def fur_tail(mb, pts, radii, mats, band=None, tufts=8, seg=8):
+    """A bushy tail: a smooth core with rings of pointed fur tufts swept back along it; band(t)
+    picks the material index (raccoon rings, a fox's white tip)."""
+    pts = [Vector(p) for p in V.smooth([Vector(p) for p in pts], 2)]
+    rr = V.interp(list(radii), len(pts))
+    m = len(pts)
+    bm = [mats[band(i / (m - 1)) if band else 0] for i in range(m)]
+    rings = []
+    N = None
+    prev = None
+    nn = Q.n(seg, 6)
+    for i in range(m):
+        T = (pts[min(i + 1, m - 1)] - pts[max(i - 1, 0)]).normalized()
+        if N is None:
+            N = V.perp(T)
+        else:
+            N = prev.rotation_difference(T) @ N
+            N = (N - N.dot(T) * T).normalized()
+        prev = T
+        B = T.cross(N)
+        if rr[i] <= 1e-6:
+            rings.append([pts[i]])
+            continue
+        # a soft core whose outline ripples like fur
+        rings.append([pts[i] + (N * math.cos(j / nn * TAU) + B * math.sin(j / nn * TAU)) * rr[i] * (0.9 + 0.1 * ((i + j) % 2))
+                      for j in range(nn)])
+        if 0 < i < m - 1 and i % 2 == 1 and not Q.lod:
+            for j in range(tufts):   # flat locks lying on the tail, swept toward the tip
+                a = (j + 0.5 * ((i // 2) % 2)) / tufts * TAU
+                d = N * math.cos(a) + B * math.sin(a)
+                base = pts[i] + d * rr[i] * 0.78 - T * rr[i] * 0.4
+                tip = pts[i] + d * rr[i] * 0.98 + T * rr[i] * 1.5
+                V.tube(mb, [base, base.lerp(tip, 0.5) + d * rr[i] * 0.16, tip], [rr[i] * 0.34, rr[i] * 0.26, 0.0], bm[i], n=4, cap0=False,
+                       sx=0.4, up=d)
+    V.rings_mesh(mb, rings, bm[0], band_mats=bm)
+    return pts
+
+
+def animal_head42(mb, F, S, M):
+    """A furry animal-folk head: a tufted skull, a cheek and chin ruff, a lofted muzzle with a soft
+    nose, nostrils, a mouth line and whisker pads, eyes with lids and a catch light, brow tufts and
+    furry ears with pale insides. M as animal_head."""
+    hh = F.hh
+    z0 = F.chin
+    fur, pale = M["skin"], M.get("pale", M["skin"])
+    R = Vector((0.36 * hh * S.width, 0.4 * hh, 0.42 * hh))
+    c = Vector((0, 0.03 * hh, z0 + hh - R.z))
+
+    def shape(p):
+        h = (p.z + R.z) / (2 * R.z)
+        y = p.y * (0.9 if p.y < 0 else 1.0)
+        x = p.x * (0.86 + 0.14 * smoothstep(0.1, 0.5, h))
+        if p.y > 0:
+            y += 0.06 * R.y * gauss(h - 0.62, 0.15)
+        return Vector((x, y, p.z))
+
+    fur_shell(mb, c, R, fur, seg=20, rings=14, tufts=0.07, shape=shape)
+    L = S.muzzle * hh
+    m0 = Vector((0, c.y - R.y * 0.62, z0 + 0.4 * hh))
+    tip = Vector((0, m0.y - L, z0 + 0.3 * hh))
+    mid = m0 * 0.5 + tip * 0.5 + Vector((0, 0, 0.02 * hh))
+    tube42(mb, [m0 + Vector((0, 0.07 * hh, 0.03 * hh)), m0, mid, tip], [0.2 * hh, 0.22 * hh, 0.15 * hh, 0.08 * hh], fur, n=14, per=2,
+           sx=0.8, up=(0, 0, 1))
+    j0 = Vector((0, c.y - R.y * 0.4, z0 + 0.13 * hh))
+    jt = Vector((0, tip.y + 0.12 * L, z0 + 0.19 * hh))
+    tube42(mb, [j0, j0 * 0.5 + jt * 0.5 + Vector((0, 0, -0.03 * hh)), jt], [0.16 * hh, 0.12 * hh, 0.05 * hh], pale, n=10, per=2,
+           sx=0.7, up=(0, 0, 1))
+    for s in (-1, 1):   # whisker pads with dots
+        ell(mb, tip + Vector((s * 0.05 * hh, 0.06 * hh, -0.02 * hh)), (0.06 * hh, 0.07 * hh, 0.05 * hh), pale, seg=7, rings=5)
+        for k in range(3):
+            ell(mb, tip + Vector((s * (0.075 + 0.012 * k) * hh, (0.04 + 0.022 * k) * hh, (-0.005 - 0.014 * k) * hh)), 0.007 * hh,
+                M["dark"], seg=4, rings=3)
+    nose_c = tip + Vector((0, -0.03 * hh, 0.03 * hh))
+    sq(mb, nose_c, (0.13 * hh, 0.09 * hh, 0.085 * hh), M["nose"], e=0.55, seg=10, rings=6)
+    for s in (-1, 1):
+        ell(mb, nose_c + Vector((s * 0.03 * hh, -0.04 * hh, -0.01 * hh)), (0.014 * hh, 0.01 * hh, 0.01 * hh), M["dark"], seg=4, rings=3)
+    V.tube(mb, [nose_c + Vector((0, -0.01 * hh, -0.04 * hh)), nose_c + Vector((0, -0.005 * hh, -0.07 * hh))], 0.006 * hh, M["dark"], n=3)
+    for s in (-1, 1):
+        V.tube(mb, V.smooth([nose_c + Vector((0, -0.005 * hh, -0.07 * hh)), jt + Vector((s * 0.05 * hh, -0.01 * hh, 0.03 * hh)),
+                             j0 * 0.6 + jt * 0.4 + Vector((s * 0.11 * hh, 0, 0.07 * hh))], 2), 0.007 * hh, M["dark"], n=3)
+    if S.cheeks:
+        for s in (-1, 1):
+            fluff(mb, Vector((s * 0.23 * hh, c.y - 0.1 * hh, z0 + 0.26 * hh)), Vector((0.1 * hh, 0.12 * hh, 0.11 * hh)), pale,
+                  seg=9, rings=5, tufts=0.22, rot=(0.3, 0, -s * 0.35))
+    fluff(mb, Vector((0, c.y + 0.02 * hh, z0 + 0.08 * hh)), Vector((0.2 * hh, 0.14 * hh, 0.09 * hh)), pale, seg=9, rings=4, tufts=0.3)
+    out = {}
+    for s, nm in ((1, "l"), (-1, "r")):
+        ec = Vector((s * 0.18 * hh * S.width, c.y - R.y * 0.8, z0 + 0.58 * hh))
+        if S.mask:
+            ell(mb, ec + Vector((s * 0.02 * hh, 0.025 * hh, -0.012 * hh)), (0.15 * hh, 0.06 * hh, 0.105 * hh), M["mask"], seg=9, rings=5,
+                rot=(0, s * 0.3, 0))
+        er = 0.068 * hh
+        ell(mb, ec, (er, er * 0.8, er), M["iris"], seg=8, rings=5)
+        ell(mb, ec + Vector((0, -er * 0.7, 0)), (er * 0.52, er * 0.18, er * 0.64), M["pupil"], seg=6, rings=3)
+        ell(mb, ec + Vector((s * er * 0.32, -er * 0.86, er * 0.38)), er * 0.18, M["white"], seg=4, rings=3)
+        shell(mb, ec + Vector((0, -er * 0.02, er * 0.12)), Vector((er * 1.12, er * 0.95, er * 0.98)), fur, Q.n(8, 6), Q.n(3, 2),
+              v0=math.pi * 0.62, cap0=False)
+        out["eye_" + nm] = ec
+        V.tube(mb, [ec + Vector((-s * 0.06 * hh, -0.01 * hh, 0.1 * hh)), ec + Vector((s * 0.01 * hh, -0.02 * hh, 0.125 * hh)),
+                    ec + Vector((s * 0.08 * hh, 0.0, 0.11 * hh))], [0.02 * hh, 0.03 * hh, 0.012 * hh], pale if S.mask else fur, n=5,
+               sx=0.5, up=(0, -1, 0))
+    if S.mask:
+        ell(mb, Vector((0, c.y - R.y * 0.86, z0 + 0.55 * hh)), (0.08 * hh, 0.05 * hh, 0.06 * hh), M["mask"], seg=7, rings=4)
+    ear_fur, ear_in = M["ear"], M["ear_in"]
+    for s in (-1, 1):
+        if S.ears == "round":
+            b = Vector((s * 0.24 * hh, c.y + 0.04 * hh, z0 + 0.86 * hh))
+            fur_shell(mb, b + Vector((s * 0.03 * hh, 0, 0.1 * hh)), Vector((0.11 * hh, 0.05 * hh, 0.12 * hh)), ear_fur, seg=10, rings=6, tufts=0.1)
+            ell(mb, b + Vector((s * 0.03 * hh, -0.035 * hh, 0.1 * hh)), (0.07 * hh, 0.025 * hh, 0.08 * hh), ear_in, seg=7, rings=4,
+                rot=(0, s * 0.45, 0))
+        else:
+            lean = 0.35 if S.ears == "tall" else 0.12
+            b = Vector((s * 0.17 * hh, c.y + 0.02 * hh, z0 + 0.88 * hh))
+            top = b + Vector((s * lean * S.ear_len * hh, 0.08 * hh * S.ear_len, S.ear_len * hh))
+            wide = 0.15 if S.ears == "tall" else 0.13
+            pts = V.smooth([b, b * 0.5 + top * 0.5 + Vector((s * 0.012 * hh, 0, 0)), top], 3)
+            radii = V.interp([wide * hh, wide * 0.95 * hh, 0.0] if S.ears == "tall" else [wide * 0.7 * hh, wide * hh, wide * 0.4 * hh], len(pts))
+            V.tube(mb, pts, radii, ear_fur, n=Q.n(8, 5), sx=1.0, sy=0.36, up=(-s, 0, 0))
+            inner = [p + Vector((0, -0.032 * hh, 0)) for p in pts[:-1]]
+            V.tube(mb, inner, [r * 0.62 for r in radii[:-1]], ear_in, n=Q.n(6, 4), sx=1.0, sy=0.18, up=(-s, 0, 0))
+            for k in range(0 if Q.lod else 3):   # fur tufts inside the ear
+                p = inner[1 + k]
+                V.tube(mb, [p, p + Vector((-s * 0.02 * hh, -0.03 * hh, 0.06 * hh))], [radii[1 + k] * 0.25, 0.0], M.get("ear_tuft", ear_in), n=4)
+            if "tip" in M:
+                V.tube(mb, pts[-4:], radii[-4:], M["tip"], n=Q.n(8, 5), sx=1.05, sy=0.4, up=(-s, 0, 0))
+    out.update({"c": c, "R": R, "nose": nose_c})
+    return out
+
+
+def bake_ao(objs, rays=24, dist=0.16, strength=0.7, floor=0.45, name="Col", near=None):
+    """Ambient occlusion per vertex into a colour attribute (r = g = b = shade): rays over the
+    hemisphere round each vertex normal against all `objs` together (an arm darkens the torso
+    beside it, folds and seams darken their creases). Deterministic (a fixed ray set)."""
+    import bmesh
+    import bpy
+    from mathutils.bvhtree import BVHTree
+    bpy.context.view_layer.update()   # the parts' matrix_world (each built at its joint origin)
+    bm = bmesh.new()
+    for o in objs:
+        me = o.data.copy()
+        me.transform(o.matrix_world)
+        bm.from_mesh(me)
+        bpy.data.meshes.remove(me)
+    tree = BVHTree.FromBMesh(bm)
+    bm.free()
+    golden = math.pi * (3 - math.sqrt(5))
+    dirs = []
+    for k in range(rays):   # cosine-weighted hemisphere (Fibonacci)
+        u = (k + 0.5) / rays
+        r = math.sqrt(u)
+        a = k * golden
+        dirs.append(Vector((r * math.cos(a), r * math.sin(a), math.sqrt(max(0.0, 1 - u)))))
+    for o in objs:
+        me = o.data
+        mw = o.matrix_world
+        reach = (near or {}).get(o.name, dist)   # e.g. a face: only its own creases, not the collar below
+        nm = mw.to_3x3().inverted().transposed()
+        attr = me.color_attributes.get(name) or me.color_attributes.new(name, "BYTE_COLOR", "POINT")
+        me.color_attributes.active_color = attr
+        vals = []
+        for v in me.vertices:
+            p = mw @ v.co
+            n = (nm @ v.normal).normalized()
+            t = n.orthogonal().normalized()
+            b = n.cross(t)
+            hit = 0.0
+            for d in dirs:
+                loc, _, _, dd = tree.ray_cast(p + n * 0.0012, (t * d.x + b * d.y + n * d.z).normalized(), reach)
+                if loc is not None:
+                    hit += 1.0 - 0.5 * (dd / reach) ** 2
+            vals.append(max(floor, 1.0 - strength * hit / rays))
+        for i, ao in enumerate(vals):
+            attr.data[i].color = (ao, ao, ao, 1.0)

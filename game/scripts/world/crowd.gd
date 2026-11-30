@@ -1,13 +1,28 @@
 class_name Crowd
 extends Node3D
-## Market crowd (spec v3 §9, v4 §3): citizens walk closed paths, pause at stalls and step aside
-## around the player (a smooth lateral dodge that never leaves the path band, then back).
+## Market crowd (spec v3 §9, v4 §3, v4.2 §7).
+## v4.2: citizens run errands instead of walking loops. Each one picks an activity spot (a stall
+## front to browse or haggle, a bench, a chat circle in the plaza or the street, a holo sign or the
+## analysis drone to watch, the landing pad to inspect or service, the cargo piles and the stalls'
+## crate stacks to fetch and deliver goods), walks there on a grid path that keeps clear of every
+## ground obstacle (AStarGrid2D over the market, preferring the old street lanes, string-pulled
+## and with rounded corners), turns to face what it came for and stays from a few seconds to
+## about 40 s with small idle motions (weight shifts, head turns, hand gestures, nods), sits on
+## the benches, crouches to work or lift a crate, then picks a different spot. Choices come from a
+## per-person RNG seeded by the run seed: a run repeats, but no citizen walks a fixed cycle.
+## Citizens step aside around the player (a smooth lateral dodge onto free ground, then back) and
+## only update within 120 m of the player.
+## Without activity spots (setup with loops only, the v4 tests) citizens walk their offset loops.
 ## v4: the citizens are jointed figures (tools/blender/gen_v4_characters.py) with the parts
 ## Body, Head, Thigh_L/R, Shin_L/R, UpperArm_L/R, Forearm_L/R (+ Tail), each with its origin at
 ## the joint. A walk cycle bends the knees and elbows, lifts the swinging foot and bobs the head;
 ## the body is lowered so the lowest foot always rests on the ground. Every part is one merged
-## surface in one MultiMesh per type (about 11 draw calls per type); the crowd shader tints skin
-## or fur per person and picks clothing and hair colours from per-type palettes.
+## surface in one MultiMesh per type; the crowd shader tints skin or fur per person and picks
+## clothing and hair colours from per-type palettes.
+## v4.2: two models per type, the detailed one (citizen_<t>.glb) within LOD_NEAR of the camera and
+## a light one (citizen_<t>_lod.glb) beyond it and at low quality; a person's instance moves
+## between the two MultiMesh sets when it crosses the distance (compact slots, so nothing hidden
+## is drawn).
 
 const TYPES := ["colonist", "trader", "alien", "porter", "raccoon", "fox", "rabbit"]
 const TYPE_WEIGHT := [0.25, 0.2, 0.14, 0.11, 0.11, 0.1, 0.09]   # v3.2 §5.3: about 30 % animal-folk
@@ -15,6 +30,7 @@ const SPEED := {"porter": 0.8, "alien": 1.15, "raccoon": 0.85, "rabbit": 1.1}
 const PARTS := ["Body", "Head", "Thigh_L", "Thigh_R", "Shin_L", "Shin_R", "UpperArm_L", "UpperArm_R",
 	"Forearm_L", "Forearm_R", "Tail"]
 const MODEL := "res://assets/models/citizens/citizen_%s.glb"
+const MODEL_LOD := "res://assets/models/citizens/citizen_%s_lod.glb"
 const SHADER := preload("res://shaders/crowd.gdshader")
 const MAX_OFFSET := 1.4          # lateral spread around the path centre line (m)
 const UPDATE_RANGE := 120.0      # spec v3 §12: citizens only update within 120 m of the player
@@ -33,6 +49,51 @@ const KNEE_STANCE := 0.06
 const ARM_SWING := 0.34
 const ELBOW_REST := 0.14
 const ELBOW_SWING := 0.36
+## v4.2 errands
+const LOD_NEAR := 25.0           # detailed model within this distance of the camera (m)
+const LOD_HYST := 2.0
+const CELL := 0.5                # navigation grid cell (m)
+const NAV_MARGIN := 0.75         # a walkable cell centre keeps this far from every obstacle footprint
+const SLOT_MARGIN := 0.42        # an activity slot keeps this far from obstacle footprints
+const OFF_LANE := 1.8            # path cost off the old street lanes (on a lane: 1)
+const NEAR_SLOT := 3.0           # path cost next to a place where people stand
+const TURN_RATE := 3.2           # rad/s when turning in place
+const GIVE_UP := 4.0             # s blocked by the player before choosing another errand
+const RECENT := 3                # a citizen does not return to its last few spots
+const PLANS_PER_FRAME := 2       # path searches per frame (the others stand a frame longer)
+const BENCH_LEN := 1.5
+const BENCH_DEPTH := 0.46
+const SEAT_H := 0.45
+## Seconds an activity lasts (min, max).
+const ACT_TIME := {"browse": [8.0, 26.0], "haggle": [10.0, 36.0], "sit": [18.0, 42.0], "chat": [14.0, 40.0],
+	"watch": [6.0, 16.0], "inspect": [10.0, 30.0], "maintain": [12.0, 34.0], "pickup": [2.5, 3.5],
+	"dropoff": [2.0, 3.0], "linger": [3.0, 8.0]}
+## How much each type likes each kind of spot (a missing kind uses BASE).
+const BASE := {"stall": 1.6, "seat": 0.7, "chat": 0.8, "watch": 0.5, "pad": 0.35, "cargo": 0.25, "stock": 0.15}
+const PREFS := {
+	"colonist": {"pad": 0.6, "cargo": 0.35},
+	"trader": {"stall": 2.2, "chat": 1.0, "cargo": 0.0, "stock": 0.0},
+	"alien": {"watch": 1.2, "stall": 1.6, "cargo": 0.0, "stock": 0.0, "pad": 0.2},
+	"porter": {"cargo": 1.4, "stock": 0.6, "pad": 0.8, "stall": 0.5},
+	"raccoon": {"pad": 1.4, "cargo": 0.6, "stock": 0.4},
+	"fox": {"stall": 2.0, "chat": 1.2, "cargo": 0.0, "stock": 0.0},
+	"rabbit": {"cargo": 0.9, "stock": 0.6, "chat": 1.0},
+}
+## Gesture pools per activity (the chat pool depends on who is talking).
+const GESTURES := {
+	"browse": ["look", "reach", "hold", "chin", "look", "point"],
+	"haggle": ["explain", "open", "nod", "point", "crossed", "explain"],
+	"speak": ["explain", "open", "explain", "point"],
+	"listen": ["nod", "crossed", "hips", "nod", "behind", "look"],
+	"watch": ["look", "behind", "crossed", "point", "look"],
+	"inspect": ["point", "chin", "look", "explain", "hips"],
+	"maintain": ["work"], "pickup": ["low"], "dropoff": ["low"],
+	"sit": ["rest", "rest", "talk", "lean", "look"],
+	"linger": ["look", "behind", "phone", "hips", "look"],
+}
+## Joint keys the activity layer moves (added to the walk pose, blended by how still a person is).
+const ACT_KEYS := ["Thigh_L", "Thigh_R", "Shin_L", "Shin_R", "UpperArm_L", "UpperArm_R", "Forearm_L", "Forearm_R",
+	"Head", "HeadYaw", "lean", "roll", "Spread_L", "Spread_R", "ArmIn_L", "ArmIn_R"]
 ## Fur palettes of the animal-folk (their "Skin" material is the fur).
 const FUR := {
 	"raccoon": ["#8a8d93", "#6f7278", "#a3a29e", "#7d746a"],
@@ -63,24 +124,45 @@ const CLOTH_B := {
 }
 const HAIR := ["#1a120d", "#3b2414", "#5a3a1e", "#8a6a3a", "#b0905a", "#2a2a2a", "#6a6a6a", "#8a3a1e"]
 
-var paths: Array = []            # Array of PackedVector2Array (closed loops)
-var people: Array = []           # {type, path, loop, len, s, speed, offset, pause, phase, pos, yaw, color,
-                                 #  dress (packed palette indices), dir (path heading), lat (own lane),
-                                 #  side (dodge, m), n (dodge direction), dodge (= n * side),
-                                 #  walk (0 standing .. 1 walking), joints {part: angle}, feet (L, R heights),
-                                 #  xf (root transform drawn), tail}
+var paths: Array = []            # Array of PackedVector2Array (closed loops; v4 loop mode and lane weights)
+var people: Array = []           # see _new_person: type, colour, dress, rng ... and, while walking,
+                                 # route / cum / len / s (metres along the route), dir, side, n, dodge;
+                                 # state (plan, depart, walk, arrive, act, rise), act, slot, timer,
+                                 # pause (> 0 while standing), pose, lowv (0 standing .. 1 seated or
+                                 # crouched), carry, visits (spot history), odo (metres walked)
 var hf = null
 var player: Node3D = null
-var _len: Array = []             # path lengths
+var _len: Array = []             # loop mode: path lengths
 var _parts := {}                 # type -> {part -> {"xform": Transform3D}}
 var _rig := {}                   # type -> joint offsets, foot points, step rate (see _build_rig)
-var _mm := {}                    # type -> {part -> MultiMesh}
-var _index := {}                 # person index -> instance index within its type
-var _stops: Array = []           # Vector2 stall fronts where people like to pause
-var _area := Rect2()             # bounding box of all paths (for the update range)
-var _pt := Vector2.ZERO          # _walk() results (no per-frame allocation)
+var _mm := {}                    # type -> {part -> MultiMesh} (the detailed set, or the LOD set at low quality)
+var _sets := {}                  # type -> [near {part -> MultiMesh} or null, far {part -> MultiMesh}]
+var _owners := {}                # type -> [Array near owners, Array far owners] (person indices per slot)
+var _stops: Array = []           # loop mode: Vector2 stall fronts where people like to pause
+var _area := Rect2()             # bounding box of all paths / the navigation area (for the update range)
+var _pt := Vector2.ZERO          # _walk() / _along() results (no per-frame allocation)
 var _dir := Vector2(0, 1)
-var _clock := 0.0                # seconds, for idle motions (tails)
+var _clock := 0.0                # seconds, for idle motions
+var _lod_only := false
+# errands
+var _plan: Dictionary = {}       # {spots, benches, world, area} from Market
+var _sched := false              # errand mode (activity spots given)
+var _pending := false            # the navigation is built on the first update (all props are placed by then)
+var _grid: AStarGrid2D = null
+var _nav := Rect2()
+var _rects: Array = []           # obstacle footprints (Rect2, world XZ) incl. the benches
+var _bench_rects: Array = []
+var _lane_cells: Array = []      # Vector2i cells on the lanes (spawn points)
+var slots: Array = []            # {kind, spot, rank, pos, face, cell, look, seat, stand, y}
+var _owner := PackedInt32Array()
+var _spot_count := {}            # spot id -> reservations
+var _plan_budget := 0
+var _tg := {}                    # activity joint targets (reused)
+var _carry_mm: MultiMesh = null
+var _bench_mm: MultiMesh = null
+var _seed := 77
+var _player2d := Vector2(1e6, 1e6)
+var _frame := 0
 
 func count() -> int:
 	return people.size()
@@ -146,39 +228,65 @@ static func dodge_target(lat_p: float, ahead: float, cur: float, lane: float) ->
 			return t
 	return clampf(away, -lim - lane, lim - lane)   # cannot pass yet: lean aside and wait
 
-func setup(loops: Array, n: int, field, pl: Node3D, stops: Array = [], seed_value: int = 77) -> void:
+## loops: walking loops (v4 loop mode, and the lanes the errand paths prefer); stops: loop-mode
+## browse points; plan: {"spots": Market.activity_spots(), "benches": [[centre, yaw]], "world": the
+## planet world (its ground props are the obstacles), "area": Rect2 the citizens stay in}. With
+## spots the citizens run errands, without them they walk the loops.
+func setup(loops: Array, n: int, field, pl: Node3D, stops: Array = [], seed_value: int = 77, plan: Dictionary = {}) -> void:
 	paths = loops
 	hf = field
 	player = pl
 	_stops = stops
+	_plan = plan
+	_seed = seed_value
+	_sched = plan.has("spots") and not (plan["spots"] as Array).is_empty()
+	_lod_only = GameState.quality == "low"
 	_area = Rect2(paths[0][0], Vector2.ZERO) if not paths.is_empty() else Rect2()
 	for path in paths:
 		_len.append(loop_length(path))
 		for v in path:
 			_area = _area.expand(v)
+	if _sched and plan.has("area"):
+		_area = _area.merge(plan["area"])
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
 	var per_type := {}
 	for i in n:
 		var t := _pick_type(rng)
-		_index[i] = per_type.get(t, 0)
 		per_type[t] = per_type.get(t, 0) + 1
-		var pi := i % paths.size()
-		var off := rng.randf_range(-MAX_OFFSET, MAX_OFFSET)
-		var loop := offset_loop(paths[pi], off)
-		var L := loop_length(loop)
 		var tones: Array = skin_palette(t)
-		people.append({"type": t, "path": pi, "loop": loop, "len": L, "s": rng.randf() * L,
-			"speed": rng.randf_range(1.0, 1.6) * float(SPEED.get(t, 1.0)),
-			"offset": off, "pause": 0.0, "phase": rng.randf() * TAU,
-			"pos": Vector3.ZERO, "yaw": 0.0, "color": Color(tones[rng.randi() % tones.size()]),
+		var p := {"type": t, "speed": rng.randf_range(1.0, 1.6) * float(SPEED.get(t, 1.0)), "pause": 0.0,
+			"phase": rng.randf() * TAU, "pos": Vector3.ZERO, "yaw": 0.0, "color": Color(tones[rng.randi() % tones.size()]),
 			"dress": rng.randi() % 8 + 8 * (rng.randi() % 8) + 64 * (rng.randi() % 8),
-			"rng": rng.randi(), "dir": Vector2(0, 1), "lat": 0.0, "side": 0.0, "n": Vector2(-1, 0), "dodge": Vector2.ZERO,
-			"walk": 1.0, "joints": {}, "feet": Vector2.ZERO})
-		people[-1]["lat"] = lane_offset(paths[pi], loop)
+			"rng": rng.randi(), "dir": Vector2(0, 1), "side": 0.0, "n": Vector2(-1, 0), "dodge": Vector2.ZERO,
+			"walk": 1.0, "joints": {}, "feet": Vector2.ZERO, "lod": -1, "mi": -1, "odo": 0.0}
+		var c: Color = (p["color"] as Color).srgb_to_linear()
+		p["cd"] = Color(c.r, c.g, c.b, float(p["dress"]))
+		if _sched:
+			var r := RandomNumberGenerator.new()
+			r.seed = seed_value * 7919 + i * 104729 + 13
+			p.merge({"r": r, "state": "plan", "act": "", "slot": -1, "timer": 0.0, "pose": "stand", "lowv": 0.0,
+				"carry": false, "deliver": "", "cv": 0.0, "visits": [], "route": PackedVector2Array(), "cum": PackedFloat32Array(),
+				"len": 0.0, "s": 0.0, "seg": 0, "face": Vector2.ZERO, "blocked": 0.0, "g": "", "gt": 0.0,
+				"ph": rng.randf() * TAU, "aj": {}, "cell": Vector2i(-1, -1), "spot": -1})
+			for k in ACT_KEYS:
+				p["aj"][k] = 0.0
+		else:
+			var pi := i % paths.size()
+			var off := rng.randf_range(-MAX_OFFSET, MAX_OFFSET)
+			var loop := offset_loop(paths[pi], off)
+			var L := loop_length(loop)
+			p.merge({"path": pi, "loop": loop, "len": L, "s": rng.randf() * L, "offset": off, "lat": lane_offset(paths[pi], loop)})
+		people.append(p)
 	for t in per_type:
 		_build_type(t, int(per_type[t]))
-	_process(0.0, true)
+	for i in people.size():
+		if _sets.has(people[i]["type"]):
+			_assign(i, 1 if _lod_only or (_sets[people[i]["type"]] as Array)[0] == null else 0)
+	if _sched:
+		_pending = true
+	else:
+		_process(0.0, true)
 
 func _pick_type(rng: RandomNumberGenerator) -> String:
 	var x := rng.randf()
@@ -193,28 +301,40 @@ static func skin_palette(t: String) -> Array:
 		return FUR[t]
 	return ALIEN_SKINS if t == "alien" else SKINS
 
-## Loads one citizen model and makes a MultiMesh per part with `n` instances.
+# ------------------------------------------------------------------ models and draw sets
+## Loads a citizen model (and its LOD) and makes a MultiMesh per part with `n` instances each.
 func _build_type(t: String, n: int) -> void:
-	var path := MODEL % t
-	if not ResourceLoader.exists(path):
+	var near_path := MODEL % t
+	var far_path := MODEL_LOD % t if ResourceLoader.exists(MODEL_LOD % t) else near_path
+	if not ResourceLoader.exists(near_path):
 		return
-	var root: Node3D = (load(path) as PackedScene).instantiate()
-	_parts[t] = {}
-	_mm[t] = {}
-	var skin_ref := _skin_reference(root)
 	var mat := _material(t)
+	var near = null if _lod_only else _load_set(t, near_path, n, mat, "", true)
+	var far := _load_set(t, far_path, n, mat, "_lod", near == null)
+	_sets[t] = [near, far]
+	_owners[t] = [[], []]
+	_mm[t] = near if near != null else far
+	_build_rig(t)
+
+func _load_set(t: String, path: String, n: int, mat: Material, tag: String, rig: bool) -> Dictionary:
+	var root: Node3D = (load(path) as PackedScene).instantiate()
+	if rig:
+		_parts[t] = {}
+	var out := {}
+	var skin_ref := _skin_reference(root)
 	for mi in root.find_children("*", "MeshInstance3D", true, false):
 		var part := _part_name(mi)
 		if part == "":
 			continue
-		var xf := Transform3D.IDENTITY
-		var node: Node = mi
-		while node != root and node is Node3D:
-			xf = (node as Node3D).transform * xf
-			node = node.get_parent()
-		_parts[t][part] = {"xform": xf}
-		if part.begins_with("Shin"):
-			_parts[t][part]["foot"] = foot_points(mi.mesh)
+		if rig:
+			var xf := Transform3D.IDENTITY
+			var node: Node = mi
+			while node != root and node is Node3D:
+				xf = (node as Node3D).transform * xf
+				node = node.get_parent()
+			_parts[t][part] = {"xform": xf}
+			if part.begins_with("Shin"):
+				_parts[t][part]["foot"] = foot_points(mi.mesh)
 		var mesh := merge_surfaces(mi.mesh, skin_ref)
 		mesh.surface_set_material(0, mat)
 		var mm := MultiMesh.new()
@@ -223,20 +343,67 @@ func _build_type(t: String, n: int) -> void:
 		mm.use_colors = true   # white: COLOR keeps the vertex colours (instance colour multiplies them)
 		mm.mesh = mesh
 		mm.instance_count = n
+		for k in n:
+			mm.set_instance_color(k, Color.WHITE)
+		mm.visible_instance_count = 0
 		var mmi := MultiMeshInstance3D.new()
-		mmi.name = "%s_%s" % [t, part]
+		mmi.name = "%s_%s%s" % [t, part, tag]
 		mmi.multimesh = mm
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mmi.visibility_range_end = DRAW_RANGE
 		add_child(mmi)
-		_mm[t][part] = mm
-		for i in people.size():   # tints never change: set them once
-			if people[i]["type"] == t:
-				var c: Color = (people[i]["color"] as Color).srgb_to_linear()
-				mm.set_instance_custom_data(_index[i], Color(c.r, c.g, c.b, float(people[i]["dress"])))
-				mm.set_instance_color(_index[i], Color.WHITE)
+		out[part] = mm
 	root.free()
-	_build_rig(t)
+	return out
+
+## Puts person i into a slot of its type's near (0) or far (1) set; its tints go with it.
+func _assign(i: int, lod: int) -> void:
+	var p: Dictionary = people[i]
+	var t: String = p["type"]
+	var own: Array = _owners[t][lod]
+	p["lod"] = lod
+	p["mi"] = own.size()
+	own.append(i)
+	for part in _sets[t][lod]:
+		var mm: MultiMesh = _sets[t][lod][part]
+		mm.set_instance_custom_data(p["mi"], p["cd"])
+		mm.visible_instance_count = own.size()
+
+## Frees person i's slot: the last person of the set moves into it (it is drawn again this frame).
+func _unassign(i: int) -> void:
+	var p: Dictionary = people[i]
+	var t: String = p["type"]
+	var own: Array = _owners[t][p["lod"]]
+	var k: int = p["mi"]
+	var last: int = own[own.size() - 1]
+	own[k] = last
+	people[last]["mi"] = k
+	own.pop_back()
+	for part in _sets[t][p["lod"]]:
+		var mm: MultiMesh = _sets[t][p["lod"]][part]
+		if last != i:
+			mm.set_instance_custom_data(k, people[last]["cd"])
+			mm.set_instance_transform(k, mm.get_instance_transform(own.size()))
+		mm.visible_instance_count = own.size()
+	p["mi"] = -1
+
+## Detailed model near the camera, the LOD model beyond LOD_NEAR (with a little hysteresis).
+func _lod_pass(cam: Vector3) -> void:
+	for i in people.size():
+		var p: Dictionary = people[i]
+		var d := cam.distance_to(p["pos"])
+		p["cam"] = d
+		var s = _sets.get(p["type"])
+		if s == null or s[0] == null:
+			continue
+		var want: int = p["lod"]
+		if want == 0 and d > LOD_NEAR + LOD_HYST:
+			want = 1
+		elif want == 1 and d < LOD_NEAR - LOD_HYST:
+			want = 0
+		if want != p["lod"]:
+			_unassign(i)
+			_assign(i, want)
 
 ## Joint offsets of a type from its part origins, the step rate and the hip swing for its legs.
 func _build_rig(t: String) -> void:
@@ -257,6 +424,10 @@ func _build_rig(t: String) -> void:
 	var leg: float = maxf(0.3, (r["hip_L"] as Vector3).y)
 	r["swing"] = asin(clampf(STEP * 0.5, 0.0, 0.9))   # half a step each way: the stance foot stays planted
 	r["rate"] = PI / (STEP * leg)                       # gait phase per metre walked (one step = half a cycle)
+	r["thigh_r"] = leg * 0.105                          # thigh half thickness: what rests on a seat
+	# a carried crate sits between the hands with the arms held forward (see _act_joints "carry")
+	var sh: Vector3 = r["shoulder_L"]
+	r["crate"] = Vector3(0, sh.y - 0.25 * leg, 0.38 * leg)
 	_rig[t] = r
 
 ## Heel and toe of a shin part (lowest vertices at the back and the front), relative to the knee.
@@ -306,6 +477,8 @@ static func surface_code(m: Material, skin_ref: Color) -> Color:
 	return Color(alb.r, alb.g, alb.b, 1.0)
 
 ## One surface from all surfaces of a part (one draw call), the material classes in the colours.
+## v4.2: a model's own vertex colours (baked ambient occlusion: folds, seams, armpits) darken
+## the class colour; the alpha (material class) is kept.
 static func merge_surfaces(mesh: Mesh, skin_ref: Color) -> ArrayMesh:
 	var verts := PackedVector3Array()
 	var norms := PackedVector3Array()
@@ -322,9 +495,16 @@ static func merge_surfaces(mesh: Mesh, skin_ref: Color) -> ArrayMesh:
 			sn.resize(sv.size())
 			sn.fill(Vector3.UP)
 		norms.append_array(sn)
+		var code := surface_code(mesh.surface_get_material(s), skin_ref)
 		var seg := PackedColorArray()
 		seg.resize(sv.size())
-		seg.fill(surface_code(mesh.surface_get_material(s), skin_ref))
+		var vc = a[Mesh.ARRAY_COLOR]
+		if vc != null and (vc as PackedColorArray).size() == sv.size():
+			for i in sv.size():
+				var ao: float = (vc as PackedColorArray)[i].r
+				seg[i] = Color(code.r * ao, code.g * ao, code.b * ao, code.a)
+		else:
+			seg.fill(code)
 		cols.append_array(seg)
 		var si = a[Mesh.ARRAY_INDEX]
 		if si == null:
@@ -364,27 +544,743 @@ func _material(t: String) -> ShaderMaterial:
 		m.set_shader_parameter(key, arr)
 	return m
 
-## Position `s` metres along a citizen's own loop -> _pt, _dir.
-func _walk(loop: PackedVector2Array, L: float, s: float) -> void:
-	s = fposmod(s, L)
-	var n := loop.size()
-	for i in n:
-		var a := loop[i]
-		var b := loop[(i + 1) % n]
-		var seg := a.distance_to(b)
-		if s <= seg or i == n - 1:
-			_dir = (b - a) / maxf(seg, 0.0001)
-			_pt = a + _dir * clampf(s, 0.0, seg)
+# ------------------------------------------------------------------ navigation (errand mode)
+## Ground-level footprints (XZ) of the meshes in `area`: stalls, signs, NPCs, the pod, props.
+## Flying things, terrain, the player and the crowd itself are left out (as the market tests do).
+static func ground_rects(world: Node, field, area: Rect2, skip: Node = null) -> Array:
+	var out := []
+	var pl = world.get("player")
+	for mi in world.find_children("*", "MeshInstance3D", true, false):
+		if (skip and skip.is_ancestor_of(mi)) or not mi.is_visible_in_tree() or (pl is Node and (pl as Node).is_ancestor_of(mi)):
+			continue
+		var box: AABB = mi.global_transform * mi.get_aabb()
+		if box.size.x > 40.0 or box.size.z > 40.0:
+			continue
+		var mid := box.get_center()
+		if field and box.position.y > field.height_at(mid.x, mid.z) + 2.0:
+			continue
+		var r := Rect2(box.position.x, box.position.z, box.size.x, box.size.z)
+		if r.intersects(area):
+			out.append(r)
+	return out
+
+## Footprint of a bench (seat centre, yaw; the sitter faces +Z turned by yaw).
+static func bench_rect(c: Vector2, yaw: float) -> Rect2:
+	var f := Vector2(sin(yaw), cos(yaw))
+	var a := Vector2(f.y, -f.x)
+	var r := Rect2(c, Vector2.ZERO)
+	for s in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+		r = r.expand(c + a * s.x * BENCH_LEN * 0.5 + f * s.y * BENCH_DEPTH * 0.5 - f * 0.04)
+	return r
+
+func _init_errands() -> void:
+	_pending = false
+	_nav = _plan.get("area", _area)
+	var world = _plan.get("world")
+	_rects = ground_rects(world, hf, _nav.grow(2.0), self) if world is Node else (_plan.get("rects", []) as Array).duplicate()
+	for b in _plan.get("benches", []):
+		var r := bench_rect(b[0], b[1])
+		_bench_rects.append(r)
+		_rects.append(r)
+	_build_nav()
+	_build_slots()
+	_build_props()
+	for i in people.size():
+		_spawn(i)
+	_draw_all()
+
+func _build_nav() -> void:
+	var w := int(ceil(_nav.size.x / CELL))
+	var h := int(ceil(_nav.size.y / CELL))
+	_grid = AStarGrid2D.new()
+	_grid.region = Rect2i(0, 0, w, h)
+	_grid.cell_size = Vector2(CELL, CELL)
+	_grid.offset = _nav.position + Vector2(CELL, CELL) * 0.5
+	_grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+	_grid.default_compute_heuristic = AStarGrid2D.HEURISTIC_OCTILE
+	_grid.default_estimate_heuristic = AStarGrid2D.HEURISTIC_OCTILE
+	_grid.update()
+	_grid.fill_weight_scale_region(_grid.region, OFF_LANE)
+	var lane := {}
+	for loop in paths:   # the old street lanes are the cheapest way
+		for i in loop.size():
+			var a: Vector2 = loop[i]
+			var b: Vector2 = loop[(i + 1) % loop.size()]
+			var n := int(a.distance_to(b) / CELL) + 1
+			for k in n + 1:
+				var c := _cell(a.lerp(b, float(k) / n))
+				var reg := Rect2i(c - Vector2i(3, 3), Vector2i(7, 7)).intersection(_grid.region)
+				if reg.has_area():
+					_grid.fill_weight_scale_region(reg, 1.0)
+					lane[c] = true
+	for r in _rects:
+		var g: Rect2 = (r as Rect2).grow(NAV_MARGIN)
+		var c0 := Vector2i(ceili((g.position.x - _nav.position.x) / CELL - 0.5), ceili((g.position.y - _nav.position.y) / CELL - 0.5))
+		var c1 := Vector2i(floori((g.end.x - _nav.position.x) / CELL - 0.5), floori((g.end.y - _nav.position.y) / CELL - 0.5))
+		var reg := Rect2i(c0, c1 - c0 + Vector2i.ONE).intersection(_grid.region)
+		if reg.has_area():
+			_grid.fill_solid_region(reg, true)
+	for c in lane:
+		if _grid.region.has_point(c) and not _grid.is_point_solid(c):
+			_lane_cells.append(c)
+	_lane_cells.sort()
+
+func _cell(p: Vector2) -> Vector2i:
+	return Vector2i(floori((p.x - _nav.position.x) / CELL), floori((p.y - _nav.position.y) / CELL))
+
+func _centre(c: Vector2i) -> Vector2:
+	return _nav.position + (Vector2(c) + Vector2(0.5, 0.5)) * CELL
+
+## Walkable ground: inside the area and at least NAV_MARGIN from every footprint (cell centres).
+func is_free(p: Vector2) -> bool:
+	var c := _cell(p)
+	return _grid != null and _grid.region.has_point(c) and not _grid.is_point_solid(c)
+
+## Distance of p from the nearest footprint (INF if none within 3 m); `rects` defaults to all.
+func clearance(p: Vector2, rects = null) -> float:
+	var best := INF
+	for r in (_rects if rects == null else rects):
+		var rr: Rect2 = r
+		var dx := maxf(maxf(rr.position.x - p.x, 0.0), p.x - rr.end.x)
+		var dy := maxf(maxf(rr.position.y - p.y, 0.0), p.y - rr.end.y)
+		if dx < 3.0 and dy < 3.0:
+			best = minf(best, sqrt(dx * dx + dy * dy) if dx > 0.0 or dy > 0.0 else 0.0)
+	return best
+
+## Straight line a -> b over free cells (end points not checked: they may be activity slots).
+func _los(a: Vector2, b: Vector2) -> bool:
+	var n := int(a.distance_to(b) / (CELL * 0.5)) + 1
+	for k in range(1, n):
+		if not is_free(a.lerp(b, float(k) / n)):
+			return false
+	return true
+
+## Straight line a -> b keeping `m` from the raw footprints (slot approaches).
+func _clear_line(a: Vector2, b: Vector2, m: float, rects = null) -> bool:
+	var n := int(a.distance_to(b) / 0.15) + 1
+	for k in n + 1:
+		if clearance(a.lerp(b, float(k) / n), rects) < m:
+			return false
+	return true
+
+func _rects_near(p: Vector2, d: float) -> Array:
+	var out := []
+	var box := Rect2(p - Vector2(d, d), Vector2(d, d) * 2.0)
+	for r in _rects:
+		if (r as Rect2).intersects(box):
+			out.append(r)
+	return out
+
+## The nearest free cell from which p can be reached in a straight line keeping `m` clear.
+func _approach(p: Vector2, m: float = 0.34) -> Vector2i:
+	var c0 := _cell(p)
+	if is_free(p):
+		return c0
+	var best := Vector2i(-1, -1)
+	var bd := INF
+	var near := _rects_near(p, 4.5)
+	for rad in range(1, 7):
+		for dx in range(-rad, rad + 1):
+			for dy in range(-rad, rad + 1):
+				if maxi(absi(dx), absi(dy)) != rad:
+					continue
+				var c := c0 + Vector2i(dx, dy)
+				if not _grid.region.has_point(c) or _grid.is_point_solid(c):
+					continue
+				var d := _centre(c).distance_squared_to(p)
+				if d < bd and _clear_line(_centre(c), p, m, near):
+					bd = d
+					best = c
+		if best.x >= 0:
+			return best
+	return best
+
+## Path from `from` (its start cell fc) to `to` (cell tc): A* over the grid, string-pulled, with
+## rounded corners. Empty if there is no way.
+func route(from: Vector2, fc: Vector2i, to: Vector2, tc: Vector2i) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	if fc.x < 0 or tc.x < 0:
+		return out
+	var cells := _grid.get_point_path(fc, tc)
+	if cells.is_empty():
+		return out
+	var pts := PackedVector2Array([from])
+	for k in cells.size():   # corners of the cell path only
+		if k == 0 or k == cells.size() - 1 or (cells[k] - cells[k - 1]).normalized().dot((cells[k + 1] - cells[k]).normalized()) < 0.999:
+			pts.append(cells[k])
+	pts.append(to)
+	# string pulling: skip every corner the straight line can do without
+	var keep := PackedVector2Array([pts[0]])
+	var anchor := 0
+	for i in range(1, pts.size() - 1):
+		if not _los(pts[anchor], pts[i + 1]):
+			keep.append(pts[i])
+			anchor = i
+	keep.append(pts[pts.size() - 1])
+	# drop zero-length legs
+	var clean := PackedVector2Array([keep[0]])
+	for i in range(1, keep.size()):
+		if keep[i].distance_to(clean[clean.size() - 1]) > 0.05:
+			clean.append(keep[i])
+	if clean.size() < 2:
+		clean.append(to)
+	# round the corners where the arc stays on free ground
+	out.append(clean[0])
+	for i in range(1, clean.size() - 1):
+		var a := clean[i - 1]
+		var c := clean[i]
+		var b := clean[i + 1]
+		var r := minf(1.1, minf(a.distance_to(c), c.distance_to(b)) * 0.45)
+		var p0 := c + (a - c).normalized() * r
+		var p1 := c + (b - c).normalized() * r
+		var arc := PackedVector2Array()
+		var ok := r > 0.15
+		for k in 5:
+			var t := k / 4.0
+			var q := p0.lerp(c, t).lerp(c.lerp(p1, t), t)
+			arc.append(q)
+			if ok and not is_free(q) and is_free(c):
+				ok = false
+		if ok:
+			out.append_array(arc)
+		else:
+			out.append(c)
+	out.append(clean[clean.size() - 1])
+	return out
+
+# ------------------------------------------------------------------ activity spots (errand mode)
+func _build_slots() -> void:
+	var spots: Array = (_plan["spots"] as Array).duplicate()
+	for b in _plan.get("benches", []):   # a bench seats two
+		var c: Vector2 = b[0]
+		var f := Vector2(sin(b[1]), cos(b[1]))
+		var a := Vector2(f.y, -f.x)
+		var ss := []
+		for s in [-1.0, 1.0]:
+			var seat: Vector2 = c + a * float(s) * 0.4 + f * 0.04
+			ss.append([seat + f * 0.62, seat + f * 4.0, seat])
+		spots.append({"kind": "seat", "at": c, "slots": ss})
+	for si in spots.size():
+		var sp: Dictionary = spots[si]
+		var rank := 0
+		for e in sp["slots"]:
+			var pos: Vector2 = e[0]
+			var at: Vector2 = sp["at"]
+			if clearance(pos) < SLOT_MARGIN:   # a prop is in the way: step back from it (e.g. a bigger lander)
+				var away := (pos - at).normalized() if pos.distance_to(at) > 0.01 else Vector2(0, -1)
+				var moved := Vector2.INF
+				for k in 16:
+					var q := pos + away * 0.2 * (k + 1)
+					if clearance(q) >= SLOT_MARGIN:
+						moved = q
+						break
+				if moved == Vector2.INF:
+					continue
+				pos = moved
+			if not _nav.has_point(pos):
+				continue
+			var cell := _approach(pos)
+			if cell.x < 0:
+				continue
+			var sl := {"kind": sp["kind"], "spot": si, "rank": rank, "pos": pos, "face": e[1], "cell": cell,
+				"look": float(sp.get("look", 0.0)), "y": hf.height_at(pos.x, pos.y) if hf else 0.0}
+			if e.size() > 2:
+				sl["seat"] = e[2]
+				sl["seat_y"] = (hf.height_at(e[2].x, e[2].y) if hf else 0.0) + SEAT_H
+			slots.append(sl)
+			rank += 1
+	_owner.resize(slots.size())
+	_owner.fill(-1)
+	for sl in slots:   # walkers go round the places where people stand
+		if sl["kind"] != "seat":
+			var c := _cell(sl["pos"])
+			var reg := Rect2i(c - Vector2i.ONE, Vector2i(3, 3)).intersection(_grid.region)
+			if reg.has_area():
+				_grid.fill_weight_scale_region(reg, NEAR_SLOT)
+
+## Benches (one MultiMesh) and the crates people carry (one MultiMesh, an instance per person).
+func _build_props() -> void:
+	var benches: Array = _plan.get("benches", [])
+	if not benches.is_empty():
+		_bench_mm = MultiMesh.new()
+		_bench_mm.transform_format = MultiMesh.TRANSFORM_3D
+		_bench_mm.mesh = _bench_mesh()
+		_bench_mm.instance_count = benches.size()
+		for k in benches.size():
+			var c: Vector2 = benches[k][0]
+			_bench_mm.set_instance_transform(k, Transform3D(Basis(Vector3.UP, benches[k][1]), Vector3(c.x, hf.height_at(c.x, c.y) if hf else 0.0, c.y)))
+		var mi := MultiMeshInstance3D.new()
+		mi.name = "Benches"
+		mi.multimesh = _bench_mm
+		add_child(mi)
+	_carry_mm = MultiMesh.new()
+	_carry_mm.transform_format = MultiMesh.TRANSFORM_3D
+	_carry_mm.mesh = _crate_mesh()
+	_carry_mm.instance_count = people.size()
+	var gone := Transform3D(Basis().scaled(Vector3.ZERO), Vector3.ZERO)
+	for k in people.size():
+		_carry_mm.set_instance_transform(k, gone)
+	var ci := MultiMeshInstance3D.new()
+	ci.name = "CarriedCrates"
+	ci.multimesh = _carry_mm
+	ci.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ci.visibility_range_end = DRAW_RANGE
+	add_child(ci)
+
+static func _box(st: SurfaceTool, c: Vector3, s: Vector3, col: Color) -> void:
+	var h := s * 0.5
+	var faces := [[Vector3.RIGHT, Vector3.UP, Vector3.BACK], [Vector3.LEFT, Vector3.UP, Vector3.FORWARD],
+		[Vector3.UP, Vector3.BACK, Vector3.RIGHT], [Vector3.DOWN, Vector3.FORWARD, Vector3.RIGHT],
+		[Vector3.BACK, Vector3.UP, Vector3.LEFT], [Vector3.FORWARD, Vector3.UP, Vector3.RIGHT]]
+	for f in faces:
+		var n: Vector3 = f[0]
+		var u: Vector3 = f[1]
+		var v: Vector3 = f[2]
+		var o := c + n * h
+		var du := u * h
+		var dv := v * h
+		var q := [o - du - dv, o - du + dv, o + du + dv, o + du - dv]
+		for k in [0, 1, 2, 0, 2, 3]:
+			st.set_color(col * (0.85 + 0.15 * maxf(0.0, n.y)))
+			st.set_normal(n)
+			st.add_vertex(q[k])
+
+## A slatted park bench: metal side frames and a backrest (local +Z is where the sitter looks).
+static func _bench_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var wood := Color("#8a6038")
+	var metal := Color("#3b4350")
+	var L := BENCH_LEN
+	for k in 4:   # seat slats
+		var z := -0.17 + k * 0.115
+		_box(st, Vector3(0, SEAT_H - 0.02, z), Vector3(L, 0.035, 0.09), wood.darkened(0.06 * (k % 2)))
+	for k in 2:   # backrest slats
+		_box(st, Vector3(0, SEAT_H + 0.2 + k * 0.13, -0.235 - k * 0.025), Vector3(L, 0.09, 0.03), wood)
+	for s in [-1.0, 1.0]:
+		var x: float = s * (L * 0.5 - 0.12)
+		_box(st, Vector3(x, SEAT_H * 0.5 - 0.02, 0.15), Vector3(0.05, SEAT_H - 0.04, 0.05), metal)
+		_box(st, Vector3(x, (SEAT_H + 0.45) * 0.5, -0.23), Vector3(0.05, SEAT_H + 0.45, 0.05), metal)
+		_box(st, Vector3(x, SEAT_H - 0.06, -0.04), Vector3(0.05, 0.05, 0.44), metal)
+		_box(st, Vector3(x, 0.02, -0.04), Vector3(0.09, 0.04, 0.5), metal)
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.roughness = 0.75
+	var mesh := st.commit()
+	mesh.surface_set_material(0, m)
+	return mesh
+
+## A small cargo crate with dark corner bands and a glowing tag.
+static func _crate_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var s := Vector3(0.44, 0.3, 0.32)
+	_box(st, Vector3.ZERO, s, Color("#b98a52"))
+	for x in [-1.0, 1.0]:
+		_box(st, Vector3(x * (s.x * 0.5 - 0.03), 0, 0), Vector3(0.065, s.y + 0.012, s.z + 0.012), Color("#4a3a2a"))
+	_box(st, Vector3(0, 0, s.z * 0.5 + 0.004), Vector3(0.12, 0.06, 0.01), Color("#7dd3fc"))
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.roughness = 0.8
+	var mesh := st.commit()
+	mesh.surface_set_material(0, m)
+	return mesh
+
+# ------------------------------------------------------------------ errands
+## The first errand: about 60 % already busy at a spot when the player arrives, the rest walking.
+func _spawn(i: int) -> void:
+	var p: Dictionary = people[i]
+	var r: RandomNumberGenerator = p["r"]
+	var start := Vector2.ZERO
+	if not _lane_cells.is_empty():
+		start = _centre(_lane_cells[r.randi() % _lane_cells.size()])
+	p["pos"] = Vector3(start.x, hf.height_at(start.x, start.y) if hf else 0.0, start.y)
+	if r.randf() < 0.6:
+		var k := _choose(i, p, true)
+		if k >= 0:
+			var sl: Dictionary = slots[k]
+			_reserve(i, k)
+			var at: Vector2 = sl["pos"]
+			p["pos"] = Vector3(at.x, sl["y"], at.y)
+			p["cell"] = sl["cell"]
+			var f: Vector2 = sl["face"] - at
+			p["yaw"] = atan2(f.x, f.y)
+			p["dir"] = f.normalized()
+			_begin_act(i, p)
+			p["timer"] = float(p["timer"]) * r.randf_range(0.2, 1.0)
+			if p["pose"] != "stand":
+				p["lowv"] = 1.0
+				_place_low(p)
+			p["walk"] = 0.0
 			return
-		s -= seg
+	p["cell"] = _cell(start)
+	_plan_errand(i, p)
+	if p["state"] == "depart":   # already on the way
+		p["state"] = "walk"
+		p["yaw"] = atan2(p["dir"].x, p["dir"].y)
+		p["s"] = minf(float(p["len"]) * r.randf_range(0.0, 0.5), maxf(0.0, float(p["len"]) - 2.0))
+		_along(p, p["s"])
+		p["dir"] = _dir
+		p["yaw"] = atan2(_dir.x, _dir.y)
+		p["pos"] = Vector3(_pt.x, hf.height_at(_pt.x, _pt.y) if hf else 0.0, _pt.y)
+
+func _reserve(i: int, k: int) -> void:
+	_owner[k] = i
+	people[i]["slot"] = k
+	var sp: int = slots[k]["spot"]
+	_spot_count[sp] = int(_spot_count.get(sp, 0)) + 1
+
+func _release(i: int) -> void:
+	var p: Dictionary = people[i]
+	var k: int = p["slot"]
+	if k >= 0 and _owner[k] == i:
+		_owner[k] = -1
+		var sp: int = slots[k]["spot"]
+		_spot_count[sp] = maxi(0, int(_spot_count.get(sp, 0)) - 1)
+	p["slot"] = -1
+
+## A free slot for person i, weighted by its type's taste, distance and company; -1 if none.
+## Never one of its last RECENT spots; a crate carrier only goes where it can put the crate down;
+## a chat circle fills its places in order (the first two face each other).
+func _choose(i: int, p: Dictionary, anywhere: bool = false) -> int:
+	var r: RandomNumberGenerator = p["r"]
+	var prefs: Dictionary = PREFS.get(p["type"], {})
+	var here := Vector2(p["pos"].x, p["pos"].z)
+	var recent: Array = p["visits"].slice(-RECENT)
+	var cands := []
+	var ws := []
+	var total := 0.0
+	var prev_spot := -1
+	var prev_free := false
+	for k in slots.size():
+		var sl: Dictionary = slots[k]
+		var kind: String = sl["kind"]
+		var lower_free := prev_free and prev_spot == int(sl["spot"])
+		if sl["spot"] != prev_spot:
+			prev_free = false
+		prev_spot = sl["spot"]
+		if _owner[k] == -1:
+			prev_free = true
+		else:
+			continue
+		if kind == "chat" and lower_free:
+			continue
+		if p["carry"]:
+			if kind != p["deliver"]:
+				continue
+		elif anywhere and kind in ["cargo", "stock"]:
+			continue
+		if recent.has(sl["spot"]):
+			continue
+		var w := float(prefs.get(kind, BASE.get(kind, 0.5)))
+		if w <= 0.0:
+			continue
+		if not anywhere:
+			var d := here.distance_to(sl["pos"])
+			if d < 2.0:
+				continue
+			w *= exp(-d / 10.0)   # mostly somewhere nearby (short walks between errands)
+		if kind == "chat" and int(_spot_count.get(sl["spot"], 0)) > 0:
+			w *= 5.0   # someone is there or on the way: join the conversation
+		cands.append(k)
+		ws.append(w)
+		total += w
+	if cands.is_empty():
+		return -1
+	var x := r.randf() * total
+	for j in cands.size():
+		x -= ws[j]
+		if x <= 0.0:
+			return cands[j]
+	return cands[cands.size() - 1]
+
+## Picks the next errand and the way there (or a short linger nearby when nothing is free).
+func _plan_errand(i: int, p: Dictionary) -> void:
+	var here := Vector2(p["pos"].x, p["pos"].z)
+	# start from the person's own cell; at a slot inside an obstacle's margin, from the slot's
+	# approach cell (checked straight line); otherwise from the nearest such cell
+	var fc: Vector2i = p["cell"]
+	if fc.x < 0 or _centre(fc).distance_to(here) > CELL * 4.0:
+		fc = _cell(here)
+	if not _grid.region.has_point(fc) or _grid.is_point_solid(fc):
+		fc = _approach(here)
+	var blocked := []   # after waiting for the player: plan round the place where the player stands
+	if p.get("avoid", false):
+		p["avoid"] = false
+		var pc := _cell(_player2d)
+		for dx in range(-2, 3):
+			for dy in range(-2, 3):
+				var cc := pc + Vector2i(dx, dy)
+				if _grid.region.has_point(cc) and not _grid.is_point_solid(cc) and cc != fc:
+					_grid.set_point_solid(cc, true)
+					blocked.append(cc)
+	var k := _choose(i, p)
+	var rt := PackedVector2Array()
+	if k >= 0:
+		var sl: Dictionary = slots[k]
+		rt = route(here, fc, sl["pos"], sl["cell"])
+		if rt.size() >= 2:
+			_reserve(i, k)
+			p["face"] = sl["face"]
+			p["spot"] = sl["spot"]
+	if rt.size() < 2:   # linger: a few metres away on free ground, looking about
+		var r: RandomNumberGenerator = p["r"]
+		for attempt in 12:
+			var a := r.randf() * TAU
+			var q := here + Vector2(cos(a), sin(a)) * r.randf_range(3.0, 9.0)
+			if is_free(q):
+				rt = route(here, fc, q, _cell(q))
+				if rt.size() >= 2:
+					p["face"] = q + Vector2(cos(a), sin(a)) * 3.0
+					p["spot"] = -1
+					break
+	for cc in blocked:
+		_grid.set_point_solid(cc, false)
+	if rt.size() < 2:
+		p["state"] = "plan"
+		p["timer"] = 1.0
+		return
+	p["route"] = rt
+	var cum := PackedFloat32Array([0.0])
+	for j in range(1, rt.size()):
+		cum.append(cum[j - 1] + rt[j - 1].distance_to(rt[j]))
+	p["cum"] = cum
+	p["len"] = cum[cum.size() - 1]
+	p["s"] = 0.0
+	p["seg"] = 0
+	p["side"] = 0.0
+	p["blocked"] = 0.0
+	p["dir"] = (rt[1] - rt[0]).normalized() if rt[0].distance_to(rt[1]) > 0.001 else p["dir"]
+	p["state"] = "depart"
+
+## Position `s` metres along person p's route -> _pt, _dir.
+func _along(p: Dictionary, s: float) -> void:
+	var rt: PackedVector2Array = p["route"]
+	var cum: PackedFloat32Array = p["cum"]
+	var k: int = p["seg"]
+	while k > 0 and cum[k] > s:
+		k -= 1
+	while k < rt.size() - 2 and cum[k + 1] < s:
+		k += 1
+	p["seg"] = k
+	var L := cum[k + 1] - cum[k]
+	if L > 0.0001:
+		_dir = (rt[k + 1] - rt[k]) / L
+	_pt = rt[k].lerp(rt[k + 1], clampf((s - cum[k]) / maxf(L, 0.0001), 0.0, 1.0))
+
+func _begin_act(i: int, p: Dictionary) -> void:
+	var r: RandomNumberGenerator = p["r"]
+	var kind := "linger"
+	var k: int = p["slot"]
+	p["cell"] = _cell(Vector2(p["pos"].x, p["pos"].z))
+	if k >= 0:
+		kind = slots[k]["kind"]
+		p["face"] = slots[k]["face"]
+		p["cell"] = slots[k]["cell"]
+		p["visits"].append(slots[k]["spot"])
+		if p["visits"].size() > 64:
+			p["visits"].pop_front()
+	var act: String = {"stall": "browse" if r.randf() < 0.5 else "haggle", "seat": "sit", "chat": "chat", "watch": "watch",
+		"pad": "inspect" if r.randf() < 0.55 else "maintain", "cargo": "pickup", "stock": "pickup", "linger": "linger"}.get(kind, "linger")
+	if p["carry"] and kind in ["cargo", "stock"]:
+		act = "dropoff"
+	p["act"] = act
+	p["pose"] = "sit" if act == "sit" else ("crouch" if act in ["maintain", "pickup", "dropoff"] else "stand")
+	var span: Array = ACT_TIME[act]
+	p["timer"] = r.randf_range(span[0], span[1])
+	p["state"] = "act"
+	p["gt"] = 0.0
+	p["side"] = 0.0
+
+func _end_act(i: int, p: Dictionary) -> void:
+	var k: int = p["slot"]
+	if p["act"] == "pickup" and k >= 0:
+		p["carry"] = true
+		p["deliver"] = "stock" if slots[k]["kind"] == "cargo" else "cargo"
+	elif p["act"] == "dropoff":
+		p["carry"] = false
+	p["act"] = ""
+	p["state"] = "rise"   # the slot is kept until standing (a seat slides back to its stand point)
+
+## Sitting: the root slides from the stand point in front of the bench onto the seat.
+func _place_low(p: Dictionary) -> void:
+	var k: int = p["slot"]
+	if k < 0 or not slots[k].has("seat"):
+		return
+	var sl: Dictionary = slots[k]
+	var t := smoothstep(0.0, 1.0, float(p["lowv"]))
+	var q: Vector2 = (sl["pos"] as Vector2).lerp(sl["seat"], t)
+	p["pos"] = Vector3(q.x, sl["y"], q.y)
+
+## Turns in place toward `d` (shuffling the feet); true once facing it.
+func _turn_to(p: Dictionary, d: Vector2, dt: float) -> bool:
+	if d.length_squared() < 1e-6:
+		return true
+	var target := atan2(d.x, d.y)
+	var diff := angle_difference(p["yaw"], target)
+	var step := TURN_RATE * dt
+	if absf(diff) <= step + 0.02:
+		p["yaw"] = target
+		return true
+	p["yaw"] = p["yaw"] + signf(diff) * step
+	p["phase"] = p["phase"] + dt * 3.0
+	return false
+
+## One update of a citizen in errand mode.
+func _step(i: int, p: Dictionary, dt: float, pl: Vector2) -> void:
+	var walk_to := 0.0
+	var st: String = p["state"]
+	p["timer"] = float(p["timer"]) - dt
+	match st:
+		"walk":
+			walk_to = 1.0 if _walk_route(i, p, dt, pl) else 0.0
+		"depart":   # face the first leg before walking off
+			if _turn_to(p, p["dir"], dt):
+				p["state"] = "walk"
+			walk_to = 0.25
+		"arrive":
+			var here := Vector2(p["pos"].x, p["pos"].z)
+			if _turn_to(p, (p["face"] as Vector2) - here, dt):
+				_begin_act(i, p)
+			walk_to = 0.25
+		"act":
+			if p["act"] == "chat" and p["timer"] > 1.0 and p["slot"] >= 0 and int(_spot_count.get(slots[p["slot"]]["spot"], 0)) < 2:
+				p["alone"] = float(p.get("alone", 0.0)) + dt   # nobody to talk to: give up after a few seconds
+				if p["alone"] > 5.0:
+					p["timer"] = 0.5
+			else:
+				p["alone"] = 0.0
+			if p["timer"] <= 0.0:
+				_end_act(i, p)
+		"rise":
+			if p["lowv"] <= 0.02:
+				_release(i)
+				p["state"] = "plan"
+				p["timer"] = 0.0
+		"plan":
+			if _plan_budget > 0 and p["timer"] <= 0.0:
+				_plan_budget -= 1
+				_plan_errand(i, p)
+	var low := 1.0 if (p["state"] == "act" and p["pose"] != "stand") else 0.0
+	if p["lowv"] != low:
+		p["lowv"] = move_toward(p["lowv"], low, dt / 0.9)
+		_place_low(p)
+	p["cv"] = move_toward(p["cv"], 1.0 if p["carry"] else 0.0, dt * 3.0)
+	p["pause"] = 0.0 if p["state"] == "walk" else maxf(0.05, float(p["timer"]))
+	# pose rate: walkers near the camera every frame; people standing at a spot (slow idle motions)
+	# every 2nd frame, every 3rd beyond 12 m; walkers beyond LOD_NEAR every 2nd, standing ones every 4th
+	var lv: float = p["lowv"]
+	var still: bool = p["state"] == "act" and (lv == 0.0 or lv == 1.0)
+	var every := 1
+	if p["lod"] == 1 or float(p.get("cam", 0.0)) > LOD_NEAR:
+		every = 4 if still else 2
+	elif still:
+		every = 3 if float(p.get("cam", 0.0)) > 12.0 else 2
+	if every > 1 and (_frame + i) % every != 0:
+		p["ddt"] = float(p.get("ddt", 0.0)) + dt
+		return
+	_draw(i, p, walk_to, dt + float(p.get("ddt", 0.0)))
+	p["ddt"] = 0.0
+
+## Walks person p along its route, stepping aside for the player onto free ground. Returns
+## whether it is moving (false while waiting for the player).
+func _walk_route(i: int, p: Dictionary, dt: float, pl: Vector2) -> bool:
+	var moving := true
+	var dir: Vector2 = p["dir"]
+	var nrm := Vector2(-dir.y, dir.x)
+	var side: float = p["side"]
+	var here := Vector2(p["pos"].x, p["pos"].z)
+	var rp := pl - here
+	var ahead := rp.dot(dir)
+	var lat_p := rp.dot(nrm)
+	var want := 0.0
+	var left: float = float(p["len"]) - float(p["s"])
+	if rp.length() < LOOK_AHEAD + CLEAR and ahead > -0.8:
+		if ahead < LOOK_AHEAD and absf(lat_p) < CLEAR:
+			want = _free_dodge(here - nrm * side, nrm, dir, lat_p, ahead, side)
+		else:
+			want = side
+		if ahead > 0.0 and ahead < BLOCK and absf(lat_p) < CLEAR - 0.02:
+			moving = false   # not clear yet: wait while sidestepping
+	if left < 1.2:
+		want = 0.0           # come back to the line before the spot
+		if ahead > 0.0 and ahead < left + 0.6 and absf(lat_p) < CLEAR:
+			moving = false
+	if moving:
+		var walk: float = p["walk"]
+		var v: float = float(p["speed"]) * dt * clampf(walk * 1.4, 0.3, 1.0)
+		p["s"] = minf(float(p["s"]) + v, float(p["len"]))
+		p["phase"] = p["phase"] + v * float(_rig.get(p["type"], {}).get("rate", 4.2))
+		p["blocked"] = 0.0
+	else:
+		p["blocked"] = float(p["blocked"]) + dt
+	_along(p, p["s"])
+	nrm = Vector2(-_dir.y, _dir.x)
+	var n: Vector2 = p["n"]
+	var new_side := move_toward(side, want, DODGE_SPEED * dt)
+	if new_side == 0.0 and side == 0.0:
+		n = nrm
+	else:   # the side direction turns smoothly with the path: the dodge sweeps an arc
+		n = n.rotated(clampf(n.angle_to(nrm), -DODGE_TURN * dt, DODGE_TURN * dt))
+	var at := _pt + n * new_side
+	if new_side != 0.0 and not is_free(at):   # never step aside into a prop: straighten up instead
+		new_side = move_toward(side, 0.0, DODGE_SPEED * dt)
+		at = _pt + n * new_side
+		if new_side != 0.0 and not is_free(at):
+			new_side = side
+			at = here
+	var side_v := (new_side - side) / maxf(dt, 0.001)
+	if not moving and new_side != side:
+		p["phase"] = p["phase"] + dt * 3.0   # shuffling sideways
+	p["side"] = new_side
+	p["n"] = n
+	p["dodge"] = at - _pt
+	p["dir"] = _dir
+	p["odo"] = float(p["odo"]) + at.distance_to(here)
+	p["pos"] = Vector3(at.x, hf.height_at(at.x, at.y) if hf else 0.0, at.y)
+	var head := atan2(_dir.x, _dir.y) - clampf(side_v * 0.35, -0.45, 0.45)   # lean into the sidestep
+	p["yaw"] = lerp_angle(p["yaw"], head, clampf(dt * 8.0, 0.0, 1.0)) if dt > 0.0 else head
+	if float(p["s"]) >= float(p["len"]) - 0.001 and absf(new_side) < 0.01:
+		p["state"] = "arrive"
+	elif float(p["blocked"]) > GIVE_UP:   # the player keeps standing in the way: go round or elsewhere
+		_release(i)
+		p["state"] = "plan"
+		p["timer"] = 0.3
+		p["cell"] = Vector2i(-1, -1)
+		p["avoid"] = true
+	return moving or absf(side_v) > 0.05
+
+## dodge_target() on free ground: the preferred side if it is walkable, else the other one,
+## else stay (and wait).
+func _free_dodge(line: Vector2, nrm: Vector2, dir: Vector2, lat_p: float, ahead: float, side: float) -> float:
+	var lim := MAX_OFFSET + DODGE_MARGIN
+	var sg := signf(lat_p if absf(lat_p) > 0.01 else 1.0)
+	var away := side + lat_p - CLEAR * sg
+	var across := side + lat_p + CLEAR * sg
+	var abreast := line + dir * clampf(ahead, 0.0, LOOK_AHEAD)   # the room beside the player is what counts
+	for t in [away, across]:
+		if absf(t) <= lim and (t == away or ahead > CLEAR) and is_free(abreast + nrm * t) and is_free(abreast + nrm * t * 0.5):
+			return t
+	return side
 
 func _process(dt: float, force: bool = false) -> void:
+	if _pending:
+		_init_errands()
 	_clock += dt
 	var pp := player.global_position if player and is_instance_valid(player) else Vector3(1e6, 0, 1e6)
 	var near := _area.grow(UPDATE_RANGE).has_point(Vector2(pp.x, pp.z))
 	if not near and not force:
 		return
 	var pl := Vector2(pp.x, pp.z)
+	_player2d = pl
+	var cam := get_viewport().get_camera_3d() if is_inside_tree() and get_viewport() else null
+	_lod_pass(cam.global_position if cam else pp)
+	if _sched:
+		_frame += 1
+		_plan_budget = PLANS_PER_FRAME
+		for i in people.size():
+			_step(i, people[i], dt, pl)
+		return
 	for i in people.size():
 		var p: Dictionary = people[i]
 		var moving := true
@@ -437,8 +1333,27 @@ func _process(dt: float, force: bool = false) -> void:
 		p["pos"] = Vector3(at.x, y, at.y)
 		var head := atan2(_dir.x, _dir.y) - clampf(side_v * 0.35, -0.45, 0.45)   # lean into the sidestep
 		p["yaw"] = lerp_angle(p["yaw"], head, clampf(dt * 6.0, 0.0, 1.0)) if dt > 0.0 else head
-		_draw(i, p, moving or absf(side_v) > 0.05, dt)
+		_draw(i, p, 1.0 if moving or absf(side_v) > 0.05 else 0.0, dt)
 
+## Position `s` metres along a citizen's own loop -> _pt, _dir (loop mode).
+func _walk(loop: PackedVector2Array, L: float, s: float) -> void:
+	s = fposmod(s, L)
+	var n := loop.size()
+	for i in n:
+		var a := loop[i]
+		var b := loop[(i + 1) % n]
+		var seg := a.distance_to(b)
+		if s <= seg or i == n - 1:
+			_dir = (b - a) / maxf(seg, 0.0001)
+			_pt = a + _dir * clampf(s, 0.0, seg)
+			return
+		s -= seg
+
+func _draw_all() -> void:
+	for i in people.size():
+		_draw(i, people[i], 1.0 if people[i].get("state", "") == "walk" else 0.0, 0.0)
+
+# ------------------------------------------------------------------ poses
 ## Joint angles of the walk cycle at gait phase `phase`; walk = 0 standing .. 1 walking.
 ## Thighs swing half a step each way; a knee bends most just after its foot leaves the ground;
 ## the arms swing against the legs with the elbows bending as the arm comes forward.
@@ -455,17 +1370,204 @@ static func pose(phase: float, walk: float, swing: float, out: Dictionary) -> vo
 	out["Head"] = 0.04 * sin(phase * 2.0) * walk
 	out["twist"] = 0.06 * sn * walk
 	out["lean"] = 0.05 * walk
+	out["HeadYaw"] = 0.0
+	out["roll"] = 0.0
+	out["Spread_L"] = 0.0
+	out["Spread_R"] = 0.0
+	out["ArmIn_L"] = 0.0
+	out["ArmIn_R"] = 0.0
 
-func _draw(i: int, p: Dictionary, moving: bool, dt: float = 0.0) -> void:
+## Gesture -> joint offsets in _tg (both arms unless named). `o` = the person's own phase.
+func _gesture(g: String, o: float) -> void:
+	var c := _clock
+	match g:
+		"look":
+			_tg["HeadYaw"] += 0.55 * sin(c * 0.45 + o) + 0.18 * sin(c * 1.3 + o * 2.0)
+		"reach":   # takes something from the counter and looks at it
+			var k := 0.5 + 0.5 * sin(c * 1.6 + o)
+			_tg["UpperArm_R"] += -0.95 * k - 0.2
+			_tg["Forearm_R"] += 0.25 + 0.9 * (1.0 - k)
+			_tg["ArmIn_R"] += 0.3
+			_tg["lean"] += 0.1 * k
+			_tg["Head"] += 0.22
+		"hold":
+			_tg["UpperArm_L"] += -0.3
+			_tg["UpperArm_R"] += -0.3
+			_tg["Forearm_L"] += 1.2
+			_tg["Forearm_R"] += 1.2 + 0.1 * sin(c * 2.2 + o)
+			_tg["ArmIn_L"] += 0.4
+			_tg["ArmIn_R"] += 0.4
+			_tg["Head"] += 0.38
+		"chin":
+			_tg["UpperArm_R"] += -0.2
+			_tg["ArmIn_R"] += 0.95
+			_tg["Forearm_R"] += 2.05
+			_tg["UpperArm_L"] += -0.12
+			_tg["ArmIn_L"] += 1.15
+			_tg["Forearm_L"] += 1.45
+			_tg["Head"] += 0.06 + 0.04 * sin(c * 0.7 + o)
+		"point":
+			_tg["UpperArm_R"] += -1.3 + 0.08 * sin(c * 2.0 + o)
+			_tg["Forearm_R"] += 0.05
+			_tg["Spread_R"] += 0.12
+			_tg["Head"] += -0.08
+		"explain":
+			_tg["UpperArm_R"] += -0.38
+			_tg["Forearm_R"] += 1.15 + 0.28 * sin(c * 5.2 + o)
+			_tg["ArmIn_R"] += 0.35
+			_tg["UpperArm_L"] += -0.12
+			_tg["Forearm_L"] += 0.45 + 0.15 * sin(c * 3.1 + o)
+			_tg["Head"] += 0.05 * sin(c * 2.6 + o)
+		"open":
+			for sd in ["L", "R"]:
+				_tg["UpperArm_" + sd] += -0.3
+				_tg["Forearm_" + sd] += 1.0 + 0.14 * sin(c * 3.4 + o + (0.0 if sd == "L" else 1.3))
+				_tg["Spread_" + sd] += 0.2
+				_tg["ArmIn_" + sd] += -0.35
+			_tg["Head"] += -0.04
+		"nod":
+			var s := maxf(0.0, sin(c * 6.5 + o))
+			_tg["Head"] += 0.04 + 0.13 * s * s * maxf(0.0, sin(c * 0.9 + o))
+		"crossed":
+			for sd in ["L", "R"]:
+				_tg["UpperArm_" + sd] += -0.16
+				_tg["ArmIn_" + sd] += 1.15
+				_tg["Forearm_" + sd] += 1.7
+		"hips":
+			for sd in ["L", "R"]:
+				_tg["UpperArm_" + sd] += 0.12
+				_tg["Spread_" + sd] += 0.4
+				_tg["ArmIn_" + sd] += 1.35
+				_tg["Forearm_" + sd] += 1.45
+		"behind":
+			for sd in ["L", "R"]:
+				_tg["UpperArm_" + sd] += 0.3
+				_tg["ArmIn_" + sd] += 2.0
+				_tg["Forearm_" + sd] += 0.95
+			_tg["HeadYaw"] += 0.35 * sin(c * 0.35 + o)
+		"phone":
+			_tg["UpperArm_L"] += -0.22
+			_tg["ArmIn_L"] += 0.6
+			_tg["Forearm_L"] += 1.65
+			_tg["Head"] += 0.42
+			_tg["HeadYaw"] += 0.12
+		"work":
+			for sd in ["L", "R"]:
+				var w := sin(c * 4.2 + o + (0.0 if sd == "L" else 1.7))
+				_tg["UpperArm_" + sd] += -0.85 + 0.14 * w
+				_tg["Forearm_" + sd] += 0.55 + 0.25 * w
+				_tg["ArmIn_" + sd] += 0.25
+			_tg["Head"] += 0.3
+		"low":
+			for sd in ["L", "R"]:
+				_tg["UpperArm_" + sd] += -0.75
+				_tg["Forearm_" + sd] += 0.3
+				_tg["ArmIn_" + sd] += 0.2
+			_tg["Head"] += 0.35
+		"rest":   # seated: hands on the thighs
+			for sd in ["L", "R"]:
+				_tg["UpperArm_" + sd] += -0.5
+				_tg["Forearm_" + sd] += 0.85
+				_tg["ArmIn_" + sd] += 0.15
+			_tg["HeadYaw"] += 0.4 * sin(c * 0.3 + o)
+		"talk":
+			_tg["UpperArm_L"] += -0.5
+			_tg["Forearm_L"] += 0.85
+			_tg["UpperArm_R"] += -0.4
+			_tg["Forearm_R"] += 1.3 + 0.25 * sin(c * 4.5 + o)
+			_tg["ArmIn_R"] += 0.3
+			_tg["HeadYaw"] += 0.5 * signf(sin(o)) + 0.1 * sin(c * 2.0)
+		"lean":
+			for sd in ["L", "R"]:
+				_tg["UpperArm_" + sd] += 0.25
+				_tg["Spread_" + sd] += 0.12
+				_tg["Forearm_" + sd] += 0.25
+			_tg["lean"] += -0.12
+			_tg["Head"] += -0.12
+
+## The activity layer (errand mode): sit / crouch, weight shifts, head turns, gestures, carrying.
+## Targets are smoothed per person and added to the walk pose by how still the person stands.
+func _act_joints(i: int, p: Dictionary, J: Dictionary, dt: float) -> void:
+	var st: String = p["state"]
+	var cv: float = p["cv"]
+	if st == "walk" and float(p["walk"]) >= 0.999 and cv <= 0.0 and float(p["lowv"]) <= 0.0:
+		if not p.get("aj0", false):   # striding: the activity layer is off (and starts from rest next time)
+			var aj0: Dictionary = p["aj"]
+			for k in ACT_KEYS:
+				aj0[k] = 0.0
+			p["aj0"] = true
+		return
+	p["aj0"] = false
+	for k in ACT_KEYS:
+		_tg[k] = 0.0
+	var o: float = p["ph"]
+	if st == "act":
+		var act: String = p["act"]
+		p["gt"] = float(p["gt"]) - dt
+		if float(p["gt"]) <= 0.0:
+			var pool: Array = GESTURES.get(act, GESTURES["linger"])
+			if act == "chat":
+				var k: int = p["slot"]
+				var rank: int = slots[k]["rank"] if k >= 0 else 0
+				var spot: int = slots[k]["spot"] if k >= 0 else 0
+				pool = GESTURES["speak"] if int((_clock + spot * 1.37) / 3.4) % 3 == rank else GESTURES["listen"]
+			var r: RandomNumberGenerator = p["r"]
+			p["g"] = pool[r.randi() % pool.size()]
+			p["gt"] = r.randf_range(1.6, 4.2) if act != "chat" else 3.4 - fposmod(_clock + float(slots[p["slot"]]["spot"] if p["slot"] >= 0 else 0) * 1.37, 3.4) + 0.05
+		_gesture(p["g"], o)
+		var k2: int = p["slot"]
+		if k2 >= 0:
+			_tg["Head"] += float(slots[k2]["look"])
+		if act == "browse":
+			_tg["Head"] += 0.15
+	if p["pose"] == "stand" or st != "act":   # weight shift: the unloaded knee bends, the torso rolls
+		var ws := sin(_clock * (0.7 + 0.15 * sin(o)) + o)
+		_tg["Shin_L"] += 0.11 * maxf(0.0, ws)
+		_tg["Shin_R"] += 0.11 * maxf(0.0, -ws)
+		_tg["Thigh_L"] += -0.05 * maxf(0.0, ws)
+		_tg["Thigh_R"] += -0.05 * maxf(0.0, -ws)
+		_tg["roll"] += 0.03 * ws
+		_tg["HeadYaw"] += 0.12 * sin(_clock * 0.5 + o * 1.7)
+	var a := 1.0 - exp(-dt * 5.0)
+	var aj: Dictionary = p["aj"]
+	var still := 1.0 - float(p["walk"])
+	for k in ACT_KEYS:
+		var v: float = lerpf(aj[k], _tg[k], a)
+		aj[k] = v
+		J[k] = float(J[k]) + v * still
+	# seated or crouched (blended with the root lowering in _draw)
+	var lv := smoothstep(0.0, 1.0, float(p["lowv"]))
+	if lv > 0.0:
+		var seated: bool = p["pose"] == "sit"
+		var th := -1.42 if seated else -1.2
+		var sh := 1.47 if seated else 1.95
+		J["Thigh_L"] = lerpf(J["Thigh_L"], th, lv)
+		J["Thigh_R"] = lerpf(J["Thigh_R"], th, lv)
+		J["Shin_L"] = lerpf(J["Shin_L"], sh, lv)
+		J["Shin_R"] = lerpf(J["Shin_R"], sh, lv)
+		J["lean"] = J["lean"] + (-0.06 if seated else 0.42) * lv
+	# carrying a crate: both arms forward round it, no swing
+	if cv > 0.0:
+		J["UpperArm_L"] = lerpf(J["UpperArm_L"], -0.55, cv)
+		J["UpperArm_R"] = lerpf(J["UpperArm_R"], -0.55, cv)
+		J["Forearm_L"] = lerpf(J["Forearm_L"], 1.2, cv)
+		J["Forearm_R"] = lerpf(J["Forearm_R"], 1.2, cv)
+		J["ArmIn_L"] = lerpf(J["ArmIn_L"], 0.22, cv)
+		J["ArmIn_R"] = lerpf(J["ArmIn_R"], 0.22, cv)
+
+func _draw(i: int, p: Dictionary, walk_to: float, dt: float = 0.0) -> void:
 	var t: String = p["type"]
-	p["walk"] = move_toward(float(p["walk"]), 1.0 if moving else 0.0, dt * 4.0)
+	p["walk"] = move_toward(float(p["walk"]), walk_to, dt * 4.0)
 	var r: Dictionary = _rig.get(t, {})
 	var J: Dictionary = p["joints"]
 	pose(p["phase"], p["walk"], float(r.get("swing", 0.4)), J)
+	var errands := p.has("aj")
+	if errands:
+		_act_joints(i, p, J, dt)
 	# the models face +Z, so the walking heading is the yaw itself (v3.2 §5.2: no extra half turn)
 	var basis := Basis(Vector3.UP, p["yaw"])
 	# tails swish with the stride, and slowly while standing (animal-folk)
-	p["tail"] = sin(p["phase"] * 0.5) * 0.45 if moving else sin(_clock * 1.6 + i) * 0.18
+	p["tail"] = sin(p["phase"] * 0.5) * 0.45 if walk_to >= 1.0 else sin(_clock * 1.9 + i) * 0.24
 	if r.is_empty():
 		p["xf"] = Transform3D(basis, p["pos"])
 		return
@@ -479,28 +1581,62 @@ func _draw(i: int, p: Dictionary, moving: bool, dt: float = 0.0) -> void:
 	var yl := minf((shin_l * (fl[0] as Vector3)).y, (shin_l * (fl[1] as Vector3)).y)
 	var yr := minf((shin_r * (fr[0] as Vector3)).y, (shin_r * (fr[1] as Vector3)).y)
 	var lift := -minf(yl, yr)
+	if errands and p["lowv"] > 0.0 and p["slot"] >= 0 and slots[p["slot"]].has("seat"):
+		# seated: the thighs rest on the seat (short legs dangle, long ones keep the feet down)
+		var sl: Dictionary = slots[p["slot"]]
+		var seat_lift: float = float(sl["seat_y"]) - float(p["pos"].y) + float(r["thigh_r"]) - (r["hip_L"] as Vector3).y
+		lift = maxf(lift, lerpf(lift, seat_lift, smoothstep(0.6, 1.0, p["lowv"])))
 	p["feet"] = Vector2(yl + lift, yr + lift)
 	var root := Transform3D(basis, p["pos"] + Vector3(0, lift, 0))
 	p["xf"] = root
-	if not _mm.has(t):
+	var lod: int = p["lod"]
+	if lod < 0 or not _sets.has(t):
 		return
-	var k: int = _index[i]
-	var body := Transform3D(Basis(Vector3.UP, J["twist"]) * Basis(Vector3.RIGHT, J["lean"]), r["pelvis"])
-	var mm: Dictionary = _mm[t]
+	var mm: Dictionary = _sets[t][lod]
+	var k: int = p["mi"]
+	var body := Transform3D(Basis(Vector3.UP, J["twist"]) * Basis(Vector3.RIGHT, J["lean"]) * Basis(Vector3.BACK, J["roll"]), r["pelvis"])
 	_put(mm, "Body", k, root * body)
 	_put(mm, "Thigh_L", k, root * thigh_l)
 	_put(mm, "Thigh_R", k, root * thigh_r)
 	_put(mm, "Shin_L", k, root * shin_l)
 	_put(mm, "Shin_R", k, root * shin_r)
-	var look := sin(_clock * 0.5 + i * 1.7) * 0.35 * (1.0 - float(p["walk"]))   # standing: looks around the stalls
+	var look: float = J["HeadYaw"] if errands else sin(_clock * 0.5 + i * 1.7) * 0.35 * (1.0 - float(p["walk"]))   # standing: looks around
 	_put(mm, "Head", k, root * body * Transform3D(Basis(Vector3.UP, look) * Basis(Vector3.RIGHT, J["Head"]), r["neck"]))
-	for sd in ["L", "R"]:
-		var up := body * Transform3D(Basis(Vector3.RIGHT, J["UpperArm_" + sd]), r["shoulder_" + sd])
-		_put(mm, "UpperArm_" + sd, k, root * up)
-		_put(mm, "Forearm_" + sd, k, root * up * Transform3D(Basis(Vector3.RIGHT, -float(J["Forearm_" + sd])), r["elbow_" + sd]))
+	var rb := root * body
+	var up_l := rb * Transform3D(_arm(J["UpperArm_L"], J["Spread_L"], -float(J["ArmIn_L"])), r["shoulder_L"])
+	var up_r := rb * Transform3D(_arm(J["UpperArm_R"], -float(J["Spread_R"]), J["ArmIn_R"]), r["shoulder_R"])
+	_put(mm, "UpperArm_L", k, up_l)
+	_put(mm, "UpperArm_R", k, up_r)
+	_put(mm, "Forearm_L", k, up_l * Transform3D(Basis(Vector3.RIGHT, -float(J["Forearm_L"])), r["elbow_L"]))
+	_put(mm, "Forearm_R", k, up_r * Transform3D(Basis(Vector3.RIGHT, -float(J["Forearm_R"])), r["elbow_R"]))
 	if mm.has("Tail"):
 		_put(mm, "Tail", k, root * body * Transform3D(Basis(Vector3.UP, p["tail"]), r["tail"]))
+	if _carry_mm and float(p.get("cv", 0.0)) > 0.0:
+		var s: float = p["cv"]
+		_carry_mm.set_instance_transform(i, root * body * Transform3D(Basis().scaled(Vector3.ONE * s), r["crate"]))
+		p["crate_shown"] = true
+	elif p.get("crate_shown", false):
+		_carry_mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ZERO), Vector3.ZERO))
+		p["crate_shown"] = false
+
+## Shoulder rotation: twist about the arm (in: + turns the elbow's bend toward the body for the
+## left arm), swing forward / back, then spread sideways (+ outward for the left arm).
+static func _arm(swing: float, spread: float, twist: float) -> Basis:
+	var b := Basis(Vector3.RIGHT, swing)
+	if spread != 0.0:
+		b = Basis(Vector3.BACK, spread) * b
+	if twist != 0.0:
+		b = b * Basis(Vector3.UP, twist)
+	return b
 
 func _put(mm: Dictionary, part: String, k: int, xf: Transform3D) -> void:
 	if mm.has(part):
 		(mm[part] as MultiMesh).set_instance_transform(k, xf)
+
+## Counts per state and activity (debugging and tests).
+func stats() -> Dictionary:
+	var out := {}
+	for p in people:
+		var key: String = "%s:%s" % [p.get("state", "loop"), p.get("act", "")]
+		out[key] = int(out.get(key, 0)) + 1
+	return out

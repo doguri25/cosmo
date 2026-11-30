@@ -6,7 +6,7 @@ const Characters = preload("res://data/characters.gd")
 const JOINTS := ["Body", "Head", "Thigh_L", "Thigh_R", "Shin_L", "Shin_R", "UpperArm_L", "UpperArm_R", "Forearm_L", "Forearm_R"]
 const ANIMALS := ["raccoon", "fox", "rabbit"]
 const HUMANS := ["colonist", "trader", "porter"]
-const BUDGET := 3600   # spec: about 3,500 triangles per citizen
+const BUDGET := 9500   # v4.2 §7: detailed citizens, about 6-9k triangles (a LOD model draws them far away)
 
 ## {part name: {"mi": MeshInstance3D, "xf": Transform3D relative to the model root}}
 func _parts(root: Node) -> Dictionary:
@@ -111,7 +111,7 @@ func test_triangle_budget_and_detail() -> void:
 	_each_citizen(func(t: String, root: Node3D, parts: Dictionary) -> void:
 		var n := _tris(root)
 		assert_true(n <= BUDGET, "%s: %d triangles <= %d" % [t, n, BUDGET])
-		assert_true(n >= 2400, "%s: %d triangles of detail (not a stick figure)" % [t, n]))
+		assert_true(n >= 5000, "%s: %d triangles of detail (not wooden blocks)" % [t, n]))
 
 func test_faces_hands_and_soles() -> void:
 	_each_citizen(func(t: String, root: Node3D, parts: Dictionary) -> void:
