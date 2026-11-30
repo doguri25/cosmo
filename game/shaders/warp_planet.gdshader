@@ -22,6 +22,7 @@ uniform float clouds = 0.5;
 uniform float detail = 1.0;
 uniform float seed = 0.0;
 uniform float exposure = 1.0;
+uniform float haze_k = 0.55;    // how much the limb haze covers the ground (less from low orbit)
 
 varying vec3 obj_n;
 varying vec3 world_n;
@@ -105,6 +106,6 @@ void fragment() {
 	lit += col_glow.rgb * (1.0 - land) * (1.0 - cl * 0.85) * night * 0.8;
 	float nv = clamp(dot(n, V), 0.0, 1.0);
 	float haze = pow(1.0 - nv, 3.4);
-	lit = mix(lit, col_atmo.rgb * (day * 1.0 + dusk * 0.5), haze * 0.55 * (0.15 + 0.85 * day));
+	lit = mix(lit, col_atmo.rgb * (day * 1.0 + dusk * 0.5), haze * haze_k * (0.15 + 0.85 * day));
 	ALBEDO = lit * exposure;
 }

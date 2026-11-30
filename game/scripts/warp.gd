@@ -52,8 +52,9 @@ const PLANET_HERO := Vector3(-154, -336, -525)      # destination centre in the 
 const PLANET_HERO_R := 300.0
 const PLANET_ORIGIN := Vector3(1000, -900, 250)     # departure world, its horizon under the side view
 const PLANET_ORIGIN_R := 640.0
-const PLANET_LOW := Vector3(0, -1010, -260)         # short flight: the planet below, a horizon
-const PLANET_LOW_R := 960.0
+const PLANET_LOW := Vector3(0, -1590, -420)         # short flight: the planet below, a horizon
+const PLANET_LOW_R := 1500.0
+const SUN_LOW := Vector3(-0.25, 0.62, -0.74)        # short flight: a high sun over the planet
 const PHASES := {
 	"charge": ["PHASE 1 / 3 · CHARGE", "워프 드라이브 충전"],
 	"jump": ["PHASE 2 / 3 · JUMP", "초광속 도약"],
@@ -437,7 +438,7 @@ func _build_ship() -> void:
 		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		m.albedo_color = col
 		n.material_override = m
-		var s := _sprite(col.lerp(Color.WHITE, 0.6), col, 2.6 if kind == "strobe" else 1.8)
+		var s := _sprite(col.lerp(Color.WHITE, 0.6), col, 1.5 if kind == "strobe" else 1.6)
 		s.position = _rig.to_local(n.global_position)
 		_rig.add_child(s)
 		_nav.append({"mat": m, "sprite": s, "sprite_mat": _sprite_mat(s), "kind": kind, "col": col, "phase": 0.17 * _nav.size()})
@@ -501,19 +502,19 @@ func _build_engines() -> void:
 		m.albedo_color = Color(0.1, 0.08, 0.06)
 		n.material_override = m
 		var p := _rig.to_local(n.global_position)
-		var pl := _plume(Color(0.62, 0.72, 1.0), Color(1.0, 0.97, 0.92), 0.08, 0.55, true)
+		var pl := _plume(Color(0.62, 0.72, 1.0), Color(1.0, 0.97, 0.92), 0.09, 0.8, true)
 		pl[0].position = p
 		pl[0].visible = false
 		_rig.add_child(pl[0])
 		var puff := CPUParticles3D.new()
-		puff.amount = 6 if low else 18
+		puff.amount = 8 if low else 24
 		puff.lifetime = 0.45
 		puff.emitting = false
 		puff.local_coords = false
 		puff.direction = Vector3(0, 0, -1)
 		puff.spread = 14.0
-		puff.initial_velocity_min = 7.0
-		puff.initial_velocity_max = 11.0
+		puff.initial_velocity_min = 9.0
+		puff.initial_velocity_max = 14.0
 		puff.damping_min = 9.0
 		puff.damping_max = 14.0
 		puff.gravity = Vector3.ZERO
@@ -528,7 +529,7 @@ func _build_engines() -> void:
 		ramp.colors = PackedColorArray([Color(1, 1, 1, 0.9), Color(0.75, 0.82, 1.0, 0.45), Color(0.5, 0.55, 0.8, 0.0)])
 		puff.color_ramp = ramp
 		var q := QuadMesh.new()
-		q.size = Vector2(0.8, 0.8)
+		q.size = Vector2(1.2, 1.2)
 		var qm := ToolFX.sprite_material(Color("#F4F7FF"), Color("#A5B4FC"))
 		qm.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
 		q.material = qm
@@ -619,6 +620,10 @@ func _build_planets() -> void:
 	if short:
 		_dest = _make_planet(_p, PLANET_LOW_R, target)
 		_dest["node"].position = PLANET_LOW
+		_dest["mat"].set_shader_parameter("exposure", 0.45)
+		_dest["mat"].set_shader_parameter("haze_k", 0.2)
+		_dest["mat"].set_shader_parameter("clouds", 0.3)
+		_dest["atmo"].set_shader_parameter("intensity", 0.35)
 		return
 	_dest = _make_planet(_p, PLANET_HERO_R, target)
 	_dest["node"].visible = false
@@ -1175,9 +1180,9 @@ func _animate_arrival(ph: String, ka: float, pw: float) -> void:
 		th["puff"].emitting = retro > 0.2
 		th["mat"].albedo_color = Color(1.0, 0.85, 0.7) * (0.1 + 3.0 * retro * pw)
 		if on:
-			var l := (0.8 + 4.6 * retro) * (0.7 if short else 1.0)
+			var l := (1.0 + 6.5 * retro) * (0.7 if short else 1.0)
 			th["plume"].scale = Vector3(1.0, l, 1.0)
-			th["plume_mat"].set_shader_parameter("intensity", 2.4 * retro)
+			th["plume_mat"].set_shader_parameter("intensity", 3.2 * retro)
 			th["plume_mat"].set_shader_parameter("t", _t)
 
 func _animate_nav() -> void:
@@ -1192,7 +1197,7 @@ func _animate_nav() -> void:
 		var col: Color = nv["col"]
 		nv["mat"].albedo_color = col * (0.15 + 2.5 * k)
 		nv["sprite"].visible = k > 0.05
-		nv["sprite_mat"].albedo_color = Color(1, 1, 1) * (0.25 + 1.1 * k)
+		nv["sprite_mat"].albedo_color = Color(1, 1, 1) * (0.2 + (0.7 if nv["kind"] == "strobe" else 1.0) * k)
 
 func _place_camera(pos: Vector3, look: Vector3, roll: float) -> void:
 	_cam.look_at_from_position(pos, look, Vector3.UP)
@@ -1256,7 +1261,7 @@ func _animate_world(ph: String, kc: float, kj: float, ka: float, dt: float) -> v
 			sun_col = Color(_p["weather"]["clear"].get("sun_color", "#fff5e0"))
 	if short:
 		sky_b = maxf(sky_b, 0.7)
-		sun_dir = SUN_ARRIVE.normalized()
+		sun_dir = SUN_LOW.normalized()
 		sun_e = 1.2
 		sun_col = Color(_p["weather"]["clear"].get("sun_color", "#fff5e0"))
 	if ph == "arrival" and not short and ka < 0.05:

@@ -1,7 +1,8 @@
 extends SceneTree
 ## Screenshots of the v3.2 effects (spec §4), rendered for real (shaders do not compile headless):
 ##   xvfb-run -a tools/godot.sh --path game --rendering-driver opengl3 -s res://tools/fx_shot.gd -- <mode> <out.png> [args]
-## (FX_QUALITY=low in the environment renders the low-quality versions)
+## (FX_QUALITY=low in the environment renders the low-quality versions; FX_STATS=1 prints the warp frame's
+## draw calls and triangles)
 ## modes:
 ##   warp <target[:region]> <seconds> [from[:region]] [WxH]   the warp scene at that time (charge < 1 s, then jump, arrival);
 ##                                             the same planet as "from" shows the short region flight
@@ -52,6 +53,12 @@ func _initialize() -> void:
 		for i in 3:
 			await process_frame
 		await process_frame
+		if OS.get_environment("FX_STATS") != "":   # draw calls and triangles of the saved frame
+			var vrid := vp.get_viewport_rid()
+			print("stats draw_calls=%d primitives=%d objects=%d" % [
+				RenderingServer.viewport_get_render_info(vrid, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME),
+				RenderingServer.viewport_get_render_info(vrid, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME),
+				RenderingServer.viewport_get_render_info(vrid, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_OBJECTS_IN_FRAME)])
 		vp.get_texture().get_image().save_png(out)
 		print("saved ", out)
 		quit()
