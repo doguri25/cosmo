@@ -1,94 +1,41 @@
 shader_type spatial;
-// Destination (and departure) world in the warp scene (spec v4.1 §6.2), lit in the shader: noise
-// continents in the planet's ground colours over its sea, ice caps, a domain-warped cloud layer
-// turning at its own speed, a soft day / night terminator with a sunset band, ocean glint, glowing
-// seas on the night side and haze toward the limb. detail = 0 (low quality): fewer octaves.
+// Destination (and departure) world in the warp scene (spec v4.1 §6.2, v4.2 §5b), lit in the
+// shader: the world's Blender globe map (globe_<id>.png: colour, A = liquid / glowing mask) turning
+// slowly, its cloud layer from the shared cloud map turning at its own speed and casting soft
+// shadows, a soft day / night terminator with a sunset band, sun glint on the liquids, glowing
+// lava, crystal seas and veins on the night side and haze toward the limb.
+// detail = 0 (low quality): no cloud shadows, one cloud sample.
 render_mode unshaded, cull_back, shadows_disabled, fog_disabled;
 
-uniform vec4 col_deep : source_color = vec4(0.02, 0.1, 0.2, 1.0);
-uniform vec4 col_sea : source_color = vec4(0.05, 0.3, 0.5, 1.0);
-uniform vec4 col_sand : source_color = vec4(0.7, 0.65, 0.5, 1.0);
-uniform vec4 col_low : source_color = vec4(0.25, 0.45, 0.3, 1.0);
-uniform vec4 col_mid : source_color = vec4(0.35, 0.5, 0.35, 1.0);
-uniform vec4 col_high : source_color = vec4(0.55, 0.6, 0.55, 1.0);
-uniform vec4 col_glow : source_color = vec4(0.0, 0.2, 0.3, 1.0);
+uniform sampler2D globe : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D clouds_tex : filter_linear_mipmap, repeat_enable;
+uniform vec4 cloud_ch = vec4(1.0, 0.0, 0.0, 0.0);   // channel of clouds_tex for this world
 uniform vec4 col_atmo : source_color = vec4(0.5, 0.75, 1.0, 1.0);
 uniform vec4 col_cloud : source_color = vec4(1.0, 1.0, 1.0, 1.0);
 uniform vec3 sun_dir = vec3(0.0, 0.3, 1.0);   // world space, toward the sun
 uniform float spin = 0.0;
 uniform float cloud_spin = 0.0;
-uniform float sea_level = 0.5;
+uniform float lon0 = 0.0;       // turns the map (a tidally locked world keeps its day side to the sun)
 uniform float clouds = 0.5;
+uniform float glow = 0.3;       // emission of the masked parts on the night side
+uniform float day_glow = 0.0;   // share of it in daylight (lava)
+uniform float glint = 1.0;
 uniform float detail = 1.0;
-uniform float seed = 0.0;
 uniform float exposure = 1.0;
 uniform float haze_k = 0.55;    // how much the limb haze covers the ground (less from low orbit)
 
-varying vec3 obj_n;
 varying vec3 world_n;
 
 void vertex() {
-	obj_n = normalize(VERTEX);
 	world_n = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 }
 
-float hash3(vec3 p) {
-	p = fract(p * 0.3183099 + 0.1);
-	p *= 17.0;
-	return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
-}
-
-float vnoise3(vec3 x) {
-	vec3 i = floor(x);
-	vec3 f = fract(x);
-	f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(mix(hash3(i), hash3(i + vec3(1, 0, 0)), f.x), mix(hash3(i + vec3(0, 1, 0)), hash3(i + vec3(1, 1, 0)), f.x), f.y),
-		mix(mix(hash3(i + vec3(0, 0, 1)), hash3(i + vec3(1, 0, 1)), f.x), mix(hash3(i + vec3(0, 1, 1)), hash3(i + vec3(1, 1, 1)), f.x), f.y), f.z);
-}
-
-float fbm(vec3 p, int oct) {
-	float s = 0.0;
-	float a = 0.5;
-	float norm = 0.0;
-	for (int i = 0; i < 6; i++) {
-		if (i >= oct) {
-			break;
-		}
-		s += vnoise3(p) * a;
-		norm += a;
-		p = p * 2.03 + vec3(1.7, 9.2, 4.1);
-		a *= 0.5;
-	}
-	return s / norm;
-}
-
-vec3 rot_y(vec3 p, float a) {
-	float c = cos(a);
-	float s = sin(a);
-	return vec3(c * p.x + s * p.z, p.y, -s * p.x + c * p.z);
-}
-
 void fragment() {
-	int oct = detail > 0.5 ? 6 : 4;
-	vec3 p = rot_y(obj_n, spin);
-	vec3 sp = p * 1.7 + vec3(seed, seed * 0.7, seed * 1.3);
-	float warp_n = fbm(sp * 0.8 + 11.0, 2);
-	float h = fbm(sp + warp_n * 0.6, oct);
-	float land = smoothstep(sea_level - 0.008, sea_level + 0.008, h);
-	float hl = clamp((h - sea_level) / (1.0 - sea_level) * 2.2, 0.0, 1.0);
-	vec3 ground = mix(col_low.rgb, col_mid.rgb, smoothstep(0.0, 0.35, hl));
-	ground = mix(ground, col_high.rgb, smoothstep(0.35, 0.85, hl));
-	ground = mix(col_sand.rgb, ground, smoothstep(0.0, 0.07, hl));
-	float depth = clamp((sea_level - h) / max(sea_level, 0.01) * 3.0, 0.0, 1.0);
-	vec3 sea = mix(col_sea.rgb, col_deep.rgb, smoothstep(0.0, 0.6, depth));
-	vec3 surf = mix(sea, ground, land);
-	float ice = smoothstep(0.8, 0.9, abs(p.y) + (h - 0.5) * 0.35);
-	surf = mix(surf, vec3(0.88, 0.92, 0.96), ice);
-	// clouds: warped bands with their own rotation
-	vec3 cp = rot_y(obj_n, cloud_spin) * vec3(1.0, 1.6, 1.0);
-	float w = fbm(cp * 2.2 + 7.0 + seed, 2);
-	float c = fbm(cp * 3.6 + vec3(w * 2.2, w, -w) + seed * 2.0, oct - 1);
-	float cl = smoothstep(1.0 - clouds, 1.0 - clouds + 0.22, c);
+	vec2 uv = UV + vec2(lon0 - spin * 0.1591549, 0.0);
+	vec4 g = texture(globe, uv);
+	vec2 cuv = UV + vec2(lon0 - cloud_spin * 0.1591549, 0.0);
+	float lo = 1.0 - clouds;
+	float cl = smoothstep(lo - 0.12, lo + 0.35, dot(texture(clouds_tex, cuv), cloud_ch)) * 0.9;
 	// lighting
 	vec3 n = normalize(world_n);
 	vec3 L = normalize(sun_dir);
@@ -97,13 +44,23 @@ void fragment() {
 	float day = smoothstep(-0.1, 0.28, ndl);
 	float dusk = smoothstep(-0.18, 0.0, ndl) * (1.0 - smoothstep(0.0, 0.22, ndl));
 	vec3 sunset = vec3(1.0, 0.5, 0.25) * dusk;
-	vec3 lit = surf * (day * (0.18 + 1.0 * max(ndl, 0.0)) + sunset * 0.5);
+	float shadow = 0.0;
+	if (detail > 0.5) {
+		// a point is shaded by the cloud a little toward the sun from it
+		vec3 east = normalize(cross(vec3(0.0, 1.0, 0.0), n) + vec3(1e-4, 0.0, 0.0));
+		vec3 north = cross(n, east);
+		vec2 off = vec2(dot(L, east), -dot(L, north)) * 0.004;
+		shadow = smoothstep(lo - 0.12, lo + 0.35, dot(texture(clouds_tex, cuv + off), cloud_ch)) * 0.4;
+	}
+	vec3 surf = g.rgb;
+	vec3 lit = surf * (day * (0.16 + 1.0 * max(ndl, 0.0)) * (1.0 - shadow) + sunset * 0.5);
 	vec3 H = normalize(L + V);
-	lit += vec3(1.0, 0.94, 0.82) * pow(max(dot(n, H), 0.0), 70.0) * (1.0 - land) * (1.0 - cl) * day * 0.9;
-	vec3 ccol = col_cloud.rgb * (day * (0.15 + 1.05 * max(ndl, 0.0)) + sunset * 0.9);
-	lit = mix(lit, ccol, cl * 0.94);
+	lit += vec3(1.0, 0.94, 0.82) * pow(max(dot(n, H), 0.0), 70.0) * g.a * glint * (1.0 - cl) * day * 0.9;
 	float night = 1.0 - smoothstep(-0.25, 0.02, ndl);
-	lit += col_glow.rgb * (1.0 - land) * (1.0 - cl * 0.85) * night * 0.8;
+	lit += surf * vec3(0.55, 0.65, 0.85) * 0.16 * night;   // starlight: the night side stays readable
+	vec3 ccol = col_cloud.rgb * (day * (0.15 + 1.05 * max(ndl, 0.0)) + sunset * 0.9 + vec3(0.6, 0.7, 0.9) * 0.08 * night);
+	lit = mix(lit, ccol, cl * 0.94);
+	lit += surf * g.a * glow * (night + day_glow * (1.0 - night)) * (1.0 - cl * 0.85) * 1.4;
 	float nv = clamp(dot(n, V), 0.0, 1.0);
 	float haze = pow(1.0 - nv, 3.4);
 	lit = mix(lit, col_atmo.rgb * (day * 1.0 + dusk * 0.5), haze * haze_k * (0.15 + 0.85 * day));
