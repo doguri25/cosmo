@@ -655,7 +655,7 @@ func _build_zone_visuals() -> void:
 				cm2.top_radius = 5.0
 				cm2.bottom_radius = 5.0
 				cm2.height = 0.1
-				cm2.material = Water.material(Color("#ff5a14"), Color("#ff3d00"), "lava", 1.6)
+				cm2.material = LavaLook.sea_material(GameState.quality == "low")   # v4.1 lava look
 				crack.mesh = cm2
 				crack.position = Vector3(c.x, y + 0.05, c.y)
 				add_child(crack)

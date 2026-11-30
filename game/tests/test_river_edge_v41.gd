@@ -128,3 +128,25 @@ func test_props_keep_out_of_the_river_and_its_edge() -> void:
 		for r in rivers:
 			r.free()
 		ps.free()
+
+# the lava cracks in Pyro's lava-tube caves use the v4.1 lava look, like the flows and rivers
+func test_cave_heat_cracks_use_the_lava_look() -> void:
+	expect_error("material_get_instance_shader_parameters")
+	GameState.reset()
+	var w = load("res://tests/fake_world.gd").new()
+	tree.root.add_child(w)
+	await tree.process_frame
+	w.setup("pyro")
+	var hd := HazardDirector.new()
+	hd.world = w
+	hd.configure(load("res://data/hazards.gd").for_cave("pyro"), [{"type": "cave_heat", "c": [0.0, 0.0], "r": 5.0}])
+	w.add_child(hd)
+	hd._build_zone_visuals()
+	var lava := 0
+	for mi in hd.find_children("*", "MeshInstance3D", true, false):
+		var m = (mi as MeshInstance3D).mesh.surface_get_material(0) if (mi as MeshInstance3D).mesh else null
+		if m is ShaderMaterial and String((m as ShaderMaterial).shader.resource_path).ends_with("lava.gdshader"):
+			lava += 1
+	assert_true(lava >= 1, "the heat crack glows with the lava shader")
+	w.queue_free()
+	await tree.process_frame

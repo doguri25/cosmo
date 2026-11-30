@@ -73,9 +73,12 @@ void vertex() {
 	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_across = 0.0;
 	if (mode == 1) {
-		v_uv = vec2(UV.x * river_width, UV.y * 10.0) / tile_m;
+		// the river ribbon (RiverSystem): UV2.x = metres across / 10 (signed), COLOR.g = depth
+		// 0 at the waterline .. 1 in the channel; a ribbon without them falls back to UV.x
+		bool ribbon = abs(UV2.x) > 0.0001 || COLOR.g < 0.999;
+		v_uv = vec2((ribbon ? UV2.x * 10.0 : UV.x * river_width), UV.y * 10.0) / tile_m;
 		v_dir = vec2(0.0, 1.0);
-		v_across = UV.x * 2.0 - 1.0;
+		v_across = ribbon ? clamp(1.0 - COLOR.g, 0.0, 1.0) : UV.x * 2.0 - 1.0;
 		v_edge = 0.0;
 		v_thick = 1.0;
 		v_speed = 1.0;
