@@ -18,6 +18,7 @@ func _initialize() -> void:
 	var gs = root.get_node("GameState")
 	gs.save_path = "user://test_runner_save.json"
 	gs.run_seed = 1234   # fixed layout and time of day; test_random_layout varies it on purpose
+	TerrainAO.disk_dir = ""   # v4.2 §8: no AO files from (or for) other runs; test_perf_v42 turns it on
 	var files := DirAccess.get_files_at("res://tests")
 	files.sort()
 	for f in files:
@@ -70,6 +71,7 @@ func _initialize() -> void:
 	DirAccess.remove_absolute("user://test_runner_save_story.json")   # story-mode slot (v4)
 	# drop static caches so the engine doesn't report them as leaks at exit
 	ModelLib._parts_cache.clear()
+	Warmup.release()   # v4.2 §8: the session's kept shaders and shared assets
 	ModelLib._font = null
 	Water._noise = null
 	OS.remove_logger(logger)

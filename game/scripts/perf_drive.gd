@@ -63,6 +63,7 @@ func _run() -> void:
 		for i in 15:   # the selection toast, the hotbar
 			await tree.process_frame
 	var base := await _frames(BASE)
+	print("PROBE_T action %.1f" % (Time.get_unix_time_from_system() * 1000.0))
 	var t0 := Time.get_ticks_usec()
 	match action:
 		"laser", "capture", "scanner":
