@@ -15,6 +15,8 @@ Gemini로 만든 단일 HTML(Three.js) 게임 `legacy/exo_lens_arcadia_v7.html`�
 | ![lava](docs/screenshots/v4.1-lava-river.jpg) | ![water](docs/screenshots/v4.1-water.jpg) |
 | **v4.1 · 가지와 잎 다발이 바람에 흔들리는 나무** | **v4.1 · 주름과 빛나는 점이 있는 버섯 나무** |
 | ![trees](docs/screenshots/v4.1-trees-close.jpg) | ![mushroom](docs/screenshots/v4.1-trees-mushroom.jpg) |
+| **v4.1 · 웹 빌드(브라우저)에서 본 지평선 보행자, 키 260 m** | **v4.1 · 물길의 종류: 징검돌·메탄·흑수·산** |
+| ![colossus-web](docs/screenshots/v4.1-colossus-web.jpg) | ![kinds](docs/screenshots/v4.1-water-kinds.jpg) |
 | **v4 · 탈라시아-V 군도 (리라 성계)** | **v4 · 닉스-0 영원한 어스름** |
 | ![thalassia](docs/screenshots/v4-thalassia.jpg) | ![nyx](docs/screenshots/v4-nyx.jpg) |
 | **v4 · 화산 폭발 (분연주·용암류)** | **v4 · 해일 (파도 벽)** |
