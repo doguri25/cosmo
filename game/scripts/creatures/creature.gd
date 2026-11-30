@@ -14,8 +14,8 @@ const GIANT_RANGE := 600.0         # giants are drawn and keep walking / bobbing
 
 const MODEL_DIR := "res://assets/models/creatures/creature_%s.glb"
 const LOD_DIR := "res://assets/models/creatures/creature_%s_lod.glb"   # v4.2: one-piece far model
-const LOD_NEAR := 32.0             # the far model is drawn beyond this (x scale / 1.5 for big species)
-const LOD_NEAR_LOW := 20.0         # phones switch sooner
+const LOD_NEAR := 32.0             # the far model is drawn beyond this (x scale / 1.5 for big species;
+const LOD_NEAR_LOW := 20.0         # phones switch sooner; giants keep the full model to GIANT_RANGE)
 
 var species: Dictionary
 var home := Vector3.ZERO
@@ -71,7 +71,7 @@ func setup(sp: Dictionary, pos: Vector3, field, wl: float, phase: float) -> void
 			_legs.append(leg)
 	var far_end := GIANT_RANGE if is_giant() else DRAW_RANGE
 	var lod_at := 0.0
-	if ResourceLoader.exists(LOD_DIR % sp["archetype"]):
+	if not is_giant() and ResourceLoader.exists(LOD_DIR % sp["archetype"]):
 		lod_at = (LOD_NEAR_LOW if GameState.quality == "low" else LOD_NEAR) * maxf(1.0, s / 1.5)
 	for mi in _model.find_children("*", "MeshInstance3D", true, false):
 		mi.visibility_range_end = lod_at if lod_at > 0.0 else far_end

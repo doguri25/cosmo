@@ -239,11 +239,16 @@ func _pose(c: Creature) -> Dictionary:
 			out[nm] = n.scale if nm == "Pulse" else n.rotation
 	return out
 
-## The near model hands over to the one-piece far model at LOD_NEAR (x scale for big species).
+## The near model hands over to the one-piece far model at LOD_NEAR (x scale for big species);
+## giants (leviathan, void jelly) keep their full model to GIANT_RANGE, as before.
 func test_far_model_takes_over_at_distance() -> void:
 	expect_error("material_get_instance_shader_parameters")
 	var w := _world()
-	for a in ["beetle", "leviathan"]:
+	var giant := _spawn(w, "leviathan", null, null)
+	assert_true(giant.is_giant() and giant._far == null, "the leviathan has no far model")
+	for mi in giant._model.find_children("*", "MeshInstance3D", true, false):
+		assert_eq(mi.visibility_range_end, Creature.GIANT_RANGE, "giants are drawn to %.0f m" % Creature.GIANT_RANGE)
+	for a in ["beetle", "flesh_tree"]:
 		var c := _spawn(w, a, null, null)
 		var s := float(c.species["scale"])
 		var at := Creature.LOD_NEAR * maxf(1.0, s / 1.5)
