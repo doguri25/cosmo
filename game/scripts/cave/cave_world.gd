@@ -293,9 +293,9 @@ func _build_exit() -> void:
 	interactables.append({"pos": _exit_pos, "r": 5.0, "prompt": "E · 지표로 나가기", "action": func(): exit_cave()})
 
 func _spawn_guardians() -> void:
-	var pool: Array = Species.for_planet(planet_id).filter(func(s): return s["zone"] == "cave" or s["aggressive"])
+	var pool: Array = Species.for_planet(planet_id).filter(func(s): return (s["zone"] == "cave" or s["aggressive"]) and s["move"] != "swim")
 	if pool.is_empty():
-		pool = Species.for_planet(planet_id)
+		pool = Species.for_planet(planet_id).filter(func(s): return s["move"] != "swim")   # v4.2: swimmers stay in the sea
 	var rooms: Array = layout["cells"].keys().filter(func(k): return layout["cells"][k]["room"] and k != layout["entrance"])
 	var i := 0
 	for r in rooms:

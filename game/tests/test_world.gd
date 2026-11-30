@@ -34,7 +34,7 @@ func test_spawn_counts() -> void:
 func test_spawn_not_in_water_or_river() -> void:
 	var w = await _load_world("aether")
 	for c in w.creatures:
-		if c.species["move"] == "water" or c.species["move"] == "fly":
+		if c.species["move"] in ["water", "fly", "swim"]:   # v4.2 swimmers live under the sea (test_underwater_v42.gd)
 			continue
 		var p: Vector3 = c.home
 		assert_false(w.hf.is_water(p.x, p.z), "%s not in water at %s" % [c.species["id"], p])

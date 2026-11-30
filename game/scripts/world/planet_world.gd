@@ -11,7 +11,8 @@ const Surfaces = preload("res://data/surfaces.gd")
 
 const POD_SHELTER_R := 8.0
 const HOOKS := ["res://scripts/river/river_system.gd", "res://scripts/hazards/hazard_director.gd", "res://scripts/world/novaterra.gd",
-	"res://scripts/world/ruins.gd", "res://scripts/world/region_log.gd"]
+	"res://scripts/world/ruins.gd", "res://scripts/world/region_log.gd",
+	"res://scripts/fx/underwater.gd"]   # v4.2 §6.4: the screen while the head is under water
 const INTERACT_R := 6.0
 
 @export var auto_load := false

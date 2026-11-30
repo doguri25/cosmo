@@ -91,6 +91,9 @@ var _tool_box := {}
 var _active_tool := ""
 var reticle: Reticle              # tool modes (spec v3.2 §4)
 var edge_tint: EdgeTint           # faint red screen edge while the laser fires
+var threat_mark: ThreatMark       # v4.2 §6.3: direction and distance of a warning / attacking animal
+var attack_edge: AttackEdge       # v4.2 §6.3: orange-red screen edge while an attack winds up
+var _threat_t := 0.0
 var capture_card: PanelContainer  # "포획 완료" (spec v3.2 §4.3), head of the toast column
 var capture_swatch: Swatch
 var capture_name: Label
@@ -366,6 +369,9 @@ func _build() -> void:
 	edge_tint = EdgeTint.new()
 	edge_tint.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.add_child(edge_tint)
+	attack_edge = AttackEdge.new()
+	attack_edge.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.add_child(attack_edge)
 
 	_left = VBoxContainer.new()
 	_left.name = "LeftColumn"
@@ -520,6 +526,9 @@ func _build_centre() -> void:
 	compass.offset_bottom = 58
 	root.add_child(compass)
 
+	threat_mark = ThreatMark.new()
+	threat_mark.set_anchors_preset(Control.PRESET_CENTER)
+	root.add_child(threat_mark)
 	reticle = Reticle.new()
 	reticle.set_anchors_preset(Control.PRESET_CENTER)
 	reticle.offset_left = -18
@@ -758,9 +767,65 @@ func _process(dt: float) -> void:
 			b.modulate = Color.WHITE if on else Color(1, 1, 1, 0.72)
 		target_bar.add_theme_stylebox_override("fill", _bar_fill(UIStyle.ROSE if cur == "laser" else (UIStyle.PRIMARY if cur != "" else UIStyle.GREEN)))
 	_update_reticle(cur, dt)
+	update_threat(dt)
 	tick_cards(dt)
 	_layout_dynamic()
 	_stack_toasts(dt)
+
+## v4.2 §6.3: the most urgent hostile animal (attacking before warning, then the nearest) within
+## THREAT_R is shown as an arrow round the reticle with its distance; while any attack winds up (or
+## a glob flies) the screen edge glows orange-red, stronger as the windup nears its end. The scan
+## runs at 10 Hz; the arrow follows the view every frame.
+const THREAT_R := 60.0
+
+func update_threat(dt: float) -> void:
+	_threat_t -= dt
+	var pl = world.get("player") if world != null else null
+	var cam: Camera3D = pl.camera if pl != null and pl.get("camera") is Camera3D else null
+	if cam == null or world.get("creatures") == null:
+		threat_mark.visible = false
+		attack_edge.set_level(0.0, dt)
+		return
+	if _threat_t <= 0.0:
+		_threat_t = 0.1
+		var pick := threat_scan(world.creatures, cam.global_position)
+		threat_mark.target = pick["target"]
+		threat_mark.level = pick["level"]
+		attack_edge.goal = pick["telegraph"]
+	var c = threat_mark.target
+	if c == null or not is_instance_valid(c) or not c.is_alive() or not c.visible:
+		threat_mark.visible = false
+	else:
+		var rel: Vector3 = cam.global_transform.affine_inverse() * (c as Node3D).global_position
+		threat_mark.angle = atan2(rel.x, -rel.z)
+		threat_mark.distance = cam.global_position.distance_to((c as Node3D).global_position)
+		threat_mark.label = String(c.species["name"]) if GameState.discovered.has(c.species["id"]) else "미확인 생체 신호"
+		threat_mark.visible = true
+		threat_mark.queue_redraw()
+	attack_edge.set_level(attack_edge.goal, dt)
+
+## {target, level (1 warning / chasing, 2 attacking), telegraph (0..1, the strongest windup)}.
+static func threat_scan(creatures: Array, from: Vector3) -> Dictionary:
+	var best = null
+	var best_level := 0
+	var best_d := INF
+	var tele := 0.0
+	for c in creatures:
+		if c == null or not is_instance_valid(c) or not c.visible or not c.has_method("threat_level"):
+			continue
+		var lv: int = c.threat_level()
+		if lv <= 0:
+			continue
+		var d := from.distance_to((c as Node3D).global_position)
+		if d > THREAT_R:
+			continue
+		if lv >= 2:
+			tele = maxf(tele, c.telegraph())
+		if lv > best_level or (lv == best_level and d < best_d):
+			best = c
+			best_level = lv
+			best_d = d
+	return {"target": best, "level": best_level, "telegraph": tele}
 
 ## Toasts stack top-down in time order inside their column; only the newest that fit are shown.
 func _stack_toasts(dt: float) -> void:
@@ -1213,6 +1278,81 @@ class EdgeTint extends Control:
 		var e := minf(s.x, s.y) * 0.17
 		var o := Color(UIStyle.ROSE, 0.24)
 		var i := Color(UIStyle.ROSE, 0.0)
+		draw_polygon(PackedVector2Array([Vector2.ZERO, Vector2(s.x, 0), Vector2(s.x - e, e), Vector2(e, e)]), PackedColorArray([o, o, i, i]))
+		draw_polygon(PackedVector2Array([Vector2(0, s.y), Vector2(e, s.y - e), Vector2(s.x - e, s.y - e), s]), PackedColorArray([o, i, i, o]))
+		draw_polygon(PackedVector2Array([Vector2.ZERO, Vector2(e, e), Vector2(e, s.y - e), Vector2(0, s.y)]), PackedColorArray([o, i, i, o]))
+		draw_polygon(PackedVector2Array([Vector2(s.x, 0), s, Vector2(s.x - e, s.y - e), Vector2(s.x - e, e)]), PackedColorArray([o, o, i, i]))
+
+## v4.2 §6.3: an arrow on a ring round the reticle pointing at the threatening animal (amber while it
+## warns or chases, rose and pulsing while it attacks), with its distance and name.
+class ThreatMark extends Control:
+	const R := 96.0
+	const SHADOW := Color(0.0, 0.02, 0.06, 0.5)
+	var target = null
+	var level := 0
+	var angle := 0.0          # 0 = straight ahead, + to the right (radians)
+	var distance := 0.0
+	var label := ""
+	var _t := 0.0
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		visible = false
+
+	func _process(dt: float) -> void:
+		if visible:
+			_t += dt
+			queue_redraw()
+
+	func text() -> String:
+		return "%s · %s %dm" % [label, "공격" if level >= 2 else "경고", int(round(distance))]
+
+	func _draw() -> void:
+		var col := UIStyle.ROSE if level >= 2 else UIStyle.AMBER
+		var a := 0.95 if level >= 2 else 0.85
+		if level >= 2:
+			a = 0.7 + 0.3 * absf(sin(_t * 12.0))
+		var d := Vector2(sin(angle), -cos(angle))
+		var tip := d * (R + 18.0)
+		var base := d * R
+		var side := Vector2(-d.y, d.x) * 11.0
+		var tri := PackedVector2Array([tip, base + side, base - side])
+		draw_polyline(tri + PackedVector2Array([tri[0]]), SHADOW, 5.0, true)
+		draw_colored_polygon(tri, Color(col, a))
+		draw_arc(Vector2.ZERO, R - 6.0, angle - PI / 2.0 - 0.35, angle - PI / 2.0 + 0.35, 12, SHADOW, 6.0, true)
+		draw_arc(Vector2.ZERO, R - 6.0, angle - PI / 2.0 - 0.35, angle - PI / 2.0 + 0.35, 12, Color(col, a * 0.8), 3.0, true)
+		var f := UIStyle.font("heavy")
+		var txt := text()
+		var w := f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+		var at := d * (R + 36.0) + Vector2(-w * 0.5 * (1.0 - d.x), 5.0)
+		draw_string_outline(f, at, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 5, SHADOW)
+		draw_string(f, at, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(col, 1.0))
+
+## v4.2 §6.3: the attack telegraph — an orange-red glow on the screen edges while an attack winds up,
+## brighter and faster as it nears the strike (4 gradient quads, no shader pass).
+class AttackEdge extends Control:
+	const COLOR := Color(1.0, 0.36, 0.16)
+	var level := 0.0
+	var goal := 0.0
+	var _t := 0.0
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		visible = false
+
+	func set_level(v: float, dt: float) -> void:
+		level = move_toward(level, v, dt * 5.0)
+		visible = level > 0.01
+		if visible:
+			_t += dt
+			modulate.a = clampf(0.35 + 0.65 * level, 0.0, 1.0) * (0.75 + 0.25 * sin(_t * (8.0 + 10.0 * level)))
+			queue_redraw()
+
+	func _draw() -> void:
+		var s := size
+		var e := minf(s.x, s.y) * (0.14 + 0.12 * level)
+		var o := Color(COLOR, 0.8)
+		var i := Color(COLOR, 0.0)
 		draw_polygon(PackedVector2Array([Vector2.ZERO, Vector2(s.x, 0), Vector2(s.x - e, e), Vector2(e, e)]), PackedColorArray([o, o, i, i]))
 		draw_polygon(PackedVector2Array([Vector2(0, s.y), Vector2(e, s.y - e), Vector2(s.x - e, s.y - e), s]), PackedColorArray([o, i, i, o]))
 		draw_polygon(PackedVector2Array([Vector2.ZERO, Vector2(e, e), Vector2(e, s.y - e), Vector2(0, s.y)]), PackedColorArray([o, i, i, o]))
