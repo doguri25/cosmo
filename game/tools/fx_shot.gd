@@ -10,6 +10,8 @@ extends SceneTree
 ##   capture <planet> <species> <progress|resist> [WxH]  capture field + spiral at that progress
 ##   captured <planet> <species> [frames]      right after a capture: dissolve particles + HUD card
 ##   scan <planet> <species> <dist> [WxH]      scanner cone and segmented ring
+##   ship <yaw°> <pitch°> <distance m> [WxH]   the v4.1 warp ship (arcadia.glb) alone in a studio light
+##                                             (yaw 0 = from behind, 90 = from the port side)
 
 const Species = preload("res://data/species.gd")
 

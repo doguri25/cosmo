@@ -101,6 +101,7 @@ var _rng := RandomNumberGenerator.new()
 var _cam: Camera3D
 var _rig: Node3D               # moves the ship and everything attached to it
 var _ship: Node3D
+var _tex_cache := {}            # soft sprite textures by colour pair, shared within the scene
 var _parts := {}
 var _tint: Color
 var _tint2: Color
@@ -337,11 +338,34 @@ static func _aim_light(l: DirectionalLight3D, toward_light: Vector3) -> void:
 	l.basis = Basis.looking_at(-toward_light.normalized(), Vector3.UP if absf(toward_light.normalized().y) < 0.99 else Vector3.FORWARD)
 
 ## A soft additive billboard (its own material, so each can glow on its own).
+## The ship model, loaded once and kept for the session (Engine meta): every warp after the first
+## starts without a disk load, and tearing a warp scene down frees no 2K textures or meshes (a long
+## frame there would push the next warp's sound schedule off its phase times).
+static func ship_scene() -> PackedScene:
+	if not Engine.has_meta("warp_ship_scene"):
+		Engine.set_meta("warp_ship_scene", load(SHIP_PATH))
+	return Engine.get_meta("warp_ship_scene")
+
+## ToolFX.sprite_material with the soft texture shared between sprites of the same colours.
+func _sprite_material(inner: Color, outer: Color) -> StandardMaterial3D:
+	var key := inner.to_html() + outer.to_html()
+	if not _tex_cache.has(key):
+		_tex_cache[key] = ToolFX.radial_texture(inner, outer)
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.disable_fog = true
+	m.albedo_texture = _tex_cache[key]
+	m.vertex_color_use_as_albedo = true
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	return m
+
 func _sprite(inner: Color, outer: Color, size: float) -> MeshInstance3D:
 	var s := MeshInstance3D.new()
 	var q := QuadMesh.new()
 	q.size = Vector2(size, size)
-	q.material = ToolFX.sprite_material(inner, outer)
+	q.material = _sprite_material(inner, outer)
 	s.mesh = q
 	s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return s
@@ -383,7 +407,7 @@ func _sky_tint(view: Dictionary) -> void:
 	_sky_mat.set_shader_parameter("tint2", b)
 
 func _build_ship() -> void:
-	_ship = (load(SHIP_PATH) as PackedScene).instantiate()
+	_ship = ship_scene().instantiate()
 	_ship.name = "Arcadia"
 	_ship.rotation.y = PI     # the model faces +Z; the warp flies toward -Z
 	_rig.add_child(_ship)
@@ -530,7 +554,7 @@ func _build_engines() -> void:
 		puff.color_ramp = ramp
 		var q := QuadMesh.new()
 		q.size = Vector2(1.2, 1.2)
-		var qm := ToolFX.sprite_material(Color("#F4F7FF"), Color("#A5B4FC"))
+		var qm := _sprite_material(Color("#F4F7FF"), Color("#A5B4FC"))
 		qm.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
 		q.material = qm
 		puff.mesh = q
@@ -664,7 +688,7 @@ func _build_charge_fx() -> void:
 	_intake.color_ramp = ramp
 	var q := QuadMesh.new()
 	q.size = Vector2(0.2, 0.2)
-	var qm := ToolFX.sprite_material(Color("#E6FBFF"), Color("#38E0F8"))
+	var qm := _sprite_material(Color("#E6FBFF"), Color("#38E0F8"))
 	qm.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
 	q.material = qm
 	_intake.mesh = q
@@ -831,12 +855,12 @@ func _animate(dt: float) -> void:
 	_animate_ship(ph, kc, kj, kj0, ka, pw)
 	_animate_coils(ph, kc, ka, pw)
 	_animate_engines(ph, kc, ka, pw)
-	_animate_charge_fx(ph, kc, kj, ka, dt)
+	_animate_charge_fx(ph, kc, kj, ka)
 	_animate_jump_fx(ph, kj, ka)
 	_animate_arrival(ph, ka, pw)
 	_animate_nav()
 	_animate_camera(ph, kc, kj, kj0, ka, dt)
-	_animate_world(ph, kc, kj, ka, dt)
+	_animate_world(ph, kc, ka)
 	_flash.color.a = maxf(0.0, _flash.color.a - dt * 2.6)
 
 func _animate_tunnel(ph: String, kc: float, kj: float, kj0: float, ka: float, dt: float) -> void:
@@ -946,7 +970,7 @@ func _animate_engines(ph: String, kc: float, ka: float, pw: float) -> void:
 		e["sprite_mat"].albedo_color = Color(1, 1, 1) * (0.5 + thr * 0.9)
 	_engine_light.light_energy = (0.6 + thr * 3.0) * pw
 
-func _animate_charge_fx(ph: String, kc: float, kj: float, ka: float, dt: float) -> void:
+func _animate_charge_fx(ph: String, kc: float, kj: float, ka: float) -> void:
 	_intake.emitting = ph == "charge" and kc > 0.04 and kc < 0.9
 	if bubble != null:
 		var form := 0.0
@@ -1241,7 +1265,7 @@ func _animate_camera(ph: String, kc: float, kj: float, kj0: float, ka: float, dt
 	_cam.v_offset = _rng.randf_range(-1.0, 1.0) * _shake
 	_sky.global_position = _cam.global_position
 
-func _animate_world(ph: String, kc: float, kj: float, ka: float, dt: float) -> void:
+func _animate_world(ph: String, kc: float, ka: float) -> void:
 	# sky and sun: the departure system, the tunnel, then the destination
 	var sky_b := 1.0
 	var sun_dir := SUN_CHARGE.normalized()
@@ -1279,10 +1303,10 @@ func _animate_world(ph: String, kc: float, kj: float, ka: float, dt: float) -> v
 	# planets
 	if not _orig.is_empty():
 		_orig["node"].visible = ph == "charge"
-		_spin(_orig, SUN_ORIGIN.normalized(), dt)
+		_spin(_orig, SUN_ORIGIN.normalized())
 	if not _dest.is_empty():
 		if short:
-			_spin(_dest, sun_dir, dt)
+			_spin(_dest, sun_dir)
 		else:
 			_dest["node"].visible = ph == "arrival"
 			if ph == "arrival":
@@ -1290,10 +1314,10 @@ func _animate_world(ph: String, kc: float, kj: float, ka: float, dt: float) -> v
 				_dest["node"].position = PLANET_HERO * lerpf(3.4, 1.0, k)
 				_dest["node"].scale = Vector3.ONE * lerpf(0.5, 1.0, k)
 				_dest["atmo"].set_shader_parameter("intensity", lerpf(0.5, 1.0, k))
-				_spin(_dest, sun_dir, dt)
-	_update_flares(ph, kj, ka, sun_world, sun_vis)
+				_spin(_dest, sun_dir)
+	_update_flares(ph, ka, sun_world, sun_vis)
 
-func _spin(pl: Dictionary, sun_dir: Vector3, dt: float) -> void:
+func _spin(pl: Dictionary, sun_dir: Vector3) -> void:
 	var m: ShaderMaterial = pl["mat"]
 	m.set_shader_parameter("sun_dir", sun_dir)
 	m.set_shader_parameter("spin", _t * 0.02)
@@ -1313,7 +1337,7 @@ func _sun_blocked(sun_world: Vector3) -> bool:
 			return true
 	return false
 
-func _update_flares(ph: String, kj: float, ka: float, sun_world: Vector3, sun_vis: bool) -> void:
+func _update_flares(ph: String, ka: float, sun_world: Vector3, sun_vis: bool) -> void:
 	var items := []
 	var vs := get_viewport().get_visible_rect().size
 	if sun_vis and not _cam.is_position_behind(sun_world) and not _sun_blocked(sun_world):

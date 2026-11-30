@@ -294,7 +294,6 @@ def plate(b, t0, t1, s0, s1, lift, pid, decal=None):
         u0, u1, v0, v1, fu, fv = decal
         for fc in faces[: (nt - 1) * (len(svals) - 1)]:
             for lp in fc.loops:
-                co = lp.vert.co
                 # recover (t, s) of the top vertex from its index in the grid
                 ti, si = _grid_index(top, lp.vert)
                 uu = ti / (nt - 1)
@@ -647,12 +646,11 @@ def wings(b, rng):
                     if fc.normal.z > 0.9:
                         for lp in fc.loops:
                             co = lp.vert.co
-                            # read from above, nose up: u along -Y... the number faces outward-forward
+                            # read from above (or from behind), nose up: u runs left to right on screen
                             uu = (abs(co.x) - x0) / (x1 - x0)
                             vv = 1.0 - (co.y - wing_top(abs(co.x), f0).y) / (wing_top(abs(co.x), f1).y - wing_top(abs(co.x), f0).y)
                             if sx > 0:
                                 uu = 1.0 - uu
-                            # rotate the glyphs: they read along the span, top toward the nose
                             lp[b.duv].uv = (u0 + (u1 - u0) * uu, v0 + (v1 - v0) * vv)
         # flap hinge line and actuators under the trailing edge
         for x in (2.8, 4.2, 5.6):
