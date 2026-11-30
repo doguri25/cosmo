@@ -13,6 +13,9 @@ const GIANT_SCALE := 3.0           # leviathan, void jelly: seen from afar (spec
 const GIANT_RANGE := 600.0         # giants are drawn and keep walking / bobbing to 600 m
 
 const MODEL_DIR := "res://assets/models/creatures/creature_%s.glb"
+const LOD_DIR := "res://assets/models/creatures/creature_%s_lod.glb"   # v4.2: one-piece far model
+const LOD_NEAR := 32.0             # the far model is drawn beyond this (x scale / 1.5 for big species)
+const LOD_NEAR_LOW := 20.0         # phones switch sooner
 
 var species: Dictionary
 var home := Vector3.ZERO
@@ -35,6 +38,9 @@ var _wing_r: Node3D
 var head: Node3D = null      # eye flowers / sentinels turn this toward the player
 var _legs: Array = []        # Leg_0..Leg_5 of giant walkers
 var _pulse: Node3D = null    # flesh-tree pods
+var _far: Node3D = null      # the far model (child of _model), its wings flap with the near ones
+var _far_wing_l: Node3D = null
+var _far_wing_r: Node3D = null
 var _flash := 0.0
 var leash := 0.0             # >0: never move further than this from home (cave guardians)
 var _call_cd := randf_range(4.0, 20.0)   # spec v3.2 §3.2: an occasional call when the player is near
@@ -49,12 +55,12 @@ func setup(sp: Dictionary, pos: Vector3, field, wl: float, phase: float) -> void
 	position = pos
 	_target = pos
 	var col := Color(sp["color"])
-	_model = ModelLib.instance_tinted(MODEL_DIR % sp["archetype"], col.lerp(Color(0.85, 0.85, 0.85), 0.35), col)
+	var skin := col.lerp(Color(0.85, 0.85, 0.85), 0.35)
+	_model = CreatureLook.instance(MODEL_DIR % sp["archetype"], skin, col)
 	var s := float(sp.get("scale", 1.0))
 	_model.scale = Vector3.ONE * s
 	add_child(_model)
 	radius = 1.2 * s
-	Lighting.add_rim(_model, col.lightened(0.25), 0.75)
 	_wing_l = _model.find_child("Wing_L", true, false)
 	_wing_r = _model.find_child("Wing_R", true, false)
 	head = _model.find_child("Head", true, false)
@@ -63,9 +69,24 @@ func setup(sp: Dictionary, pos: Vector3, field, wl: float, phase: float) -> void
 		var leg := _model.find_child("Leg_%d" % i, true, false)
 		if leg:
 			_legs.append(leg)
+	var far_end := GIANT_RANGE if is_giant() else DRAW_RANGE
+	var lod_at := 0.0
+	if ResourceLoader.exists(LOD_DIR % sp["archetype"]):
+		lod_at = (LOD_NEAR_LOW if GameState.quality == "low" else LOD_NEAR) * maxf(1.0, s / 1.5)
 	for mi in _model.find_children("*", "MeshInstance3D", true, false):
-		mi.visibility_range_end = GIANT_RANGE if is_giant() else DRAW_RANGE
+		mi.visibility_range_end = lod_at if lod_at > 0.0 else far_end
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if lod_at > 0.0:
+		_far = CreatureLook.instance(LOD_DIR % sp["archetype"], skin, col, CreatureLook.atlas_of(_model))
+		_far.name = "FarModel"
+		_far_wing_l = _far.find_child("Wing_L", true, false)
+		_far_wing_r = _far.find_child("Wing_R", true, false)
+		for mi in _far.find_children("*", "MeshInstance3D", true, false):
+			mi.visibility_range_begin = lod_at
+			mi.visibility_range_end = far_end
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_model.add_child(_far)
+	Lighting.add_rim(_model, col.lightened(0.25), 0.75)
 	_label = ModelLib.label3d("", 36, Color(0.75, 1.0, 0.9))
 	_label.position.y = 2.6 * s + 0.6
 	_label.visibility_range_end = 32.0
@@ -254,7 +275,10 @@ func _face(dir: Vector3) -> void:
 	rotation.y = lerp_angle(rotation.y, atan2(dir.x, dir.z), 0.1)
 
 func _flap(speed: float) -> void:
-	if _wing_l:
-		_wing_l.rotation.z = sin(_t * speed * 3.0) * 0.5
-	if _wing_r:
-		_wing_r.rotation.z = -sin(_t * speed * 3.0) * 0.5
+	var a := sin(_t * speed * 3.0) * 0.5
+	for w in [_wing_l, _far_wing_l]:
+		if w:
+			w.rotation.z = a
+	for w in [_wing_r, _far_wing_r]:
+		if w:
+			w.rotation.z = -a
