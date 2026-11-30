@@ -12,7 +12,7 @@ render_mode blend_mix, depth_draw_opaque, cull_disabled, diffuse_burley, specula
 // narrows the cracks and cools the colour to grey-black. Far away the same tiles return MACRO
 // times larger (big plates that still read at a distance), and the light of cracks too thin
 // for a pixel is added back as a mean glow. Phones (low_quality): one phase, no normal map, no
-// fast glow layer. Compatibility-safe: no screen or depth textures.
+// fast glow layer, no far layer. Compatibility-safe: no screen or depth textures.
 
 uniform int mode = 0;
 uniform bool low_quality = false;
@@ -155,13 +155,17 @@ void fragment() {
 		vec2 m1 = v_uv * 0.55 - o1 * 2.5 + vec2(0.31, 0.62);
 		fast = mix(texture(noise_tex, m0).r, texture(noise_tex, m1).r, w);
 	}
-	// the far layer: the same tiles MACRO times larger, drifting slowly along that direction
-	vec2 uvm = v_uv / MACRO + vec2(0.17, 0.61) - mdir * TIME * spd / MACRO * 0.5;
-	vec4 albm = texture(crust_albedo, uvm);
-	float hmm = texture(heat_mask, uvm).r;
-	alb = mix(alb, albm, mb);
-	hm = clamp(MEAN_HEAT + (mix(hm, hmm, mb) - MEAN_HEAT) / sqrt(mb * mb + (1.0 - mb) * (1.0 - mb)), 0.0, 1.0);
-	float lod_used = mix(lod, lod - log2(MACRO), mb);
+	float lod_used = lod;
+	if (!low_quality) {
+		// the far layer: the same tiles MACRO times larger, drifting slowly along that direction
+		// (phones skip it, v4.2 N10: two texture reads less; the far glow fill below stays)
+		vec2 uvm = v_uv / MACRO + vec2(0.17, 0.61) - mdir * TIME * spd / MACRO * 0.5;
+		vec4 albm = texture(crust_albedo, uvm);
+		float hmm = texture(heat_mask, uvm).r;
+		alb = mix(alb, albm, mb);
+		hm = clamp(MEAN_HEAT + (mix(hm, hmm, mb) - MEAN_HEAT) / sqrt(mb * mb + (1.0 - mb) * (1.0 - mb)), 0.0, 1.0);
+		lod_used = mix(lod, lod - log2(MACRO), mb);
+	}
 
 	// how far the cracks are open: hot flows show wide glowing seams, cooling ones only the cores;
 	// the fast middle of a fresh channel runs hotter still (up to 1.25: seams wide open)

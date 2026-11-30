@@ -151,3 +151,75 @@ func test_settings_saving_is_connected_before_ready() -> void:
 	assert_true(gs.audio_changed.is_connected(gs.save_settings), "audio_changed -> save_settings at creation")
 	gs.free()
 	assert_true(GameState.audio_changed.is_connected(GameState.save_settings), "the autoload is connected")
+
+# ------------------------------------------------------------------ N10
+func _fake(id: String) -> Node:
+	var w = load("res://tests/fake_world.gd").new()
+	tree.root.add_child(w)
+	await tree.process_frame
+	w.setup(id)
+	await tree.physics_frame
+	return w
+
+## The eruption measures the explorer's distance to the lava once per 0.5 s refresh (the HUD
+## readout and the shelter decision share it), not twice.
+func test_lava_distance_measured_once_per_refresh() -> void:
+	expect_error("material_get_instance_shader_parameters")
+	GameState.reset()
+	var w = await _fake("pyro")
+	var hd := HazardDirector.new()
+	w.add_child(hd)
+	hd.setup(w)
+	var er: Eruption = hd.disaster("volcanic_bombs")
+	hd.event("volcanic_bombs").force_active()
+	w.place_player(er.vent.x + 60.0, er.vent.y)
+	for i in 20:
+		hd._process(0.1)
+	var flow: LavaFlow = er.flow
+	assert_true(flow != null and flow.covered() > 5, "the lava runs")
+	var q0 := flow.distance_queries
+	for i in 50:   # 5 s: ten refreshes
+		hd._process(0.1)
+	var n := flow.distance_queries - q0
+	# ten refreshes: at most one measurement each (none when neither the lava nor the explorer
+	# moved since the last); before v4.2 the readout and the shelter check measured it twice
+	assert_true(n >= 5 and n <= 11, "at most one distance per refresh (%d in 5 s)" % n)
+	var xz := Vector2(w.player.global_position.x, w.player.global_position.z)
+	var ctx: Dictionary = er.shelter_ctx(w.player)
+	var d := flow.distance_to_lava(xz)
+	assert_eq(ctx["in_lava_path"], d < Eruption.PATH_R, "the shelter decision uses the same distance (%.0f m)" % d)
+	assert_true(er.lava_dist < INF, "the readout has a distance")
+	hd.queue_free()
+	w.queue_free()
+	await tree.process_frame
+
+## Phones' lava skips the far (macro) layer: its two texture reads sit in a !low_quality branch.
+func test_low_quality_lava_skips_the_macro_layer() -> void:
+	var code := FileAccess.get_file_as_string(LavaLook.SHADER)
+	var at := code.find("texture(crust_albedo, uvm)")
+	assert_true(at > 0, "the far layer samples the crust at uvm")
+	var block := _block_after(code, "if (!low_quality) {", at)
+	assert_true(block.contains("texture(crust_albedo, uvm)") and block.contains("texture(heat_mask, uvm)"), "both far-layer reads are inside the high-quality branch")
+	assert_eq(code.count("uvm)"), block.count("uvm)"), "no far-layer read outside it")
+	var lo := LavaLook.flow_material(true)
+	assert_eq(lo.get_shader_parameter("low_quality"), true, "phones' material sets low_quality")
+
+## The brace block of the last `opener` before `at` that still encloses `at` ("" if none).
+func _block_after(code: String, opener: String, at: int) -> String:
+	var from := code.rfind(opener, at)
+	while from >= 0:
+		var depth := 0
+		var i := from + opener.length() - 1   # at the "{"
+		while i < code.length():
+			var c := code[i]
+			if c == "{":
+				depth += 1
+			elif c == "}":
+				depth -= 1
+				if depth == 0:
+					break
+			i += 1
+		if i > at:
+			return code.substr(from, i - from + 1)
+		from = code.rfind(opener, from - 1)
+	return ""

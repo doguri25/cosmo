@@ -45,6 +45,8 @@ var low := false
 var N := N_HIGH             # cells per side of this flow's grid
 var rebuild_every := 1      # simulation steps per mesh rebuild (phones rebuild half as often)
 var _steps := 0
+var revision := 0           # counts the lava's changes (step): callers cache what they measured on it
+var distance_queries := 0   # distance_to_lava() calls (v4.2 N10: the eruption asks once per refresh)
 var _hf
 var _mesh: MeshInstance3D = null
 var _mat: Material = null
@@ -160,6 +162,7 @@ func _flood(level: float, escape: float) -> PackedInt32Array:
 
 ## One simulation step; emit: lava added at the vent (m).
 func step(emit: float) -> void:
+	revision += 1
 	t[vent] += emit
 	var dt := PackedFloat32Array()
 	dt.resize(N * N)
@@ -222,6 +225,7 @@ func front() -> float:
 
 ## Distance (m) from a point to the nearest lava (INF when there is none).
 func distance_to_lava(p: Vector2) -> float:
+	distance_queries += 1
 	var best := INF
 	for i in N * N:
 		if t[i] > SHOW:
