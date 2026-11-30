@@ -44,6 +44,9 @@ boot.tscn ─ boot.gd (저장 불러오기 · URL 파라미터 · 휴대폰 UI �
 - 높이장(`heightfield.gd`): 1,536 m 정사각형, 바이옴 코드(평원·해안·바다·호수·강·암석·고지대·분화구·동굴·착륙지·위험 구역, 조석 고정 행성의 낮 사막 11·밤 빙원 12).
 - 지형 청크(`terrain_chunks.gd`): 8×8 청크(192 m). 청크마다 **가까운 메시**(전체 해상도, 청크 중심 300 m까지)와 **먼 메시**(꼭짓점 절반, 이음새를 가리는 16 m 치마)를 두고 가시 범위로 정확히 하나만 그린다. 충돌은 높이맵 하나.
 - 강(`river_system.gd`, `river.gd`): 행성마다 위험한 강 하나와 선택적 두 번째 강(`creek`, 파이로의 황산 개울). 강 종류별 피해(플라즈마는 전기+방사선). 건널목: 다리·징검돌·**자연 아치**(걸을 수 있는 돌 통로)·**여울**(얕음: 강 피해 없음, 느려짐, 해일 때는 잠김). 베르단트 흑수강의 **메탄 거품**은 레이저(`planet_world.on_laser`)로 터진다.
+  - v4.1 강 모습: 리본 단면 7점(바깥 끝은 땅 밑, 물가선, 수로 가장자리, 가운데 볼록). 수면은 구운 골짜기를 물가선까지 채운다(수로에서 최대 `FILL_REACH` 30 m). 굽이 안쪽은 접히지 않게 제한하고, 물가선은 강을 따라 1 m당 1 m 넘게 튀지 않는다. 정점 색 R = 급류(구간 경사), G = 깊이(물가선 0), B = 여울·징검돌 거품.
+  - **가장자리 규칙**(v4.1, `River.in_edge`/`edge_effects`): 수로(폭 18 m) 밖이라도 땅이 수면보다 낮아 액체가 보이는 곳은 그 액체처럼 작용한다. 피해·산소는 깊이/1.2 m 배(최소 30%), 물살은 15%. 물 계열은 얕은 물(걷기 느림·물 발소리)이고 머리가 잠기면 익사 규칙이 그대로다. 소품·나무는 강과 가장자리에 놓이지 않는다(`PropsScatter._wet`).
+  - 기슭 장식: 물에 닳은 돌 3종(`river_rock_a/b/c`)과 갈대·부들(`reeds`)을 192 m 칸 MultiMesh로 기슭 띠에만 흩뿌린다. 다리·아치·징검돌·여울·착륙지·동굴 주변은 비우고, 용암·플라즈마·산·메탄 강에는 갈대를 두지 않는다. 낮음 품질은 0.4배. 조석·흑수 강의 징검돌·여울에는 보이는 가장자리를 건너 기슭까지 잇는 접근 돌(충돌 있음)이 있다.
 - 재해(`hazard_director.gd` + `hazards.gd`): 공통 필드로 동작 — 경보 흔들림(`warn_shake`, 간헐천), 포물선 화산탄(`arc`), 거목에 불을 내는 낙뢰(`ignites`, 8초 불), 플레어·열기 때 **큰 바위 그늘**(해 반대쪽, 길이 = 바위 높이 ÷ tan(해 고도), `shade_length`)을 대피처로, 처음 만난 재해마다 렌즈 퀴즈(`first_meet`). 파이로 용암동굴에는 유독가스 주머니(`cave_gas`).
 - 동굴(`cave_world.gd` + `cave_generator.gd`): 행성 테마별 방·통로·제단, 코어 회수 → 관문 판정.
 
@@ -69,17 +72,22 @@ boot.tscn ─ boot.gd (저장 불러오기 · URL 파라미터 · 휴대폰 UI �
   - 속도는 바위 자신이 플레이어 쪽으로 오는 속도만 센다(`Boulder.impact_speed`). 멈춘 바위에 걸어 들어가면 피해가 없다.
   - 동시에 최대 12개, 낮음 품질은 6개.
 - **도달성 테스트**: 행성마다 동굴까지 걸어서 갔다 올 수 있고, 빠져나올 수 없는 웅덩이는 도달 가능한 땅의 0.4% 미만이다. 몸이 뜨는 바다는 헤엄쳐 지나갈 수 있는 것으로 계산한다.
-  - 모든 지도(main과 지역 41곳)에 600 m²보다 큰 함정 웅덩이가 없다(`test_review_v4`).
-  - 남는 곳은 레이아웃의 **탈출 경사로**(`"ramps"`: 월드 좌표 a→b, 반폭 w)로 고친다. 베이커가 평활화 뒤, 바이옴 판정 전에 두 끝 높이 사이를 직선 경사로 섞는다. 지금은 테르미누스 얼음 분지 1곳과 파이로 칼데라 용암호 기슭 3곳에 있다.
+  - 모든 지도(main과 지역 41곳)에 150 m²보다 큰 함정 웅덩이가 없다(`test_minors_v41::test_no_traps_over_150_m2`, v4.1).
+  - 남는 곳은 레이아웃의 **탈출 경사로**(`"ramps"`: 월드 좌표 a→b, 반폭 w)로 고친다. 베이커가 평활화 뒤, 바이옴 판정 전에 두 끝 높이 사이를 직선 경사로 섞는다.
+  - `tools/terrain/auto_ramps.py`(v4.1)가 게임의 판정(행성별 얼음 규칙 포함)을 파이썬으로 옮겨 함정을 찾고, 가장 낮은 함정 칸에서 걸을 수 있는 칸까지 경사 한도 안에서(액체를 건너지 않게) 경사로를 고른다. 결과는 `tools/terrain/auto_ramps.json`에 두고 `make_layout.py`·`make_regions.py`가 레이아웃 `"ramps"` 뒤에 붙인다. 손으로 둔 경사로: 테르미누스 얼음 분지, 파이로 칼데라 용암호 기슭.
 - **구조 비콘**: 동굴 밖에서 탐사정에서 떨어져 있으면 터미널 워프 탭에서 탐사정을 부른다. 착륙지로 돌아오고 `RESCUE_SP`(30 SP)가 든다(`PlanetWorld.rescue_to_pod`). 어떤 함정에서도 나올 수 있게 하는 마지막 안전장치다.
 
 ### 4.v4b 자연재해 (v4)
 - 데이터: `hazards.gd` 이벤트의 `"disaster"`(eruption·quake·tsunami·meteor)와 납작한 매개변수(`vent`/`flow_len`, `magnitude`/`rocks`, `flood_h`/`from_deg`, `strike_every`/`strike_radius`/`crater_r`).
 - 구현: `scripts/hazards/disasters/`(`Disaster.make()` 공장, 대피 규칙 `Disaster.safe()`).
+  - v4.1: 모듈마다 `shelter_ctx(pl, at)`을 만들고 대피 판정(피해 면제, HUD "안전" 줄)을 `Disaster.safe(kind, ctx)`로 한다. 화산은 경로 밖 고지대(해발 22 m 이상, 뜨거운 용암에서 25 m 밖)에서 화산재 손상이 없다.
+  - 재해 상태 패널은 P–S 카운트다운 같은 급한 줄(`Disaster.countdown_lines()`)을 맨 앞에 두고, 조기 경보 줄과 함께 보여 준다.
+  - 화산재 표면(`surface_override`)은 마른 지형에만 쌓인다(바다·호수·강·얕은 물·소품 위는 아님).
 - **화산 폭발**:
   - 지면 융기·가스·미진 전조 → 분연주(입자) → 화산재 낙하(시야↓·슈트 피해) → 화산탄.
   - 64×64 셀 **용암류**가 칼데라 중심에서 경사를 따라 흐른다. 동굴 입구 40 m, 탐사정 30 m, `flow_len` 밖으로는 흐르지 않는다.
   - 낮음 품질은 32×32 셀로 같은 땅을 덮고(셀 수 1/4), 메시는 2단계마다 다시 만든다(`LavaFlow.N`, `rebuild_every`).
+  - 모습(v4.1): 두께를 셀 모서리에 보간한 부드러운 면이 둥글게 땅까지 떨어진다(높음 셀당 노드 2, 낮음 1). 정점 색 RG = 흐름 방향×상대 속도, B = 식은 둑(가장자리), A = 두께. 진행하는 선단에 연기·수증기와 아지랑이(높음만).
 - **지진**:
   - 경보 시간이 무작위 진앙(45~110 km)의 P–S 시간 차(5.4~13초)다.
   - S파 흔들림, 지면 균열, 낙석 바위, 동굴 입구 일시 붕괴.
@@ -88,8 +96,13 @@ boot.tscn ─ boot.gd (저장 불러오기 · URL 파라미터 · 휴대폰 UI �
   - 리라 행성의 재해는 모듈과 같은 노트(`ps_waves`·`tsunami_recede`·`meteor_terms`)를 연다. 비슷한 노트가 두 번 뜨지 않는다.
 - **운석**:
   - 화구 꼬리 → 충돌 섬광·충격파 → 충돌구 표시와 먼지.
+  - 유성우는 무리로 떨어진다(v4.1): 무리 중심 둘레에 가우스 분포(σ = 2×`strike_radius`), 중심은 1.2 m/s로 떠돌다 플레이어에게서 45 m를 넘으면 돌아온다. 안전 구역 규칙(`safe_site`)은 그대로다.
   - 폭음은 거리 ÷ 343 m/s만큼 늦게 온다(`Audio.boom_at`).
-- 시각 효과: 새 셰이더 없이 StandardMaterial3D와 기존 용암 셰이더를 쓴다. 입자는 `billboard_keep_scale`과 부드러운 텍스처를 쓴다(Compatibility에서는 입자 크기 지정이 무시되기 때문).
+- 시각 효과: 입자는 `billboard_keep_scale`과 부드러운 텍스처를 쓴다(Compatibility에서는 입자 크기 지정이 무시되기 때문). 해일 파도 메시의 정점 색은 높이와 무관하게 0..1 안에 있고 거품 띠는 마루에 있다(v4.1).
+- **용암 모습**(v4.1, `LavaLook` = `scripts/fx/lava_look.gd`, `shaders/lava.gdshader`):
+  - 텍스처(`tools/blender/gen_v41_lava.py`, 1024² 이음매 없음): `lava_crust_albedo`(알파 = 거칠기), `lava_heat`(녹은 정도 마스크), `lava_normal`. 큰 껍질 판은 numpy 주기 보로노이, 노이즈·미세 균열·기포는 블렌더 Cycles로 구운 4D 토러스 노이즈.
+  - 셰이더: 두 위상 흐름맵, 껍질은 느리게·틈 아래 녹은 층은 2.5배 빠르게, 온도 색표(검정→진홍→주황→노랑), 숨 쉬는 열 노이즈, `heat`가 내려가면 틈이 좁아지고 검회색으로 식음, 멀리서는 5배 원경 층과 평균 빛 보정. 낮음 품질은 한 위상·노멀 없음.
+  - 쓰는 곳: 용암류(`flow_material`, 모드 0), 용암 강(`river_material`, 모드 1: UV2 = 가로 m/10, 정점 색 G = 물가선에서의 깊이로 식은 둑), 용암 바다와 동굴 용암 균열(`sea_material`, 모드 2: 느린 대류 셀).
 - 과학 노트와 퀴즈: 마찰·빗면·종단 속도·부력·운동량·판 구조·P파와 S파·쓰나미 전조·운석 용어.
 
 ### 4.v4c 초거대 코스믹 호러 (v4)
@@ -122,6 +135,7 @@ boot.tscn ─ boot.gd (저장 불러오기 · URL 파라미터 · 휴대폰 UI �
   - 지역 지도: `tools/terrain/make_regions.py`(해안·분지·능선 템플릿) → `region_layout.json` → `assets/terrain/<행성>__<지역>_*`.
   - 동굴과 코어는 main에만 있다. 다른 지역은 지역 탐사 기록(`RegionLog`: 특산물 스캔, 지역 도감 완성 보상)이 있다.
   - 지역의 설계자 유적 키는 `poi_<행성>_<지역>_poi_<i>`다. 스토리의 유적 임무(`StoryCond`)도 이 키를 센다.
+  - 오벨리스크 키(`Ruins.obelisk_key`, v4.1): main은 `obelisk_<행성>_<i>`, 지역은 `obelisk_<행성>_<지역>_<i>`. 둘 다 그 행성 신전(`temple_map:<행성>`)을 연다.
   - 저장: `GameState.current_region`, `visited_regions`. 옛 저장은 방문한 행성마다 main으로 옮긴다.
   - 이동: 터미널 워프 탭과 타이틀에서 행성 → 지역을 고른다. 같은 행성 안에서는 탐사정에서 짧은 비행(1.8초, Mk II 1.2초)으로 옮긴다.
 - **행성 아이콘**(`PlanetIcon`):
@@ -167,6 +181,13 @@ boot.tscn ─ boot.gd (저장 불러오기 · URL 파라미터 · 휴대폰 UI �
   - 끝 12 m에서 작아지고, 바람(`sky.weather`)에 흔들린다.
   - 피하는 곳: 물·강·바다·호수·분화구·동굴(입구 24 m)·재해 구역·급경사·탐사정 16 m·노바 테라 도시 원(r 130). 식물은 해안·조석 띠·눈 덮인 고지대도 피한다.
 - **물·강**(`water.gdshader`, `river.gdshader`): 강 종류별 색·흐름.
+  - v4.1 `river.gdshader`: 블렌더로 구운 물결 노멀(`water_normal.png`, 3단 물결 합)과 거품(`water_foam.png`) 2층을 흐름 방향으로 다른 속도로 흘려 교차 위상으로 섞는다. 프레넬로 하늘색(`SkyWeather`, 0.5초마다)을 반사하고, 얕은 곳은 알파로 바닥이 비친다. 거품은 물가·본류 경계·급류·여울·해일에 생긴다. 메탄(서리)·플라즈마(맥동)·흑수(병든 초록 반짝임)·산(황록 거품)은 성격을 지킨다. 낮음 품질은 노멀 1번·거품 1번 표본.
+- **나무**(v4.1, `tools/blender/gen_v41_trees.py`):
+  - 재귀 분기(줄기 → 큰 가지 → 잔가지, 휘며 가늘어지는 관, 뿌리 퍼짐·판근)와 구운 껍질 텍스처(`bark_*`, 버섯은 `stalk_*`), 잎 아틀라스(`leaf_atlas.png`, 알파 컷 카드). 모델마다 Bark·Leaves·Glow 노드.
+  - 정점 색: R = AO, G = 흔들림 가중치(밑동 0 → 잎 1), B = 가지 위상, A = 행성 식물색 틴트 양.
+  - 변종: 정글 `alien_tree_jungle`·`_b`·`_c`(약 3.9~5k 삼각형), 버섯 `alien_tree_mushroom`·`_b`, 고사리 덤불 `fern_bush`(버던트·노바 테라·탈라시아, 충돌 없음). 원경은 `*_lod.glb`(약 0.4~0.9k).
+  - `tree_sway.gdshader`(껍질·갓·발광)와 `tree_sway_leaf.gdshader`(양면, 알파 컷), 공통 `tree_sway.gdshaderinc`: 흔들림 가중치² × 월드 위상, 지나가는 돌풍, 잎 떨림. 바람 세기는 날씨를 따른다.
+  - 흩뿌리기: 변종과 고사리는 각자 시드를 둔 별도 RNG라 기존 배치·개수·충돌 원이 그대로다. 상세 모델 거리 높음 150 m·낮음 60 m(인스턴스마다 메인 카메라 거리로 상세/LOD 선택).
 - **조명**(`lighting.gd`): 빛기둥(탐사정·동굴·코어), 생물 림라이트, 발광 맥동, 렌즈 플레어(`lens_flare.gd`, 해 세기 0.55 미만이면 꺼짐), 후처리(`postfx.gdshader`: 비네트·색수차·보정·피격 테두리).
 - **품질 단계**: '높음'과 '낮음'(휴대폰 기본). 낮음은 3D 해상도 0.75배, 그림자·후처리·플레어·먼지·하늘 효과를 끄고, 안개 1.8배·그리기 거리 1,000 m(높음 1,400 m), 시장 군중 30명, 소품 밀도를 줄인다.
 - **생물**(`creature.gd`): 보통 240 m까지 보이고 260 m까지 움직임, 거대 생물(크기 3 이상: 거신·공허해파리)은 600 m까지.
@@ -175,10 +196,16 @@ boot.tscn ─ boot.gd (저장 불러오기 · URL 파라미터 · 휴대폰 UI �
   - 포획: 진행도에 따라 조여드는 청록 육각 격자 구체(`capture_field.gdshader`, 저항 중이면 장미색으로 깜박임)와 나선 입자. 성공하면 `ToolFX.dissolve()`로 생물이 입자가 되어 장치로 빨려 든다.
   - 스캐너: 청록 마디 원뿔(대상을 스캔할 때만).
   - 저품질: 입자 수를 줄인다.
-- **워프 화면**(`warp.gd`, v3.2):
-  - 단계: 충전(최대 1초·30%) → 도약 → 도착(30%). 도약은 열린 원통 위 `warp_tunnel.gdshader`(별빛 줄무늬·속도선·색 번짐, 저품질은 한 겹)와 섬광·흔들림·시야각 확대, 도착은 행성이 대기 테두리 빛과 함께 커진다.
-  - UI: 경로 카드(출발 → 도착, 성계, 거리 = 두 행성 `dist_ly`의 차, 남은 시간), 목적지 카드(중력·대기·호흡·위험·추천 장비), 단계 판, 3묶음 마디 막대, 건너뛰기 버튼.
+- **워프 화면**(`warp.gd`, v3.2 → v4.1):
+  - 단계: 충전(최대 1초·30%) → 도약 → 도착(30%). UI: 경로 카드(출발 → 도착, 성계, 거리 = 두 행성 `dist_ly`의 차, 남은 시간), 목적지 카드(중력·대기·호흡·위험·추천 장비), 단계 판, 3묶음 마디 막대, 건너뛰기 버튼.
   - Enter·Space·탭: 도착 0.6초 전으로 건너뛴다. 처음 0.15초의 입력은 무시하고, 0.3초 뒤 다시 누르면 바로 착륙한다. 장면은 한 번만 바뀐다.
+  - **함선**(v4.1): 블렌더로 만든 독자 디자인 탐사 순양함 `assets/models/ship/arcadia.glb`(`tools/blender/gen_v41_ship.py`, 약 24.5 m, 51,756 삼각형, Cycles로 구운 2048² albedo·orm·normal·emission). 노드: `Hull`·`Canopy`·`Windows`·`CoilRing_0..5`(꼬리 → 기수, 양쪽 나셀 함께)·`Engine_L/R`·`Thruster_FL/FR/RL/RR`·`NavLight_*`. 아크 착지점 398개는 `arcadia_anchors.json`. 함선 장면은 세션 동안 한 번만 불러 둔다.
+  - **충전**: 코일 고리가 꼬리부터 차례로 섬광과 함께 켜지고 엔진이 출력을 올린다. 선체 위를 기는 전기 아크(약 0.07초마다 다시 만드는 갈래 띠), 드라이브로 빨려 드는 입자, 프레넬 일렁임 워프 버블, 항법등 점멸, 출발 행성. 카메라는 좌현 측면에서 추격 시점으로 돈다.
+  - **도약**: 섬광, 충격파 고리 2개, 렌즈 플레어. `warp_tunnel.gdshader`(별빛 줄 3겹·성운 구름·청색 편이·색 번짐·빛 고리). 선체 위로 흐르는 터널 빛, 엔진 궤적 리본, 카메라 롤.
+  - **도착**: 출구 섬광과 바깥으로 흩어지는 줄무늬, 역추진 플룸과 분사 입자, 셰이더 행성(구름층·대기 산란 테두리·일출 띠·밤 쪽 발광 바다·항성 플레어), 우현 영웅 숏.
+  - 짧은 비행(같은 행성 지역 이동): 코일 절반, 아크·버블·궤적 없음, 행성은 아래 수평선.
+  - 셰이더: `warp_bubble/arc/trail/exhaust/shock/planet/atmo/sky/hull`. 워프 장면만 필믹 톤매핑과 additive 글로.
+  - 낮음 품질: 입자를 줄이고 아크·버블·궤적·선체 오버레이·글로·그림자를 끈다(드로 콜 45~56, 삼각형 약 55k).
 - **군중**(`crowd.gd`, v4):
   - 시민 7종은 6.3~6.9등신(`tools/blender/charkit.py` + `gen_v4_characters.py`, 3,000~3,500 삼각형)이다.
   - 부위: Body·Head·Thigh·Shin·UpperArm·Forearm(+Tail).
@@ -247,7 +274,8 @@ boot.tscn ─ boot.gd (저장 불러오기 · URL 파라미터 · 휴대폰 UI �
   - `StoryCond`: 게임 상태를 실행 중에 읽어 조건을 판정한다.
   - `StoryBook`: 장면을 합치고 저장을 정리한다.
   - `StoryCheck`: 모든 직업이 결말까지 갈 수 있는지 검사한다.
-  - `StoryDirector`(`Story` 오토로드 안): 재해·메뉴·위기가 없을 때만 장면을 띄운다.
+  - `StoryDirector`(`Story` 오토로드 안): 재해·메뉴·위기가 없을 때만 장면을 띄운다. 조건이 읽는 상태 전체의 내용 해시(`state_signature`)가 그대로면 장면 그래프를 다시 돌지 않는다(v4.1; 한 번 도는 중 상태가 바뀌면 최대 4회 다시 돈다).
+  - 등장인물 목록은 `data/story/common.gd` 한 곳에서 정의하고, `data/characters.gd`는 그로부터 HEROES/NPCS를 만들며 초상화 정보(`LOOKS`)만 따로 가진다(v4.1).
 - **화면**:
   - `DialoguePanel`: 초상화 또는 이니셜 원, 1~3·Enter로 고른다. 열린 동안 월드 노드를 멈춘다.
   - `StoryEnding`: 스틸 2장 + 초상화 + 결말 글 → 제작진 화면.
@@ -258,6 +286,7 @@ boot.tscn ─ boot.gd (저장 불러오기 · URL 파라미터 · 휴대폰 UI �
 ## 8. 저장
 - `user://save.json`(웹은 IndexedDB). 형식 버전 3. 불러올 때 모든 값을 검사한다: 알 수 없는 id는 버림, 숫자가 아니면 기본값, v2 장 id(`ch2_core1`…)는 새 id로 이전.
 - 저장하지 않는 것: `run_seed`, `run_times`, `forced_time`, `puzzle_tries`(실행마다 새로움).
+- 소리 설정(v4.1): `user://settings.json`(`GameState.settings_path()`)에 따로 두어 스토리·자유 두 칸이 함께 쓴다. 바꿀 때마다 바로 저장하고, 파일이 없으면 옛 저장의 `audio`를 한 번 옮긴다(저장 칸에도 사본이 남는다).
 
 ## 9. 에셋 파이프라인
 | 도구 | 결과 |
@@ -266,14 +295,17 @@ boot.tscn ─ boot.gd (저장 불러오기 · URL 파라미터 · 휴대폰 UI �
 | `game/tools/model_shot.gd` | 모델 미리보기(여러 glb를 나란히 렌더) |
 | `tools/terrain/make_layout.py` · `bake_planets.py` (numpy) | 레이아웃 JSON, 높이·바이옴·지도 베이킹 |
 | `tools/audio/synth.py` (numpy·scipy·ffmpeg) | 효과음·환경음·음악 합성(`.ogg`, 44.1 kHz, §5.1), pytest `tools/audio/test_synth.py` |
-| `game/tools/fx_shot.gd` | 워프·레이저·포획·스캔 연출 스크린샷(`FX_QUALITY=low`) |
+| `game/tools/fx_shot.gd` | 워프·레이저·포획·스캔 연출 스크린샷(`FX_QUALITY=low`). `ship <out> <yaw> <pitch> <dist>`는 함선 스튜디오 렌더, `FX_STATS=1`은 드로 콜·삼각형 출력(v4.1) |
+| `tools/blender/gen_v41_lava.py` · `gen_v41_water.py` · `gen_v41_trees.py` · `gen_v41_ship.py` | v4.1 용암 텍스처, 물결·거품 텍스처와 기슭 돌·갈대, 나무·고사리와 껍질·잎 텍스처, 워프 함선(고정 시드, 다시 돌려도 같음) |
+| `tools/terrain/auto_ramps.py` | 함정 웅덩이 판정과 탈출 경사로 찾기(`check`/`find`, 결과 `auto_ramps.json`) |
+| `tools/web_shot.mjs` | 웹 빌드 스크린샷(`node tools/web_shot.mjs "<쿼리>" out.png [대기ms]`) |
 | `tools/assets/fetch_3dassets.py` | 3dassets.dev CC0 모델 내려받기·변환(거점 도시) |
 | `tools/font/subset_font.py` | 게임 글자에 맞춘 Pretendard 서브셋 |
 | `web/` (Vite) | 웹 로딩 셸(WebGL2 GLSL 성운 + Canvas2D) → `game/web_shell.html` |
 
 ## 10. 테스트
 - **Godot 헤드리스**: `tools/godot.sh --headless --path game -s res://tests/run_tests.gd [-- 파일[::메서드]]`. 엔진 오류는 실패(`expect_error`는 더미 렌더러 잡음에만). 러너가 `run_seed`를 1234로 고정한다. `fake_world.gd`는 플레이어·높이장만 있는 작은 월드.
-- **pytest**: `python3 -m pytest tools/terrain`(베이커·레이아웃).
+- **pytest**: `python3 -m pytest tools/terrain tools/audio`(베이커·레이아웃·자동 경사로·소리 합성).
 - **웹 스모크**(Playwright): `node tools/smoke_test.mjs <dir>` — 로딩 셸, 인트로·타이틀, 행성 11곳, 동굴, 시장, 밤·노을(고정 시드), 아카데미(데스크톱·휴대폰), 휴대폰 화면, 셸 오류 카드. `--shell-only`는 셸만.
 - 스크린샷: `tools/shot.gd`(행성·위치·시점·메뉴), `tools/ui_shot.gd`, `tools/gallery.gd`.
 
@@ -282,7 +314,7 @@ boot.tscn ─ boot.gd (저장 불러오기 · URL 파라미터 · 휴대폰 UI �
 - GitHub Actions(`.github/workflows/web.yml`): 모든 푸시에서 Godot 테스트 → pytest → 웹 빌드 → 셸 스모크 → 아티팩트. `main`이면 GitHub Pages 배포와 **릴리스**(`tools/release.sh`: `VERSION`의 버전에 릴리스가 없으면 태그·릴리스 생성, 웹 빌드 zip 첨부, 노트는 `docs/releases/v<버전>.md`).
 
 ## 12. URL 디버그 파라미터
-`?planet=<id>` `&skip_intro=1` `&cave=1` `&quality=low|high` `&role=<id>` `&terminal=<탭>` `&seed=<정수>` `&time=<dawn|morning|noon|afternoon|dusk|night>` `&pose=x,z,yaw,pitch`
+`?planet=<id>` `&skip_intro=1` `&cave=1` `&quality=low|high` `&role=<id>` `&terminal=<탭>` `&seed=<정수>` `&time=<dawn|morning|noon|afternoon|dusk|night>` `&pose=x,z,yaw,pitch` `&region=<id>` `&hud=0`(HUD 숨김, 스크린샷용)
 
 ## 13. 확장 방법
 - **행성**: `planets.gd`(`ALL`·`ORDER`) → `make_layout.py`의 `PLANETS` → 베이킹 → 생물·재해(선택). 시간을 고정하려면 `"times": ["fixed"]`.

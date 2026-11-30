@@ -8,8 +8,14 @@
 Gemini로 만든 단일 HTML(Three.js) 게임 `legacy/exo_lens_arcadia_v7.html`을 **Godot 4.7 + WebGL 2**로 다시 만든 리마스터입니다.
 3D 에셋은 **Blender(bpy) 스크립트**로 생성하고, 거점 도시 모델은 **3dassets.dev CC0** 모델을 사용합니다.
 
-| **v4 · 탈라시아-V 군도 (리라 성계)** | **v4 · 닉스-0 영원한 어스름** |
+| **v4.1 · 워프 — 블렌더로 만든 아르카디아호, 워프 버블과 별빛 터널** | **v4.1 · 도착 — 역추진과 대기 테두리** |
 |---|---|
+| ![warp](docs/screenshots/v4.1-warp-jump.jpg) | ![arrival](docs/screenshots/v4.1-warp.jpg) |
+| **v4.1 · 갈라진 껍질 사이로 빛나는 용암 강** | **v4.1 · 물결과 거품, 부들이 있는 물길** |
+| ![lava](docs/screenshots/v4.1-lava-river.jpg) | ![water](docs/screenshots/v4.1-water.jpg) |
+| **v4.1 · 가지와 잎 다발이 바람에 흔들리는 나무** | **v4.1 · 주름과 빛나는 점이 있는 버섯 나무** |
+| ![trees](docs/screenshots/v4.1-trees-close.jpg) | ![mushroom](docs/screenshots/v4.1-trees-mushroom.jpg) |
+| **v4 · 탈라시아-V 군도 (리라 성계)** | **v4 · 닉스-0 영원한 어스름** |
 | ![thalassia](docs/screenshots/v4-thalassia.jpg) | ![nyx](docs/screenshots/v4-nyx.jpg) |
 | **v4 · 화산 폭발 (분연주·용암류)** | **v4 · 해일 (파도 벽)** |
 | ![eruption](docs/screenshots/v4-eruption.jpg) | ![tsunami](docs/screenshots/v4-tsunami.jpg) |
@@ -61,8 +67,18 @@ Gemini로 만든 단일 HTML(Three.js) 게임 `legacy/exo_lens_arcadia_v7.html`�
 (v2·v3 스크린샷은 Xvfb의 Godot OpenGL 렌더러로, 나머지는 헤드리스 Chromium의 소프트웨어 WebGL로 찍었습니다.)
 
 - **기술 문서**: [docs/technical.md](docs/technical.md) — 구조·데이터·렌더링·입력·저장·테스트·빌드·확장 방법
-- 설계 문서: [v1 리마스터](docs/superpowers/specs/2026-11-27-exolens-godot-remaster-design.md) · [v2 확장](docs/superpowers/specs/2026-11-27-exolens-v2-design.md) · [v3 코르비스](docs/superpowers/specs/2026-11-27-exolens-v3-design.md) · [v3.1 무작위·조작·마무리](docs/superpowers/specs/2026-11-28-exolens-v3.1-design.md) · [v3.2 그래픽·사운드·연출](docs/superpowers/specs/2026-11-28-exolens-v3.2-design.md) · [v4 물리·재해·리라·스토리](docs/superpowers/specs/2026-11-28-exolens-v4-design.md)
-- 구현 계획: [v1](docs/superpowers/plans/2026-11-27-exolens-godot-remaster.md) · [v2](docs/superpowers/plans/2026-11-27-exolens-v2.md) · [v3](docs/superpowers/plans/2026-11-27-exolens-v3.md) · [v3.1](docs/superpowers/plans/2026-11-28-exolens-v3.1.md) · [v3.2](docs/superpowers/plans/2026-11-28-exolens-v3.2.md) · [v4](docs/superpowers/plans/2026-11-28-exolens-v4.md)
+- 설계 문서: [v1 리마스터](docs/superpowers/specs/2026-11-27-exolens-godot-remaster-design.md) · [v2 확장](docs/superpowers/specs/2026-11-27-exolens-v2-design.md) · [v3 코르비스](docs/superpowers/specs/2026-11-27-exolens-v3-design.md) · [v3.1 무작위·조작·마무리](docs/superpowers/specs/2026-11-28-exolens-v3.1-design.md) · [v3.2 그래픽·사운드·연출](docs/superpowers/specs/2026-11-28-exolens-v3.2-design.md) · [v4 물리·재해·리라·스토리](docs/superpowers/specs/2026-11-28-exolens-v4-design.md) · [v4.1 블렌더 용암·물길·나무·워프](docs/superpowers/specs/2026-11-30-exolens-v4.1-design.md)
+- 구현 계획: [v1](docs/superpowers/plans/2026-11-27-exolens-godot-remaster.md) · [v2](docs/superpowers/plans/2026-11-27-exolens-v2.md) · [v3](docs/superpowers/plans/2026-11-27-exolens-v3.md) · [v3.1](docs/superpowers/plans/2026-11-28-exolens-v3.1.md) · [v3.2](docs/superpowers/plans/2026-11-28-exolens-v3.2.md) · [v4](docs/superpowers/plans/2026-11-28-exolens-v4.md) · [v4.1](docs/superpowers/plans/2026-11-30-exolens-v4.1.md)
+
+## v4.1에서 달라진 것
+| | 내용 |
+|---|---|
+| 용암 | 블렌더로 구운 현무암 껍질·녹은 틈·밧줄 무늬 텍스처와 새 용암 셰이더. 껍질 판이 흐름을 따라 움직이고 틈이 빛나며, 가장자리는 식은 둑, 선단은 둥글고 연기가 난다. 분화 뒤에는 검게 식는다. 용암류·용암 강·용암 바다·동굴 균열 모두 같은 모습 |
+| 물길 | 블렌더로 구운 물결 노멀과 거품, 흐름을 따라 움직이는 물결, 하늘 반사, 맑은 얕은 곳, 물가·여울·급류의 거품, 골짜기에 자리 잡은 수면, 물에 닳은 돌과 갈대·부들 |
+| 나무 | 블렌더 절차 생성 나무: 줄기·가지·잔가지, 껍질 텍스처, 바람에 흔들리는 잎 다발. 정글 나무 3종·버섯 나무 2종이 섞이고, 정글 바닥에 고사리 덤불 |
+| 워프 | 블렌더로 만든 독자 디자인 탐사 순양함(패널·그리블·쌍발 엔진·워프 코일 나셀·항법등). 코일 점등·전기 아크·워프 버블 → 섬광·충격파·별빛 터널·엔진 궤적 → 역추진·구름과 대기의 행성·항성 플레어 |
+| 강 가장자리 | 보이는 액체 가장자리도 그 액체처럼 작용(깊이에 비례). 나무와 바위는 강물 속에 나지 않는다 |
+| 미룬 문제 | P–S 카운트다운이 늘 보임, 화산재는 마른 땅에만, 재해 대피 판정 통일, 함정 웅덩이 기준 150 m²(자동 탈출 경사로), 운석 무리 낙하, 스토리 평가 최적화, 등장인물 목록 하나로, 소리 설정을 두 저장 칸이 공유, 지역 오벨리스크, 해일 파도 색, 웹 거대 생명체 스크린샷 |
 
 ## v4에서 달라진 것
 | | 내용 |
