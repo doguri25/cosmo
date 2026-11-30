@@ -564,12 +564,10 @@ def write_import(path, mipmaps=None, hq=None):
     mip = (not pano) if mipmaps is None else mipmaps
     high = pano if hq is None else hq
     imp = path.with_name(name + ".import")
-    keep = ""
     if imp.exists():
-        m = re.search(r'uid="([^"]+)"', imp.read_text())
-        keep = f'uid="{m.group(1)}"\n' if m else ""
+        return   # Godot owns it after the first import (it keeps these params)
     imp.write_text(
-        '[remap]\n\nimporter="texture"\ntype="CompressedTexture2D"\n' + keep + '\n[params]\n\n'
+        '[remap]\n\nimporter="texture"\ntype="CompressedTexture2D"\n\n[params]\n\n'
         'compress/mode=2\n'
         f'compress/high_quality={"true" if high else "false"}\n'
         'compress/lossy_quality=0.7\ncompress/uastc_level=0\ncompress/rdo_quality_loss=0.0\n'
