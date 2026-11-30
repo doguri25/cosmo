@@ -9,7 +9,8 @@ extends RefCounted
 ## Now, behind the loading screen:
 ##  * `rig()` puts a tiny proxy of every draw the world can make — every material on every mesh,
 ##    multimesh and particle system, the hidden tool effects included — in front of the camera for
-##    one frame, so they all compile while the loading screen is still up;
+##    one frame, under an omni and a spot light (their passes compile too), so they all compile
+##    while the loading screen is still up;
 ##  * `retain()` keeps each of those shaders for the session (the Shader of a ShaderMaterial; for
 ##    StandardMaterial3D one drawn material per shader key, which holds its generated shader), so
 ##    the next landing, the cave and the way back compile nothing they compiled before.
@@ -126,7 +127,8 @@ static func mark_drawn(sig: String) -> void:
 
 ## A rig of proxies for (at most `at_most` of) the draws (from draws()) not drawn yet this session, as
 ## a child of `cam` (in view, never culled). Free it once a frame has been drawn; they count as drawn.
-static func rig(cam: Camera3D, entries: Array, at_most: int = 1 << 30) -> Node3D:
+## `lit`: the rig brings its own omni and spot light (else the caller lights it: lights_for()).
+static func rig(cam: Camera3D, entries: Array, at_most: int = 1 << 30, lit: bool = true) -> Node3D:
 	var r := Node3D.new()
 	r.name = "WarmupRig"
 	r.set_meta("warmup_proxy", true)
@@ -145,8 +147,39 @@ static func rig(cam: Camera3D, entries: Array, at_most: int = 1 << 30) -> Node3D
 		i += 1
 	last_proxies = i
 	landing_proxies += i
+	if i > 0 and lit:
+		_light_rig(r)
 	cam.add_child(r)
 	return r
+
+## The warm-up lights on their own, for rigs drawn over several frames (a light added in the frame it
+## is first needed may come a frame late): add it before the first rig, free it after the last.
+static func lights_for(cam: Camera3D) -> Node3D:
+	var n := Node3D.new()
+	n.name = "WarmupLights"
+	n.set_meta("warmup_proxy", true)
+	_light_rig(n)
+	cam.add_child(n)
+	return n
+
+## A positional light draws each material it touches in a pass of its own (omni, spot): an omni and
+## a spot light over the proxies compile those passes too (the tool lights, the flashlight, the pod
+## light...), shadowless like every positional light in the game.
+static func _light_rig(r: Node3D) -> void:
+	var omni := OmniLight3D.new()
+	omni.name = "WarmOmni"
+	omni.omni_range = 4.0
+	omni.light_energy = 0.01
+	omni.shadow_enabled = false
+	omni.position = Vector3(0, 0, -0.9)
+	r.add_child(omni)
+	var spot := SpotLight3D.new()
+	spot.name = "WarmSpot"
+	spot.spot_range = 4.0
+	spot.spot_angle = 80.0
+	spot.light_energy = 0.01
+	spot.shadow_enabled = false
+	r.add_child(spot)   # at the eye, looking ahead (-Z) at the proxies
 
 static func _proxy(e: Dictionary) -> Node3D:
 	var src: Node = e["node"]

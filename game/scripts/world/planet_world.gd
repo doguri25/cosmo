@@ -921,12 +921,17 @@ func _warm_up(term: Node) -> void:
 	if term != null and term.has_method("warm_up"):
 		term.warm_up()
 	var done := 0
+	var lights: Node3D = Warmup.lights_for(player.camera) if todo > 0 else null
+	if lights != null:
+		await get_tree().process_frame   # the lights first (they light every batch)
 	while done < todo:   # a few per frame, so the bar keeps moving while the shaders compile
 		_set_loading(0.96 + 0.04 * done / maxf(1.0, todo), "탐사 장비 준비 중…")
-		var rig := Warmup.rig(player.camera, draws, WARM_PER_FRAME)
+		var rig := Warmup.rig(player.camera, draws, WARM_PER_FRAME, false)
 		done += maxi(1, Warmup.last_proxies)
 		await get_tree().process_frame
 		rig.queue_free()
+	if lights != null:
+		lights.queue_free()
 	var warp: Array = WarpScript.warm_up(self)   # once a session: the warp's shaders, in its own environment
 	if todo > 0 or not warp.is_empty():
 		await get_tree().process_frame   # (landing again with everything warm: no extra frame)
