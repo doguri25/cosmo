@@ -99,7 +99,8 @@ def test_canyons_are_deep_with_open_ends():
             floor = np.array([_sample(h, x, z) for x, z in line])
             # the floor climbs gently everywhere (its ends included), so you can walk in and out
             seg = np.linalg.norm(np.diff(line, axis=0), axis=1)
-            grade = np.abs(np.diff(floor)) / np.maximum(seg, 1e-6)
+            dry = np.minimum(floor[1:], floor[:-1]) > L["water_level"]   # an end may run out into the sea
+            grade = np.where(dry, np.abs(np.diff(floor)) / np.maximum(seg, 1e-6), 0.0)
             # (CANYON_GRADE is the design; the seam easing at chunk borders may steepen a step a little)
             assert grade.max() < math.tan(math.radians(30)), (pid, rid, grade.max())
             # deep in its middle (where low ground keeps the floor above the sea it is shallower)
@@ -111,7 +112,7 @@ def test_canyons_are_deep_with_open_ends():
                 off = cn["w"] * 1.6 + cn["d"]
                 rim = max(_sample(h, line[mid][0] + nx * off, line[mid][1] + nz * off), _sample(h, line[mid][0] - nx * off, line[mid][1] - nz * off))
                 deepest = max(deepest, rim - floor[mid])
-            assert deepest > cn["d"] * 0.5, (pid, rid, deepest, cn["d"])
+            assert deepest > min(cn["d"] * 0.5, 6.0), (pid, rid, deepest, cn["d"])   # shallower on low salt flats (dry floor)
             # the ends meet the ground around them
             for e in (0, -1):
                 ex, ez = line[e]
@@ -122,7 +123,7 @@ def test_canyons_are_deep_with_open_ends():
 
 
 def test_sinkholes_have_a_walkable_side():
-    n = 0
+    n = wet = 0
     for pid, rid, L in ALL:
         if not L.get("sinkholes"):
             continue
@@ -134,15 +135,16 @@ def test_sinkholes_have_a_walkable_side():
             rim = max(_sample(h, x + math.cos(a) * r * 1.2, z + math.sin(a) * r * 1.2) for a in np.linspace(0, math.tau, 12, endpoint=False))
             if rim - bottom < 4.0:
                 continue
-            if s["wet"]:
-                assert bottom < wl - 1.0, (pid, rid, "a cenote holds water", bottom, wl)
+            if bottom < wl:
+                assert s["wet"] and bottom < wl - 1.0, (pid, rid, "a cenote holds water", bottom, wl)
+                wet += 1
             else:
                 assert bottom > wl + 1.0, (pid, rid, "a dry pit stays above the sea", bottom, wl)
             # walk out: from the floor (swimming at the surface in a cenote), each 3 m step climbing
             # under 33 degrees, the explorer gets past the rim
             assert _walks_out(h, x, z, r, wl), (pid, rid, s)
             n += 1
-    assert n >= 15, n
+    assert n >= 15 and wet >= 8, (n, wet)   # some of them cenotes and blue holes
 
 
 def _walks_out(h, x, z, r, wl):

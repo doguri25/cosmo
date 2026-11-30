@@ -623,7 +623,9 @@ def sinkhole(h, X, Z, S, seed, free, wl):
     r = float(S["r"])
     g0 = float(bilinear(h, cx, cz))
     floor = g0 - float(S["d"])
-    floor = min(floor, wl - WET_FLOOR) if S.get("wet") else max(floor, wl + DRY_FLOOR)
+    # a wet one floods only where its floor comes near the sea anyway (no 30 m deep well on a hill)
+    wet = bool(S.get("wet")) and floor < wl + 3.0
+    floor = min(floor, wl - WET_FLOOR) if wet else max(floor, wl + DRY_FLOOR)
     rows, cols = _box(cx, cz, r * 1.3)
     hh, Xc, Zc = h[rows, cols], X[rows, cols], Z[rows, cols]
     d = np.hypot(Xc - cx, Zc - cz) * (1.0 + 0.16 * (fbm(Xc * 0.06, Zc * 0.06, seed + 91, 3) - 0.5))
@@ -651,7 +653,7 @@ def sink_ramp(h, free, S, floor):
         turn = ((k + 1) // 2) * (1 if k % 2 else -1)
         ang = a0 + turn * math.tau / 16
         dx, dz = math.cos(ang), math.sin(ang)
-        for dist in np.arange(r + 8.0, r + 160.0, 6.0):
+        for dist in np.arange(r + 8.0, r + 230.0, 6.0):
             px, pz = cx + dx * dist, cz + dz * dist
             run = dist - 0.4 * r
             if bilinear(free, px, pz) < 0.95:
