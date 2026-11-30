@@ -4,6 +4,11 @@ extends Node3D
 ## and the market street with its crowd (v3, market.gd).
 
 const T := "res://assets/thirdparty/"
+const SHOP_DIR := "res://assets/models/market/"
+## model, position (y from the ground), yaw: Elena's mission board behind her, Victor's workshop
+## behind his assistant robot, the specimen lab's tank counter under the hovering drone.
+const SHOPS := [["mission_board", Vector3(-14, 0, 42.6), PI], ["workshop", Vector3(14.5, 0, 43.0), PI],
+	["specimen_lab", Vector3(0, 0, 32.0), 0.0]]
 
 var world: Node = null
 
@@ -27,6 +32,10 @@ func setup(w: Node) -> void:
 	_npc("astronaut_standing", Vector3(-14, 0, 40), "엘레나 국장 · 임무", "mission", 1.0)
 	_npc("android", Vector3(14, 0, 40), "빅터 정비장 · 정비소", "shop", 1.0)
 	_npc("quadcopter", Vector3(0, 0, 32), "표본 분석소", "shop", 1.6, 2.5)
+	# v4.2 §7b: the shop facilities behind the NPCs (gen_v42_market.py), clear of the crowd's paths
+	for spec in SHOPS:
+		var p: Vector3 = spec[1]
+		_place_shop(spec[0], Vector3(p.x, hf.height_at(p.x, p.z), p.z), spec[2])
 	var market := Market.new()
 	add_child(market)
 	market.build(w)
@@ -52,6 +61,17 @@ func _place(model: String, pos: Vector3, rot: float, s: float) -> Node3D:
 	n.position = pos
 	n.rotation.y = rot
 	n.scale = Vector3.ONE * s
+	add_child(n)
+	return n
+
+func _place_shop(model: String, pos: Vector3, rot: float) -> Node3D:
+	var path := SHOP_DIR + model + ".glb"
+	if not ResourceLoader.exists(path):
+		return null
+	var n: Node3D = load(path).instantiate()
+	n.name = "Shop_" + model
+	n.position = pos
+	n.rotation.y = rot
 	add_child(n)
 	return n
 
