@@ -364,6 +364,37 @@ func test_frame_cost_against_t5() -> void:
 	assert_true(film <= base + 1.0, "the film crowd costs at most 1 ms more than T5 (%.2f vs %.2f ms)" % [film, base])
 	await _free(w)
 
+## Low quality: the citizens cost what the T5 crowd did (the same drawing path), timed the same way.
+func test_low_quality_costs_what_t5_did() -> void:
+	var w = await _hub(1234, "low")
+	var c := _crowd(w)
+	_into_market(w, c)
+	var t5 := Crowd.new()
+	t5.film_enabled = false
+	w.find_child("Market", true, false).add_child(t5)
+	t5.set_process(false)
+	t5.setup(Market.paths(), c.people.size(), w.hf, w.player, [], GameState.seed_for("novaterra:crowd"),
+		{"spots": Market.activity_spots(), "benches": Market.BENCHES, "world": w, "area": Market.NAV_AREA})
+	for k in 60:
+		c._process(1.0 / 60.0)
+		t5._process(1.0 / 60.0)
+	var ta := []
+	var tb := []
+	for rnd in 9:
+		var t0 := Time.get_ticks_usec()
+		for k in 30:
+			c._process(1.0 / 60.0)
+		ta.append(float(Time.get_ticks_usec() - t0) / 30.0 / 1000.0)
+		t0 = Time.get_ticks_usec()
+		for k in 30:
+			t5._process(1.0 / 60.0)
+		tb.append(float(Time.get_ticks_usec() - t0) / 30.0 / 1000.0)
+	ta.sort()
+	tb.sort()
+	print("    low quality crowd frame: %.3f ms, T5 %.3f ms (medians of 9 rounds)" % [ta[4], tb[4]])
+	assert_true(ta[4] <= tb[4] * 1.15 + 0.05, "no extra cost at low quality (%.3f vs %.3f ms)" % [ta[4], tb[4]])
+	await _free(w)
+
 # ------------------------------------------------------------------ determinism
 func test_run_seed_repeats_the_film_crowd() -> void:
 	var runs := []

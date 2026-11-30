@@ -535,13 +535,16 @@ def beard_cards(F, S, M, surf):
     mb = card_mb("Head")
     rnd = random.Random(17)
     hh = F.hh
-    for i in range(34):
-        az = -90 + rnd.uniform(-75, 75)
-        h0 = rnd.uniform(0.06, 0.3) if abs(az + 90) < 55 else rnd.uniform(0.15, 0.4)
-        p0 = surf(az, h0, 0.012 * hh)
-        p1 = surf(az + rnd.uniform(-4, 4), max(0.0, h0 - 0.12), 0.02 * hh)
+    for i in range(90):   # a full beard of strands over the stubble shell, a moustache over the lip
+        az = -90 + rnd.uniform(-80, 80)
+        front = abs(az + 90) < 30
+        h0 = rnd.uniform(0.04, 0.24) if abs(az + 90) < 55 else rnd.uniform(0.14, 0.38)
+        if front and 0.15 < h0 < 0.23:   # keep the mouth open
+            h0 = 0.25 if rnd.random() < 0.5 else 0.12
+        p0 = surf(az, h0, 0.006 * hh)
+        p1 = surf(az + rnd.uniform(-5, 5), max(-0.02, h0 - rnd.uniform(0.07, 0.13)), 0.026 * hh)
         nrm = (p0 - Film.land["c"]).normalized()
-        card(mb, [p0, p0.lerp(p1, 0.5), p1], [0.06 * hh, 0.055 * hh, 0.03 * hh], nrm, hair_uv(rnd), M["hair_card"])
+        card(mb, [p0, p0.lerp(p1, 0.5) + nrm * 0.008 * hh, p1], [0.05 * hh, 0.05 * hh, 0.025 * hh], nrm, hair_uv(rnd), M["hair_card"])
 
 
 def film_hair(mb, F, S, M, c, R, shape):
@@ -616,7 +619,7 @@ def fur_card_mat(M, src):
     return M[key]
 
 
-def fur_cards(part, pts_normals, count, length, width, flow, M, seed=0, lift=0.003, uv_fn=None, mat=None):
+def fur_cards(part, pts_normals, count, length, width, flow, M, seed=0, lift=0.003, uv_fn=None, mat=None, rise=0.35):
     """Fur cards on a surface: pts_normals = [(point, normal)] candidates; each card starts at a
     point and runs `length` along the flow direction projected on the surface. mat: the surface's
     material (or a callable of the point) the fur takes its colour from."""
@@ -632,7 +635,7 @@ def fur_cards(part, pts_normals, count, length, width, flow, M, seed=0, lift=0.0
         d = (d - n * d.dot(n))
         if d.length < 1e-5:
             d = n.orthogonal()
-        d = (d.normalized() + n * 0.35).normalized()
+        d = (d.normalized() + n * rise).normalized()
         L = length * rnd.uniform(0.7, 1.25)
         q = [p + n * lift, p + d * L * 0.5 + n * (lift + L * 0.08), p + d * L + n * (lift + L * 0.05)]
         src = mat(p) if callable(mat) else mat

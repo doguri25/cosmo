@@ -108,7 +108,8 @@ def _fur_tail(mb, pts, radii, mats, band=None, tufts=8, seg=8):
                     best, at = d, acc
                 acc += (sp[k + 1] - sp[k]).length
             return mats[band(min(1.0, at / max(L, 1e-6)))]
-        FK.fur_cards("Tail", samples, 60, max(radii) * 1.2, max(radii) * 0.75, lambda p: tip - p, STATE["M"], seed=11, mat=band_mat)
+        FK.fur_cards("Tail", samples, 44, max(radii) * 1.5, max(radii) * 0.7, lambda p: tip - p, STATE["M"], seed=11, mat=band_mat, rise=0.12,
+                     lift=0.002)
     return out
 
 
@@ -353,11 +354,11 @@ def victor():
     for a in (-1.2, 0.9, 1.5):
         p = K.torso_point(bs, H * 0.545, -math.pi / 2 + a) + Vector((math.cos(-math.pi / 2 + a), math.sin(-math.pi / 2 + a), 0)) * 0.02
         G4.pouch(b, p, (0.04 * H, 0.032 * H, 0.05 * H), leather, rot=(0, 0, a), flap=leather)
-    hd = K.head42(P["Head"], F, HeadSpec(hair="crop", hair_mat="hair", jaw=0.82, chin=1.2, nose=1.22, brow=1.35, beard="full", width=1.06, lid=0.98), M)
+    hd = K.head42(P["Head"], F, HeadSpec(hair="crop", hair_mat="hair", jaw=0.82, chin=1.2, nose=1.22, brow=1.35, beard="stubble", width=1.06, lid=0.98), M)
     hh = F.hh   # flat cap with a short brim
     c, R = hd["c"], hd["R"]
-    ctop = c.z + R.z + 0.012 * hh
-    V.lathe(P["Head"], [(0.0, ctop + 0.1 * hh), (0.34 * hh, ctop + 0.08 * hh), (0.41 * hh, ctop - 0.06 * hh), (0.0, ctop - 0.08 * hh)], hat,
+    ctop = c.z + R.z - 0.015 * hh   # resting on the hair
+    V.lathe(P["Head"], [(0.0, ctop - 0.08 * hh), (0.41 * hh, ctop - 0.06 * hh), (0.34 * hh, ctop + 0.08 * hh), (0.0, ctop + 0.1 * hh)], hat,   # outward faces
             n=Q.n(20, 10), M=V.xform((0, c.y + 0.03 * hh, 0), (0, 0, 0), (1.0, 1.12, 1.0)))
     K.sq(P["Head"], Vector((0, c.y - R.y * 1.02, ctop - 0.04 * hh)), (0.56 * hh, 0.3 * hh, 0.04 * hh), hat, e=0.4, seg=12, rings=4)
     G4.legs42(P, F, trous, {"upper": boot, "sole": sole, "cuff": tdark, "seam": sole, "lace": leather}, girth=1.12, shoe_scale=1.06, seam_mat=tdark)
