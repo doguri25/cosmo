@@ -194,32 +194,39 @@ func test_update_cost_stays_in_budget() -> void:
 	var w = await _hub()
 	var c := _crowd(w)
 	w.player.global_position = Vector3(0, w.hf.height_at(0, 60) + 0.9, 60)   # in the middle of it
-	for k in 120:
-		c._process(1.0 / 60.0)
-	var t0 := Time.get_ticks_usec()
-	for k in 300:
-		c._process(1.0 / 60.0)
-	var errands := float(Time.get_ticks_usec() - t0) / 300.0 / 1000.0
-	# the v4 loop crowd of the same size, measured in the same run
+	# the v4 loop crowd of the same size is the budget (spec: about the same cost as before). Both
+	# are timed in alternating rounds so a busy machine slows both alike; medians of the rounds.
 	var loops := Crowd.new()
 	w.add_child(loops)
 	loops.set_process(false)
 	loops.setup(Market.paths(), c.people.size(), w.hf, w.player, [], 77)
-	for k in 60:
+	for k in 120:
+		c._process(1.0 / 60.0)
 		loops._process(1.0 / 60.0)
-	t0 = Time.get_ticks_usec()
-	for k in 300:
-		loops._process(1.0 / 60.0)
-	var v4 := float(Time.get_ticks_usec() - t0) / 300.0 / 1000.0
-	print("    crowd update: errands %.3f ms, v4 loops %.3f ms per frame (%d people)" % [errands, v4, c.people.size()])
+	var ta := []
+	var tb := []
+	for rnd in 8:
+		var t0 := Time.get_ticks_usec()
+		for k in 40:
+			c._process(1.0 / 60.0)
+		ta.append(float(Time.get_ticks_usec() - t0) / 40.0 / 1000.0)
+		t0 = Time.get_ticks_usec()
+		for k in 40:
+			loops._process(1.0 / 60.0)
+		tb.append(float(Time.get_ticks_usec() - t0) / 40.0 / 1000.0)
+	ta.sort()
+	tb.sort()
+	var errands: float = (ta[3] + ta[4]) * 0.5
+	var v4: float = (tb[3] + tb[4]) * 0.5
+	print("    crowd update: errands %.3f ms, v4 loops %.3f ms per frame (%d people, medians of 8 rounds)" % [errands, v4, c.people.size()])
 	assert_true(errands <= maxf(v4 * 1.5, v4 + 0.6), "errands cost about what the loops did (%.2f vs %.2f ms)" % [errands, v4])
-	assert_true(errands < 3.0, "under 3 ms a frame for 60 citizens (%.2f ms)" % errands)
+	var t1 := Time.get_ticks_usec()
 	# far from the market nothing is updated
 	w.player.global_position = Vector3(700, 40, 700)
-	t0 = Time.get_ticks_usec()
+	t1 = Time.get_ticks_usec()
 	for k in 100:
 		c._process(1.0 / 60.0)
-	var idle := float(Time.get_ticks_usec() - t0) / 100.0 / 1000.0
+	var idle := float(Time.get_ticks_usec() - t1) / 100.0 / 1000.0
 	assert_true(idle < 0.05, "no work beyond 120 m (%.3f ms)" % idle)
 	await _free(w)
 

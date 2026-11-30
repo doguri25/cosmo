@@ -391,10 +391,11 @@ func _unassign(i: int) -> void:
 func _lod_pass(cam: Vector3) -> void:
 	for i in people.size():
 		var p: Dictionary = people[i]
+		var d := cam.distance_to(p["pos"])
+		p["cam"] = d
 		var s = _sets.get(p["type"])
 		if s == null or s[0] == null:
 			continue
-		var d := cam.distance_to(p["pos"])
 		var want: int = p["lod"]
 		if want == 0 and d > LOD_NEAR + LOD_HYST:
 			want = 1
@@ -1166,9 +1167,16 @@ func _step(i: int, p: Dictionary, dt: float, pl: Vector2) -> void:
 		_place_low(p)
 	p["cv"] = move_toward(p["cv"], 1.0 if p["carry"] else 0.0, dt * 3.0)
 	p["pause"] = 0.0 if p["state"] == "walk" else maxf(0.05, float(p["timer"]))
-	# far away (LOD model) or standing at a spot (slow idle motions): pose every other frame
+	# pose rate: walkers near the camera every frame; people standing at a spot (slow idle motions)
+	# every 2nd frame, every 3rd beyond 12 m; walkers beyond LOD_NEAR every 2nd, standing ones every 4th
 	var lv: float = p["lowv"]
-	if (p["lod"] == 1 or (p["state"] == "act" and (lv == 0.0 or lv == 1.0))) and ((_frame + i) & 1) == 1:
+	var still: bool = p["state"] == "act" and (lv == 0.0 or lv == 1.0)
+	var every := 1
+	if p["lod"] == 1 or float(p.get("cam", 0.0)) > LOD_NEAR:
+		every = 4 if still else 2
+	elif still:
+		every = 3 if float(p.get("cam", 0.0)) > 12.0 else 2
+	if every > 1 and (_frame + i) % every != 0:
 		p["ddt"] = float(p.get("ddt", 0.0)) + dt
 		return
 	_draw(i, p, walk_to, dt + float(p.get("ddt", 0.0)))
