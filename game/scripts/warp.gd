@@ -340,7 +340,7 @@ static func _aim_light(l: DirectionalLight3D, toward_light: Vector3) -> void:
 ## A soft additive billboard (its own material, so each can glow on its own).
 ## The ship model. High quality keeps it for the session (Engine meta): every warp after the first
 ## starts without a disk load. Low quality (phones) loads it for the warp and lets it go with the
-## warp scene, so its textures (VRAM-compressed, ~10 MB) don't stay in memory while exploring.
+## warp scene, so its textures (VRAM-compressed, ~6.7 MB) don't stay in memory while exploring.
 static func ship_scene(low_quality: bool = false) -> PackedScene:
 	if low_quality:
 		if Engine.has_meta("warp_ship_scene"):
