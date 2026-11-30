@@ -203,6 +203,8 @@ func load_planet(id: String, region: String = "main") -> void:
 		get_tree().remove_meta("spawn_pose")
 		player.global_position = Vector3(pose.x, hf.height_at(pose.x, pose.y) + Player.CAPSULE_HALF_HEIGHT + 0.2, pose.y)
 		player.set_look(deg_to_rad(pose.z), deg_to_rad(pose.w))
+	if get_tree().has_meta("hide_hud") and hud != null:   # debug ?hud=0: screenshots without the HUD
+		hud.visible = false
 	WebHooks.mark("world", id)
 	var tab: String = get_tree().get_meta("open_terminal", "")
 	if tab != "":
