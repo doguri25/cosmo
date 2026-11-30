@@ -90,9 +90,11 @@ func _load(planet: String, quality: String, free_after: bool = true) -> Dictiona
 	_frames = PackedFloat32Array()
 	_recording = true
 	var t0 := Time.get_ticks_usec()
+	_stamp("load_start")
 	await w.load_planet(planet.get_slice(":", 0), planet.get_slice(":", 1) if planet.contains(":") else "main")
 	var total := (Time.get_ticks_usec() - t0) / 1000.0
 	_on_frame()   # closes the last loading frame (the work after the last await)
+	_stamp("load_end")
 	var load_frames := _frames.duplicate()
 	_frames = PackedFloat32Array()
 	var split := []   # [process ms, physics ms] of the first frames (Performance monitors)
@@ -100,6 +102,7 @@ func _load(planet: String, quality: String, free_after: bool = true) -> Dictiona
 		await process_frame
 		if i < 8:
 			split.append([snappedf(Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, 0.1), snappedf(Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, 0.1)])
+	_stamp("first_frames_end")
 	var first := _frames.duplicate()
 	_recording = false
 	var res := {"planet": planet, "quality": quality, "total_ms": total, "stages": load("res://scripts/perf_marks.gd").stages.duplicate(true),
@@ -111,6 +114,10 @@ func _load(planet: String, quality: String, free_after: bool = true) -> Dictiona
 		current_scene = null
 		await process_frame
 	return res
+
+## Wall-clock stamp (ms since the epoch) to line the probe up with outside logs (GL call timings).
+static func _stamp(label: String) -> void:
+	print("PROBE_T %s %.1f" % [label, Time.get_unix_time_from_system() * 1000.0])
 
 static func _peak(a: PackedFloat32Array) -> float:
 	var m := 0.0

@@ -1,7 +1,7 @@
 // Web performance probe (spec v4.2 §8): planet loading and first-use frame spikes of the web build.
 // Usage: node tools/perf_web.mjs <out.jsonl> <planet[,planet..]> <low|high> [action|-] [width] [height]
 //   action: laser | capture | scanner | terminal | warp (PerfDrive, ?perf=<action>), "-" for loading only.
-// Serves build/web on port 8767, opens each planet in headless Chromium (WebGL 2 via SwiftShader, a fresh
+// Serves build/web (or WEB_DIR) on port 8767, opens each planet in headless Chromium (WebGL 2 via SwiftShader, a fresh
 // context: no shader cache) with ?planet=<id>&skip_intro=1&seed=1234&quality=<q>, and records
 //   - boot_ms: page start -> the world scene is ready (engine download and start-up, title skipped, the load),
 //   - load_ms: PlanetWorld.load_planet (window.__exolens_perf: its stages),
@@ -26,7 +26,10 @@ const PORT = 8767;
 const BASE = `http://localhost:${PORT}/index.html`;
 const probe = () => fetch(BASE).then(async (r) => { await r.arrayBuffer().catch(() => {}); return r.ok; }, () => false);
 if (await probe()) { console.error(`port ${PORT} is already in use`); process.exit(2); }
-const server = spawn("python3", [path.join(root, "tools/serve_web.py"), String(PORT)], { stdio: ["ignore", "pipe", "inherit"] });
+// WEB_DIR=<dir> serves another export (e.g. a copy of an earlier build) instead of build/web
+const webDir = process.env.WEB_DIR ? path.resolve(process.env.WEB_DIR) : path.join(root, "build/web");
+const server = spawn("python3", ["-c", `import sys, pathlib, http.server; sys.path.insert(0, ${JSON.stringify(path.join(root, "tools"))}); import serve_web; ` +
+  `http.server.ThreadingHTTPServer(("", ${PORT}), serve_web.make_handler(pathlib.Path(${JSON.stringify(webDir)}))).serve_forever()`], { stdio: ["ignore", "pipe", "inherit"] });
 process.on("exit", () => server.kill());
 for (let i = 0; i < 50 && !(await probe()); i++) await new Promise((r) => setTimeout(r, 200));
 

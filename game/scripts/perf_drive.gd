@@ -8,10 +8,10 @@ extends Node
 ## A debug tool: nothing in the game creates it unless asked.
 
 const ACTIONS := ["laser", "capture", "scanner", "terminal", "warp"]
-const SETTLE := 150         # frames after the load before the baseline (ground cover fills in, ...)
-const BASE := 40            # baseline frames
-const AFTER := 45           # frames recorded after the action
-const HOLD := 30            # frames a tool is held
+const SETTLE := 60          # frames after the load before the baseline (ground cover fills in, ...)
+const BASE := 20            # baseline frames
+const AFTER := 30           # frames recorded after the action
+const HOLD := 20            # frames a tool is held
 
 var action := "laser"
 var world: Node = null
@@ -60,7 +60,7 @@ func _run() -> void:
 			_present_creature()
 		else:
 			world.player.set_look(world.player.yaw, -0.35)   # at the ground a few metres ahead
-		for i in 30:   # the selection toast, the hotbar
+		for i in 15:   # the selection toast, the hotbar
 			await tree.process_frame
 	var base := await _frames(BASE)
 	var t0 := Time.get_ticks_usec()

@@ -9,10 +9,17 @@ cd "$(dirname "$0")/.."
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
 rm -rf "$DATA/godot/app_userdata/EXO-LENS ARCADIA/shader_cache"
 export MESA_SHADER_CACHE_DISABLE=true
+# Godot's own program cache off for the run (override.cfg is read at start-up), so a second load in the
+# same run compiles what it must, like the web build (no program binaries in WebGL)
+if [[ ! -e game/override.cfg ]]; then
+  printf '[rendering]\nshader_compiler/shader_cache/enabled=false\n' > game/override.cfg
+  trap 'rm -f game/override.cfg' EXIT
+fi
 OUT="${@: -1}"
 case "$OUT" in /*) ;; *) OUT="$PWD/$OUT" ;; esac
 ARGS=("${@:1:$#-1}" "$OUT")
 if [[ "${HEADLESS:-0}" == "1" ]]; then
-  exec tools/godot.sh --headless --path game -s res://tools/perf_probe.gd -- "${ARGS[@]}"
+  tools/godot.sh --headless --path game -s res://tools/perf_probe.gd -- "${ARGS[@]}"
+  exit
 fi
-exec xvfb-run -a tools/godot.sh --path game --rendering-driver opengl3 -s res://tools/perf_probe.gd -- "${ARGS[@]}"
+xvfb-run -a tools/godot.sh --path game --rendering-driver opengl3 -s res://tools/perf_probe.gd -- "${ARGS[@]}"
