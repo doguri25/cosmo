@@ -108,6 +108,7 @@ func load_planet(id: String, region: String = "main") -> void:
 	terrain.name = "Terrain"
 	add_child(terrain)
 	terrain_mat = _terrain_material()
+	terrain.keep_meshes = true   # v4.2 §8: landing here again builds no chunk mesh
 	terrain.setup(hf, terrain_mat, quality)
 	var spawn := spawn_point()
 	terrain.update_focus(spawn)

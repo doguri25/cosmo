@@ -112,6 +112,21 @@ func test_ao_disk_cache_hit_skips_the_grid() -> void:
 	TerrainAO.disk_dir = ""
 	TerrainAO.clear_cache()
 
+func test_terrain_meshes_kept_for_the_last_map() -> void:
+	var a = await _world("glacies")
+	var built: int = TerrainChunks.meshes_built
+	var first: int = _snapshot(a)["terrain"]
+	await _free(a)
+	var b = await _world("glacies")
+	assert_eq(TerrainChunks.meshes_built, built, "landing on the same map again builds no chunk mesh")
+	assert_eq(_snapshot(b)["terrain"], first, "the same terrain colours (AO)")
+	assert_eq(b.terrain.chunk_count(), TerrainChunks.CHUNKS * TerrainChunks.CHUNKS, "every chunk there")
+	assert_true(b.terrain.lods(Vector2i(2, 2))[0].mesh.surface_get_material(0) == b.terrain_mat, "with this landing's material")
+	await _free(b)
+	var c = await _world("pyro")
+	assert_true(TerrainChunks.meshes_built > built, "another map builds its own")
+	await _free(c)
+
 # ------------------------------------------------------------------ staged loading
 func test_staged_load_spreads_its_work_over_frames() -> void:
 	var w = await _world("aether", false)

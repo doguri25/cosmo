@@ -9,6 +9,8 @@ extends Node3D
 ## quality "high": 3 m vertex spacing (65x65 per chunk, far 33x33); "low": 6 m (33x33, far 17x17).
 ## v3.2 §2.3: every vertex carries ambient occlusion (TerrainAO.color) in COLOR; the planet's
 ## AO grid is computed first, in rows within the same time budget, and cached per planet.
+## v4.2 §8: the chunk meshes of the last map are kept, so landing there again (back from its cave,
+## a warp back) builds no mesh: one map only, its vertex buffers stay in memory while away.
 
 signal chunk_built(cx: int, cz: int)
 signal finished
@@ -34,6 +36,10 @@ var _body: StaticBody3D
 var _shape: HeightMapShape3D
 var _ao := PackedFloat32Array()
 var _ao_row := 0                 # AO grid rows computed so far (TerrainAO.M = done)
+static var _kept_key := ""       # v4.2 §8: the map (and quality, heights) of the kept meshes
+static var _kept := {}           # Vector2i -> [near ArrayMesh, far ArrayMesh]
+static var meshes_built := 0     # chunk meshes actually built (tests: a landing again builds none)
+var keep_meshes := false         # the planet world keeps them (a bare TerrainChunks, as in tests, does not)
 
 func setup(field: HeightField, mat: Material, q: String = "high") -> void:
 	hf = field
@@ -42,9 +48,13 @@ func setup(field: HeightField, mat: Material, q: String = "high") -> void:
 	_stride = 1 if quality == "high" else 2
 	_indices = _grid_indices(CHUNK_CELLS / _stride + 1)
 	_indices_far = _grid_indices(CHUNK_CELLS / (_stride * 2) + 1)
+	var key := "%s|%s|%d" % [hf.cache_key(), quality, hash(hf.heights)] if keep_meshes and hf.cache_key() != "" else ""
+	if key != _kept_key or not TerrainAO.cached(hf.cache_key()):   # another map (or a cold one): they go
+		_kept.clear()
+		_kept_key = key
 	_ao = TerrainAO.cached_grid(hf)
 	_ao_row = TerrainAO.M
-	if _ao.is_empty():
+	if _ao.is_empty() and _kept.size() < CHUNKS * CHUNKS:   # (kept meshes carry their AO already)
 		_ao = TerrainAO.new_grid()
 		_ao_row = 0
 	_queue.clear()
@@ -98,6 +108,11 @@ func is_ready_around(pos: Vector3, radius: float = 200.0) -> bool:
 func progress() -> float:
 	return 0.25 * float(_ao_row) / TerrainAO.M + 0.75 * float(_built.size()) / float(CHUNKS * CHUNKS)
 
+## Lets the kept meshes go (test runner exit).
+static func release_kept() -> void:
+	_kept.clear()
+	_kept_key = ""
+
 func ao_ready() -> bool:
 	return _ao_row >= TerrainAO.M
 
@@ -127,11 +142,20 @@ static func _grid_indices(n: int) -> PackedInt32Array:
 	return idx
 
 func _build_chunk(c: Vector2i) -> void:
-	var near := _chunk_mesh(c, _stride, _indices, false)
+	var pair: Array = _kept.get(c, [])
+	if pair.is_empty():
+		pair = [_chunk_mesh(c, _stride, _indices, false), _chunk_mesh(c, _stride * 2, _indices_far, true)]
+		meshes_built += 2
+		if _kept_key != "":
+			_kept[c] = pair
+	else:
+		for m in pair:   # this landing's terrain material (the planet's colours and textures)
+			(m as ArrayMesh).surface_set_material(0, material)
+	var near: ArrayMesh = pair[0]
 	var box := near.get_aabb()
 	var mi := _instance(near, "Chunk_%d_%d" % [c.x, c.y], box)
 	mi.visibility_range_end = LOD_DISTANCE
-	var far := _instance(_chunk_mesh(c, _stride * 2, _indices_far, true), "Chunk_%d_%d_far" % [c.x, c.y], box)
+	var far := _instance(pair[1], "Chunk_%d_%d_far" % [c.x, c.y], box)
 	far.visibility_range_begin = LOD_DISTANCE
 	_built[c] = mi
 	_far[c] = far

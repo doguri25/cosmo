@@ -72,6 +72,7 @@ func _initialize() -> void:
 	# drop static caches so the engine doesn't report them as leaks at exit
 	ModelLib._parts_cache.clear()
 	Warmup.release()   # v4.2 §8: the session's kept shaders and shared assets
+	TerrainChunks.release_kept()   # v4.2 §8: the last map's chunk meshes
 	ModelLib._font = null
 	Water._noise = null
 	OS.remove_logger(logger)
