@@ -8,7 +8,6 @@ import sys
 
 sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent))
 import bpy  # noqa: E402
-from mathutils import Vector  # noqa: E402
 
 import common as C  # noqa: E402
 
@@ -49,56 +48,7 @@ def crystal_cluster():
     C.export("props", "crystal_cluster")
 
 
-def tree_jungle():
-    C.reset()
-    rnd = random.Random(5)
-    pts = C.bend_points(8, 14.0, 1.6, 2)
-    segs = []
-    for i in range(len(pts) - 1):
-        a, b = pts[i], pts[i + 1]
-        mid = (a + b) / 2
-        d = b - a
-        r = 0.75 * (1 - i / len(pts)) + 0.22
-        o = C.add_cyl(r=r, depth=d.length * 1.08, verts=7, loc=mid)
-        o.rotation_mode = "QUATERNION"
-        o.rotation_quaternion = Vector((0, 0, 1)).rotation_difference(d.normalized())
-        segs.append(o)
-    trunk = C.join(segs, "Trunk")
-    C.assign(trunk, C.material("Bark", (0.35, 0.27, 0.2), rough=0.95))
-    top = pts[-1]
-    leaves = []
-    for k in range(3):
-        o = C.add_uv_sphere(1.0, 12, 6, loc=(top.x + rnd.uniform(-1, 1), top.y + rnd.uniform(-1, 1), top.z - k * 1.3),
-                            scale=(4.5 - k * 0.8, 4.5 - k * 0.8, 1.1))
-        leaves.append(o)
-    can = C.join(leaves, "Canopy")
-    C.apply_transforms(can)
-    C.displace(can, 0.35, 0.8, 9)
-    C.shade_flat(can)
-    C.assign(can, SKIN())
-    for k in range(5):
-        a = k / 5 * math.tau
-        g = C.add_uv_sphere(0.28, 8, 5, loc=(top.x + math.cos(a) * 3.2, top.y + math.sin(a) * 3.2, top.z - 1.6), name=f"Pod{k}")
-        C.assign(g, GLOW())
-    C.export("props", "alien_tree_jungle")
-
-
-def tree_mushroom():
-    C.reset()
-    stalk = C.add_cyl(r=0.55, depth=7.0, verts=10, r2=0.35, loc=(0, 0, 3.5), name="Stalk")
-    C.assign(stalk, C.material("Bark", (0.78, 0.74, 0.66), rough=0.9))
-    cap = C.add_uv_sphere(1.0, 18, 8, loc=(0, 0, 7.2), scale=(3.4, 3.4, 1.5), name="Cap")
-    C.apply_transforms(cap)
-    bm_verts = [v for v in cap.data.vertices if v.co.z < -0.2]
-    for v in bm_verts:
-        v.co.z = -0.2 + (v.co.z + 0.2) * 0.25
-    C.displace(cap, 0.15, 1.2, 4)
-    C.assign(cap, SKIN())
-    for k in range(10):
-        a = k / 10 * math.tau
-        s = C.add_uv_sphere(0.22, 8, 5, loc=(math.cos(a) * 2.2, math.sin(a) * 2.2, 8.1), name=f"Spot{k}")
-        C.assign(s, GLOW())
-    C.export("props", "alien_tree_mushroom")
+# The alien trees (alien_tree_jungle*, alien_tree_mushroom*, fern_bush) moved to gen_v41_trees.py (v4.1).
 
 
 def cactus_prism():
@@ -262,8 +212,6 @@ if __name__ == "__main__":
     rock("rock_b", 2, (2.2, 1.6, 1.4))
     rock("rock_c", 3, (1.0, 1.0, 1.8))
     crystal_cluster()
-    tree_jungle()
-    tree_mushroom()
     cactus_prism()
     obsidian_pillar()
     ice_spire()
