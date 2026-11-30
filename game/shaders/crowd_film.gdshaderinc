@@ -1,0 +1,123 @@
+// Film-look city characters (spec v4.2 §7c), shared by crowd_film.gdshader (MultiMesh, the crowd
+// between the skinned set and 25 m), crowd_film_skin.gdshader (skinned citizens near the camera and
+// the city NPCs). The material classes and palettes are the crowd's (crowd.gdshader): vertex alpha =
+// class (0 glow, .2 hair, .4 skin / fur, .6 cloth B, .8 cloth A, 1 fixed), the person's tint (rgb)
+// and packed palette indices (a = ia + 8 ib + 64 ih). One baked texture set per kind:
+//   albedo  detail x material colour; the tinted classes are near white there (palette x class
+//           colours them), fixed classes (leather, metal, eyes ...) carry their colour
+//   normal  tangent space (high-res sculpt baked onto the game mesh + pores, weave, strands)
+//   orm     baked ambient occlusion, roughness, metallic
+// Lighting (light()): skin wraps the light round the terminator with a red bleed and glows through
+// thin edges against the light (a fake subsurface scattering); cloth gets a soft sheen at grazing
+// angles; everything a GGX highlight from the roughness map (leather and metal shine, eyes are wet
+// and also catch a soft light near the camera). No screen or depth textures (WebGL 2).
+render_mode cull_back;
+
+// the albedo is sRGB data decoded here (not with source_color: some GL / WebGL paths sample the
+// compressed sRGB formats raw, which made dark leather and metal parts come out pale)
+uniform sampler2D albedo_tex : hint_default_white, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2D orm_tex : hint_default_white, filter_linear_mipmap, repeat_disable;
+uniform vec3 pal_a[8];
+uniform vec3 pal_b[8];
+uniform vec3 pal_h[8];
+uniform vec3 sss_color = vec3(0.85, 0.42, 0.3);
+uniform float sss_wrap = 0.42;
+uniform float sheen = 0.18;
+uniform float fur = 0.0;          // 1 for the animal-folk: their tinted class is fur (soft fuzz, no skin glow)
+
+#ifdef FILM_SKINNED
+instance uniform vec4 tint_cd = vec4(1.0, 1.0, 1.0, 0.0);
+#endif
+
+varying vec4 tint;
+varying float l_skin;
+varying float l_cloth;
+
+void vertex() {
+#ifdef FILM_SKINNED
+	tint = tint_cd;
+#else
+	tint = INSTANCE_CUSTOM;
+#endif
+}
+
+vec3 srgb_to_lin(vec3 c) {
+	return c * (c * (c * 0.305306011 + 0.682171111) + 0.012522878);
+}
+
+void fragment() {
+	vec4 a = texture(albedo_tex, UV);
+	a.rgb = srgb_to_lin(a.rgb);
+	vec3 c = a.rgb;
+	float cls = COLOR.a;
+	int k = int(tint.a + 0.5);
+	vec3 e = vec3(0.0);
+	float skin = 0.0;
+	float cloth = 0.0;
+	if (cls < 0.1) {
+		e = COLOR.rgb * 1.6;
+		c *= COLOR.rgb * 0.35;
+	} else if (cls < 0.3) {
+		c *= pal_h[(k / 64) % 8];
+	} else if (cls < 0.5) {
+		// skin a little less saturated than the palette (sunlit film skin, not paint); fur as it is
+		vec3 t = mix(mix(vec3(dot(tint.rgb, vec3(0.3, 0.59, 0.11))), tint.rgb, 0.8), tint.rgb, fur);
+		c *= t;
+		skin = 1.0;
+	} else if (cls < 0.7) {
+		c *= pal_b[(k / 8) % 8];
+		cloth = 1.0;
+	} else if (cls < 0.9) {
+		c *= pal_a[k % 8];
+		cloth = 1.0;
+	}
+	vec3 orm = texture(orm_tex, UV).rgb;
+	ALBEDO = c;
+	NORMAL_MAP = texture(normal_tex, UV).rgb;
+	NORMAL_MAP_DEPTH = 1.0;
+	AO = orm.r;
+	AO_LIGHT_AFFECT = 0.35;
+	ROUGHNESS = orm.g;
+	METALLIC = orm.b;
+	// wet eyes (and noses): a small soft catch light from a light near the camera
+	float wet = 1.0 - smoothstep(0.03, 0.14, orm.g);
+	vec3 r = reflect(-VIEW, NORMAL);
+	e += vec3(0.9, 0.95, 1.0) * wet * pow(max(dot(r, normalize(vec3(0.35, 0.55, 0.75))), 0.0), 220.0) * 1.4;
+	EMISSION = e;
+	l_skin = skin;
+	l_cloth = cloth;
+}
+
+void light() {
+	float ndl = dot(NORMAL, LIGHT);
+	float lam = clamp(ndl, 0.0, 1.0);
+	float skin = l_skin * (1.0 - fur);
+	float hairy = l_skin * fur;
+	float w = skin * sss_wrap + hairy * 0.3 + l_cloth * 0.12;
+	float d = clamp((ndl + w) / (1.0 + w), 0.0, 1.0);
+	vec3 diff = vec3(d);
+	// fake subsurface scattering: a red bleed where the wrapped light passes the terminator,
+	// and back light through thin edges (ears, nose wings, fingers) when facing the light
+	float nv = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+	float back = pow(clamp(dot(VIEW, -LIGHT), 0.0, 1.0), 3.0) * pow(1.0 - nv, 2.0);
+	diff += sss_color * skin * (max(d - lam, 0.0) * 0.45 + back * 0.4);
+	DIFFUSE_LIGHT += diff * ATTENUATION * LIGHT_COLOR / PI;
+	// GGX highlight with Schlick Fresnel; metals tint it with their colour
+	vec3 h = normalize(VIEW + LIGHT);
+	float ndh = clamp(dot(NORMAL, h), 0.0, 1.0);
+	float rough = max(ROUGHNESS, 0.04);
+	float a2 = rough * rough * rough * rough;
+	float dd = ndh * ndh * (a2 - 1.0) + 1.0;
+	float D = a2 / (PI * dd * dd);
+	float k2 = (rough + 1.0) * (rough + 1.0) / 8.0;
+	float G = 1.0 / ((nv * (1.0 - k2) + k2) * (lam * (1.0 - k2) + k2));
+	vec3 f0 = mix(vec3(0.04 + 0.02 * skin), ALBEDO, METALLIC);
+	vec3 F = f0 + (1.0 - f0) * pow(1.0 - clamp(dot(VIEW, h), 0.0, 1.0), 5.0);
+	vec3 spec = D * G * F * 0.25 * lam;
+	// cloth: a soft sheen at grazing angles (fibres catching the light)
+	spec += l_cloth * sheen * pow(1.0 - nv, 5.0) * lam * mix(ALBEDO, vec3(1.0), 0.4);
+	// fur: light caught in the fuzz at the silhouette (a fresnel rim tinted by the fur)
+	spec += hairy * 0.3 * pow(1.0 - nv, 3.0) * clamp(ndl + 0.3, 0.0, 1.0) * mix(ALBEDO, vec3(1.0), 0.3);
+	SPECULAR_LIGHT += spec * ATTENUATION * LIGHT_COLOR;
+}

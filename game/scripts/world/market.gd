@@ -189,12 +189,14 @@ func _vendor(i: int, pos: Vector3, side: int) -> void:
 	var path: String = C % d[2]
 	if ResourceLoader.exists(path):
 		body = ModelLib.instance_tinted(path, Color(d[3]), Color("#7dd3fc"))
-		_dress(body, d[2], i, Color(d[3]))
-		for mi in body.find_children("*", "MeshInstance3D", true, false):   # v4.2: the models' baked shading (vertex colours)
-			for s in mi.mesh.get_surface_count():
-				var om = mi.get_surface_override_material(s)
-				if om is StandardMaterial3D:
-					om.vertex_color_use_as_albedo = true
+		# v4.2 §7c: the film look (baked textures, the citizens' shader) with the same palette picks as _dress
+		if not Crowd.dress_film(body, d[2], Color(d[3]), (i * 3 + 5) % 8 + 8 * ((i * 3 + 6) % 8) + 64 * ((i * 3 + 4) % 8)):
+			_dress(body, d[2], i, Color(d[3]))
+			for mi in body.find_children("*", "MeshInstance3D", true, false):   # v4.2: the models' baked shading (vertex colours)
+				for s in mi.mesh.get_surface_count():
+					var om = mi.get_surface_override_material(s)
+					if om is StandardMaterial3D:
+						om.vertex_color_use_as_albedo = true
 		var up: Node3D = body.find_child("UpperArm_R*", true, false)
 		var fa: Node3D = body.find_child("Forearm_R*", true, false)
 		if up and fa:   # parts are siblings in the model: hang the forearm on the upper arm to gesture

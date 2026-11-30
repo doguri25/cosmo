@@ -23,6 +23,16 @@ extends Node3D
 ## a light one (citizen_<t>_lod.glb) beyond it and at low quality; a person's instance moves
 ## between the two MultiMesh sets when it crosses the distance (compact slots, so nothing hidden
 ## is drawn).
+## v4.2 §7c (film look, high quality): the nearest citizens (at most SKIN_MAX within SKIN_NEAR of
+## the camera) are skinned meshes (citizen_<t>_film.glb: one seamless mesh on a Skeleton3D whose
+## bones are named like the parts, plus hair / fur / lash cards); the walk, activity and gesture
+## pose of the parts goes onto those bones unchanged, and extra bones add breathing, blinks and
+## gaze (talk partner, stall, a nearby player), hip sway against the shoulders, heel-to-toe feet
+## and the sway of coats, ponytails, tails and ears. The extras fade out before a person leaves
+## the set (SKIN_FADE, and a short ramp when the set is full), so the MultiMesh takes over the
+## very same pose. Everyone else stays on the MultiMesh parts: the detailed model with the baked
+## film textures up to LOD_NEAR, the light one beyond it and at low quality (no skinning, no
+## textures, the T5 shader). A soft contact shadow sits under each body and foot (high quality).
 
 const TYPES := ["colonist", "trader", "alien", "porter", "raccoon", "fox", "rabbit"]
 const TYPE_WEIGHT := [0.25, 0.2, 0.14, 0.11, 0.11, 0.1, 0.09]   # v3.2 §5.3: about 30 % animal-folk
@@ -31,7 +41,21 @@ const PARTS := ["Body", "Head", "Thigh_L", "Thigh_R", "Shin_L", "Shin_R", "Upper
 	"Forearm_L", "Forearm_R", "Tail"]
 const MODEL := "res://assets/models/citizens/citizen_%s.glb"
 const MODEL_LOD := "res://assets/models/citizens/citizen_%s_lod.glb"
+const MODEL_FILM := "res://assets/models/citizens/citizen_%s_film.glb"
+const TEX := "res://assets/textures/citizens/%s_%s.png"
+const STRANDS := "res://assets/textures/citizens/strands.png"
 const SHADER := preload("res://shaders/crowd.gdshader")
+const FILM_SHADER := preload("res://shaders/crowd_film.gdshader")
+const FILM_SKIN_SHADER := preload("res://shaders/crowd_film_skin.gdshader")
+const CARD_SHADER := preload("res://shaders/crowd_card.gdshader")
+const CONTACT_SHADER := preload("res://shaders/crowd_contact.gdshader")
+const SKIN_NEAR := 20.0          # skinned within this distance of the camera (m)
+const SKIN_HYST := 1.5
+const SKIN_MAX := 12
+const SKIN_FADE := 15.0          # secondary motion fades from here out to SKIN_NEAR
+const SKIN_RAMP := 3.0           # 1/s: secondary motion ramps in after joining, out before leaving
+const CONTACT_RANGE := 45.0      # contact shadows drawn within this distance
+const CARD_PREFIX := ["HairCard", "BrowCard", "FurCard", "LashCard"]
 const MAX_OFFSET := 1.4          # lateral spread around the path centre line (m)
 const UPDATE_RANGE := 120.0      # spec v3 §12: citizens only update within 120 m of the player
 const DRAW_RANGE := 160.0
@@ -163,6 +187,14 @@ var _bench_mm: MultiMesh = null
 var _seed := 77
 var _player2d := Vector2(1e6, 1e6)
 var _frame := 0
+# film look (v4.2 §7c)
+var film_enabled := true         # false before setup: the T5 drawing (the cost test compares both)
+var _film := false               # skinned near set, film textures and contact shadows in use
+var _film_src := {}              # type -> {"scene": PackedScene, "mesh": ArrayMesh, "mats": [body, cards]}
+var _pool := {}                  # type -> Array of free skinned entries
+var _skinned: Array = []         # person indices drawn skinned
+var _contact: MultiMesh = null   # 3 instances per person: body, left foot, right foot
+var _cam := Vector3.ZERO
 
 func count() -> int:
 	return people.size()
@@ -241,6 +273,7 @@ func setup(loops: Array, n: int, field, pl: Node3D, stops: Array = [], seed_valu
 	_seed = seed_value
 	_sched = plan.has("spots") and not (plan["spots"] as Array).is_empty()
 	_lod_only = GameState.quality == "low"
+	_film = film_enabled and not _lod_only
 	_area = Rect2(paths[0][0], Vector2.ZERO) if not paths.is_empty() else Rect2()
 	for path in paths:
 		_len.append(loop_length(path))
@@ -259,7 +292,8 @@ func setup(loops: Array, n: int, field, pl: Node3D, stops: Array = [], seed_valu
 			"phase": rng.randf() * TAU, "pos": Vector3.ZERO, "yaw": 0.0, "color": Color(tones[rng.randi() % tones.size()]),
 			"dress": rng.randi() % 8 + 8 * (rng.randi() % 8) + 64 * (rng.randi() % 8),
 			"rng": rng.randi(), "dir": Vector2(0, 1), "side": 0.0, "n": Vector2(-1, 0), "dodge": Vector2.ZERO,
-			"walk": 1.0, "joints": {}, "feet": Vector2.ZERO, "lod": -1, "mi": -1, "odo": 0.0}
+			"walk": 1.0, "joints": {}, "feet": Vector2.ZERO, "lod": -1, "mi": -1, "odo": 0.0, "skin": -1, "sk": 0.0,
+			"blink": float(posmod(i * 7919 + seed_value * 31, 997)) / 997.0 * 5.0, "gz": Vector2.ZERO}
 		var c: Color = (p["color"] as Color).srgb_to_linear()
 		p["cd"] = Color(c.r, c.g, c.b, float(p["dress"]))
 		if _sched:
@@ -280,6 +314,8 @@ func setup(loops: Array, n: int, field, pl: Node3D, stops: Array = [], seed_valu
 		people.append(p)
 	for t in per_type:
 		_build_type(t, int(per_type[t]))
+	if _film:
+		_build_contact()
 	for i in people.size():
 		if _sets.has(people[i]["type"]):
 			_assign(i, 1 if _lod_only or (_sets[people[i]["type"]] as Array)[0] == null else 0)
@@ -309,12 +345,155 @@ func _build_type(t: String, n: int) -> void:
 	if not ResourceLoader.exists(near_path):
 		return
 	var mat := _material(t)
-	var near = null if _lod_only else _load_set(t, near_path, n, mat, "", true)
+	var film_mat = film_material(t, FILM_SHADER) if _film else null
+	var near = null if _lod_only else _load_set(t, near_path, n, film_mat if film_mat else mat, "", true)
 	var far := _load_set(t, far_path, n, mat, "_lod", near == null)
 	_sets[t] = [near, far]
 	_owners[t] = [[], []]
 	_mm[t] = near if near != null else far
 	_build_rig(t)
+	if _film and film_mat and ResourceLoader.exists(MODEL_FILM % t):
+		_load_film(t)
+
+## The film material of a kind: its baked textures and palettes (null if the textures are missing).
+static func film_material(t: String, shader: Shader) -> ShaderMaterial:
+	if not ResourceLoader.exists(TEX % [t, "albedo"]):
+		return null
+	var m := ShaderMaterial.new()
+	m.shader = shader
+	m.set_shader_parameter("albedo_tex", load(TEX % [t, "albedo"]))
+	m.set_shader_parameter("normal_tex", load(TEX % [t, "normal"]))
+	m.set_shader_parameter("orm_tex", load(TEX % [t, "orm"]))
+	m.set_shader_parameter("fur", 1.0 if FUR.has(t) else 0.0)
+	_palettes(m, t)
+	return m
+
+static func _palettes(m: ShaderMaterial, t: String) -> void:
+	for key in ["pal_a", "pal_b", "pal_h"]:
+		var src: Array = HAIR if key == "pal_h" else (CLOTH_A if key == "pal_a" else CLOTH_B).get(t, HAIR)
+		var arr := PackedVector3Array()
+		for hex in src:
+			var c := Color(hex).srgb_to_linear()
+			arr.append(Vector3(c.r, c.g, c.b))
+		m.set_shader_parameter(key, arr)
+
+## The card material (hair, fur, lashes, brows) of a kind.
+static func card_material(t: String) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = CARD_SHADER
+	m.set_shader_parameter("strand_tex", load(STRANDS))
+	var arr := PackedVector3Array()
+	for hex in HAIR:
+		var c := Color(hex).srgb_to_linear()
+		arr.append(Vector3(c.r, c.g, c.b))
+	m.set_shader_parameter("pal_h", arr)
+	return m
+
+## The skinned film model of a kind: its body surfaces merged into one (material classes in the
+## vertex colours, like the parts) and its cards into another, bones and weights kept.
+func _load_film(t: String) -> void:
+	var scene: PackedScene = load(MODEL_FILM % t)
+	var root: Node = scene.instantiate()
+	var mis := root.find_children("*", "MeshInstance3D", true, false)
+	if mis.is_empty():
+		root.free()
+		return
+	var mi: MeshInstance3D = mis[0]
+	var mesh := merge_film(mi.mesh, _skin_reference(root))
+	root.free()
+	_film_src[t] = {"scene": scene, "mesh": mesh, "mats": [film_material(t, FILM_SKIN_SHADER), card_material(t)]}
+	_pool[t] = []
+
+## A market vendor (a parts model of kind t) in the film look: every part one surface with the
+## material classes in its vertex colours and the kind's film material, the vendor's skin and
+## palette picks (`dress`, packed like a citizen's) as the instance tint. False (nothing changed)
+## at low quality or when the model or textures are not the film ones.
+static func dress_film(body: Node3D, t: String, skin: Color, dress: int) -> bool:
+	if GameState.quality == "low" or not ResourceLoader.exists(TEX % [t, "albedo"]):
+		return false
+	var mis := body.find_children("*", "MeshInstance3D", true, false)
+	var ref := _skin_reference(body)
+	var merged := []
+	for mi in mis:
+		var m := merge_surfaces((mi as MeshInstance3D).mesh, ref)
+		if m.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV] == null:
+			return false
+		merged.append(m)
+	var mat := film_material(t, FILM_SKIN_SHADER)
+	var c := skin.srgb_to_linear()
+	for k in mis.size():
+		var mi: MeshInstance3D = mis[k]
+		mi.mesh = merged[k]
+		mi.material_override = mat
+		mi.set_instance_shader_parameter("tint_cd", Color(c.r, c.g, c.b, float(dress)))
+	return true
+
+static func is_card(nm: String) -> bool:
+	for c in CARD_PREFIX:
+		if nm.begins_with(c):
+			return true
+	return false
+
+## Class code of a card surface: hair and brows take the hair palette, fur the fur tint, fixed-
+## colour fur (pale ruffs, dark rings) and lashes keep their colour.
+static func card_code(m: Material) -> Color:
+	var nm := m.resource_name if m else ""
+	var alb: Color = (m as BaseMaterial3D).albedo_color.srgb_to_linear() if m is BaseMaterial3D else Color(0.5, 0.5, 0.5)
+	if nm.begins_with("HairCard") or nm.begins_with("BrowCard"):
+		return Color(1, 1, 1, 0.2)
+	if nm.begins_with("FurCardFix") or nm.begins_with("LashCard"):
+		return Color(alb.r, alb.g, alb.b, 1.0)
+	return Color(1, 1, 1, 0.4)
+
+## A skinned mesh with two surfaces: 0 = body (film shader), 1 = cards (card shader).
+static func merge_film(mesh: Mesh, skin_ref: Color) -> ArrayMesh:
+	var out := ArrayMesh.new()
+	var flags := 0
+	for pass_cards in [false, true]:
+		var acc := {Mesh.ARRAY_VERTEX: PackedVector3Array(), Mesh.ARRAY_NORMAL: PackedVector3Array(), Mesh.ARRAY_TANGENT: PackedFloat32Array(),
+			Mesh.ARRAY_TEX_UV: PackedVector2Array(), Mesh.ARRAY_COLOR: PackedColorArray(), Mesh.ARRAY_BONES: PackedInt32Array(),
+			Mesh.ARRAY_WEIGHTS: PackedFloat32Array(), Mesh.ARRAY_INDEX: PackedInt32Array()}
+		for s in mesh.get_surface_count():
+			var m: Material = mesh.surface_get_material(s)
+			if is_card(m.resource_name if m else "") != pass_cards:
+				continue
+			flags = mesh.surface_get_format(s) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS
+			var a: Array = mesh.surface_get_arrays(s)
+			var sv: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+			var base: int = (acc[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+			acc[Mesh.ARRAY_VERTEX].append_array(sv)
+			acc[Mesh.ARRAY_NORMAL].append_array(a[Mesh.ARRAY_NORMAL])
+			var tg = a[Mesh.ARRAY_TANGENT]
+			if tg == null or (tg as PackedFloat32Array).size() != sv.size() * 4:
+				tg = PackedFloat32Array()
+				tg.resize(sv.size() * 4)
+				for i in sv.size():
+					tg[i * 4] = 1.0
+					tg[i * 4 + 3] = 1.0
+			acc[Mesh.ARRAY_TANGENT].append_array(tg)
+			var uv = a[Mesh.ARRAY_TEX_UV]
+			if uv == null:
+				uv = PackedVector2Array()
+				uv.resize(sv.size())
+			acc[Mesh.ARRAY_TEX_UV].append_array(uv)
+			var code := card_code(m) if pass_cards else surface_code(m, skin_ref)
+			var seg := PackedColorArray()
+			seg.resize(sv.size())
+			seg.fill(code)
+			acc[Mesh.ARRAY_COLOR].append_array(seg)
+			acc[Mesh.ARRAY_BONES].append_array(a[Mesh.ARRAY_BONES])
+			acc[Mesh.ARRAY_WEIGHTS].append_array(a[Mesh.ARRAY_WEIGHTS])
+			var si = a[Mesh.ARRAY_INDEX]
+			for i in (si if si != null else range(sv.size())):
+				acc[Mesh.ARRAY_INDEX].append(base + i)
+		if (acc[Mesh.ARRAY_VERTEX] as PackedVector3Array).is_empty():
+			continue
+		var arr := []
+		arr.resize(Mesh.ARRAY_MAX)
+		for key in acc:
+			arr[key] = acc[key]
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, [], {}, flags)
+	return out
 
 func _load_set(t: String, path: String, n: int, mat: Material, tag: String, rig: bool) -> Dictionary:
 	var root: Node3D = (load(path) as PackedScene).instantiate()
@@ -389,10 +568,13 @@ func _unassign(i: int) -> void:
 
 ## Detailed model near the camera, the LOD model beyond LOD_NEAR (with a little hysteresis).
 func _lod_pass(cam: Vector3) -> void:
+	_cam = cam
 	for i in people.size():
 		var p: Dictionary = people[i]
 		var d := cam.distance_to(p["pos"])
 		p["cam"] = d
+		if int(p["skin"]) >= 0:
+			continue
 		var s = _sets.get(p["type"])
 		if s == null or s[0] == null:
 			continue
@@ -404,6 +586,197 @@ func _lod_pass(cam: Vector3) -> void:
 		if want != p["lod"]:
 			_unassign(i)
 			_assign(i, want)
+	if _film:
+		_skin_pass()
+
+# ------------------------------------------------------------------ skinned near set (v4.2 §7c)
+## Who is skinned: the nearest SKIN_MAX people within SKIN_NEAR (members keep their place out to
+## SKIN_NEAR + SKIN_HYST and win ties by that margin). A member that is no longer wanted first
+## ramps its secondary motion out (sk -> 0), then goes back to the MultiMesh; newcomers only take
+## free places, so there are never more than SKIN_MAX.
+func _skin_pass() -> void:
+	var want := {}
+	var cand := []
+	for i in people.size():
+		var p: Dictionary = people[i]
+		var member: bool = int(p["skin"]) >= 0
+		if float(p["cam"]) < SKIN_NEAR + (SKIN_HYST if member else 0.0) and _film_src.has(p["type"]):
+			cand.append(i)
+	if cand.size() > SKIN_MAX:
+		cand.sort_custom(func(a: int, b: int) -> bool: return _skin_key(a) < _skin_key(b))
+		cand.resize(SKIN_MAX)
+	for i in cand:
+		want[i] = true
+	for i in _skinned.duplicate():
+		people[i]["leave"] = not want.has(i)
+		if people[i]["leave"] and float(people[i]["sk"]) <= 0.0:
+			_unskin(i)
+	for i in cand:
+		if int(people[i]["skin"]) < 0 and _skinned.size() < SKIN_MAX:
+			_skin(i)
+
+func _skin_key(i: int) -> float:
+	var p: Dictionary = people[i]
+	return float(p["cam"]) - (SKIN_HYST if int(p["skin"]) >= 0 else 0.0)
+
+func _skin(i: int) -> void:
+	var p: Dictionary = people[i]
+	var t: String = p["type"]
+	if int(p["mi"]) >= 0:
+		_unassign(i)
+	var e: Dictionary
+	if not (_pool[t] as Array).is_empty():
+		e = (_pool[t] as Array).pop_back()
+	else:
+		e = _new_skinned(t)
+	e["node"].visible = true
+	(e["mi"] as MeshInstance3D).set_instance_shader_parameter("tint_cd", p["cd"])
+	p["skin"] = 1
+	p["entry"] = e
+	p["sk"] = 0.0
+	p["leave"] = false
+	p["lod"] = 0
+	_skinned.append(i)
+	_put_now(i)
+
+func _unskin(i: int) -> void:
+	var p: Dictionary = people[i]
+	var e: Dictionary = p["entry"]
+	e["node"].visible = false
+	(_pool[p["type"]] as Array).append(e)
+	p["skin"] = -1
+	p.erase("entry")
+	_skinned.erase(i)
+	_assign(i, 1 if float(p["cam"]) > LOD_NEAR else 0)
+	_put_now(i)
+
+## Draws person i's current pose where it is drawn now (bones or MultiMesh slot) without moving
+## time on: no gesture is picked and no random number drawn (the errands stay as they are).
+func _put_now(i: int) -> void:
+	var p: Dictionary = people[i]
+	var r: Dictionary = _rig.get(p["type"], {})
+	if r.is_empty() or not p.has("xf") or (p["joints"] as Dictionary).is_empty():
+		return
+	var J: Dictionary = p["joints"]
+	if int(p["skin"]) >= 0:
+		var x := part_transforms(i)
+		_pose_skin(i, p, J, r, p["xf"], (p["xf"] as Transform3D).affine_inverse() * (x["Body"] as Transform3D),
+			Transform3D(Basis(Vector3.RIGHT, J["Thigh_L"]), r["hip_L"]), Transform3D(Basis(Vector3.RIGHT, J["Thigh_R"]), r["hip_R"]), p.has("aj"), 0.0)
+		return
+	var lod: int = p["lod"]
+	if lod < 0 or int(p["mi"]) < 0 or not _sets.has(p["type"]):
+		return
+	var mm: Dictionary = _sets[p["type"]][lod]
+	var x2 := part_transforms(i)
+	for part in x2:
+		_put(mm, part, p["mi"], x2[part])
+
+## The world transforms of person i's parts as the MultiMesh draws them, from its current joints
+## (the same factors as _draw; tests compare them with the skinned bones).
+func part_transforms(i: int) -> Dictionary:
+	var p: Dictionary = people[i]
+	var r: Dictionary = _rig[p["type"]]
+	var J: Dictionary = p["joints"]
+	var root: Transform3D = p["xf"]
+	var errands := p.has("aj")
+	var body := Transform3D(Basis(Vector3.UP, J["twist"]) * Basis(Vector3.RIGHT, J["lean"]) * Basis(Vector3.BACK, J["roll"]), r["pelvis"])
+	var rb := root * body
+	var thigh_l := Transform3D(Basis(Vector3.RIGHT, J["Thigh_L"]), r["hip_L"])
+	var thigh_r := Transform3D(Basis(Vector3.RIGHT, J["Thigh_R"]), r["hip_R"])
+	var look: float = J["HeadYaw"] if errands else sin(_clock * 0.5 + i * 1.7) * 0.35 * (1.0 - float(p["walk"]))
+	var up_l := rb * Transform3D(_arm(J["UpperArm_L"], J["Spread_L"], -float(J["ArmIn_L"])), r["shoulder_L"])
+	var up_r := rb * Transform3D(_arm(J["UpperArm_R"], -float(J["Spread_R"]), J["ArmIn_R"]), r["shoulder_R"])
+	var out := {"Body": rb, "Thigh_L": root * thigh_l, "Thigh_R": root * thigh_r,
+		"Shin_L": root * thigh_l * Transform3D(Basis(Vector3.RIGHT, J["Shin_L"]), r["knee_L"]),
+		"Shin_R": root * thigh_r * Transform3D(Basis(Vector3.RIGHT, J["Shin_R"]), r["knee_R"]),
+		"Head": rb * Transform3D(Basis(Vector3.UP, look) * Basis(Vector3.RIGHT, J["Head"]), r["neck"]),
+		"UpperArm_L": up_l, "UpperArm_R": up_r,
+		"Forearm_L": up_l * Transform3D(Basis(Vector3.RIGHT, -float(J["Forearm_L"])), r["elbow_L"]),
+		"Forearm_R": up_r * Transform3D(Basis(Vector3.RIGHT, -float(J["Forearm_R"])), r["elbow_R"])}
+	if (_parts[p["type"]] as Dictionary).has("Tail"):
+		out["Tail"] = rb * Transform3D(Basis(Vector3.UP, p["tail"]), r["tail"])
+	return out
+
+## A new skinned body of kind t: the film scene with the merged mesh and the film materials.
+func _new_skinned(t: String) -> Dictionary:
+	var src: Dictionary = _film_src[t]
+	var node: Node3D = (src["scene"] as PackedScene).instantiate()
+	node.name = "%s_skinned" % t
+	node.set_meta("skinned", t)
+	add_child(node)
+	var mi: MeshInstance3D = node.find_children("*", "MeshInstance3D", true, false)[0]
+	mi.mesh = src["mesh"]
+	mi.set_surface_override_material(0, src["mats"][0])
+	if mi.mesh.get_surface_count() > 1:
+		mi.set_surface_override_material(1, src["mats"][1])
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var sk: Skeleton3D = node.find_children("*", "Skeleton3D", true, false)[0]
+	var bones := {}
+	for b in sk.get_bone_count():
+		bones[sk.get_bone_name(b)] = b
+	var rest := {}
+	for nm in bones:
+		rest[nm] = sk.get_bone_rest(bones[nm]).origin
+	return {"node": node, "mi": mi, "skel": sk, "b": bones, "rest": rest}
+
+## People of kind t drawn skinned (tests).
+func skinned_count(t: String = "") -> int:
+	var n := 0
+	for i in _skinned:
+		if t == "" or people[i]["type"] == t:
+			n += 1
+	return n
+
+# ------------------------------------------------------------------ contact shadows
+func _build_contact() -> void:
+	_contact = MultiMesh.new()
+	_contact.transform_format = MultiMesh.TRANSFORM_3D
+	_contact.use_colors = true
+	var q := QuadMesh.new()
+	q.size = Vector2(1, 1)
+	q.orientation = PlaneMesh.FACE_Y
+	var m := ShaderMaterial.new()
+	m.shader = CONTACT_SHADER
+	q.material = m
+	_contact.mesh = q
+	_contact.instance_count = people.size() * 3
+	var gone := Transform3D(Basis().scaled(Vector3.ZERO), Vector3.ZERO)
+	for k in _contact.instance_count:
+		_contact.set_instance_transform(k, gone)
+		_contact.set_instance_color(k, Color(1, 1, 1, 0))
+	var mi := MultiMeshInstance3D.new()
+	mi.name = "ContactShadows"
+	mi.multimesh = _contact
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+
+## The discs of person i: a broad soft one under the body, a small darker one under each foot
+## (fainter as the foot lifts); hidden beyond CONTACT_RANGE.
+func _contact_put(i: int, p: Dictionary, root: Transform3D, fl: Vector3, fr: Vector3) -> void:
+	var k := i * 3
+	if float(p.get("cam", 0.0)) > CONTACT_RANGE:
+		if p.get("cs", false):
+			var gone := Transform3D(Basis().scaled(Vector3.ZERO), Vector3.ZERO)
+			for j in 3:
+				_contact.set_instance_transform(k + j, gone)
+			p["cs"] = false
+		return
+	p["cs"] = true
+	var gy: float = float(p["pos"].y) + 0.012
+	p["cs0"] = Vector3(root.origin.x, gy, root.origin.z)
+	var feet: Vector2 = p["feet"]
+	var hip: float = float((_rig[p["type"]]["hip_L"] as Vector3).y)
+	var low := float(p.get("lowv", 0.0))
+	var w := hip * 0.62
+	_contact.set_instance_transform(k, Transform3D(Basis(Vector3.UP, p["yaw"]).scaled(Vector3(w, 1.0, w * 0.8)), Vector3(root.origin.x, gy, root.origin.z)))
+	_contact.set_instance_color(k, Color(1, 1, 1, 0.55 + 0.25 * low))
+	for j in 2:
+		var f: Vector3 = fl if j == 0 else fr
+		var lift: float = feet.x if j == 0 else feet.y
+		var s := clampf(1.0 - lift / 0.25, 0.0, 1.0)
+		_contact.set_instance_transform(k + 1 + j, Transform3D(Basis(Vector3.UP, p["yaw"]).scaled(Vector3(hip * 0.2, 1.0, hip * 0.34) * (0.6 + 0.4 * s)),
+			Vector3(f.x, gy + 0.002, f.z)))
+		_contact.set_instance_color(k + 1 + j, Color(1, 1, 1, 0.9 * s))
 
 ## Joint offsets of a type from its part origins, the step rate and the hip swing for its legs.
 func _build_rig(t: String) -> void:
@@ -484,9 +857,24 @@ static func merge_surfaces(mesh: Mesh, skin_ref: Color) -> ArrayMesh:
 	var norms := PackedVector3Array()
 	var cols := PackedColorArray()
 	var idx := PackedInt32Array()
+	var uvs := PackedVector2Array()        # v4.2 §7c: the film textures (when every surface has UVs)
+	var tans := PackedFloat32Array()
+	var keep_uv := true
 	for s in mesh.get_surface_count():
 		var a: Array = mesh.surface_get_arrays(s)
 		var sv: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+		if a[Mesh.ARRAY_TEX_UV] == null or (a[Mesh.ARRAY_TEX_UV] as PackedVector2Array).size() != sv.size():
+			keep_uv = false
+		elif keep_uv:
+			uvs.append_array(a[Mesh.ARRAY_TEX_UV])
+			var tg = a[Mesh.ARRAY_TANGENT]
+			if tg == null or (tg as PackedFloat32Array).size() != sv.size() * 4:
+				tg = PackedFloat32Array()
+				tg.resize(sv.size() * 4)
+				for i in sv.size():
+					tg[i * 4] = 1.0
+					tg[i * 4 + 3] = 1.0
+			tans.append_array(tg)
 		var base := verts.size()
 		verts.append_array(sv)
 		var sn = a[Mesh.ARRAY_NORMAL]
@@ -519,6 +907,9 @@ static func merge_surfaces(mesh: Mesh, skin_ref: Color) -> ArrayMesh:
 	arr[Mesh.ARRAY_NORMAL] = norms
 	arr[Mesh.ARRAY_COLOR] = cols
 	arr[Mesh.ARRAY_INDEX] = idx
+	if keep_uv and uvs.size() == verts.size():
+		arr[Mesh.ARRAY_TEX_UV] = uvs
+		arr[Mesh.ARRAY_TANGENT] = tans
 	var out := ArrayMesh.new()
 	out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	return out
@@ -535,13 +926,7 @@ func _part_name(mi: Node) -> String:
 func _material(t: String) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = SHADER
-	for key in ["pal_a", "pal_b", "pal_h"]:
-		var src: Array = HAIR if key == "pal_h" else (CLOTH_A if key == "pal_a" else CLOTH_B).get(t, HAIR)
-		var arr := PackedVector3Array()
-		for hex in src:
-			var c := Color(hex).srgb_to_linear()
-			arr.append(Vector3(c.r, c.g, c.b))
-		m.set_shader_parameter(key, arr)
+	_palettes(m, t)
 	return m
 
 # ------------------------------------------------------------------ navigation (errand mode)
@@ -552,6 +937,17 @@ static func ground_rects(world: Node, field, area: Rect2, skip: Node = null) -> 
 	var pl = world.get("player")
 	for mi in world.find_children("*", "MeshInstance3D", true, false):
 		if (skip and skip.is_ancestor_of(mi)) or not mi.is_visible_in_tree() or (pl is Node and (pl as Node).is_ancestor_of(mi)):
+			continue
+		var up: Node = mi.get_parent()
+		var person := false
+		for k in 4:   # a skinned citizen of any crowd (v4.2 §7c) walks about: not a ground obstacle
+			if up == null:
+				break
+			if up.has_meta("skinned"):
+				person = true
+				break
+			up = up.get_parent()
+		if person:
 			continue
 		var box: AABB = mi.global_transform * mi.get_aabb()
 		if box.size.x > 40.0 or box.size.z > 40.0:
@@ -1589,12 +1985,19 @@ func _draw(i: int, p: Dictionary, walk_to: float, dt: float = 0.0) -> void:
 	p["feet"] = Vector2(yl + lift, yr + lift)
 	var root := Transform3D(basis, p["pos"] + Vector3(0, lift, 0))
 	p["xf"] = root
+	var body := Transform3D(Basis(Vector3.UP, J["twist"]) * Basis(Vector3.RIGHT, J["lean"]) * Basis(Vector3.BACK, J["roll"]), r["pelvis"])
+	if _contact:
+		_contact_put(i, p, root, root * (shin_l * (((fl[0] as Vector3) + (fl[1] as Vector3)) * 0.5)),
+			root * (shin_r * (((fr[0] as Vector3) + (fr[1] as Vector3)) * 0.5)))
+	if int(p["skin"]) >= 0:
+		_pose_skin(i, p, J, r, root, body, thigh_l, thigh_r, errands, dt)
+		_carry(i, p, root * body, r)
+		return
 	var lod: int = p["lod"]
-	if lod < 0 or not _sets.has(t):
+	if lod < 0 or not _sets.has(t) or int(p["mi"]) < 0:
 		return
 	var mm: Dictionary = _sets[t][lod]
 	var k: int = p["mi"]
-	var body := Transform3D(Basis(Vector3.UP, J["twist"]) * Basis(Vector3.RIGHT, J["lean"]) * Basis(Vector3.BACK, J["roll"]), r["pelvis"])
 	_put(mm, "Body", k, root * body)
 	_put(mm, "Thigh_L", k, root * thigh_l)
 	_put(mm, "Thigh_R", k, root * thigh_r)
@@ -1611,13 +2014,154 @@ func _draw(i: int, p: Dictionary, walk_to: float, dt: float = 0.0) -> void:
 	_put(mm, "Forearm_R", k, up_r * Transform3D(Basis(Vector3.RIGHT, -float(J["Forearm_R"])), r["elbow_R"]))
 	if mm.has("Tail"):
 		_put(mm, "Tail", k, root * body * Transform3D(Basis(Vector3.UP, p["tail"]), r["tail"]))
+	_carry(i, p, rb, r)
+
+func _carry(i: int, p: Dictionary, rb: Transform3D, r: Dictionary) -> void:
 	if _carry_mm and float(p.get("cv", 0.0)) > 0.0:
 		var s: float = p["cv"]
-		_carry_mm.set_instance_transform(i, root * body * Transform3D(Basis().scaled(Vector3.ONE * s), r["crate"]))
+		_carry_mm.set_instance_transform(i, rb * Transform3D(Basis().scaled(Vector3.ONE * s), r["crate"]))
 		p["crate_shown"] = true
 	elif p.get("crate_shown", false):
 		_carry_mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ZERO), Vector3.ZERO))
 		p["crate_shown"] = false
+
+## Bone order of a skinned entry (indices cached per entry).
+const BONES := ["Body", "Head", "Thigh_L", "Thigh_R", "Shin_L", "Shin_R", "UpperArm_L", "UpperArm_R", "Forearm_L", "Forearm_R", "Tail",
+	"Chest", "Eye_L", "Eye_R", "Lid_L", "Lid_R", "Foot_L", "Foot_R", "Coat", "Tail_1", "Tail_2", "Hair", "Ear_L", "Ear_R"]
+
+## The parts' pose on the bones of person i's skinned body (local poses: the same factors as the
+## MultiMesh transforms, so with no secondary motion both draw the very same pose), plus the
+## secondary motion scaled by f (ramp in / out and the fade toward SKIN_NEAR).
+func _pose_skin(i: int, p: Dictionary, J: Dictionary, r: Dictionary, root: Transform3D, body: Transform3D, thigh_l: Transform3D,
+		thigh_r: Transform3D, errands: bool, dt: float) -> void:
+	var e: Dictionary = p["entry"]
+	if not e.has("ix"):
+		var ix := PackedInt32Array()
+		var ro := []
+		for nm in BONES:
+			ix.append(int(e["b"].get(nm, -1)))
+			ro.append(e["rest"].get(nm, Vector3.ZERO))
+		e["ix"] = ix
+		e["ro"] = ro
+	var ix: PackedInt32Array = e["ix"]
+	var ro: Array = e["ro"]
+	var sk: Skeleton3D = e["skel"]
+	(e["node"] as Node3D).transform = root
+	p["sk"] = move_toward(float(p["sk"]), 0.0 if p.get("leave", false) else 1.0, dt * SKIN_RAMP)
+	var f: float = float(p["sk"]) * (1.0 - smoothstep(SKIN_FADE, SKIN_NEAR, float(p.get("cam", 0.0))))
+	var walk: float = p["walk"]
+	var ph: float = p["phase"]
+	var c := _clock + float(p["blink"])
+	# hips sway against the shoulders while walking; the gaze turns the head
+	var bb := body
+	if f > 0.0:
+		bb = Transform3D(body.basis * Basis(Vector3.BACK, 0.045 * sin(ph) * walk * f), body.origin + Vector3(0, -0.012 * absf(cos(ph)) * walk * f, 0))
+	sk.set_bone_pose(ix[0], bb)
+	var look: float = J["HeadYaw"] if errands else sin(_clock * 0.5 + i * 1.7) * 0.35 * (1.0 - walk)
+	var nod: float = J["Head"]
+	var eye := Vector2.ZERO
+	if f > 0.0:
+		var g := _gaze(i, p, root * bb, r, dt)
+		var gw: float = g.z * f
+		look = lerpf(look, g.x, gw * 0.75)
+		nod = lerpf(nod, g.y, gw * 0.6)
+		eye = Vector2(clampf(g.x - look, -0.45, 0.45), clampf(g.y - nod, -0.3, 0.3)) * gw
+		# small eye movements between fixations
+		var sac := floorf(c * 1.3)
+		eye += Vector2(sin(sac * 12.9898) * 0.06, sin(sac * 78.233) * 0.03) * f
+	sk.set_bone_pose(ix[1], Transform3D(Basis(Vector3.UP, look) * Basis(Vector3.RIGHT, nod), r["neck"]))
+	sk.set_bone_pose(ix[2], thigh_l)
+	sk.set_bone_pose(ix[3], thigh_r)
+	sk.set_bone_pose(ix[4], Transform3D(Basis(Vector3.RIGHT, J["Shin_L"]), r["knee_L"]))
+	sk.set_bone_pose(ix[5], Transform3D(Basis(Vector3.RIGHT, J["Shin_R"]), r["knee_R"]))
+	sk.set_bone_pose(ix[6], Transform3D(_arm(J["UpperArm_L"], J["Spread_L"], -float(J["ArmIn_L"])), r["shoulder_L"]))
+	sk.set_bone_pose(ix[7], Transform3D(_arm(J["UpperArm_R"], -float(J["Spread_R"]), J["ArmIn_R"]), r["shoulder_R"]))
+	sk.set_bone_pose(ix[8], Transform3D(Basis(Vector3.RIGHT, -float(J["Forearm_L"])), r["elbow_L"]))
+	sk.set_bone_pose(ix[9], Transform3D(Basis(Vector3.RIGHT, -float(J["Forearm_R"])), r["elbow_R"]))
+	if ix[10] >= 0:
+		sk.set_bone_pose(ix[10], Transform3D(Basis(Vector3.UP, p["tail"]), r["tail"]))
+	# breathing (slower standing, quicker walking) and the chest turning against the hips
+	if ix[11] >= 0:
+		var br := 0.5 + 0.5 * sin(c * TAU * (0.24 + 0.16 * walk))
+		var s := Vector3(1.0 + 0.008 * br * f, 1.0 + 0.012 * br * f, 1.0 + 0.03 * br * f)
+		sk.set_bone_pose(ix[11], Transform3D(Basis(Vector3.UP, -1.6 * float(J["twist"]) * f).scaled(s), ro[11]))
+	# eyes and blinks (the upper lids follow the gaze down)
+	var bt := fposmod(c, 2.6 + 0.7 * float(p["blink"]))
+	var blink := 0.0
+	if bt < 0.07:
+		blink = bt / 0.07
+	elif bt < 0.2:
+		blink = 1.0 - (bt - 0.07) / 0.13
+	for k in 2:
+		if ix[12 + k] >= 0:
+			sk.set_bone_pose(ix[12 + k], Transform3D(Basis(Vector3.UP, eye.x) * Basis(Vector3.RIGHT, eye.y), ro[12 + k]))
+		if ix[14 + k] >= 0:
+			sk.set_bone_pose(ix[14 + k], Transform3D(Basis(Vector3.RIGHT, (blink * 1.05 + maxf(eye.y, 0.0) * 0.5) * f), ro[14 + k]))
+	# heel to toe: the feet stay level on the ground and roll over heel and toe with the stride
+	for k in 2:
+		if ix[16 + k] >= 0:
+			var leg: float = float(J["Thigh_L" if k == 0 else "Thigh_R"]) + float(J["Shin_L" if k == 0 else "Shin_R"])
+			var g2 := clampf(leg, -0.3, 0.38) * 0.6 * walk
+			sk.set_bone_pose(ix[16 + k], Transform3D(Basis(Vector3.RIGHT, (g2 - leg) * f), ro[16 + k]))
+	# a long coat swings behind the stride; tails, ponytails and ears follow with a lag
+	if ix[18] >= 0:
+		sk.set_bone_pose(ix[18], Transform3D(Basis(Vector3.RIGHT, (0.06 * sin(ph - 1.1) * walk + 0.02 * sin(c * 1.1)) * f), ro[18]))
+	for k in 2:
+		if ix[19 + k] >= 0:
+			var lag := float(k + 1) * 0.8
+			var a := (0.26 + 0.1 * walk) * sin(c * 2.1 + i - lag) * f
+			sk.set_bone_pose(ix[19 + k], Transform3D(Basis(Vector3.UP, a) * Basis(Vector3.RIGHT, 0.08 * sin(c * 1.7 - lag) * f), ro[19 + k]))
+	if ix[21] >= 0:
+		sk.set_bone_pose(ix[21], Transform3D(Basis(Vector3.RIGHT, (0.14 * sin(ph * 2.0 - 0.9) * walk + 0.04 * sin(c * 1.3)) * f)
+			* Basis(Vector3.BACK, 0.06 * sin(c * 0.9 + i) * f), ro[21]))
+	for k in 2:
+		if ix[22 + k] >= 0:
+			var tw := fposmod(c * 0.7 + float(k) * 1.3, 5.0)
+			var twitch := (sin(tw / 0.35 * PI) if tw < 0.35 else 0.0) * 0.3
+			sk.set_bone_pose(ix[22 + k], Transform3D(Basis(Vector3.BACK, (twitch + 0.05 * sin(c * 1.2 + k)) * (1.0 if k == 0 else -1.0) * f), ro[22 + k]))
+
+## Where person i looks: (yaw, pitch relative to the body, weight). A player close in front wins,
+## then the talk partner, then what the errand is about (the stall, the sign, the pad).
+func _gaze(i: int, p: Dictionary, body_g: Transform3D, r: Dictionary, dt: float) -> Vector3:
+	var target := Vector3.ZERO
+	var w := 0.0
+	var head := body_g * (r["neck"] as Vector3) + Vector3(0, 0.1, 0)
+	var pl := Vector3(_player2d.x, 0.0, _player2d.y)
+	if player and is_instance_valid(player):
+		pl = player.global_position + Vector3(0, 1.5, 0)
+	var to_pl := pl - head
+	if to_pl.length() < 5.0 and to_pl.normalized().dot(body_g.basis.z) > -0.1:
+		target = pl
+		w = 0.9
+	elif p.get("act", "") == "chat":
+		p["gt2"] = float(p.get("gt2", 0.0)) - dt
+		if float(p["gt2"]) <= 0.0:
+			p["gt2"] = 1.5
+			p["mate"] = -1
+			var sp: int = p.get("spot", -1)
+			if int(p.get("slot", -1)) >= 0:
+				sp = slots[p["slot"]]["spot"]
+			for j in people.size():
+				var q: Dictionary = people[j]
+				if j != i and q.get("act", "") == "chat" and int(q.get("slot", -1)) >= 0 and slots[q["slot"]]["spot"] == sp:
+					p["mate"] = j
+					break
+		var m: int = p.get("mate", -1)
+		if m >= 0:
+			target = (people[m]["pos"] as Vector3) + Vector3(0, 1.5, 0)
+			w = 0.8
+	elif p.get("state", "") == "act" and p.get("act", "") in ["browse", "haggle", "watch", "inspect"]:
+		var fc: Vector2 = p["face"]
+		target = Vector3(fc.x, float(p["pos"].y) + 1.1, fc.y)
+		w = 0.5
+	var gz: Vector2 = p["gz"]
+	if w > 0.0:
+		var d := body_g.affine_inverse() * target - (r["neck"] as Vector3)
+		var want := Vector2(clampf(atan2(d.x, d.z), -1.1, 1.1), clampf(-atan2(d.y, Vector2(d.x, d.z).length()), -0.45, 0.45))
+		gz = gz.lerp(want, clampf(dt * 4.0, 0.0, 1.0))
+	p["gz"] = gz
+	p["gw"] = move_toward(float(p.get("gw", 0.0)), w, dt * 2.0)
+	return Vector3(gz.x, gz.y, p["gw"])
 
 ## Shoulder rotation: twist about the arm (in: + turns the elbow's bend toward the body for the
 ## left arm), swing forward / back, then spread sideways (+ outward for the left arm).
