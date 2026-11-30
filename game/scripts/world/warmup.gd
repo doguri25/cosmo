@@ -20,7 +20,8 @@ const GRID := 16
 
 static var _kept := {}           # signature -> Resource kept alive for the session
 static var _drawn := {}          # signature|kind -> true once a proxy drew it (or the world did)
-static var last_proxies := 0     # proxies the last rig() drew (tests)
+static var last_proxies := 0     # proxies the last rig() drew
+static var landing_proxies := 0  # proxies drawn since the last begin_landing() (tests)
 static var shared := {}          # path (or key) -> Resource: planet-independent assets made once a session
 
 ## A key for the shader a material compiles: the Shader of a ShaderMaterial; for a BaseMaterial3D
@@ -114,6 +115,9 @@ static func draws(root: Node, context: String = "world") -> Array:
 static func pending(entries: Array) -> Array:
 	return entries.filter(func(e): return not _drawn.has(e["sig"]))
 
+static func begin_landing() -> void:
+	landing_proxies = 0
+
 static func is_drawn(sig: String) -> bool:
 	return _drawn.has(sig)
 
@@ -140,6 +144,7 @@ static func rig(cam: Camera3D, entries: Array, at_most: int = 1 << 30) -> Node3D
 		_drawn[e["sig"]] = true
 		i += 1
 	last_proxies = i
+	landing_proxies += i
 	cam.add_child(r)
 	return r
 

@@ -296,10 +296,11 @@ func test_shaders_kept_between_landings() -> void:
 	var w = await _world("aether", false)
 	var kept := Warmup.kept_count()
 	assert_true(kept >= 10, "the landing's shaders are kept (%d)" % kept)
-	var proxies := Warmup.last_proxies
+	var proxies := Warmup.landing_proxies
+	assert_true(proxies > 0, "the first landing drew warm-up proxies (%d)" % proxies)
 	await _free(w)
 	var again = await _world("aether", false)
-	assert_eq(Warmup.last_proxies, 0, "landing again draws no warm-up proxy (was %d)" % proxies)
+	assert_eq(Warmup.landing_proxies, 0, "landing again draws no warm-up proxy (the first drew %d)" % proxies)
 	assert_true(Warmup.kept_count() >= kept, "still kept")
 	await _free(again)
 

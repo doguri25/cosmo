@@ -917,6 +917,7 @@ func _warm_up(term: Node) -> void:
 			ToolFX.dissolve_quad(Color(c.species["color"]))
 	var draws := Warmup.draws(self)
 	var todo := Warmup.pending(draws).size()
+	Warmup.begin_landing()
 	if term != null and term.has_method("warm_up"):
 		term.warm_up()
 	var done := 0
