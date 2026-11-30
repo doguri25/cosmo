@@ -14,6 +14,7 @@ const CAPSULE_HALF_HEIGHT := 0.9      # half of total height (1.8 m), origin at 
 const EYE_HEIGHT := 0.65              # camera above origin
 const HEAD_DEPTH := CAPSULE_HALF_HEIGHT + EYE_HEIGHT   # m of liquid over the feet that covers the helmet's eyes
 const AUTO_FLOAT := 0.8               # × SWIM_UP: the suit's own lift while the head is under
+const DIVE_PITCH := deg_to_rad(20.0)  # v4.2: swimming forward looking further down than this dives
 const WORLD_LIMIT := 740.0
 const LOOK_YAW_DEG := 120.0      # arrow-key turn speed (degrees per second)
 const LOOK_PITCH_DEG := 75.0
@@ -274,6 +275,10 @@ func _physics_process(dt: float) -> void:
 		velocity.y *= 1.0 - clampf(PlayerPhysics.LIQUID_DAMP * sub * dt, 0.0, 1.0)
 		if swimming and jump:
 			velocity.y += PlayerPhysics.SWIM_UP * g * dt
+		elif swimming and mv.y > 0.3 and absf(pitch) > DIVE_PITCH:
+			# v4.2 §6.4: swimming forward while looking down dives (looking up, rises) along the view;
+			# the suit's float bladder waits while the explorer strokes
+			velocity.y = move_toward(velocity.y, sin(pitch) * spd * Surfaces.SWIM_SPEED, (PlayerPhysics.SWIM_ACCEL + g) * dt)
 		elif swimming and head_under():
 			# the suit's float bladder: with the helmet under it lifts on its own (Space is faster)
 			velocity.y += PlayerPhysics.SWIM_UP * AUTO_FLOAT * g * dt
