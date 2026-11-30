@@ -7,6 +7,8 @@ extends Disaster
 ##  ACTIVE   each strike of the event comes in as a fireball on a slanted path over its marker;
 ##           on impact: a flash, a shockwave that shoves (out to 3 × strike_radius), a new crater
 ##           left on the ground, a spray of debris, and the boom after d / 343 s.
+## The strikes fall in a cluster (v4.1): Gaussian around a centre that wanders slowly and turns
+## back when it strays too far from the explorer — a fragmenting swarm, not an even sprinkle.
 ## Impact points keep clear of the landing pod and the cave mouth.
 
 const SHOCK_R := 3.0          # × strike_radius: how far the shockwave shoves
@@ -17,8 +19,14 @@ const CLEAR := 22.0           # m around the pod and the cave mouth no meteor la
 const CRATERS := 16
 const CRATERS_LOW := 8
 const STREAK_EVERY := [1.5, 3.0]
+const CLUSTER_SIGMA := 2.0    # × strike_radius: spread (1 σ) of the impacts around the cluster centre
+const DRIFT := 1.2            # m/s the cluster centre wanders
+const TURN := 0.5             # rad/s at most its heading turns
+const LEASH := 45.0           # m: a centre farther than this from the explorer heads back
 
 var craters: Array = []       # [{node, pos: Vector3, r}]
+var cluster := Vector2.INF    # centre of the falling cluster (set by the shower's first strike)
+var _heading := 0.0
 var _streak_t := 0.5
 var _streaks: Array = []      # [{node, from, to, t, dur}]
 var _rng := RandomNumberGenerator.new()
@@ -56,8 +64,44 @@ func _avoid() -> Array:
 		out.append({"c": cv, "r": CLEAR})
 	return out
 
+## The impact point of the next strike: the shower's first one falls where the director aims (near
+## the explorer) and starts the cluster; every strike lands around the cluster's centre.
 func place_strike(p: Vector2) -> Vector2:
-	return safe_site(p, _avoid())
+	if cluster == Vector2.INF:
+		cluster = p
+		_heading = _rng.randf() * TAU
+	var s := float(def.get("strike_radius", 4.0)) * CLUSTER_SIGMA
+	return safe_site(cluster + Vector2(_rng.randfn(0.0, s), _rng.randfn(0.0, s)), _avoid())
+
+## The cluster centre wanders slowly, turning back toward the explorer past LEASH.
+func drift_cluster(dt: float, toward: Vector2) -> void:
+	if cluster == Vector2.INF:
+		return
+	_heading += _rng.randf_range(-TURN, TURN) * minf(dt, 4.0)
+	var dir := Vector2(cos(_heading), sin(_heading))
+	var back := toward - cluster
+	if back.length() > LEASH:
+		dir = (dir + back.normalized() * 2.0).normalized()
+		_heading = dir.angle()
+	cluster += dir * DRIFT * dt
+
+## Meteor shelter context: in_strike = the explorer is inside an impact's reach (its marked circle
+## and shockwave, SHOCK_R × strike_radius) — of `at` when given, else of any strike now marked.
+func shelter_ctx(pl: Node3D, at = null) -> Dictionary:
+	var ctx := super.shelter_ctx(pl, at)
+	if pl == null:
+		return ctx
+	var me := Vector2(pl.global_position.x, pl.global_position.z)
+	var reach := float(def.get("strike_radius", 4.0)) * SHOCK_R
+	var pts := []
+	if at is Vector3:
+		pts.append(at)
+	elif director != null and director.get("_strikes") is Array:
+		for s in director._strikes:
+			if s["def"]["id"] == def["id"]:
+				pts.append(s["pos"])
+	ctx["in_strike"] = pts.any(func(q: Vector3): return Vector2(q.x, q.z).distance_to(me) < reach)
+	return ctx
 
 ## The falling body of a strike becomes a fireball on a slanted path with a burning trail.
 func dress_strike(s: Dictionary) -> void:
@@ -91,9 +135,13 @@ func on_state(s: int) -> void:
 	super.on_state(s)
 	if s == HazardEvent.WARNING:
 		_streak_t = 0.8
+	if s == HazardEvent.ACTIVE:
+		cluster = Vector2.INF   # each shower starts a new cluster
 
 func tick(dt: float, pl: Player, sheltered: bool) -> void:
 	super.tick(dt, pl, sheltered)
+	if pl != null and phase == HazardEvent.ACTIVE:
+		drift_cluster(dt, Vector2(pl.global_position.x, pl.global_position.z))
 	if pl != null and phase == HazardEvent.WARNING:
 		_streak_t -= dt
 		if _streak_t <= 0.0:
@@ -180,6 +228,8 @@ func on_impact(s: Dictionary, ppos: Vector3, sheltered: bool) -> void:
 	note_once("meteor_terms")
 	if sheltered or world == null or world.get("player") == null:
 		return
+	if Disaster.safe("meteor", shelter_ctx(world.player, at)):
+		return   # under cover, or out of this impact's reach
 	var push := shock_push(d, r)
 	if push > 0.0:
 		var away := Vector3(ppos.x - at.x, 0.0, ppos.z - at.z).normalized() if d > 0.1 else Vector3.RIGHT
@@ -228,5 +278,9 @@ func status_lines() -> Array:
 		HazardEvent.WARNING:
 			return ["▲ 하늘에 화구 — 폭음은 늦게 옴"]
 		HazardEvent.ACTIVE:
-			return ["● 운석 — 붉은 원 밖으로 (충격파 %d m)" % int(float(def["strike_radius"]) * SHOCK_R)]
+			var out := []
+			if world != null and world.get("player") != null and not Disaster.safe("meteor", shelter_ctx(world.player)):
+				out.append("▲ 충돌 예상 원 안 — 바깥으로")
+			out.append("● 운석 — 붉은 원 밖으로 (충격파 %d m)" % int(float(def["strike_radius"]) * SHOCK_R))
+			return out
 	return []

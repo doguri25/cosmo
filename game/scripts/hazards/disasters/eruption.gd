@@ -18,6 +18,8 @@ const ASH_LINGER := 12.0     # s the ash keeps falling after the eruption
 const BULGE_CM := 14.0       # tiltmeter reading at the end of the warning
 const COOL_SEC := 20.0       # lava cools to a harmless crust this long after the eruption
 const FLOW_AFTER := 10.0     # s the flow keeps moving (fed less and less) after the eruption
+const HIGH_M := 22.0         # m above the sea: high ground (the baker's highland), a refuge off the lava's path
+const PATH_R := 25.0         # m from hot lava: in its path
 
 var vent := Vector2.ZERO
 var crater_r := 0.0
@@ -29,6 +31,8 @@ var glow: OmniLight3D = null
 var _acc := 0.0
 var lava_dist := INF         # m from the explorer to the nearest lava (refreshed twice a second)
 var _dist_t := 0.0
+var safe_now := false        # Disaster.safe("eruption", shelter_ctx), refreshed twice a second (ash wear, HUD)
+var _safe_t := 0.0
 
 ## Vent position and crater radius for an eruption on a planet layout.
 static func find_vent(d: Dictionary, lay: Dictionary) -> Dictionary:
@@ -143,6 +147,10 @@ func _start_flow() -> void:
 
 func tick(dt: float, pl: Player, sheltered: bool) -> void:
 	super.tick(dt, pl, sheltered)
+	_safe_t -= dt
+	if pl != null and _safe_t <= 0.0:
+		_safe_t = 0.5
+		safe_now = Disaster.safe("eruption", shelter_ctx(pl))
 	var falling := ash_falling()
 	if ash.emitting != falling:
 		ash.emitting = falling
@@ -181,11 +189,24 @@ func tick(dt: float, pl: Player, sheltered: bool) -> void:
 		if flow.heat > 0.5:
 			Audio.spot("lava_flow", "lava_loop", Vector3(vent.x, ground(vent), vent.y), 2.0, 160.0, 40.0)
 
+## Eruption shelter context: high ground (HIGH_M above the sea) and the lava's path (within
+## PATH_R of hot lava).
+func shelter_ctx(pl: Node3D, at = null) -> Dictionary:
+	var ctx := super.shelter_ctx(pl, at)
+	if pl == null:
+		return ctx
+	var xz := Vector2(pl.global_position.x, pl.global_position.z)
+	ctx["high"] = ground(xz) - base_sea() >= HIGH_M
+	ctx["in_lava_path"] = flow != null and flow.heat > 0.4 and flow.distance_to_lava(xz) < PATH_R
+	return ctx
+
+## Ash fall: lower visibility, and suit wear unless safe (Disaster.safe: a shelter, or high ground
+## off the lava's path) — sheltered is the director's own shelter test (pod, cave).
 func exposure(_pos: Vector3, sheltered: bool) -> Dictionary:
 	if not ash_falling():
 		return {}
 	var out := {"visibility": ASH_VIS}
-	if not sheltered:
+	if not (sheltered or safe_now):
 		var r: float = director.resist("gas") if director != null else 1.0
 		out["suit"] = ASH_SUIT * r
 		out["o2"] = ASH_O2 * r
@@ -195,9 +216,25 @@ func exposure(_pos: Vector3, sheltered: bool) -> Dictionary:
 func shake() -> float:
 	return 0.05 if phase == HazardEvent.ACTIVE else 0.0
 
-## The ground is coated with ash while it falls and for a while after.
-func surface_override(_pos: Vector3) -> String:
-	return "ash" if ash_falling() else ""
+## The ground is coated with ash while it falls and for a while after — dry ground only (v4.1):
+## not in the sea or a lake, a river or a creek, and not on a rock or ruin (TerrainSurface.at
+## checks the hazard overrides before props and liquid, so this rule keeps them).
+func surface_override(pos: Vector3) -> String:
+	if not ash_falling():
+		return ""
+	var f = hf()
+	if f != null:
+		if pos.y > f.height_at(pos.x, pos.z) + TerrainSurface.PROP_GAP:
+			return ""   # standing on a prop: its rock
+		if pos.y < f.water_level + 0.05:
+			return ""   # in the sea or a lake (the live level: a tsunami moves it)
+	if world != null:
+		for key in ["river", "creek"]:
+			if world.has_meta(key) and (world.get_meta(key) as River).is_inside(pos):
+				return ""
+		if world.has_method("in_shallow_river") and world.in_shallow_river(pos):
+			return ""
+	return "ash"
 
 ## Ash falls while the volcano erupts and for ASH_LINGER seconds after.
 func ash_falling() -> bool:
@@ -215,7 +252,7 @@ func status_lines() -> Array:
 	if phase == HazardEvent.WARNING:
 		out.append("▲ 지면 융기 +%d cm · SO₂ 증가 · 미진" % int(round(bulge_cm())))
 	if ash_falling():
-		out.append("■ 화산재 — 시야 감소 · 슈트 손상")
+		out.append("■ 화산재 — 안전한 곳 (경로 밖 고지대·대피처)" if safe_now else "■ 화산재 — 시야 감소 · 슈트 손상")
 	if flow != null and lava_dist < 80.0:
 		out.append("▲ 용암류 %d m — 경로 밖 높은 곳으로" % int(lava_dist))
 	return out

@@ -108,25 +108,45 @@ func _build() -> void:
 func wall_height() -> float:
 	return flood_h() + minf(RECEDE_MAX, flood_h() * 0.4) + 3.0
 
-## The breaking wave as one mesh: a cross-section (back slope, rounded top, a crest that curls
-## forward over a concave face) swept along 900 m of front with a gently varying height, coloured
-## from deep water at the foot through pale water up the face to white foam on the crest.
+## Cross-section of the breaking wave (x: back -> front, y: up; × the wave's height): back slope,
+## rounded top, the crest (index CREST) curling forward over a concave face.
+const PROFILE := [Vector2(-1.4, 0.0), Vector2(-0.6, 0.55), Vector2(-0.1, 0.95), Vector2(0.25, 1.05), Vector2(0.55, 0.82),
+	Vector2(0.36, 0.7), Vector2(0.13, 0.55), Vector2(0.03, 0.22), Vector2(0.0, 0.0)]
+const CREST := 3
+const PROFILE_SUB := 3        # points per profile segment: the colours can change within a few metres
+const FOAM_M := 4.0           # m of foam down from the crest on a big wave (v4.1)...
+const FOAM_SHARE := 0.3       # ...and at most this share of a small wave's crest height
+const FOAM := Color(0.93, 0.97, 1.0)
+
+## The breaking wave as one mesh: the cross-section swept along 900 m of front with a gently
+## varying height, coloured from deep water at the foot through pale water up the face, with a
+## band of white foam on the crest whose depth is in metres (FOAM_M, FOAM_SHARE), so a 60 m wave
+## does not turn white down its face. Colours stay in 0..1 for any height or liquid colour.
 static func wave_mesh(h: float, col: Color, samples: int) -> ArrayMesh:
-	var prof := [Vector2(-1.4, 0.0), Vector2(-0.6, 0.55), Vector2(-0.1, 0.95), Vector2(0.25, 1.05), Vector2(0.55, 0.82),
-		Vector2(0.36, 0.7), Vector2(0.13, 0.55), Vector2(0.03, 0.22), Vector2(0.0, 0.0)]
-	var deep := col.darkened(0.15)
-	var pale := col.lightened(0.45)
-	var foam := Color(0.93, 0.97, 1.0)
-	var cols := [deep, col, col.lightened(0.2), foam, foam.lerp(pale, 0.35), col.lightened(0.32), col.lightened(0.16), col, deep]
+	var prof: Array[Vector2] = []
+	var face: Array[bool] = []   # on the curl and the face (after the crest)
+	for i in PROFILE.size() - 1:
+		for s in PROFILE_SUB:
+			prof.append((PROFILE[i] as Vector2).lerp(PROFILE[i + 1], float(s) / PROFILE_SUB))
+			face.append(i >= CREST)
+	prof.append(PROFILE[PROFILE.size() - 1])
+	face.append(true)
+	var mid := _clamp01(col)
+	var deep := mid.darkened(0.15)
+	var pale := mid.lightened(0.45)
+	var top_y: float = (PROFILE[CREST] as Vector2).y
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var np := prof.size()
 	for i in samples + 1:
 		var x := -450.0 + 900.0 * i / samples
 		var k := h * (1.0 + 0.1 * sin(x / 37.0) + 0.06 * sin(x / 13.0 + 1.3))
+		var top := maxf(top_y * k, 0.001)
+		var band := minf(FOAM_M, FOAM_SHARE * top)
 		for j in np:
-			st.set_color(cols[j])
-			st.add_vertex(Vector3(x, prof[j].y * k, prof[j].x * k))
+			var y := prof[j].y * k
+			st.set_color(wave_colour(y / top, top - y, band, face[j], deep, mid, pale))
+			st.add_vertex(Vector3(x, y, prof[j].x * k))
 	for i in samples:
 		for j in np - 1:
 			var a := i * np + j
@@ -139,6 +159,17 @@ static func wave_mesh(h: float, col: Color, samples: int) -> ArrayMesh:
 			st.add_index(b + 1)
 	st.generate_normals()
 	return st.commit()
+
+## Colour of a wave vertex: u = its height / the crest's (0 foot .. 1 crest), below = metres under
+## the crest, band = foam depth (m), face = on the curl or face (paler: light shines through).
+static func wave_colour(u: float, below: float, band: float, face: bool, deep: Color, mid: Color, pale: Color) -> Color:
+	var body := deep.lerp(mid, smoothstep(0.0, 0.45, u))
+	body = body.lerp(pale, smoothstep(0.35, 1.0, u) * (0.75 if face else 0.45))
+	var f := 1.0 - smoothstep(0.0, maxf(band, 0.01), below)
+	return _clamp01(body.lerp(FOAM, f))
+
+static func _clamp01(c: Color) -> Color:
+	return Color(clampf(c.r, 0.0, 1.0), clampf(c.g, 0.0, 1.0), clampf(c.b, 0.0, 1.0), 1.0)
 
 func on_state(s: int) -> void:
 	super.on_state(s)
@@ -199,13 +230,19 @@ func tick(dt: float, pl: Player, sheltered: bool) -> void:
 
 var _arrive_t := 0.0
 
+## Tsunami shelter context: only height counts (h above the sea as baked, against flood_h).
+func shelter_ctx(pl: Node3D, at = null) -> Dictionary:
+	var ctx := super.shelter_ctx(pl, at)
+	ctx["flood_h"] = flood_h()
+	ctx["h"] = pl.global_position.y - Player.CAPSULE_HALF_HEIGHT - base_sea() if pl != null else 0.0
+	return ctx
+
 func _arrive(pl: Player) -> void:
 	arrived = true
 	_arrive_t = t
 	wall.visible = false
 	Audio.play("wave_crash", 0.0)
-	var h := pl.global_position.y - Player.CAPSULE_HALF_HEIGHT - base_sea()
-	if flooded(h, flood_h()):
+	if not Disaster.safe("tsunami", shelter_ctx(pl)):
 		hit_count += 1
 		GameState.apply_damage(HIT_SUIT * director.resist("push"), 0.0, def["name"])
 		pl.add_impulse(Vector3(travel.x, 0.25, travel.y).normalized() * HIT_PUSH)
@@ -220,6 +257,8 @@ func status_lines() -> Array:
 	var need := int(ceil(flood_h()))
 	var now := int(floor(height_above_sea()))
 	var tail := "해발 %d m 이상 (지금 %d m)" % [need, now]
+	if world != null and world.get("player") != null and Disaster.safe("tsunami", shelter_ctx(world.player)):
+		tail += " · 안전"
 	match phase:
 		HazardEvent.WARNING:
 			return ["▲ 바닷물이 빠집니다 — 해일 경보", "▲ " + tail]

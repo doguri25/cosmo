@@ -11,7 +11,9 @@ const SCRIPTS := {"eruption": "res://scripts/hazards/disasters/eruption.gd", "qu
 	"tsunami": "res://scripts/hazards/disasters/tsunami.gd", "meteor": "res://scripts/hazards/disasters/meteor.gd"}
 ## Where you are safe (spec §4 대피). ctx keys: cave, pod, ruin (shelters), h (m above the sea as
 ## baked), high (well above the lava's reach), in_lava_path, steep_above (a cliff or loose slope
-## above you), near_cave_mouth, in_strike (inside an impact marker), flood_h.
+## above you), near_cave_mouth, in_strike (inside an impact's reach: its marker and shockwave),
+## flood_h. Each module builds its ctx with shelter_ctx() and decides with safe() (v4.1): the HUD
+## line and the damage it spares come from the same rule.
 const SHELTER := {
 	"eruption": "용암류 경로 밖 고지대·동굴·탐사정",
 	"quake": "탁 트인 평지 (절벽·바위 아래와 동굴 입구는 피하기)",
@@ -81,7 +83,24 @@ func exposure(_pos: Vector3, _sheltered: bool) -> Dictionary:
 func shake() -> float:
 	return 0.0
 
+## Where the explorer stands, as safe() reads it: the shelters every kind shares (a cave; the pod's
+## shield or another cover the world knows, as "pod"), and each module adds its own keys. at: a
+## point the module asks about (a meteor's impact), else null.
+func shelter_ctx(pl: Node3D, _at = null) -> Dictionary:
+	var ctx := {"cave": false, "pod": false, "ruin": false}
+	if world == null:
+		return ctx
+	ctx["cave"] = world.has_method("in_cave") and world.in_cave()
+	if pl != null and world.has_method("player_shelter_at"):
+		ctx["pod"] = world.player_shelter_at(pl.global_position)
+	return ctx
+
 func status_lines() -> Array:
+	return []
+
+## The most urgent lines (a countdown to the danger, like the quake's P–S gap): the hazard panel
+## puts them before everything else, so an early warning or another hazard never pushes them off.
+func countdown_lines() -> Array:
 	return []
 
 ## Overrides the warning banner text (default: the data's warn_text).

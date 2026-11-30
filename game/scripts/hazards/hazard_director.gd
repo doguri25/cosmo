@@ -286,8 +286,10 @@ func _on_state(d: Dictionary, s: int) -> void:
 		dis.on_state(s)   # first: a quake sets the warning to its P–S gap
 	match s:
 		HazardEvent.WARNING:
-			if near and not _prewarned.get(id, false):
-				var text: String = dis.warn_text(d["warn_text"]) if dis != null else d["warn_text"]
+			var text: String = dis.warn_text(d["warn_text"]) if dis != null else d["warn_text"]
+			# after an early warning the banner still moves on to a disaster's own warning (the
+			# quake's P–S countdown, the tsunami's height to reach): it must not stay hidden (v4.1)
+			if near and (not _prewarned.get(id, false) or text != d["warn_text"]):
 				Events.hazard_warning.emit(id, events[id].timer if dis != null else float(d["warn_sec"]), text)
 				Events.say(text)
 				note_once(d["note_id"], d["id"])
@@ -458,15 +460,24 @@ func _process(dt: float) -> void:
 		mk.visible = scanning
 	world.hazard_status = status_text()
 
+## The hazard panel. Countdowns come first (the quake's P–S gap: the most urgent line is always on
+## top), then each event — an early warning (archaeologist, AI radar) stays listed as such beside
+## the countdown instead of replacing it (v4.1) — zones, and the disasters' own lines.
 func status_text() -> String:
+	var urgent := []
 	var lines := []
+	for id in disasters:
+		urgent.append_array(disasters[id].countdown_lines())
 	for id in events:
 		var ev: HazardEvent = events[id]
 		var d := ev.def
 		if d["scope"] == "zones" and not _near_zone(id, world.player.global_position, 60.0):
 			continue
+		var early: bool = _prewarned.get(id, false)
 		if ev.is_warning():
-			lines.append("▲ 경보 %s %d초" % [d["name"], int(ceil(ev.timer))])
+			lines.append("▲ %s %s %d초" % ["조기 경보" if early else "경보", d["name"], int(ceil(ev.timer))])
+		elif early and ev.state == HazardEvent.IDLE:
+			lines.append("▲ 조기 경보 %s %d초" % [d["name"], int(ceil(ev.timer + float(d["warn_sec"])))])
 		elif ev.is_active():
 			lines.append("● 진행 %s" % d["name"])
 			if _shaded and d["scope"] == "global" and blocked_by_shade(d):
@@ -474,9 +485,9 @@ func status_text() -> String:
 	for id in _zone_inside:
 		if _zone_inside[id]:
 			lines.append("■ 구역 %s" % Hazards.by_id(id)["name"])
-	for id in disasters:   # v4: precursors, P–S gap, height to reach, lava distance
+	for id in disasters:   # v4: precursors, height to reach, lava distance
 		lines.append_array(disasters[id].status_lines())
-	return "\n".join(lines)
+	return "\n".join(urgent + lines)
 
 func _update_sink(pl: Player, res: Dictionary, dt: float) -> void:
 	if res["sink"] > 0.0 and pl.is_on_floor():
