@@ -88,6 +88,7 @@ var sections: Array = []        # the river's cross-sections (ribbon_sections)
 var creek_sections: Array = []
 var bank_counts := {}           # model -> instances placed along the banks
 var _was_inside := false
+var _was_edge := false
 var _was_wading := false
 var _in_creek := false
 var _noted := false
@@ -942,7 +943,24 @@ func _physics_process(dt: float) -> void:
 				GameState.seen_notes["river_" + river.kind] = true
 				Events.science_note.emit("river_" + river.kind)
 	_was_inside = inside
+	var ground: float = world.hf.height_at(feet.x, feet.z)
+	var edge := not inside and not wading and river.in_edge(feet, ground)
+	if edge:
+		_apply_edge(pl, river, feet, ground, dt, Planets.get_planet(world.planet_id)["river"]["name"])
+	if edge and not _was_edge and river.kind in ["lava", "plasma", "acid", "methane"]:
+		Events.notify("%s 가장자리 — 얕아도 위험합니다" % Planets.get_planet(world.planet_id)["river"]["name"])
+	_was_edge = edge
 	_apply_creek(pl, feet, dt)
+
+## v4.1: the visible liquid past the channel (River.in_edge): the liquid's own harm scaled by its
+## depth, a trickle of current, wading slow-down; the head under deep water still drowns.
+func _apply_edge(pl: Player, r: River, feet: Vector3, ground: float, dt: float, label: String) -> void:
+	var depth := r.surface_at(feet) - ground
+	var fx := r.edge_effects(feet, depth)
+	pl.push(fx["push"])
+	pl.slow_factor = minf(pl.slow_factor, HOT_RIVER_SLOW if r.kind in ["lava", "plasma"] else WATER_RIVER_SLOW)
+	var drown := 8.0 if pl.camera.global_position.y < r.surface_at(feet) and r.kind in ["tidal", "blackwater", "flashflood"] else 0.0
+	GameState.apply_damage(float(fx["suit"]) * dt, (float(fx["o2"]) + drown) * dt, label)
 
 ## The second river is shallow: no drowning, just its fluid (acid: suit corrosion) and a current.
 func _apply_creek(pl: Player, feet: Vector3, dt: float) -> void:
@@ -960,3 +978,7 @@ func _apply_creek(pl: Player, feet: Vector3, dt: float) -> void:
 				GameState.seen_notes[creek_note] = true
 				Events.science_note.emit(creek_note)
 	_in_creek = in_creek
+	if not in_creek:
+		var ground: float = world.hf.height_at(feet.x, feet.z)
+		if creek.in_edge(feet, ground):
+			_apply_edge(pl, creek, feet, ground, dt, creek_name)

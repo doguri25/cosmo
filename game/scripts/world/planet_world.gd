@@ -705,14 +705,16 @@ func in_shallow_river(feet: Vector3) -> bool:
 	for key in ["river", "creek"]:
 		if has_meta(key):
 			var r: River = get_meta(key)
-			if not r.kind in ["lava", "plasma"] and r.is_inside(feet):
+			if not r.kind in ["lava", "plasma"] and (r.is_inside(feet) or r.in_edge(feet, hf.height_at(feet.x, feet.z))):
 				return true
 	return false
 
 func _in_any_river(feet: Vector3) -> bool:
 	for key in ["river", "creek"]:
-		if has_meta(key) and (get_meta(key) as River).is_inside(feet):
-			return true
+		if has_meta(key):
+			var r: River = get_meta(key)
+			if r.is_inside(feet) or r.in_edge(feet, hf.height_at(feet.x, feet.z)):
+				return true
 	return false
 
 func world_has_river_here() -> bool:

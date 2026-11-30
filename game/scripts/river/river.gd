@@ -80,6 +80,34 @@ func is_inside(pos: Vector3) -> bool:
 	var c := closest(pos)
 	return c["dist"] < width * 0.5 and pos.y < float(c["point"].y) + surge * SURGE_HEIGHT + 0.2
 
+## v4.1: the drawn surface fills the baked valley up to the bank line, up to EDGE_REACH m past the
+## channel (RiverSystem.FILL_REACH). Where it lies over the ground the liquid still acts — scaled by
+## its depth there, with only a trickle of current (edge_effects).
+const EDGE_REACH := 30.0
+const EDGE_PUSH := 0.15        # share of the channel's current at the edge
+const EDGE_FULL_DEPTH := 1.2   # m of liquid at which the edge hurts as much as the channel
+
+## True when pos (feet, standing on ground at ground_h) is in the river's visible edge: outside the
+## channel, within reach, and with the ground under the liquid surface.
+func in_edge(pos: Vector3, ground_h: float) -> bool:
+	if is_dry() or pts.size() < 2:
+		return false
+	var c := closest(pos)
+	var d: float = c["dist"]
+	if d < width * 0.5 or d > width * 0.5 + EDGE_REACH:
+		return false
+	var surf := float(c["point"].y) + surge * SURGE_HEIGHT
+	return ground_h < surf - 0.05 and pos.y < surf + 0.2
+
+## Per-second effects in the edge (see effects()), for liquid `depth` m deep there.
+func edge_effects(pos: Vector3, depth: float) -> Dictionary:
+	var fx := effects(pos)
+	var k := clampf(depth / EDGE_FULL_DEPTH, 0.3, 1.0)
+	fx["suit"] = float(fx["suit"]) * k
+	fx["o2"] = float(fx["o2"]) * k
+	fx["push"] = (fx["push"] as Vector3) * EDGE_PUSH
+	return fx
+
 ## True when pos (in the river) is wading through a ford rather than in deep water.
 func in_ford(pos: Vector3) -> bool:
 	if surge > FORD_MAX_SURGE:
