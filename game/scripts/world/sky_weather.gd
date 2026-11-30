@@ -302,12 +302,20 @@ func set_time(slot: String) -> void:
 	set_weather(weather, true)
 
 ## Toward the system's star for lighting the bodies: the sun by day (zero: the light itself);
-## at night the sun is below the horizon opposite the noon sun, so the bodies show crescents.
+## at night the sun is below the horizon, off to the side of the bodies (about 110° from their
+## mean direction), so they show gibbous phases with their terminators against the night sky.
 static func star_dir(p: Dictionary, slot: String) -> Vector3:
 	if not TimeOfDay.is_night(slot):
 		return Vector3.ZERO
-	var noon := TimeOfDay.sun_dir(p, "noon")
-	return dir_from(noon.x + 180.0, -14.0)
+	var mean := Vector3.ZERO
+	for b in p.get("sky", {}).get("bodies", []):
+		mean += dir_from(float(b["az"]), float(b["el"]))
+	var h := Vector3(mean.x, 0.0, mean.z)
+	if h.length() < 0.01:
+		var noon := TimeOfDay.sun_dir(p, "noon")
+		return dir_from(noon.x + 180.0, -14.0)
+	h = h.normalized()
+	return (h.cross(Vector3.UP) - h * 0.35 + Vector3.DOWN * 0.22).normalized()
 
 func time_name() -> String:
 	return TimeOfDay.name_of(time_slot)

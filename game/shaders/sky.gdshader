@@ -61,7 +61,7 @@ uniform vec3 pano_tint : source_color = vec3(1.0);
 uniform mat3 pano_basis = mat3(1.0);    // columns: the panorama's x, y (galactic pole), z in the world
 uniform vec3 pano_pole = vec3(0.0, 0.79, -0.61);   // the celestial pole the fixed stars turn about
 uniform float pano_spin = 0.0017;       // rad/s (about one turn an hour)
-// cloud layers (tileable: r cumulus field, g cirrus field, b detail, a thickness)
+// cloud layers (tileable: r thickness, g cirrus field, b detail, a cumulus field)
 uniform sampler2D cloud_tex : filter_linear_mipmap, repeat_enable;
 uniform float cloud_cover = 0.0;
 uniform float cirrus = 0.0;
@@ -240,7 +240,7 @@ vec4 ring_at(int i, float rr, vec3 tint) {
 
 // Body i drawn over `col`. L = direction toward the star lighting it, light = its strength,
 // px = sky angle of one screen pixel.
-vec3 draw_body(vec3 col, vec3 dir, int i, vec3 L, float sun_e, float px) {
+vec3 draw_body(vec3 col, vec3 dir, int i, vec3 L, float sun_e, float px, vec4 haze) {
 	vec4 bd = body_dir[i];
 	vec4 bc = body_color[i];
 	vec4 bx = body_extra[i];
@@ -359,7 +359,8 @@ vec3 draw_body(vec3 col, vec3 dir, int i, vec3 L, float sun_e, float px) {
 		if (bc.a > 1.5 && bc.a < 2.5) {
 			diff *= 0.55 + 0.45 * pow(z, 0.4);   // a giant's limb darkens
 		}
-		vec3 c = base * (0.035 + diff * 1.05 * light);
+		// sunlight, and a faint planetshine on the night side (light reflected by the world below)
+		vec3 c = base * (0.035 + diff * 1.05 * light) + base * vec3(0.5, 0.6, 0.75) * 0.12 * (1.0 - day);
 		// shadow of the ring on the planet
 		if (bx.x > 0.0) {
 			float dl = dot(L, axis);
@@ -376,7 +377,9 @@ vec3 draw_body(vec3 col, vec3 dir, int i, vec3 L, float sun_e, float px) {
 		float dusk = smoothstep(-0.25, 0.0, ndl_g) * (1.0 - smoothstep(0.0, 0.3, ndl_g));
 		c += mix(bc.rgb, vec3(1.0, 0.6, 0.35), dusk * 0.5) * rim * (0.08 + 1.2 * smoothstep(-0.3, 0.45, ndl_g)) * light;
 		c += glow;
-		col = mix(col, c, 1.0 - smoothstep(1.0 - 2.5 * px * dc, 1.0, sqrt(d2)));
+		// the bright day sky stays in front of the body (its night side takes the sky's colour)
+		float cover = 1.0 - smoothstep(1.0 - 2.5 * px * dc, 1.0, sqrt(d2));
+		col = mix(col, mix(c, haze.rgb, haze.a), cover);
 	}
 	if (ring_front) {
 		col = mix(col, ring_c.rgb, ring_c.a);
@@ -469,8 +472,10 @@ void sky() {
 			col += ring_color * r * bands * gap * ring * 0.55;
 		}
 		vec3 L = length(star_dir) > 0.5 ? normalize(star_dir) : sun;
+		vec3 g0 = gradient(dir);
+		vec4 haze = vec4(g0, clamp(dot(g0, vec3(0.3, 0.59, 0.11)) * 1.0, 0.0, 0.35));
 		for (int i = 0; i < 4; i++) {
-			col = draw_body(col, dir, i, L, e, px);
+			col = draw_body(col, dir, i, L, e, px, haze);
 		}
 		if (black_hole.w > 0.0) {
 			vec3 bn = normalize(black_hole.xyz);
@@ -502,27 +507,28 @@ void sky() {
 			float hgt = max(dir.y, 0.0) + 0.08;
 			vec2 cuv = dir.xz / hgt * 0.4 + cloud_wind * anim_time;
 			vec4 cs = texture(cloud_tex, cuv);
-			float field = cs.r;
+			float field = cs.a;
 			float ci = cs.g;
-			float core = cs.a;
+			float core = cs.r;
 			if (cloud_detail > 0.5) {
-				// cloud systems: the blurred field five times larger groups the cells into banks;
+				// cloud systems: a smooth large-scale noise groups the cells into banks;
 				// fine detail three times smaller frays the edges
-				vec4 big = texture(cloud_tex, cuv * 0.2 + vec2(0.37, 0.61));
+				float big = noise3(vec3(cuv * 1.3, 1.7)) * 0.62 + noise3(vec3(cuv * 2.9, 5.3)) * 0.38;
 				float fine = texture(cloud_tex, cuv * 3.1 + vec2(0.13, 0.71)).b;
-				field = cs.r * 0.5 + big.a * 0.5 + (fine - 0.5) * 0.14;
-				core = cs.a * 0.5 + big.a * 0.5;
+				field = cs.a * 0.55 + big * 0.45 + (fine - 0.5) * 0.14;
+				core = cs.r * 0.55 + big * 0.45;
 				ci = texture(cloud_tex, dir.xz / hgt * 0.12 + cloud_wind * anim_time * 1.8).g;
 			}
 			float lo = 1.0 - cloud_cover;
-			float dens = smoothstep(lo - 0.08, lo + 0.3, field);
+			float soft = cloud_detail > 0.5 ? 0.0 : 0.12;    // the one low-quality sample: softer edges
+			float dens = smoothstep(lo - 0.08 - soft, lo + 0.3 + soft, field);
 			core = smoothstep(lo, 1.0, core);                 // deep inside a cloud: its shaded base
 			float self_sh = core;
 			if (cloud_detail > 0.5) {
 				vec2 toward = normalize(sun.xz + vec2(1e-4)) * 0.03;
-				self_sh = mix(core, smoothstep(lo, 1.0, texture(cloud_tex, cuv + toward).a), 0.5);
+				self_sh = mix(core, smoothstep(lo, 1.0, texture(cloud_tex, cuv + toward).r), 0.5);
 			}
-			float cir = smoothstep(1.0 - cirrus, 1.0 - cirrus + 0.5, ci) * 0.24;
+			float cir = smoothstep(1.0 - cirrus, 1.0 - cirrus + 0.6, ci) * 0.16;
 			vec3 lit = mix(cloud_lit, cloud_shade, clamp(self_sh * 0.6 + cloud_cover * cloud_cover * 0.4, 0.0, 1.0));
 			float fwd = pow(max(dot(dir, sun), 0.0), 6.0) * sun_disc;
 			lit += cloud_lit * fwd * (1.0 - core) * 0.7;      // silver lining toward the sun

@@ -87,7 +87,7 @@ const ALL := {
 		},
 	},
 	"solaris": {
-		"id": "solaris", "name": "솔라리스-V", "short_name": "SOLARIS-V", "is_hub": false, "sector": "boreas", "sky": {"stars": 0.2, "nebula": "#f59e0b", "nebula_amt": 0.18, "sun_size": 1.7, "pano_rot": 230, "pano_tint": "#fff0dc", "clouds": 0.06, "cirrus": 0.25, "sun2": {"az": 160, "el": 22, "size": 1.8, "color": "#ffb36b"}, "bodies": [{"kind": "giant", "map": "giant_ember", "az": 252, "el": 30, "size": 6.0, "color": "#f97316", "atmo": 0.35, "spin": 0.4, "glow": 0.6, "bump": 0.3}, {"kind": "moon", "map": "moon_tan", "az": 118, "el": 46, "size": 2.0, "color": "#d6c4a1", "spin": 0.05, "bump": 1.0}]}, "unlocked_by_default": true,
+		"id": "solaris", "name": "솔라리스-V", "short_name": "SOLARIS-V", "is_hub": false, "sector": "boreas", "sky": {"stars": 0.2, "nebula": "#f59e0b", "nebula_amt": 0.18, "sun_size": 1.7, "pano_rot": 230, "pano_tint": "#fff0dc", "clouds": 0.06, "cirrus": 0.25, "sun2": {"az": 160, "el": 22, "size": 1.8, "color": "#ffb36b"}, "bodies": [{"kind": "giant", "map": "giant_ember", "az": 252, "el": 30, "size": 6.0, "color": "#f97316", "atmo": 0.35, "spin": 0.4, "glow": 0.3, "bump": 0.3}, {"kind": "moon", "map": "moon_tan", "az": 118, "el": 46, "size": 2.0, "color": "#d6c4a1", "spin": 0.05, "bump": 1.0}]}, "unlocked_by_default": true,
 		"order": 3, "difficulty": 2, "type_label": "사막 · 적색왜성 (산소 희박)", "designation": "SLR-508d",
 		"gravity_g": 0.92, "pressure_atm": 0.68,
 		"base_radiation": 1.45, "base_magnetic": 34.0, "breathable": false, "o2_drain": 0.85, "o2_status": "희박 산소 · 산소통 사용",
@@ -113,7 +113,7 @@ const ALL := {
 		},
 	},
 	"pyro": {
-		"id": "pyro", "name": "파이로-IV", "short_name": "PYRO-IV", "is_hub": false, "sector": "boreas", "sky": {"stars": 0.35, "nebula": "#fb7185", "nebula_amt": 0.35, "sun_size": 2.2, "sun_az": 200, "sun_elev": 28, "pano_rot": 300, "pano_tint": "#ffe4dc", "clouds": 0.15, "cirrus": 0.2, "bodies": [{"kind": "moon", "map": "moon_lava", "az": 145, "el": 42, "size": 3.0, "color": "#78716c", "ring": 0.55, "ring_style": "dusty", "tilt": 15, "atmo": 0.12, "spin": 0.08, "glow": 1.0}, {"kind": "giant", "map": "giant_ember", "az": 98, "el": 22, "size": 10, "color": "#ef4444", "atmo": 0.45, "spin": 0.3, "glow": 0.7, "bump": 0.3}, {"kind": "moon", "map": "moon_rust", "az": 252, "el": 50, "size": 1.2, "color": "#a8a29e", "spin": 0.06, "bump": 1.0}]}, "unlocked_by_default": true,
+		"id": "pyro", "name": "파이로-IV", "short_name": "PYRO-IV", "is_hub": false, "sector": "boreas", "sky": {"stars": 0.35, "nebula": "#fb7185", "nebula_amt": 0.35, "sun_size": 2.2, "sun_az": 200, "sun_elev": 28, "pano_rot": 300, "pano_tint": "#ffe4dc", "clouds": 0.15, "cirrus": 0.2, "bodies": [{"kind": "moon", "map": "moon_lava", "az": 145, "el": 42, "size": 3.0, "color": "#78716c", "ring": 0.55, "ring_style": "dusty", "tilt": 15, "atmo": 0.12, "spin": 0.08, "glow": 1.0}, {"kind": "giant", "map": "giant_ember", "az": 98, "el": 22, "size": 10, "color": "#ef4444", "atmo": 0.45, "spin": 0.3, "glow": 0.35, "bump": 0.3}, {"kind": "moon", "map": "moon_rust", "az": 252, "el": 50, "size": 1.2, "color": "#a8a29e", "spin": 0.06, "bump": 1.0}]}, "unlocked_by_default": true,
 		"order": 4, "difficulty": 3, "type_label": "화산 행성 (고중력 · 유독 대기)", "designation": "IGN-209b",
 		"gravity_g": 1.22, "pressure_atm": 2.35,
 		"base_radiation": 2.85, "base_magnetic": 74.2, "breathable": false, "o2_drain": 1.55, "o2_status": "유독 대기 · 산소통 소모",

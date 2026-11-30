@@ -56,9 +56,10 @@ void fragment() {
 	vec3 lit = surf * (day * (0.16 + 1.0 * max(ndl, 0.0)) * (1.0 - shadow) + sunset * 0.5);
 	vec3 H = normalize(L + V);
 	lit += vec3(1.0, 0.94, 0.82) * pow(max(dot(n, H), 0.0), 70.0) * g.a * glint * (1.0 - cl) * day * 0.9;
-	vec3 ccol = col_cloud.rgb * (day * (0.15 + 1.05 * max(ndl, 0.0)) + sunset * 0.9);
-	lit = mix(lit, ccol, cl * 0.94);
 	float night = 1.0 - smoothstep(-0.25, 0.02, ndl);
+	lit += surf * vec3(0.55, 0.65, 0.85) * 0.16 * night;   // starlight: the night side stays readable
+	vec3 ccol = col_cloud.rgb * (day * (0.15 + 1.05 * max(ndl, 0.0)) + sunset * 0.9 + vec3(0.6, 0.7, 0.9) * 0.08 * night);
+	lit = mix(lit, ccol, cl * 0.94);
 	lit += surf * g.a * glow * (night + day_glow * (1.0 - night)) * (1.0 - cl * 0.85) * 1.4;
 	float nv = clamp(dot(n, V), 0.0, 1.0);
 	float haze = pow(1.0 - nv, 3.4);

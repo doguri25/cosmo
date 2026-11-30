@@ -17,8 +17,8 @@ Writes (PNG, sRGB colour; every file gets a VRAM-compressed .import):
     pano_<sector>.png    2048×1024 night-sky panoramas (Milky Way band along the equator, nebulae,
                          dust lanes, star clouds, clusters, distant galaxies) for boreas, corvus,
                          lyra, and _low (1024×512) copies for low quality.
-    clouds.png           1024² tileable: R cumulus field, G cirrus field, B detail, A thickness
-                         (all histogram-equalised: a coverage c shows where field > 1 - c);
+    clouds.png           1024² tileable: R thickness (blurred cumulus), G cirrus field, B detail,
+                         A cumulus field (equalised: a coverage c shows where field > 1 - c);
                          clouds_low.png 512².
   game/assets/textures/planets/
     globe_<planet>.png   1024×512 equirect surface seen from space: RGB colour, A = liquid /
@@ -714,7 +714,7 @@ def bake_giant(name, cfg):
         col = mix(col, hexc(cfg["hex_col"]), band * 0.75)
     if cfg["glow"] > 0.0:
         lum = col @ np.array([0.3, 0.5, 0.2], np.float32)
-        glow = np.maximum(glow, sm(0.25, 0.75, storm)) if name == "giant_dusk" else np.maximum(glow, sm(0.45, 0.8, lum))
+        glow = np.maximum(glow, sm(0.25, 0.75, storm)) if name == "giant_dusk" else np.maximum(glow * 0.6, sm(0.62, 0.88, lum) * 0.8)
         alpha = np.clip(glow * cfg["glow"], 0.0, 1.0)
     else:
         alpha = np.clip(0.5 + (streak - 0.5) * 0.35, 0.0, 1.0)   # gentle relief along the streaks
@@ -1287,7 +1287,7 @@ def bake_clouds():
     Gc = equalize(norm01(B[..., 0]) * 0.75 + norm01(B[..., 2]) * 0.25)
     Bd = norm01(B[..., 1])
     Ath = norm01(blur(R, 6.0, wrap_y=True))
-    img = np.dstack([R, Gc, Bd, Ath])
+    img = np.dstack([Ath, Gc, Bd, R])   # the sharp cumulus field in alpha (best kept by BC3 / ETC2-EAC)
     save_png(SKY / "clouds.png", img)
     save_png(SKY / "clouds_low.png", downsample(img, 2))
 
