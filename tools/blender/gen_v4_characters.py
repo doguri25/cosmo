@@ -275,12 +275,12 @@ def upper_arm42(b, F, s, mat, girth=1.0, seam_mat=None, folds=1.0):
         return d + folds * K.fold_ring(t, a, 0.92, amp=0.07, width=0.12)
     K.tube42(b, [top, sh + Vector((0, 0, -0.01 * H)), mid, el + Vector((0, 0, 0.012 * H)), el], [0.026 * H * g, 0.033 * H * g, 0.031 * H * g,
              0.026 * H * g, 0.025 * H * g], mat, n=12, per=2, disp=disp)
-    if seam_mat is not None and not Q.lod:
+    if seam_mat is not None and not Q.lod:   # the armhole seam round the top of the sleeve
         ring = []
-        for k in range(11):
-            a = k / 10 * TAU
-            ring.append(sh + Vector((0, math.cos(a) * 0.036 * H * g, math.sin(a) * 0.036 * H * g + 0.002 * H)))
-        K.seam(b, ring, seam_mat, r=0.0022 * H)
+        for k in range(9):
+            a = k / 8 * TAU
+            ring.append(sh + Vector((math.cos(a) * 0.033 * H * g, math.sin(a) * 0.035 * H * g, -0.02 * H)))
+        K.seam(b, ring, seam_mat, r=0.002 * H)
     return sh, el
 
 
@@ -594,6 +594,7 @@ def porter():
 def _animal_mats42(fur_col, **kw):
     M = _animal_mats(fur_col, **kw)
     M["claw"] = mat("Claw", (0.12, 0.1, 0.09), 0.4)
+    M["ear_tuft"] = mat("EarFur", (0.95, 0.93, 0.9), 0.9)   # "Ear" in the name: left out of head heights
     return M
 
 

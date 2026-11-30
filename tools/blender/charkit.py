@@ -1392,7 +1392,7 @@ def animal_head42(mb, F, S, M):
             V.tube(mb, inner, [r * 0.62 for r in radii[:-1]], ear_in, n=Q.n(6, 4), sx=1.0, sy=0.18, up=(-s, 0, 0))
             for k in range(0 if Q.lod else 3):   # fur tufts inside the ear
                 p = inner[1 + k]
-                V.tube(mb, [p, p + Vector((-s * 0.02 * hh, -0.03 * hh, 0.06 * hh))], [radii[1 + k] * 0.25, 0.0], ear_in, n=4)
+                V.tube(mb, [p, p + Vector((-s * 0.02 * hh, -0.03 * hh, 0.06 * hh))], [radii[1 + k] * 0.25, 0.0], M.get("ear_tuft", ear_in), n=4)
             if "tip" in M:
                 V.tube(mb, pts[-4:], radii[-4:], M["tip"], n=Q.n(8, 5), sx=1.05, sy=0.4, up=(-s, 0, 0))
     out.update({"c": c, "R": R, "nose": nose_c})
