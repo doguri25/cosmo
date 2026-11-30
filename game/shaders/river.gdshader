@@ -81,6 +81,8 @@ void fragment() {
 	float chop = mix(0.35, 1.0, core) * (1.0 + rapids * 0.9 + surge * 0.8 + churn * 0.5);
 	if (kind == 1) { chop *= 0.4; }
 	nxy *= chop * 0.5;
+	// the steep face where the surface rounds off into lower ground (a mouth, a sea below the channel)
+	float face = 1.0 - smoothstep(0.55, 0.9, (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).y);
 	vec3 nv = normalize(TANGENT * nxy.x + BINORMAL * nxy.y + NORMAL);
 	NORMAL = nv;
 
@@ -119,9 +121,9 @@ void fragment() {
 		vec2 luv = vec2(UV2.x * 0.6, UV.y);
 		float n = texture(noise_tex, vec2(luv.x, luv.y - TIME * speed) * vec2(1.0, 0.6)).r * 0.65
 			+ texture(noise_tex, luv * 2.3 + vec2(0.3, -TIME * speed * 0.6)).r * 0.35;
-		float melt = smoothstep(0.45, 0.7, n) * mix(0.25, 1.0, core);
+		float melt = smoothstep(0.45, 0.7, n) * mix(0.25, 1.0, core) * (1.0 - face * 0.8);
 		body = mix(vec3(0.07, 0.02, 0.01), liquid_color * 1.3, melt);
-		e = liquid_color * (mix(0.12, 0.6, core) + smoothstep(0.45, 0.75, n) * mix(0.5, 3.0, core));
+		e = liquid_color * (mix(0.12, 0.6, core) + smoothstep(0.45, 0.75, n) * mix(0.5, 3.0, core)) * (1.0 - face * 0.75);
 		alpha = 1.0;
 		refl = 0.0;
 		foam = 0.0;
@@ -140,6 +142,7 @@ void fragment() {
 		float n = fm.g * 0.6 + ripple_h * 0.4;
 		e = emissive_color * (1.4 + sin(TIME * 4.0 + UV.y * 8.0) * 0.6) * (0.6 + n) * mix(0.2, 1.0, core);
 		e += vec3(0.95, 0.85, 1.0) * foam * 1.6 * mix(0.4, 1.0, core);
+		e *= 1.0 - face * 0.7;
 		body = liquid_color * 0.25;
 		alpha = max(alpha, mix(0.6, 0.92, core));
 		refl *= 0.4;
