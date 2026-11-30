@@ -286,3 +286,69 @@ func test_story_rechecks_only_dependent_scenes() -> void:
 	assert_eq(d.cond_checks - n2, cw.size(), "credits check the trader's %d credit nodes" % cw.size())
 	d.reset_runtime()
 	GameState.reset()
+
+# ------------------------------------------------------------------ N9
+## A meteor shower's cluster keeps up with an explorer sprinting away in a straight line: its
+## centre stays near them (it used to fall behind at 1.2 m/s), and strikes still land within reach.
+func test_meteor_cluster_keeps_up_with_a_runner() -> void:
+	expect_error("material_get_instance_shader_parameters")
+	GameState.reset()
+	var w = await _fake("glacies")
+	var hd := HazardDirector.new()
+	w.add_child(hd)
+	hd.setup(w)
+	var m: MeteorShower = hd.disaster("micrometeorites")
+	hd.event("micrometeorites").force_active()
+	var start: Vector2 = m.pod_xz() + Vector2(-120.0, 40.0)
+	w.place_player(start.x, start.y)
+	var me := Vector2(w.player.global_position.x, w.player.global_position.z)
+	m.place_strike(me)   # the shower's first strike starts the cluster by the explorer
+	var speed := 7.0 * 1.6   # a sprint
+	var dir := Vector2(1.0, 0.25).normalized()
+	var reach := float(m.def["strike_radius"]) * MeteorShower.SHOCK_R
+	var every := float(m.def["strike_every"])
+	var warn := float(m.def.get("strike_warn", 2.5))
+	var worst := 0.0
+	var total := 0.0
+	var n := 0
+	var since := 0.0
+	var marked := []   # [impact point, landing time]
+	var landed := 0
+	var hits := 0
+	for i in 200:   # 20 s
+		var t := (i + 1) * 0.1
+		var p := start + dir * speed * t
+		w.place_player(p.x, p.y)
+		m.tick(0.1, w.player, false)
+		me = Vector2(w.player.global_position.x, w.player.global_position.z)
+		if t > 3.0:   # once it has picked up the explorer's pace
+			var d := m.cluster.distance_to(me)
+			worst = maxf(worst, d)
+			total += d
+			n += 1
+		since += 0.1
+		if since >= every:
+			since = 0.0
+			marked.append([m.place_strike(me), t + warn])
+		for s in marked.duplicate():
+			if t >= s[1]:
+				marked.erase(s)
+				landed += 1
+				if (s[0] as Vector2).distance_to(me) < reach * 2.0:
+					hits += 1
+	assert_true(worst < MeteorShower.LEASH, "the centre never falls more than %.0f m behind a sprint (worst %.0f m)" % [MeteorShower.LEASH, worst])
+	assert_true(total / n < 20.0, "it stays around the runner (mean %.1f m)" % (total / n))
+	assert_true(landed >= 4 and hits * 2 >= landed, "strikes still land near the runner (%d of %d within %.0f m)" % [hits, landed, reach * 2.0])
+	# standing still, the cluster still wanders about instead of sitting on the explorer
+	w.place_player(start.x, start.y)
+	me = Vector2(w.player.global_position.x, w.player.global_position.z)
+	var lo := Vector2.INF
+	var hi := -Vector2.INF
+	for i in 120:
+		m.tick(0.5, w.player, false)
+		lo = Vector2(minf(lo.x, m.cluster.x), minf(lo.y, m.cluster.y))
+		hi = Vector2(maxf(hi.x, m.cluster.x), maxf(hi.y, m.cluster.y))
+	assert_true(hi.distance_to(lo) > 8.0, "a still explorer: the centre wanders (%.0f m)" % hi.distance_to(lo))
+	hd.queue_free()
+	w.queue_free()
+	await tree.process_frame

@@ -9,7 +9,8 @@ extends Disaster
 ##           left on the ground, a spray of debris, and the boom after d / 343 s.
 ## The strikes fall in a cluster (v4.1): Gaussian around a centre that wanders slowly and turns
 ## back when it strays too far from the explorer — a fragmenting swarm, not an even sprinkle.
-## Impact points keep clear of the landing pod and the cave mouth.
+## Since v4.2 (N9) the centre is also pulled toward where the explorer is heading, so running
+## away does not leave the swarm behind. Impact points keep clear of the landing pod and the cave mouth.
 
 const SHOCK_R := 3.0          # × strike_radius: how far the shockwave shoves
 const SHOCK_PUSH := 12.0      # m/s at the centre, falling off linearly
@@ -23,10 +24,17 @@ const CLUSTER_SIGMA := 2.0    # × strike_radius: spread (1 σ) of the impacts a
 const DRIFT := 1.2            # m/s the cluster centre wanders
 const TURN := 0.5             # rad/s at most its heading turns
 const LEASH := 45.0           # m: a centre farther than this from the explorer heads back
+const SLACK := 12.0           # m: this close to its aim point the centre only wanders (v4.2 N9)
+const PULL := 0.6             # 1/s: farther, it closes on the aim point at PULL × the distance beyond SLACK
+const CHASE := 16.0           # m/s at most (a sprint is about 11)
+const LEAD := 2.5             # s: it aims where the explorer will be then (about a strike's warning time)
+const TELEPORT := 40.0        # m in one tick: a respawn or a cave exit, not a run
 
 var craters: Array = []       # [{node, pos: Vector3, r}]
 var cluster := Vector2.INF    # centre of the falling cluster (set by the shower's first strike)
 var _heading := 0.0
+var _seen := Vector2.INF      # the explorer's last position, for its ground velocity (_vel)
+var _vel := Vector2.ZERO
 var _streak_t := 0.5
 var _streaks: Array = []      # [{node, from, to, t, dur}]
 var _rng := RandomNumberGenerator.new()
@@ -73,17 +81,29 @@ func place_strike(p: Vector2) -> Vector2:
 	var s := float(def.get("strike_radius", 4.0)) * CLUSTER_SIGMA
 	return safe_site(cluster + Vector2(_rng.randfn(0.0, s), _rng.randfn(0.0, s)), _avoid())
 
-## The cluster centre wanders slowly, turning back toward the explorer past LEASH.
+## The cluster centre wanders slowly, turning back toward the explorer past LEASH; beyond SLACK
+## it is pulled toward the explorer's position LEAD seconds ahead (v4.2 N9: at a sprint it keeps
+## up instead of falling behind at DRIFT).
 func drift_cluster(dt: float, toward: Vector2) -> void:
-	if cluster == Vector2.INF:
+	if cluster == Vector2.INF or dt <= 0.0:
 		return
+	if _seen != Vector2.INF and _seen.distance_to(toward) < TELEPORT:
+		var v := ((toward - _seen) / dt).limit_length(CHASE)
+		_vel = _vel.lerp(v, 1.0 - exp(-dt / 0.6))   # smoothed: a sidestep is not a new course
+	else:
+		_vel = Vector2.ZERO
+	_seen = toward
+	var aim := toward + _vel * LEAD
 	_heading += _rng.randf_range(-TURN, TURN) * minf(dt, 4.0)
 	var dir := Vector2(cos(_heading), sin(_heading))
-	var back := toward - cluster
+	var back := aim - cluster
 	if back.length() > LEASH:
 		dir = (dir + back.normalized() * 2.0).normalized()
 		_heading = dir.angle()
 	cluster += dir * DRIFT * dt
+	var d := back.length()
+	if d > SLACK:
+		cluster += back / d * minf(minf((d - SLACK) * PULL, CHASE) * dt, d - SLACK)
 
 ## Meteor shelter context: in_strike = the explorer is inside an impact's reach (its marked circle
 ## and shockwave, SHOCK_R × strike_radius) — of `at` when given, else of any strike now marked.
@@ -137,6 +157,8 @@ func on_state(s: int) -> void:
 		_streak_t = 0.8
 	if s == HazardEvent.ACTIVE:
 		cluster = Vector2.INF   # each shower starts a new cluster
+		_seen = Vector2.INF
+		_vel = Vector2.ZERO
 
 func tick(dt: float, pl: Player, sheltered: bool) -> void:
 	super.tick(dt, pl, sheltered)
