@@ -35,7 +35,9 @@ func test_models_load_and_fit_budget() -> void:
 		_check("res://assets/models/props/%s.glb" % p, 6500 if p.begins_with("alien_tree") else 2500)   # v4.1 trees: branches and leaf cards
 	for a in Species.ARCHETYPES:
 		var giant := {"leviathan": 8000, "horizon_strider": 8000, "tide_chorister": 8000, "eye_cluster": 12000}
-		_check("res://assets/models/creatures/creature_%s.glb" % a, giant.get(a, 3000))   # the giants get more (v4 colossi: near LOD)
+		# v4.2 §6.1: the detailed organic models are 3-8k triangles (each has a <= 1.5k far LOD,
+		# test_creature_models_v42.gd); the v4 colossi keep their own budgets
+		_check("res://assets/models/creatures/creature_%s.glb" % a, giant.get(a, 8000))
 	for c in CAVE:
 		_check("res://assets/models/cave/%s.glb" % c, 6000)
 	for t in THIRDPARTY:
