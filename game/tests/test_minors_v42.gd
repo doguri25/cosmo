@@ -481,3 +481,203 @@ func test_low_quality_lava_hides_the_terrain() -> void:
 					high += 1
 			assert_eq(high, 0, tag + ": no vertex floats more than %.1f m above its lava" % LavaFlow.LIFT_MAX)
 			flow.free()
+
+# ------------------------------------------------------------------ N7, N11
+func _world(pid: String, rid: String = "main") -> Node:
+	expect_error("material_get_instance_shader_parameters")
+	GameState.reset()
+	var w = load("res://scripts/world/planet_world.gd").new()
+	w.headless_fast = true
+	tree.root.add_child(w)
+	await tree.process_frame
+	await w.load_planet(pid, rid)
+	await tree.physics_frame
+	return w
+
+func _drop(w: Node) -> void:
+	w.queue_free()
+	await tree.process_frame
+	GameState.reset()
+
+## Height of a drawn mesh over xz (its triangles as laid out, lifted by `lift`), or NAN off it.
+func _mesh_y(arr: Array, lift: float, x: float, z: float) -> float:
+	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+	var p := Vector2(x, z)
+	for k in range(0, idx.size(), 3):
+		var a := v[idx[k]]
+		var b := v[idx[k + 1]]
+		var c := v[idx[k + 2]]
+		if minf(a.x, minf(b.x, c.x)) > x or maxf(a.x, maxf(b.x, c.x)) < x or minf(a.z, minf(b.z, c.z)) > z or maxf(a.z, maxf(b.z, c.z)) < z:
+			continue
+		var ab := Vector2(b.x - a.x, b.z - a.z)
+		var ac := Vector2(c.x - a.x, c.z - a.z)
+		var den := ab.cross(ac)
+		if absf(den) < 1e-9:
+			continue
+		var ap := p - Vector2(a.x, a.z)
+		var u := ap.cross(ac) / den
+		var w := ab.cross(ap) / den
+		if u >= -1e-4 and w >= -1e-4 and u + w <= 1.0001:
+			return a.y + (b.y - a.y) * u + (c.y - a.y) * w + lift
+	return NAN
+
+## Samples around a river: [edge by the rule, of which not drawn, drawn but not edge, samples].
+func _edge_vs_mesh(w: Node, r: River, mi: MeshInstance3D, n: int) -> Array:
+	var arr: Array = (mi.mesh as ArrayMesh).surface_get_arrays(0)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3
+	var edge := 0
+	var undrawn := 0
+	var missed := 0
+	var count := 0
+	for i in n:
+		var c: Vector3 = r.pts[rng.randi_range(0, r.pts.size() - 1)]
+		var ang := rng.randf() * TAU
+		var dist := rng.randf_range(r.width * 0.5, r.width * 0.5 + River.EDGE_REACH + 14.0)
+		var x := c.x + cos(ang) * dist
+		var z := c.z + sin(ang) * dist
+		var g: float = w.hf.height_at(x, z)
+		var feet := Vector3(x, g, z)
+		if r.is_inside(feet):
+			continue
+		count += 1
+		var rule := r.in_edge(feet, g, w.hf.water_level)
+		var my := _mesh_y(arr, mi.position.y, x, z)
+		var drawn: bool = not is_nan(my) and my > g + 0.05 and g >= w.hf.water_level
+		if rule:
+			edge += 1
+			if not drawn:
+				undrawn += 1
+		elif drawn:
+			missed += 1
+	return [edge, undrawn, missed, count]
+
+## The river edge holds exactly where the ribbon is drawn above the ground: Pyro's acid creek (a
+## fifth of its edge was undrawn by the old rule) and Aether's tidal river, also in a surge (the
+## ribbon rises by the surge, so does the edge). Past the ends of the line there is no edge.
+func test_river_edge_follows_the_drawn_ribbon() -> void:
+	var w = await _world("pyro")
+	var rs = w.get_node("RiverSystem")
+	var res := _edge_vs_mesh(w, rs.creek, rs.get_node("CreekMesh"), 1500)
+	assert_true(res[0] > 100, "pyro creek: an edge to check (%d of %d samples)" % [res[0], res[3]])
+	assert_eq(res[1], 0, "pyro creek: every edge point is under the drawn surface (%d of %d not)" % [res[1], res[0]])
+	assert_eq(res[2], 0, "pyro creek: and every drawn wet point is edge")
+	var cr: River = rs.creek
+	for e in [[0, 1], [cr.pts.size() - 1, cr.pts.size() - 2]]:   # past the source, past the mouth
+		var end: Vector3 = cr.pts[e[0]]
+		var out := Vector3(end.x - cr.pts[e[1]].x, 0, end.z - cr.pts[e[1]].z).normalized()
+		for d in [3.0, 8.0]:
+			var q: Vector3 = end + out * d
+			var g: float = w.hf.height_at(q.x, q.z)
+			assert_false(cr.in_edge(Vector3(q.x, g, q.z), g, w.hf.water_level) and is_nan(cr.ribbon_surface(Vector3(q.x, g, q.z))), "no edge where no ribbon is drawn, %.0f m past an end of the creek" % d)
+	await _drop(w)
+	w = await _world("aether")
+	rs = w.get_node("RiverSystem")
+	var r: River = rs.river
+	for surge in [0.0, 1.0]:
+		r.surge = surge
+		rs.mesh_inst.position.y = surge * River.SURGE_HEIGHT   # as RiverSystem draws a surge
+		res = _edge_vs_mesh(w, r, rs.mesh_inst, 1500)
+		assert_true(res[0] > 100, "aether river (surge %.0f): an edge to check (%d)" % [surge, res[0]])
+		assert_eq(res[1], 0, "aether river (surge %.0f): every edge point is under the drawn surface (%d not)" % [surge, res[1]])
+		assert_eq(res[2], 0, "aether river (surge %.0f): every drawn wet point is edge (%d not)" % [surge, res[2]])
+	# a surge floods ground that is dry at rest, exactly as far as the risen ribbon
+	var found := false
+	for i in range(4, r.pts.size() - 4, 5):
+		var a := r.pts[i]
+		var tan := r.pts[i + 1] - r.pts[i - 1]
+		var side := Vector2(-tan.z, tan.x).normalized()
+		for d in range(int(r.width * 0.5) + 2, int(r.width * 0.5 + River.EDGE_REACH)):
+			var p: Vector2 = Vector2(a.x, a.z) + side * d
+			var g: float = w.hf.height_at(p.x, p.y)
+			var feet := Vector3(p.x, g, p.y)
+			r.surge = 0.0
+			var dry: bool = not r.in_edge(feet, g, w.hf.water_level) and g > w.hf.water_level
+			r.surge = 1.0
+			if dry and r.in_edge(feet, g, w.hf.water_level):
+				assert_true(g < r.ribbon_surface(feet) - 0.05, "the surge's edge is under the risen ribbon")
+				found = true
+				break
+		if found:
+			break
+	assert_true(found, "a surge floods dry bank ground that the risen ribbon covers")
+	r.surge = 0.0
+	await _drop(w)
+
+## Wading across a ford never drowns or traps: from one dry bank, over the ford's causeway stones
+## across the deep edges on either side of it (up to 3 m of water) and through the ford, the
+## explorer reaches the other bank — walking toward it and jumping where a stone blocks the way —
+## with the head out of the water.
+func test_ford_crossing_never_drowns_or_traps() -> void:
+	for pid in ["aether", "mnemosyne"]:
+		var w = await _world(pid)
+		var rs = w.get_node("RiverSystem")
+		var r: River = rs.river
+		assert_true(r.fords.size() > 0, pid + ": the river has a ford")
+		var f: Vector2 = r.fords[0]
+		var c: Dictionary = r.closest(Vector3(f.x, 0, f.y))
+		var t: Vector3 = c["tangent"]
+		var nrm := Vector3(t.z, 0, -t.x)
+		var centre: Vector3 = c["point"]
+		var ends := []
+		var deepest := 0.0
+		for s in [-1.0, 1.0]:
+			for d in range(int(r.width * 0.5), 70):
+				var q: Vector3 = centre + nrm * s * float(d)
+				var g: float = w.hf.height_at(q.x, q.z)
+				var feet := Vector3(q.x, g, q.z)
+				if r.in_edge(feet, g, w.hf.water_level):
+					deepest = maxf(deepest, r.surface_at(feet) - g)
+				elif not r.is_inside(feet):
+					ends.append(Vector3(q.x, g, q.z) + nrm * s * 3.0)
+					break
+		assert_eq(ends.size(), 2, pid + ": dry ground on both sides of the ford")
+		assert_true(deepest > PlayerPhysics.SWIM_DEPTH, pid + ": the ford lies between deep edges (%.1f m)" % deepest)
+		if ends.size() != 2:
+			await _drop(w)
+			continue
+		var pl: Player = w.player
+		var start: Vector3 = ends[0]
+		var goal: Vector3 = ends[1]
+		pl.global_position = Vector3(start.x, w.hf.height_at(start.x, start.z) + Player.CAPSULE_HALF_HEIGHT + 0.1, start.z)
+		pl.velocity = Vector3.ZERO
+		pl.controls_enabled = true   # (the fast test world does not hand the controls over)
+		var o2 := GameState.oxygen
+		var under := 0
+		var longest_under := 0
+		var reached := false
+		var swam := false
+		var waded := false
+		var stuck := 0
+		var jumps := 0
+		var last := pl.global_position
+		for i in 60 * 50:   # 50 s
+			var to := Vector2(goal.x - pl.global_position.x, goal.z - pl.global_position.z)
+			if to.length() < 3.0:
+				reached = true
+				break
+			pl.set_look(atan2(-to.x, -to.y), 0.0)
+			pl.input_move = Vector2(0, 1)
+			# like a player: blocked by a stone of the ford's causeway, jump up onto it
+			stuck = stuck + 1 if Vector2(pl.velocity.x, pl.velocity.z).length() < 1.0 or pl.global_position.distance_to(last) < 0.02 else 0
+			last = pl.global_position
+			if stuck > 10 and pl.is_on_floor():
+				pl.touch_jump = true
+				jumps += 1
+				stuck = 0
+			await tree.physics_frame
+			var feet := pl.global_position - Vector3(0, Player.CAPSULE_HALF_HEIGHT, 0)
+			swam = swam or pl.swimming
+			waded = waded or (r.is_inside(feet) and r.in_ford(feet))
+			if pl.camera.global_position.y < r.surface_at(feet) and (r.is_inside(feet) or r.in_edge(feet, w.hf.height_at(feet.x, feet.z), w.hf.water_level)):
+				under += 1
+				longest_under = maxi(longest_under, under)
+			else:
+				under = 0
+		pl.input_move = Vector2.ZERO
+		assert_true(reached, "%s: across the ford to the far bank (stopped %.0f m short at %s, %d jumps)" % [pid, Vector2(goal.x - pl.global_position.x, goal.z - pl.global_position.z).length(), pl.global_position, jumps])
+		assert_true(waded, "%s: waded the ford (swam %s, %d jumps onto its stones)" % [pid, swam, jumps])
+		assert_true(longest_under < 30, "%s: the head never stays under water (%d frames at most)" % [pid, longest_under])
+		assert_true(GameState.oxygen > o2 - 1.0, "%s: no drowning (o2 %.1f → %.1f)" % [pid, o2, GameState.oxygen])
+		await _drop(w)
