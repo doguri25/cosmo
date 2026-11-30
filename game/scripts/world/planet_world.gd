@@ -931,9 +931,10 @@ func _warm_up(term: Node) -> void:
 		done += maxi(1, Warmup.last_proxies)
 		await get_tree().process_frame
 		rig.queue_free()
-	if lights != null:   # the new draws once more under each light state (none, omni, spot, both)
+	var states: Array = Warmup.light_states(GameState.quality)
+	if lights != null and not states.is_empty():   # the new draws again under each light state
 		var again := Warmup.rig_all(player.camera, fresh)
-		for state in Warmup.LIGHT_STATES:
+		for state in states:
 			Warmup.set_lights(lights, state)
 			await get_tree().process_frame
 		again.queue_free()
@@ -942,7 +943,7 @@ func _warm_up(term: Node) -> void:
 	if todo > 0 or not warp.is_empty():
 		await get_tree().process_frame   # (landing again with everything warm: no extra frame)
 	if not warp.is_empty():
-		for state in Warmup.LIGHT_STATES:   # the warp's own rig lights, in each state
+		for state in [[true, true]] + states:   # the warp's own rig lights, in each state
 			Warmup.set_lights(warp[3], state)
 			await get_tree().process_frame
 		# phones let the ship's textures go after each warp (v4.1): its materials are not kept

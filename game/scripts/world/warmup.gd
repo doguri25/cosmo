@@ -146,9 +146,14 @@ static func rig_all(cam: Camera3D, entries: Array) -> Node3D:
 	r.set_meta("warmup_proxy", true)
 	return _rig_of(r, cam, entries, false)
 
-## The light states a material is drawn under: none, omni only, spot only, both (each picks its own
-## shader variant where the lights are drawn in the base pass — phones: a sun without shadows).
+## The light states a material is drawn under: none, omni only, spot only, both. Where positional
+## lights are drawn in the base pass (low quality: a sun without shadows) each state picks its own
+## shader variant; with the sun's shadows (high) each light is a pass of its own, which the lit rig
+## covers in one go (light_states: [] then).
 const LIGHT_STATES := [[false, false], [true, false], [false, true], [true, true]]
+
+static func light_states(quality: String) -> Array:
+	return LIGHT_STATES if quality == "low" else []
 
 static func set_lights(lights: Node, state: Array) -> void:
 	if lights.has_node("WarmOmni"):
