@@ -2112,7 +2112,8 @@ def mural_giants():
 
 # ================================================================== main
 GROUPS = {
-    "creatures": (leviathan, eye_flower, flesh_tree, void_jelly, sentinel),
+    # v4.2: the five v3 creatures are rebuilt in detail by tools/blender/gen_creatures.py (creature_kit);
+    # the builders above are kept for reference but no longer exported (they would overwrite them).
     "props": (mural_wall, statue_seated, obelisk_glyph, observatory_stone, aqueduct_arch, floating_rock, rib_fossil),
     "market": (stall, crate_stack, fruit_basket, lantern_string, holo_sign, cargo_drone, shuttle),
     # v4: the citizens (and animal-folk) are built by tools/blender/gen_v4_characters.py; the v3
