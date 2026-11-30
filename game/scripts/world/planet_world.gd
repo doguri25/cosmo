@@ -943,7 +943,7 @@ func _warm_up(term: Node) -> void:
 	if todo > 0 or not warp.is_empty():
 		await get_tree().process_frame   # (landing again with everything warm: no extra frame)
 	if not warp.is_empty():
-		for state in [[true, true]] + states:   # the warp's own rig lights, in each state
+		for state in Warmup.LIGHT_STATES:   # the warp's rig lights in each state (its effects take base-pass light variants)
 			Warmup.set_lights(warp[3], state)
 			await get_tree().process_frame
 		# phones let the ship's textures go after each warp (v4.1): its materials are not kept
