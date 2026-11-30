@@ -920,16 +920,15 @@ func _warm_up(term: Node) -> void:
 	if term != null and term.has_method("warm_up"):
 		term.warm_up()
 	var done := 0
-	while true:   # a few per frame, so the bar keeps moving while the shaders compile
+	while done < todo:   # a few per frame, so the bar keeps moving while the shaders compile
 		_set_loading(0.96 + 0.04 * done / maxf(1.0, todo), "탐사 장비 준비 중…")
 		var rig := Warmup.rig(player.camera, draws, WARM_PER_FRAME)
-		done += Warmup.last_proxies
+		done += maxi(1, Warmup.last_proxies)
 		await get_tree().process_frame
 		rig.queue_free()
-		if Warmup.last_proxies == 0:
-			break
 	var warp: Array = WarpScript.warm_up(self)   # once a session: the warp's shaders, in its own environment
-	await get_tree().process_frame
+	if todo > 0 or not warp.is_empty():
+		await get_tree().process_frame   # (landing again with everything warm: no extra frame)
 	if not warp.is_empty():
 		await get_tree().process_frame
 		# phones let the ship's textures go after each warp (v4.1): its materials are not kept
