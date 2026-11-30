@@ -177,9 +177,9 @@ void fragment() {
 	base *= mix(1.0, 0.7, edge);
 	base *= 1.0 - 0.85 * seam * h;                    // glowing seams are not lit crust
 	ALBEDO = base;
-	ROUGHNESS = clamp(mix(0.62 + 0.38 * alb.a, 0.97, edge * 0.7), 0.6, 1.0);   // glassy crests, rough crust
+	ROUGHNESS = clamp(mix(0.8 + 0.2 * alb.a, 1.0, edge * 0.7), 0.8, 1.0);   // matte basalt, glassy crests a little less
 	METALLIC = 0.0;
-	SPECULAR = 0.25;
+	SPECULAR = 0.2;
 	EMISSION = em;
 
 	if (!low_quality) {

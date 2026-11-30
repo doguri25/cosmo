@@ -584,7 +584,7 @@ func _set_front(pts: PackedVector3Array) -> void:
 
 func _make_front_fx(host: Node) -> void:
 	# steam and smoke: lit warm from below, rising, swelling and greying
-	smoke = host.particles(70, 5.0, Color(1, 1, 1, 0.55), 2.2, 4.5, false)
+	smoke = host.particles(90, 5.0, Color(1, 1, 1, 0.8), 2.5, 5.0, false)
 	smoke.name = "FrontSmoke"
 	smoke.emission_shape = CPUParticles3D.EMISSION_SHAPE_POINTS
 	smoke.spread = 18.0
@@ -601,21 +601,22 @@ func _make_front_fx(host: Node) -> void:
 	smoke.scale_amount_curve = grow
 	var ramp := Gradient.new()
 	ramp.offsets = PackedFloat32Array([0.0, 0.1, 0.45, 1.0])
-	ramp.colors = PackedColorArray([Color(1.0, 0.6, 0.35, 0.0), Color(0.82, 0.74, 0.68, 0.5),
-		Color(0.55, 0.52, 0.5, 0.38), Color(0.4, 0.39, 0.38, 0.0)])
+	ramp.colors = PackedColorArray([Color(1.0, 0.6, 0.35, 0.0), Color(0.85, 0.76, 0.7, 0.62),
+		Color(0.56, 0.53, 0.51, 0.5), Color(0.4, 0.39, 0.38, 0.0)])
 	smoke.color_ramp = ramp
 	add_child(smoke)
 	# heat haze: big, faint, fast-rising warm veils shimmering above the front (the
 	# Compatibility renderer has no screen texture to refract, so the shimmer is drawn)
-	haze = host.particles(26, 1.6, Color(1, 1, 1, 0.07), 4.0, 7.0)
+	haze = host.particles(30, 1.4, Color(1, 1, 1, 0.045), 3.0, 5.0)
 	haze.name = "FrontHaze"
+	(haze.mesh as QuadMesh).size = Vector2(1.0, 2.4)   # tall veils, not round puffs
 	haze.emission_shape = CPUParticles3D.EMISSION_SHAPE_POINTS
-	haze.spread = 8.0
-	haze.initial_velocity_min = 2.5
-	haze.initial_velocity_max = 4.0
+	haze.spread = 6.0
+	haze.initial_velocity_min = 3.0
+	haze.initial_velocity_max = 4.5
 	var hramp := Gradient.new()
-	hramp.offsets = PackedFloat32Array([0.0, 0.25, 1.0])
-	hramp.colors = PackedColorArray([Color(1.0, 0.55, 0.25, 0.0), Color(1.0, 0.7, 0.45, 1.0), Color(1.0, 0.8, 0.6, 0.0)])
+	hramp.offsets = PackedFloat32Array([0.0, 0.3, 1.0])
+	hramp.colors = PackedColorArray([Color(1.0, 0.75, 0.55, 0.0), Color(1.0, 0.86, 0.72, 1.0), Color(1.0, 0.9, 0.8, 0.0)])
 	haze.color_ramp = hramp
 	add_child(haze)
 
