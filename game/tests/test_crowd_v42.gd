@@ -5,7 +5,7 @@ extends "res://tests/test_case.gd"
 
 const JOINTS := ["Body", "Head", "Thigh_L", "Thigh_R", "Shin_L", "Shin_R", "UpperArm_L", "UpperArm_R", "Forearm_L", "Forearm_R"]
 const ANIMALS := ["raccoon", "fox", "rabbit"]
-const NEAR_TRIS := [5000, 9500]   # spec: about 6-9k triangles per citizen up close
+const NEAR_TRIS := [2500, 5000]   # v4.2 §7c: the MultiMesh model of the middle distance (up close: the skinned film model)
 const LOD_TRIS := 1800            # spec: about 1.5k beyond 25 m and at low quality
 
 func _hub(seed_value: int = 1234, q: String = "high") -> Node:
@@ -253,7 +253,8 @@ func test_lod_follows_the_camera() -> void:
 				n += 1
 		var near: Dictionary = c._sets[t][0]
 		var far: Dictionary = c._sets[t][1]
-		assert_eq(near["Body"].visible_instance_count + far["Body"].visible_instance_count, n, "%s: each citizen in one set" % t)
+		# v4.2 §7c: the nearest people are drawn as skinned bodies instead of near-set slots
+		assert_eq(near["Body"].visible_instance_count + far["Body"].visible_instance_count + c.skinned_count(t), n, "%s: each citizen in one set" % t)
 	# walk the camera into the crowd: people near it switch to the detailed model
 	w.player.global_position = Vector3(c.people[5]["pos"].x + 2.0, w.hf.height_at(0, 60) + 0.9, c.people[5]["pos"].z)
 	c._process(0.05)
@@ -306,7 +307,7 @@ func test_models_have_parts_and_stay_in_budget() -> void:
 		var tn := _tris(near)
 		var tf := _tris(far)
 		print("    %s: %d triangles near, %d LOD" % [t, tn, tf])
-		assert_true(tn >= NEAR_TRIS[0] and tn <= NEAR_TRIS[1], "%s: %d triangles up close (%s)" % [t, tn, NEAR_TRIS])
+		assert_true(tn >= NEAR_TRIS[0] and tn <= NEAR_TRIS[1], "%s: %d triangles in the middle distance (%s)" % [t, tn, NEAR_TRIS])
 		assert_true(tf <= LOD_TRIS and tf >= 700, "%s: %d triangles in the LOD model" % [t, tf])
 		# fingers: the hand (forearm part, below the wrist) has separate digits -> many vertices
 		near.free()

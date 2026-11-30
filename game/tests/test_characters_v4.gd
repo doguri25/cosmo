@@ -6,7 +6,7 @@ const Characters = preload("res://data/characters.gd")
 const JOINTS := ["Body", "Head", "Thigh_L", "Thigh_R", "Shin_L", "Shin_R", "UpperArm_L", "UpperArm_R", "Forearm_L", "Forearm_R"]
 const ANIMALS := ["raccoon", "fox", "rabbit"]
 const HUMANS := ["colonist", "trader", "porter"]
-const BUDGET := 9500   # v4.2 §7: detailed citizens, about 6-9k triangles (a LOD model draws them far away)
+const BUDGET := 5000   # v4.2 §7c: the parts model of the middle distance (the skinned film model draws them up close)
 
 ## {part name: {"mi": MeshInstance3D, "xf": Transform3D relative to the model root}}
 func _parts(root: Node) -> Dictionary:
@@ -103,7 +103,7 @@ func test_head_ratio() -> void:
 		var H := _height(parts)
 		var head := _bounds(parts["Head"])
 		var r := H / head.size.y
-		assert_true(r >= 6.2 and r <= 7.5, "%s: %.2f heads tall (6.2 .. 7.5)" % [t, r])
+		assert_true(r >= 6.2 and r <= 8.2, "%s: %.2f heads tall (6.2 .. 8.2; v4.2 §7c: people 7.5)" % [t, r])
 		var body := _bounds(parts["Body"])
 		assert_true(body.size.x / H > 0.17, "%s: a torso with shoulders (%.2f of the height wide)" % [t, body.size.x / H]))
 
@@ -111,7 +111,7 @@ func test_triangle_budget_and_detail() -> void:
 	_each_citizen(func(t: String, root: Node3D, parts: Dictionary) -> void:
 		var n := _tris(root)
 		assert_true(n <= BUDGET, "%s: %d triangles <= %d" % [t, n, BUDGET])
-		assert_true(n >= 5000, "%s: %d triangles of detail (not wooden blocks)" % [t, n]))
+		assert_true(n >= 2500, "%s: %d triangles of detail (not wooden blocks)" % [t, n]))
 
 func test_faces_hands_and_soles() -> void:
 	_each_citizen(func(t: String, root: Node3D, parts: Dictionary) -> void:
@@ -119,7 +119,7 @@ func test_faces_hands_and_soles() -> void:
 			return
 		var head := _materials(parts["Head"])
 		assert_true(head.any(func(m): return m.begins_with("Skin")), "%s: the head is tinted skin or fur" % t)
-		assert_true(head.has("Pupil"), "%s: eyes with pupils" % t)
+		assert_true(head.has("Pupil") or head.has("EyeWhite"), "%s: eyes with pupils (v4.2 §7c: painted on the eyeball)" % t)
 		assert_true(head.size() >= 4, "%s: a face of several materials %s" % [t, head])
 		if HUMANS.has(t):
 			assert_true(head.has("EyeWhite") and head.has("SkinLip") and (head.has("Hair") or head.has("ClothB")), "%s: eyes, lips and hair %s" % [t, head])

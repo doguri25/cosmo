@@ -24,8 +24,8 @@ func setup(w: Node) -> void:
 			["rover_long", Vector3(31, 0, 70), -0.6], ["beacon", Vector3(-25, 0, 96), 0.0], ["beacon", Vector3(25, 0, 104), 0.0]]:
 		var p: Vector3 = spec[1]
 		_place(spec[0], Vector3(p.x, hf.height_at(p.x, p.z), p.z), spec[2], 1.0)
-	_npc("astronaut_standing", Vector3(-14, 0, 40), "엘레나 국장 · 임무", "mission", 1.0)
-	_npc("android", Vector3(14, 0, 40), "빅터 정비장 · 정비소", "shop", 1.0)
+	_npc("city:elena", Vector3(-14, 0, 40), "엘레나 국장 · 임무", "mission", 1.0)   # v4.2 §7c: film-look city NPCs
+	_npc("city:victor", Vector3(14, 0, 40), "빅터 정비장 · 정비소", "shop", 1.0)
 	_npc("quadcopter", Vector3(0, 0, 32), "표본 분석소", "shop", 1.6, 2.5)
 	var market := Market.new()
 	add_child(market)
@@ -57,7 +57,15 @@ func _place(model: String, pos: Vector3, rot: float, s: float) -> Node3D:
 
 func _npc(model: String, p: Vector3, title: String, tab: String, s: float, hover: float = 0.0) -> void:
 	var y: float = world.hf.height_at(p.x, p.z)
-	var n := _place(model, Vector3(p.x, y + hover, p.z), PI, s)
+	if model.begins_with("city:"):   # a skinned city character with its idle (city_npc.gd)
+		var npc := CityNpc.new()
+		npc.name = model.substr(5).capitalize()
+		npc.position = Vector3(p.x, y + hover, p.z)
+		npc.rotation.y = PI   # like the old NPCs: facing -Z, toward the plaza and the colony
+		add_child(npc)
+		npc.setup(model.substr(5), world.player)
+	else:
+		_place(model, Vector3(p.x, y + hover, p.z), PI, s)
 	var tag := ModelLib.label3d(title, 40, Color("#fef3c7"))
 	tag.position = Vector3(p.x, y + 2.8 + hover, p.z)
 	tag.visibility_range_end = 60.0
