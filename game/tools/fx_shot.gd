@@ -26,6 +26,9 @@ func _initialize() -> void:
 	gs.forced_time = "afternoon"
 	if OS.get_environment("FX_QUALITY") != "":
 		gs.quality = OS.get_environment("FX_QUALITY")   # e.g. FX_QUALITY=low
+	if mode == "ship":
+		_ship_shot(a)
+		return
 	if mode == "warp":
 		root.size = Vector2i(1280, 720)
 		var from: String = a[4] if a.size() > 4 else "novaterra"   # v4: "planet:region" for regions
@@ -129,6 +132,49 @@ func _initialize() -> void:
 			for i in int(a[4]) if a.size() > 4 and not a[4].contains("x") else 9:
 				await process_frame
 	_save(out)
+
+## The warp ship alone in a studio light: ship <out.png> <yaw°> <pitch°> <distance m> [WxH]
+## (yaw 0 = from behind, 90 = from the port side; the ship flies toward -Z as in the warp scene).
+func _ship_shot(a: Array) -> void:
+	root.size = _size(a, 5)
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color("#0b1220")
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.45, 0.5, 0.62)
+	env.ambient_light_energy = 0.7
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.glow_enabled = false   # Compatibility glow lifts the whole backdrop in this studio set
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
+	env.glow_hdr_threshold = 1.0
+	env.glow_intensity = 0.5
+	var we := WorldEnvironment.new()
+	we.environment = env
+	root.add_child(we)
+	var key := DirectionalLight3D.new()
+	key.rotation_degrees = Vector3(-38, -35, 0)
+	key.light_energy = 1.6
+	root.add_child(key)
+	var rim := DirectionalLight3D.new()
+	rim.rotation_degrees = Vector3(-10, 160, 0)
+	rim.light_energy = 0.8
+	rim.light_color = Color("#9ad7ff")
+	root.add_child(rim)
+	var ship: Node3D = (load("res://assets/models/ship/arcadia.glb") as PackedScene).instantiate()
+	ship.rotation.y = PI
+	root.add_child(ship)
+	var yaw := deg_to_rad(float(a[2]))
+	var pitch := deg_to_rad(float(a[3]))
+	var dist := float(a[4])
+	var cam := Camera3D.new()
+	cam.fov = 40
+	cam.far = 500.0
+	root.add_child(cam)
+	var dir := Vector3(-sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))
+	cam.look_at_from_position(dir * dist + Vector3(0, 0.3, 0), Vector3(0, 0.3, 0))
+	for i in 12:
+		await process_frame
+	_save(a[1])
 
 func _save(out: String) -> void:
 	await process_frame
