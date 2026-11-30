@@ -916,7 +916,8 @@ func _warm_up(term: Node) -> void:
 		if not (c is Colossus):
 			ToolFX.dissolve_quad(Color(c.species["color"]))
 	var draws := Warmup.draws(self)
-	var todo := Warmup.pending(draws).size()
+	var fresh := Warmup.pending(draws)   # not drawn yet this session
+	var todo := fresh.size()
 	Warmup.begin_landing()
 	if term != null and term.has_method("warm_up"):
 		term.warm_up()
@@ -930,13 +931,20 @@ func _warm_up(term: Node) -> void:
 		done += maxi(1, Warmup.last_proxies)
 		await get_tree().process_frame
 		rig.queue_free()
-	if lights != null:
+	if lights != null:   # the new draws once more under each light state (none, omni, spot, both)
+		var again := Warmup.rig_all(player.camera, fresh)
+		for state in Warmup.LIGHT_STATES:
+			Warmup.set_lights(lights, state)
+			await get_tree().process_frame
+		again.queue_free()
 		lights.queue_free()
 	var warp: Array = WarpScript.warm_up(self)   # once a session: the warp's shaders, in its own environment
 	if todo > 0 or not warp.is_empty():
 		await get_tree().process_frame   # (landing again with everything warm: no extra frame)
 	if not warp.is_empty():
-		await get_tree().process_frame
+		for state in Warmup.LIGHT_STATES:   # the warp's own rig lights, in each state
+			Warmup.set_lights(warp[3], state)
+			await get_tree().process_frame
 		# phones let the ship's textures go after each warp (v4.1): its materials are not kept
 		Warmup.retain(warp[1], warp[2], warp[1]._ship if GameState.quality == "low" else null)
 		warp[0].queue_free()

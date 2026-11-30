@@ -16,8 +16,12 @@ extends RefCounted
 ##    the next landing, the cave and the way back compile nothing they compiled before.
 ## A draw is told apart by its material's shader key (signature) and how it is drawn (kind).
 
-const PROXY_SIZE := 0.05        # m: each proxy's largest side, in a grid 1.2 m in front of the eye
-const GRID := 16
+const PROXY_SIZE := 0.1         # m: each proxy's largest side, in a grid 1.2 m in front of the eye
+const GRID := 14
+## every proxy is turned toward the eye at a slant, so flat meshes (a scorch plane, a quad) cover
+## pixels whatever way they lie: renderers that build a shader's pixel code on first use (software
+## WebGL, some phone drivers) build it here too
+const PROXY_TILT := Vector3(1.05, 0.5, 0.0)
 
 static var _kept := {}           # signature -> Resource kept alive for the session
 static var _drawn := {}          # signature|kind -> true once a proxy drew it (or the world did)
@@ -133,6 +137,26 @@ static func rig(cam: Camera3D, entries: Array, at_most: int = 1 << 30, lit: bool
 	r.name = "WarmupRig"
 	r.set_meta("warmup_proxy", true)
 	var todo := pending(entries).slice(0, at_most)
+	return _rig_of(r, cam, todo, lit)
+
+## A rig of proxies for these draws, drawn or not (to show them again under each of LIGHT_STATES).
+static func rig_all(cam: Camera3D, entries: Array) -> Node3D:
+	var r := Node3D.new()
+	r.name = "WarmupRigAll"
+	r.set_meta("warmup_proxy", true)
+	return _rig_of(r, cam, entries, false)
+
+## The light states a material is drawn under: none, omni only, spot only, both (each picks its own
+## shader variant where the lights are drawn in the base pass — phones: a sun without shadows).
+const LIGHT_STATES := [[false, false], [true, false], [false, true], [true, true]]
+
+static func set_lights(lights: Node, state: Array) -> void:
+	if lights.has_node("WarmOmni"):
+		(lights.get_node("WarmOmni") as Light3D).visible = state[0]
+		(lights.get_node("WarmSpot") as Light3D).visible = state[1]
+
+static func _rig_of(r: Node3D, cam: Camera3D, todo: Array, lit: bool) -> Node3D:
+	var rows := int(ceil(todo.size() / float(GRID)))
 	var i := 0
 	for e in todo:
 		var p := _proxy(e)
@@ -141,7 +165,8 @@ static func rig(cam: Camera3D, entries: Array, at_most: int = 1 << 30, lit: bool
 		p.set_meta("warmup_proxy", true)
 		var col := i % GRID
 		var row := i / GRID
-		p.position = Vector3((col - GRID * 0.5) * PROXY_SIZE * 1.6, (row - 2) * PROXY_SIZE * 1.6, -1.2)
+		p.position = Vector3((col - GRID * 0.5 + 0.5) * PROXY_SIZE * 1.5, (row - (rows - 1) * 0.5) * PROXY_SIZE * 1.5, -1.2)
+		p.rotation = PROXY_TILT
 		r.add_child(p)
 		_drawn[e["sig"]] = true
 		i += 1

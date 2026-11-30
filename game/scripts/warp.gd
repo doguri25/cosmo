@@ -190,8 +190,8 @@ func _ready_warm() -> void:
 
 ## Behind the planet's loading screen, once a session: the warp scene is built in a small hidden
 ## viewport with its own environment and lights (they pick the shader variants) and a proxy of each
-## of its materials draws once, so the first warp compiles nothing. Returns [viewport, warp, draws];
-## free the viewport after a frame (Warmup.retain the draws first). [] when already warm.
+## of its materials draws once, so the first warp compiles nothing. Returns [viewport, warp, draws,
+## rig]; free the viewport after a frame (Warmup.retain the draws first). [] when already warm.
 static func warm_up(parent: Node) -> Array:
 	var ctx := "warp:" + GameState.quality
 	if Warmup.is_drawn(ctx):
@@ -206,9 +206,9 @@ static func warm_up(parent: Node) -> Array:
 	w.warm_only = true
 	vp.add_child(w)
 	var draws: Array = Warmup.draws(w, ctx)
-	Warmup.rig(w._cam, draws)
+	var r := Warmup.rig(w._cam, draws)
 	Warmup.mark_drawn(ctx)
-	return [vp, w, draws]
+	return [vp, w, draws, r]
 
 func duration() -> float:
 	return _dur
