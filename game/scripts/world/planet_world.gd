@@ -86,10 +86,12 @@ func load_planet(id: String, region: String = "main") -> void:
 		GameState.respawn()
 	var quality: String = GameState.quality
 	get_viewport().scaling_3d_scale = 0.75 if quality == "low" else 1.0   # v1 spec §4.11
+	PerfMarks.begin()
 	if not headless_fast:
 		_show_loading()
 	hf = HeightField.load_planet(id, region_id)
 	base_water_level = hf.water_level
+	PerfMarks.mark("heightfield")
 
 	sky = SkyWeather.new()
 	sky.name = "Sky"
@@ -97,6 +99,7 @@ func load_planet(id: String, region: String = "main") -> void:
 	sky.setup(planet, quality)
 	sky.begin(first_landing)
 	sky.set_time(time_slot_for(id))
+	PerfMarks.mark("sky")
 
 	terrain = TerrainChunks.new()
 	terrain.name = "Terrain"
@@ -105,6 +108,7 @@ func load_planet(id: String, region: String = "main") -> void:
 	terrain.setup(hf, terrain_mat, quality)
 	var spawn := spawn_point()
 	terrain.update_focus(spawn)
+	PerfMarks.mark("terrain_setup")
 	if headless_fast:
 		terrain.chunk_budget_ms = 1e9
 		terrain.build_step()
@@ -116,14 +120,17 @@ func load_planet(id: String, region: String = "main") -> void:
 			_set_loading(terrain.progress() * 0.7, "지형 생성 중…")
 			await get_tree().process_frame
 		terrain.chunk_budget_ms = normal_budget
+	PerfMarks.mark("terrain_build")
 
 	add_child(Water.sea_plane(planet, hf.water_level))
+	PerfMarks.mark("sea")
 
 	props = PropsScatter.new()
 	props.name = "Props"
 	add_child(props)
 	props.build(id, hf, layout, 0.5 if quality == "low" else 1.0, Regions.seed_key(id, region_id), Regions.get_region(id, region_id).get("props", {}))
 	_add_colliders(props.colliders)
+	PerfMarks.mark("props")
 	if quality == "high":   # grass, pebbles, shards around the player (none on phones, none in caves)
 		ground_cover = GroundCover.new()
 		add_child(ground_cover)
@@ -131,6 +138,7 @@ func load_planet(id: String, region: String = "main") -> void:
 	if not headless_fast:
 		_set_loading(0.8, "생태계 배치 중…")
 		await get_tree().process_frame
+	PerfMarks.mark("ground_cover")
 
 	player = Player.new()
 	player.configure(planet)
@@ -141,20 +149,24 @@ func load_planet(id: String, region: String = "main") -> void:
 	player.camera.far = sky.draw_distance   # shorter at 'low' (v1 §4.11), hidden in the denser fog
 	player.landed_hard.connect(_on_landed_hard)
 	sky.follow = player
+	PerfMarks.mark("player")
 
 	_build_pod()
 	if layout["cave"].has("entrance"):
 		_build_cave_mouth()
 	_build_pois()
+	PerfMarks.mark("pod_pois")
 
 	creatures = CreatureSpawner.spawn(self, id, hf, layout, player, region_id)
 	for c in creatures:
 		c.removed.connect(_on_creature_removed)
+	PerfMarks.mark("creatures")
 
 	tools = ExplorerTools.new()
 	tools.world = self
 	add_child(tools)
 	tools.attach_beam(self)
+	PerfMarks.mark("tools")
 
 	_run_hooks("build")
 	for c in creatures:
@@ -165,6 +177,7 @@ func load_planet(id: String, region: String = "main") -> void:
 	lighting.name = "Lighting"
 	add_child(lighting)
 	lighting.setup(self, quality, true)
+	PerfMarks.mark("lighting")
 
 	if not headless_fast:
 		hud = HUDScript.new()
@@ -183,6 +196,7 @@ func load_planet(id: String, region: String = "main") -> void:
 			touch = TouchScript.new()
 			touch.world = self
 			add_child(touch)
+		PerfMarks.mark("ui")
 		_hide_loading()
 		Events.say(arrival_text(first_landing, first_region))
 		if first_landing:
@@ -198,6 +212,7 @@ func load_planet(id: String, region: String = "main") -> void:
 		Events.planet_loaded.emit(id)
 		GameState.died.connect(func(_c): player.controls_enabled = false)
 	GameState.save_game()
+	PerfMarks.mark("save")
 	var pose: Vector4 = get_tree().get_meta("spawn_pose", Vector4.ZERO)
 	if pose != Vector4.ZERO:   # debug ?pose=x,z,yaw,pitch
 		get_tree().remove_meta("spawn_pose")
@@ -205,7 +220,13 @@ func load_planet(id: String, region: String = "main") -> void:
 		player.set_look(deg_to_rad(pose.z), deg_to_rad(pose.w))
 	if get_tree().has_meta("hide_hud") and hud != null:   # debug ?hud=0: screenshots without the HUD
 		hud.visible = false
+	PerfMarks.report({"planet": id, "region": region_id, "quality": quality})   # web: window.__exolens_perf
 	WebHooks.mark("world", id)
+	if get_tree().has_meta("perf_action"):   # debug ?perf=<action>: first-use frame times (PerfDrive)
+		var drive: Node = load("res://scripts/perf_drive.gd").new()
+		get_tree().root.add_child(drive)
+		drive.start(self, get_tree().get_meta("perf_action"))
+		get_tree().remove_meta("perf_action")
 	var tab: String = get_tree().get_meta("open_terminal", "")
 	if tab != "":
 		get_tree().remove_meta("open_terminal")
@@ -219,6 +240,7 @@ func _run_hooks(stage: String) -> void:
 			var n: Node = load(path).new()
 			add_child(n)
 			n.setup(self)   # a hook that doesn't apply to this planet frees itself
+			PerfMarks.mark("hook:" + path.get_file().get_basename())
 
 func spawn_point() -> Vector3:
 	var l := Layout.v2(layout["landing"])
