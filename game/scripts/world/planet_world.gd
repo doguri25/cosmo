@@ -123,6 +123,7 @@ func load_planet(id: String, region: String = "main") -> void:
 			terrain.build_step()
 			_set_loading(terrain.progress() * 0.7, "지형 생성 중…")
 			await get_tree().process_frame
+			_frame_start = Time.get_ticks_usec()
 		terrain.chunk_budget_ms = normal_budget
 	PerfMarks.mark("terrain_build")
 
@@ -882,15 +883,22 @@ func radar_markers(r: float) -> Array:
 	return out
 
 # ------------------------------------------------------------------ loading overlay
-## v4.2 §8: one loading stage is done — its time is marked and, behind the loading screen, the next
-## stage starts on a fresh frame (the bar moves, no frame carries the whole load). headless_fast
-## (tests) builds everything in one go, as before.
+## v4.2 §8: one loading stage is done — its time is marked and, behind the loading screen, once this
+## frame's work passed stage_budget_ms the next stage starts on a fresh frame (the bar moves, no frame
+## carries the whole load; small stages share a frame). headless_fast (tests) builds everything in
+## one go, as before.
+var stage_budget_ms := LOAD_BUDGET_MS
+var _frame_start := 0
+
 func _stage(stage: String, progress: float, status: String) -> void:
 	PerfMarks.mark(stage)
 	if headless_fast or _loading == null:
 		return
 	_set_loading(progress, status)
+	if (Time.get_ticks_usec() - _frame_start) / 1000.0 < stage_budget_ms:
+		return
 	await get_tree().process_frame
+	_frame_start = Time.get_ticks_usec()
 
 ## While loading, the world neither runs (no oxygen drain, creatures, hazards or player physics before
 ## the explorer can see) nor draws in 3D (each loading frame would draw the half-built world behind the

@@ -128,33 +128,58 @@ func test_terrain_meshes_kept_for_the_last_map() -> void:
 	await _free(c)
 
 # ------------------------------------------------------------------ staged loading
-func test_staged_load_spreads_its_work_over_frames() -> void:
-	var w = await _world("aether", false)
+## A staged load (budget b ms of work per loading frame) and its PerfMarks stages by name.
+func _staged(id: String, budget: float) -> Array:
+	GameState.reset()
+	var w = load("res://scripts/world/planet_world.gd").new()
+	w.headless_fast = false
+	w.stage_budget_ms = budget
+	tree.root.add_child(w)
+	await tree.process_frame
+	await w.load_planet(id)
 	var by := {}
 	for st in PerfMarks.stages:
 		by[st["name"]] = st
-	assert_true(int(by["terrain_build"]["frames"]) >= 2, "the terrain is built in budgeted slices over frames")
-	for stage in ["props", "ground_cover", "pod_pois", "creatures", "hook:river_system", "hook:hazard_director", "lighting", "ui"]:
-		assert_true(by.has(stage), "stage %s marked" % stage)
-		assert_true(by.has(stage) and int(by[stage]["frames"]) <= 1, "stage %s ends on its own frame" % stage)
-	var after := 0
+	return [w, by, PerfMarks.stages.duplicate(true)]
+
+func _frames_after_terrain(stages: Array) -> int:
+	var n := 0
 	var seen := false
-	for st in PerfMarks.stages:
-		if seen:
-			after += int(st["frames"])
+	for st in stages:
+		if seen and st["name"] != "warmup":
+			n += int(st["frames"])
 		seen = seen or st["name"] == "terrain_build"
-	assert_true(after >= 10, "after the terrain the load takes %d frames, not one" % after)
-	# no stage after the terrain carries most of the rest (it used to be one frame)
-	var total := 0.0
-	var longest := 0.0
-	for st in PerfMarks.stages.slice(PerfMarks.stages.find(by["terrain_build"]) + 1):
-		total += float(st["ms"])
-		longest = maxf(longest, float(st["ms"]))
-	assert_true(longest < total * 0.8, "the longest stage %.0f of %.0f ms" % [longest, total])
+	return n
+
+func test_staged_load_spreads_its_work_over_frames() -> void:
+	var post := ["props", "ground_cover", "pod_pois", "creatures", "hook:river_system", "hook:hazard_director", "hook:novaterra", "hook:ruins", "hook:region_log", "lighting", "ui"]
+	# no budget: every stage after the terrain starts on its own frame
+	var r = await _staged("aether", 0.0)
+	var by: Dictionary = r[1]
+	assert_true(int(by["terrain_build"]["frames"]) >= 2, "the terrain is built in budgeted slices over frames")
+	for stage in post:
+		assert_true(by.has(stage), "stage %s marked" % stage)
+	# eleven staged steps after the terrain (props, ground cover, pod, creatures, five hooks, lighting, ui):
+	# with no budget each one yields a frame
+	var spread := _frames_after_terrain(r[2])
+	assert_true(spread >= 10, "budget 0: spread over %d frames" % spread)
+	var w = r[0]
 	assert_eq(w.process_mode, Node.PROCESS_MODE_INHERIT, "the world runs once loaded")
 	assert_false(w.get_viewport().disable_3d, "3D draws once loaded")
 	assert_true(w.get("_loading") == null, "the loading screen is gone")
 	await _free(w)
+	# an unlimited budget: the same stages in one frame (small stages share a frame)
+	r = await _staged("aether", 1e9)
+	assert_eq(_frames_after_terrain(r[2]), 0, "unlimited budget: everything after the terrain in one frame")
+	await _free(r[0])
+	# the default budget lies between: work goes on a fresh frame once a frame has had its share
+	r = await _staged("aether", PlanetWorld_budget())
+	var n := _frames_after_terrain(r[2])
+	assert_true(n >= 1 and n <= spread, "default budget: %d frames (0 .. %d)" % [n, spread])
+	await _free(r[0])
+
+static func PlanetWorld_budget() -> float:
+	return load("res://scripts/world/planet_world.gd").LOAD_BUDGET_MS
 
 func test_world_identical_with_and_without_caches_and_staging() -> void:
 	PropsScatter._geometry.clear()
