@@ -5,9 +5,9 @@ extends Node3D
 ## circles for big props so the player can't walk through trees and pillars.
 ##
 ## v4.1 trees (spec v4.1 §5): a tree entry of SETS places its VARIANTS (picked by their own
-## seeded rng, so the placement itself is unchanged), in 8x8 cells (192 m). Each cell draws
-## the detailed model near the camera and the *_lod.glb model beyond LOD_NEAR m: the
-## tree_sway shaders keep or drop each instance by its distance to the camera, the cells'
+## seeded rng, so the placement itself is unchanged). The detailed model is drawn within
+## LOD_NEAR m of the camera from 8x8 cells (192 m), the *_lod.glb model beyond it from the 4x4
+## regions: the tree_sway shaders keep or drop each instance by its distance to the camera,
 ## visibility ranges cut whole cells. Jungle planets get fern bushes under their jungle trees
 ## (no colliders). The wind follows the weather, like the ground cover.
 
@@ -105,7 +105,7 @@ func build(planet_id: String, hf: HeightField, layout: Dictionary, density: floa
 	var land: Vector2 = Layout.v2(layout["landing"])
 	var cave: Vector2 = Layout.v2(layout["cave"]["entrance"]) if layout["cave"].has("entrance") else Vector2(99999, 99999)
 	var city_r: float = float(layout["city"]["r"]) if layout.has("city") else 0.0
-	var fern_buckets := {}   # cell -> Array[Transform3D]
+	var fern_list: Array = []   # Transform3D
 	for entry in SETS.get(planet_id, []):
 		var model: String = entry[0]
 		var count := int(entry[1] * density * float(mult.get(model, 1.0)))
@@ -115,7 +115,7 @@ func build(planet_id: String, hf: HeightField, layout: Dictionary, density: floa
 		var glow := Color(style["glow"])
 		var variants: Array = VARIANTS.get(model, [])
 		var ferns: int = FERNS_PER_TREE[q] if model == "alien_tree_jungle" and planet_id in FERN_PLANETS else 0
-		var tree_buckets := {}   # variant -> {cell -> Array[Transform3D]}
+		var tree_lists := {}   # variant -> Array[Transform3D]
 		var buckets := {}  # region -> Array[Transform3D]
 		var tries := 0
 		var placed := 0
@@ -158,11 +158,11 @@ func build(planet_id: String, hf: HeightField, layout: Dictionary, density: floa
 				buckets[rk].append(xf)
 			else:
 				placed_model = _pick(variants, vrng)
-				if not tree_buckets.has(placed_model):
-					tree_buckets[placed_model] = {}
-				_add_to_cell(tree_buckets[placed_model], xf)
+				if not tree_lists.has(placed_model):
+					tree_lists[placed_model] = []
+				tree_lists[placed_model].append(xf)
 				for k in ferns:
-					_fern_near(x, z, s, entry[5], hf, frng, land, cave, city_r, fern_buckets)
+					_fern_near(x, z, s, entry[5], hf, frng, land, cave, city_r, fern_list)
 			placed_by_model[placed_model] = int(placed_by_model.get(placed_model, 0)) + 1
 			placed += 1
 			if entry[5] > 0.0:
@@ -170,11 +170,11 @@ func build(planet_id: String, hf: HeightField, layout: Dictionary, density: floa
 		if variants.is_empty():
 			_emit(model, buckets, skin, glow)
 		else:
-			for vm in tree_buckets:
-				_emit_trees(vm, tree_buckets[vm], skin, glow)
+			for vm in tree_lists:
+				_emit_trees(vm, tree_lists[vm], skin, glow)
 		instance_count += placed
-	if not fern_buckets.is_empty():
-		_emit_trees(FERN, fern_buckets, Color(style["plant"]), Color(style["glow"]))
+	if not fern_list.is_empty():
+		_emit_trees(FERN, fern_list, Color(style["plant"]), Color(style["glow"]))
 
 ## Weighted pick of a tree variant ([model, weight] pairs).
 static func _pick(variants: Array, r: RandomNumberGenerator) -> String:
@@ -188,17 +188,20 @@ static func _pick(variants: Array, r: RandomNumberGenerator) -> String:
 			return v[0]
 	return variants[-1][0]
 
-static func _cell_of(x: float, z: float) -> Vector2i:
-	return Vector2i(clampi(int((x + HeightField.HALF) / TREE_CELL), 0, TREE_CELLS - 1), clampi(int((z + HeightField.HALF) / TREE_CELL), 0, TREE_CELLS - 1))
-
-static func _add_to_cell(cells: Dictionary, xf: Transform3D) -> void:
-	var ck := _cell_of(xf.origin.x, xf.origin.z)
-	if not cells.has(ck):
-		cells[ck] = []
-	cells[ck].append(xf)
+## Transforms grouped into an n x n grid of the map: {Vector2i cell: Array[Transform3D]}.
+static func _grid(list: Array, n: int) -> Dictionary:
+	var size := HeightField.SIZE / n
+	var cells := {}
+	for xf in list:
+		var o: Vector3 = xf.origin
+		var ck := Vector2i(clampi(int((o.x + HeightField.HALF) / size), 0, n - 1), clampi(int((o.z + HeightField.HALF) / size), 0, n - 1))
+		if not cells.has(ck):
+			cells[ck] = []
+		cells[ck].append(xf)
+	return cells
 
 ## One fern bush in the shade of a jungle tree at (x, z) of scale s (trunk radius r0 * s).
-func _fern_near(x: float, z: float, s: float, r0: float, hf: HeightField, r: RandomNumberGenerator, land: Vector2, cave: Vector2, city_r: float, cells: Dictionary) -> void:
+func _fern_near(x: float, z: float, s: float, r0: float, hf: HeightField, r: RandomNumberGenerator, land: Vector2, cave: Vector2, city_r: float, out: Array) -> void:
 	var a := r.randf() * TAU
 	var d := r0 * s + r.randf_range(0.8, 5.5) * s
 	var fs := r.randf_range(0.9, 1.5)
@@ -220,7 +223,7 @@ func _fern_near(x: float, z: float, s: float, r0: float, hf: HeightField, r: Ran
 		return
 	var tilt := Basis(Quaternion(Vector3.UP, Vector3.UP.lerp(n, 0.6).normalized()))
 	var basis := tilt * Basis(Vector3.UP, yaw).scaled(Vector3(fs, fs * stretch, fs))
-	_add_to_cell(cells, Transform3D(basis, Vector3(fx, h - 0.06 * fs, fz)))
+	out.append(Transform3D(basis, Vector3(fx, h - 0.06 * fs, fz)))
 	fern_count += 1
 
 ## Material for one surface of a tree model (by its Blender material name): bark / stalk / cap
@@ -253,17 +256,20 @@ static func _tex(name: String) -> Texture2D:
 		_textures[name] = load(TEX + name + ".png")
 	return _textures[name]
 
-## Tree MultiMeshes per 192 m cell: the detailed model near the camera, the LOD model beyond.
-func _emit_trees(model: String, cells: Dictionary, skin: Color, glow: Color) -> void:
+## Tree MultiMeshes: the detailed model in 192 m cells near the camera, the LOD model beyond
+## in the 384 m regions of the other props (fewer draw calls; the shader drops near instances).
+func _emit_trees(model: String, list: Array, skin: Color, glow: Color) -> void:
 	var fern := model == FERN
 	var lod_path := P + model + "_lod.glb"
 	var has_lod := not fern and ResourceLoader.exists(lod_path)
 	var near_dist := fern_range if fern else lod_near
-	var tiers := [[ModelLib.parts(P + model + ".glb"), 3 if fern else (1 if has_lod else 0), ""]]
+	var tiers := [[ModelLib.parts(P + model + ".glb"), 3 if fern else (1 if has_lod else 0), "", TREE_CELLS]]
 	if has_lod:
-		tiers.append([ModelLib.parts(lod_path), 2, "_lod"])
+		tiers.append([ModelLib.parts(lod_path), 2, "_lod", REGIONS])
 	for tier in tiers:
 		var mode: int = tier[1]
+		var cells := _grid(list, tier[3])
+		var cell_size := HeightField.SIZE / float(tier[3])
 		for part in tier[0]:
 			var mesh: Mesh = part["mesh"]
 			var pxf: Transform3D = part["xform"]
@@ -276,14 +282,14 @@ func _emit_trees(model: String, cells: Dictionary, skin: Color, glow: Color) -> 
 				(_mats[mk] as ShaderMaterial).set_shader_parameter("wind", wind)
 				sway_materials.append(_mats[mk])
 			for ck in cells:
-				var list: Array = cells[ck]
-				var c := Vector3(-HeightField.HALF + (ck.x + 0.5) * TREE_CELL, 0, -HeightField.HALF + (ck.y + 0.5) * TREE_CELL)
+				var in_cell: Array = cells[ck]
+				var c := Vector3(-HeightField.HALF + (ck.x + 0.5) * cell_size, 0, -HeightField.HALF + (ck.y + 0.5) * cell_size)
 				var mm := MultiMesh.new()
 				mm.transform_format = MultiMesh.TRANSFORM_3D
 				mm.mesh = mesh
-				mm.instance_count = list.size()
-				for i in list.size():
-					var t: Transform3D = list[i] * pxf
+				mm.instance_count = in_cell.size()
+				for i in in_cell.size():
+					var t: Transform3D = in_cell[i] * pxf
 					t.origin -= c
 					mm.set_instance_transform(i, t)
 				var mmi := MultiMeshInstance3D.new()
@@ -292,7 +298,7 @@ func _emit_trees(model: String, cells: Dictionary, skin: Color, glow: Color) -> 
 				mmi.material_override = _mats[mk]
 				mmi.position = c   # visibility ranges are measured from the cell centre
 				if mode == 2:
-					mmi.visibility_range_begin = maxf(0.0, near_dist - TREE_REACH)
+					mmi.visibility_range_begin = maxf(0.0, near_dist - cell_size * 0.7072)
 					mmi.visibility_range_end = TREE_FAR
 				elif mode == 0:
 					mmi.visibility_range_end = TREE_FAR

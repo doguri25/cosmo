@@ -382,20 +382,34 @@ def paint_broad(cv, rng):
 	x0, y0, x1, y1, _ = CELLS["broad"]
 	cx, by = (x0 + x1) / 2, y1 - 14
 	clip = (x0 + 2, y0 + 2, x1 - 2, y1 - 2)
+	# a branchlet spray: a main stem and two side stems with alternate leaves, tips first so
+	# the lower leaves overlap the upper ones
+	stems = [((cx, by + 10), (cx + 10, y0 + 250), (cx - 6, y0 + 95), 6.5, 2.0)]
+	for sgn in (-1, 1):
+		a = (cx + sgn * 4, by - 120)
+		stems.append((a, (cx + sgn * 130, by - 220), (cx + sgn * 170, y0 + 165), 4.5, 1.5))
 	leaves = []
-	for i in range(12):
-		ang = -1.2 + 2.4 * (i + rng.uniform(-0.3, 0.3)) / 11.0       # fan, radians from up
-		ln = rng.uniform(230, 310) * (1.0 - 0.22 * abs(ang))
-		r0 = rng.uniform(50, 150)                                      # where the petiole ends
-		bx, byy = cx + math.sin(ang) * r0 * 0.45, by - math.cos(ang) * r0
-		tip = (bx + math.sin(ang) * ln * 0.62, byy - math.cos(ang) * ln)
-		droop = rng.uniform(-0.25, 0.25) + ang * 0.25
-		ctrl = (bx + math.sin(ang + droop) * ln * 0.4, byy - math.cos(ang + droop) * ln * 0.55)
-		leaves.append((r0, (bx, byy), ctrl, tip, rng.uniform(50, 64), ang))
+	for (a, c, b, w0, w1) in stems:
+		pts = curve_points(np.array(a, float), np.array(c, float), np.array(b, float), 40)
+		n = 9
+		for k in range(n):
+			t = 0.18 + 0.8 * k / (n - 1)
+			p = pts[int(t * 39)]
+			q = pts[min(int(t * 39) + 2, 39)]
+			tx, ty = (q - p) / max(np.linalg.norm(q - p), 1e-6)
+			sgn = 1 if k % 2 else -1
+			ang = math.atan2(tx, -ty) + sgn * rng.uniform(0.55, 0.95)
+			ln = rng.uniform(105, 145) * (1.15 - 0.45 * t)
+			tip = (p[0] + math.sin(ang) * ln, p[1] - math.cos(ang) * ln)
+			bend = rng.uniform(-0.3, 0.3)
+			ctrl = (p[0] + math.sin(ang + bend) * ln * 0.5, p[1] - math.cos(ang + bend) * ln * 0.5)
+			leaves.append((t, (p[0], p[1]), ctrl, tip, ln * rng.uniform(0.2, 0.26)))
+		leaves.append((1.05, tuple(pts[-4]), tuple(pts[-1] + (pts[-1] - pts[-6]) * 0.8), tuple(pts[-1] + (pts[-1] - pts[-6]) * 2.4), 30.0))
+	for (a, c, b, w0, w1) in stems:
+		stem(cv, a, b, c, w0, w1, 0.4, clip)
 	leaves.sort(key=lambda l: -l[0])
-	for r0, b, c, t, wdt, ang in leaves:
-		stem(cv, (cx + rng.uniform(-6, 6), by + 8), b, ((cx + b[0]) / 2, (by + b[1]) / 2 + 10), 5.0, 3.0, 0.42, clip)
-		blade(cv, b, c, t, wdt, rng, "broad", rng.uniform(0.72, 0.9), clip)
+	for t, b, c, tip, wdt in leaves:
+		blade(cv, b, c, tip, wdt, rng, "broad", rng.uniform(0.7, 0.92), clip)
 
 
 def paint_ribbon(cv, rng):
@@ -836,7 +850,7 @@ def jungle_a(rng):
 	for br in limbs + [trunk]:
 		is_trunk = br is trunk
 		add_twigs(sk, br, rng, 4 if is_trunk else 7, (0.88, 1.0) if is_trunk else (0.3, 1.0), (1.3, 2.0), (35, 70),
-				  0.55, "broad", (2.9, 2.9), sway_gain=0.3, crown=crown, extra_clusters=2, pods=2)
+				  0.55, "broad", (3.3, 3.3), sway_gain=0.3, crown=crown, extra_clusters=2, pods=2)
 	return sk
 
 
@@ -875,7 +889,7 @@ def jungle_b(rng):
 			subs.append(sub)
 		for br in [limb] + subs:
 			add_twigs(sk, br, rng, 4 if br is limb else 3, (0.45, 1.0), (1.3, 2.0), (40, 75), 0.6,
-					  "broad", (2.7, 2.5), sway_gain=0.3, crown=crown, extra_clusters=2, level=2, card_tilt=0.75,
+					  "broad", (3.1, 2.9), sway_gain=0.3, crown=crown, extra_clusters=2, level=2, card_tilt=0.75,
 					  pods=2, pod_p=0.1)
 	return sk
 

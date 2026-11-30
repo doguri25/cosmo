@@ -77,7 +77,7 @@ void vertex() {
 #ifdef TREE_LEAF
 uniform sampler2D leaf_tex : source_color, filter_linear_mipmap, repeat_disable;
 uniform float alpha_cut = 0.5;
-uniform float leaf_gain = 1.55;
+uniform float leaf_gain = 1.4;
 uniform float translucency = 0.35;
 uniform float gill_glow = 0.9;
 
@@ -95,8 +95,8 @@ void fragment() {
 	float ao = mix(1.0, v_ao, 0.85);
 	ALBEDO = c * ao;
 	AO = ao;
-	ROUGHNESS = 0.72;
-	SPECULAR = 0.3;
+	ROUGHNESS = 0.75;
+	SPECULAR = 0.2;
 	BACKLIGHT = skin * translucency * ao;
 	// mushroom gills (vertex alpha < 1) glow faintly with the planet's glow colour
 	float g = 1.0 - v_tint;
