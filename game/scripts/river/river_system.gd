@@ -1,10 +1,15 @@
 class_name RiverSystem
 extends Node3D
-## World hook: builds the planet's dangerous river (ribbon mesh, crossings) and applies
+## World hook: builds the planet's dangerous river (ribbon mesh, crossings, bank dressing) and applies
 ## current / fluid damage to the player. Frees itself on planets without a river.
+##
+## v4.1 look (spec §4): a 7-point cross-section that meets its banks, the river shader (flow-mapped
+## ripples, fresnel sky, clear shallows, foam at the waterline, fords and rapids), water-worn stones
+## and reeds along the banks. The rules (River) are unchanged.
 
 const Planets = preload("res://data/planets.gd")
 const Items = preload("res://data/items.gd")
+const Regions = preload("res://data/regions.gd")
 
 const LIQUID := {
 	"tidal": ["#1aa3b8", "#0e7490", 0.35],
@@ -16,6 +21,10 @@ const LIQUID := {
 	"plasma": ["#c084fc", "#a855f7", 1.4],
 }
 const SHADER_KIND := {"tidal": 0, "blackwater": 4, "flashflood": 0, "lava": 1, "acid": 5, "methane": 2, "plasma": 3}
+## v4.1 look per kind: how clear the shallows are and the colour of the foam.
+const CLARITY := {"tidal": 0.75, "flashflood": 0.08, "blackwater": 0.3, "methane": 0.45, "acid": 0.3, "plasma": 0.2, "lava": 0.0}
+const FOAM := {"tidal": "#eef5f4", "flashflood": "#d6c2a0", "blackwater": "#9d9a6a", "methane": "#dceaff", "acid": "#eef7a0", "plasma": "#f2dcff", "lava": "#ffd27a"}
+const LAVA_LOOK := "res://scripts/fx/lava_look.gd"   # T2 (v4.1 §3): LavaLook.river_material(low), when present
 ## Methane bubbles rise from the blackwater where the air is rich enough to burn them
 ## (Verdant, O₂ 29%); the laser ignites a spot (spec §4.5).
 const BUBBLE_PLANETS := ["verdant"]
@@ -33,20 +42,56 @@ const FORD_SLOW := 0.85        # extra wading slow-down in a ford; the "shallow"
 const WATER_RIVER_SLOW := 1.0  # v4: water-like rivers slow you through their "shallow" surface (× 0.6)
 const HOT_RIVER_SLOW := 0.6    # lava and plasma are no surface you wade on: they slow you here
 
+# ------------------------------------------------------------------ v4.1 ribbon (spec §4.3)
+## Seven points across: edge, waterline, channel edge, centre, channel edge, waterline, edge.
+const RIBBON_POINTS := 7
+## Every liquid finds its level: the surface spreads flat until it meets the bank (the baked valley is
+## wider than the current); the shader keeps the main current (the part that pushes and hurts) the
+## lively one and calms the margins.
+const SURGE_KINDS := ["tidal", "flashflood"]   # these rise by River.SURGE_HEIGHT: the hidden edge reaches past that
+const FILL_REACH := 30.0       # m past the channel edge the surface may spread to meet its bank
+const SHORE_TURN := 1.0        # m the waterline may swing out per metre along the river
+const EDGE_CALM := 3.0         # m past the waterline the hidden edge may run to tuck under the bank
+const EDGE_SURGE := 9.0        # ... for a river that rises in a surge (so the risen edge stays hidden)
+const TUCK := 0.25             # m the outer edge sits under the ground
+const SHORE_STEP := 0.75       # m between ground samples when looking for the bank
+const CROWN := 0.006           # the centre stands this much (× width) above the edges
+const DEEP_M := 2.5            # m of liquid that reads as fully deep
+const RAPIDS_SLOPE := Vector2(0.012, 0.09)   # channel slope where rapids start .. are full
+const CHURN_R := 16.0          # m around a ford / stepping stones where the water churns
+## Approach stones: where thin water spreads past a stepping-stone crossing or a ford, a line of
+## tall stones carries the path on to the bank (spec §4.5 crossings stay walkable).
+const APPROACH_KINDS := ["tidal", "blackwater"]
+const APPROACH_STEP := 2.6
+
+# ------------------------------------------------------------------ v4.1 bank dressing (spec §4.4)
+const ROCKS := ["river_rock_a", "river_rock_b", "river_rock_c"]
+const ROCK_WEIGHTS := [0.42, 0.33, 0.25]
+const REED_KINDS := ["tidal", "flashflood", "blackwater"]   # reeds only grow by water
+const MOSS := {"tidal": 1.0, "blackwater": 1.0, "flashflood": 0.3}
+const CLEAR_R := {"bridge": 30.0, "arch": 34.0, "stones": 18.0, "ford": 20.0}
+const BANK_RANGE := {"rocks": 300.0, "reeds": 150.0}
+const BANK_GRID := 8           # 192 m cells, culled by distance like the terrain chunks
+const LOW_DENSITY := 0.4
+
 var world: Node = null
 var river: River
 var mesh_inst: MeshInstance3D
-var mat: ShaderMaterial
+var mat: Material
 var bubbles: Array = []        # [{pos: Vector3 (surface), fx: CPUParticles3D, regrow: float}]
 var arches: Array = []         # [{centre: Vector3 (river surface), nrm: Vector3 (across), half: float, top: float}]
 var creek: River = null         # a planet's second, small river (layout "creek": Pyro's acid creek)
-var creek_mat: ShaderMaterial
+var creek_mat: Material
 var creek_name := ""
 var creek_note := ""
+var sections: Array = []        # the river's cross-sections (ribbon_sections)
+var creek_sections: Array = []
+var bank_counts := {}           # model -> instances placed along the banks
 var _was_inside := false
 var _was_wading := false
 var _in_creek := false
 var _noted := false
+var _sky_t := 0.0
 
 ## crossing plan: deadly rivers only get bridges (no wading, no open rock span)
 static func crossing_type(layout_type: String, kind: String) -> String:
@@ -67,9 +112,12 @@ func setup(w: Node) -> void:
 	river.name = "River"
 	river.setup(hf.river_line, float(lay["width"]), kind)
 	add_child(river)
-	_build_mesh()
+	var plan := []   # [[Vector2 centre, crossing type]]
 	for c in lay["crossings"]:
-		_build_crossing(Vector2(c[0], c[1]), crossing_type(c[2], kind))
+		plan.append([Vector2(c[0], c[1]), crossing_type(c[2], kind)])
+	_build_mesh(plan)
+	for c in plan:
+		_build_crossing(c[0], c[1])
 	if kind == "blackwater" and w.planet_id in BUBBLE_PLANETS:
 		_build_bubbles(lay["crossings"])
 	w.set_meta("river", river)
@@ -81,12 +129,16 @@ func setup(w: Node) -> void:
 		add_child(creek)
 		creek_name = cl.get("name", "개울")
 		creek_note = cl.get("note", "")
-		var cm := _ribbon(creek, 1.5, "CreekMesh")
+		creek_sections = ribbon_sections(creek, hf, 1.5)
+		var cm := _ribbon(creek, 1.5, "CreekMesh", creek_sections)
 		creek_mat = cm.mesh.surface_get_material(0)
 		w.set_meta("creek", creek)
+	_build_banks(plan)
+	_update_sky(true)
 
-func _build_mesh() -> void:
-	mesh_inst = _ribbon(river, 1.5, "RiverMesh")
+func _build_mesh(plan: Array = []) -> void:
+	sections = ribbon_sections(river, world.hf, 1.5)
+	mesh_inst = _ribbon(river, 1.5, "RiverMesh", sections, churn_points(plan))
 	mat = mesh_inst.mesh.surface_get_material(0)
 	var l: Array = LIQUID[river.kind]
 	var n := river.pts.size()
@@ -100,41 +152,217 @@ func _build_mesh() -> void:
 			ol.position = river.pts[i] + Vector3(0, 3, 0)
 			add_child(ol)
 
-## Flowing liquid ribbon along r's centreline (margin m wider than the channel on each side),
-## drawn with the river shader in r.kind's colours.
-func _ribbon(r: River, margin: float, mesh_name: String) -> MeshInstance3D:
-	var verts := PackedVector3Array()
-	var uvs := PackedVector2Array()
-	var idx := PackedInt32Array()
+## Centres of the crossings whose water churns (stepping stones and fords).
+static func churn_points(plan: Array) -> Array:
+	var out := []
+	for c in plan:
+		if c[1] in ["stones", "ford"]:
+			out.append(c[0])
+	return out
+
+# ------------------------------------------------------------------ cross-sections
+## How much a channel slope (drop per metre) churns into rapids, 0..1.
+static func rapids_for_slope(slope: float) -> float:
+	return clampf((slope - RAPIDS_SLOPE.x) / (RAPIDS_SLOPE.y - RAPIDS_SLOPE.x), 0.0, 1.0)
+
+## Cross-sections of r's ribbon (pure: the centreline and the ground). One per centreline point:
+## {p (centre, y = surface), t (downstream), acr (across, the way UV.x grows), along (m),
+##  lat (7 signed offsets, m), y (7 heights), depth (7, 0..1), rapids (0..1), slope}.
+## The surface is flat at the river's level with a slight crown. On each side it runs out to where it
+## meets the bank (the baked valley is wider than the current) and its outer edge tucks under the
+## ground. The waterline may only swing out by SHORE_TURN per metre along the river: where the bank is
+## farther (a plain just under the surface, a lake, the mouth) the surface stops there and rounds off
+## into the ground instead of flooding out in a spike. Offsets are measured on a smoothed normal and
+## clamped on the inside of a bend, so the width holds and the mesh never folds.
+## `margin`: the least distance past the channel the surface reaches.
+static func ribbon_sections(r: River, hf: HeightField, margin: float) -> Array:
+	var out := []
 	var n := r.pts.size()
-	var half := r.width * 0.5 + margin
+	if n < 2:
+		return out
+	var half := r.width * 0.5
+	var lift := River.SURGE_HEIGHT if r.kind in SURGE_KINDS else 0.0
+	var reach := half + FILL_REACH
+	var crown := clampf(r.width * CROWN, 0.03, 0.12)
+	var tans := []
+	for i in n:
+		var a := r.pts[maxi(i - 2, 0)]
+		var b := r.pts[mini(i + 2, n - 1)]
+		var tv := Vector3(b.x - a.x, 0, b.z - a.z)
+		tans.append(tv.normalized() if tv.length() > 0.001 else Vector3.FORWARD)
+	# pass 1: where each side meets its bank (reach when it never does), within the bend limit
+	var caps := {-1: [], 1: []}         # per side: the bend limit (m) at each section
+	var shores := {-1: [], 1: []}       # per side: the waterline (m) at each section
+	var seg := PackedFloat32Array([0.0])
+	for i in n:
+		if i > 0:
+			seg.append(Vector2(r.pts[i].x - r.pts[i - 1].x, r.pts[i].z - r.pts[i - 1].z).length())
+		var bend_r := 1e9
+		var inside := 0
+		if i > 0 and i < n - 1:
+			var ang := (tans[i - 1] as Vector3).signed_angle_to(tans[i + 1], Vector3.UP)
+			var run := Vector2(r.pts[i + 1].x - r.pts[i - 1].x, r.pts[i + 1].z - r.pts[i - 1].z).length()
+			if absf(ang) > 0.0005:
+				bend_r = run / absf(ang)
+				inside = int(signf(ang))    # a turn about +Y (ang > 0) bends toward +acr
+		var t: Vector3 = tans[i]
+		var acr := Vector3(t.z, 0, -t.x)
+		for s: int in [-1, 1]:
+			var cap := bend_r * 0.9 if s == inside else 1e9
+			caps[s].append(cap)
+			var rch := minf(reach, cap)
+			var found := _find_bank(r.pts[i], acr * s, minf(half, cap * 0.5) + 0.5, rch, hf)
+			shores[s].append(maxf(found if found > 0.0 else rch, minf(half + margin, rch)))
+	# pass 2: the waterline swings out at most SHORE_TURN per metre (forward, then back)
+	for s: int in [-1, 1]:
+		var sh: Array = shores[s]
+		for i in range(1, n):
+			sh[i] = minf(sh[i], sh[i - 1] + seg[i] * SHORE_TURN)
+		for i in range(n - 2, -1, -1):
+			sh[i] = minf(sh[i], sh[i + 1] + seg[i + 1] * SHORE_TURN)
+	# pass 3: the seven points
 	var along := 0.0
 	for i in n:
 		var p := r.pts[i]
-		var a := r.pts[maxi(i - 1, 0)]
-		var b := r.pts[mini(i + 1, n - 1)]
-		var t := Vector3(b.x - a.x, 0, b.z - a.z).normalized()
-		var nrm := Vector3(-t.z, 0, t.x)
-		if i > 0:
-			along += Vector2(p.x - r.pts[i - 1].x, p.z - r.pts[i - 1].z).length()
-		verts.append(Vector3(p.x, p.y, p.z) + nrm * half)
-		verts.append(Vector3(p.x, p.y, p.z) - nrm * half)
-		uvs.append(Vector2(0, along / 10.0))
-		uvs.append(Vector2(1, along / 10.0))
-		if i < n - 1:
-			var k := i * 2
-			idx.append_array([k, k + 1, k + 2, k + 1, k + 3, k + 2])
+		along += seg[i]
+		var t: Vector3 = tans[i]
+		var acr := Vector3(t.z, 0, -t.x)
+		var lat := PackedFloat32Array()
+		var ys := PackedFloat32Array()
+		var dep := PackedFloat32Array()
+		lat.resize(RIBBON_POINTS)
+		ys.resize(RIBBON_POINTS)
+		dep.resize(RIBBON_POINTS)
+		lat[3] = 0.0
+		ys[3] = p.y + crown
+		dep[3] = clampf((p.y - hf.height_at(p.x, p.z)) / DEEP_M, 0.0, 1.0)
+		for s: int in [-1, 1]:
+			var h := minf(half, float(caps[s][i]) * 0.5)
+			var side := _side(p, acr * s, maxf(float(shores[s][i]), h + 0.5), lift, hf)
+			var k0 := 3 + s            # channel edge
+			var k1 := 3 + s * 2        # waterline
+			var k2 := 3 + s * 3        # outer edge
+			lat[k0] = h * s
+			ys[k0] = p.y
+			var g0 := hf.height_at(p.x + acr.x * h * s, p.z + acr.z * h * s)
+			dep[k0] = clampf((p.y - g0) / DEEP_M, 0.0, 1.0)
+			lat[k1] = side["shore"] * s
+			ys[k1] = side["shore_y"]
+			dep[k1] = side["shore_depth"]
+			lat[k2] = side["edge"] * s
+			ys[k2] = side["edge_y"]
+			dep[k2] = 0.0
+		var j0 := maxi(i - 2, 0)
+		var j1 := mini(i + 2, n - 1)
+		var dist := 0.0
+		for j in range(j0 + 1, j1 + 1):
+			dist += seg[j]
+		var slope := (r.pts[j0].y - r.pts[j1].y) / maxf(dist, 0.5)
+		out.append({"p": p, "t": t, "acr": acr, "along": along, "lat": lat, "y": ys, "depth": dep,
+			"rapids": rapids_for_slope(slope), "slope": slope})
+	return out
+
+## Distance along dir from p (from `start` out to `reach`) where the ground first reaches p's surface,
+## or -1 when it never does.
+static func _find_bank(p: Vector3, dir: Vector3, start: float, reach: float, hf: HeightField) -> float:
+	var d := start
+	while d <= reach + 0.001:
+		if hf.height_at(p.x + dir.x * d, p.z + dir.z * d) >= p.y:
+			return d
+		d += SHORE_STEP
+	return -1.0
+
+## One side of a cross-section with its waterline at `shore` m: on the bank the hidden edge runs on
+## until it is under the ground (past the surge height for a surging river); short of the bank the
+## surface rounds off and a 45° face takes it down into the ground.
+static func _side(p: Vector3, dir: Vector3, shore: float, lift: float, hf: HeightField) -> Dictionary:
+	var gs := hf.height_at(p.x + dir.x * shore, p.z + dir.z * shore)
+	if gs < p.y:
+		var e := shore + clampf(p.y - gs, 0.8, 4.0)
+		var ge := hf.height_at(p.x + dir.x * e, p.z + dir.z * e)
+		return {"shore": shore, "shore_y": p.y - 0.05, "shore_depth": clampf((p.y - gs) / DEEP_M, 0.0, 1.0) * 0.4,
+			"edge": e, "edge_y": minf(p.y, ge) - TUCK}
+	var stop := shore + (EDGE_SURGE if lift > 0.0 else EDGE_CALM)
+	var edge := stop
+	var d := shore + SHORE_STEP
+	while d <= stop + 0.001:
+		if hf.height_at(p.x + dir.x * d, p.z + dir.z * d) >= p.y + lift + TUCK:
+			edge = d
+			break
+		d += SHORE_STEP
+	var ge2 := hf.height_at(p.x + dir.x * edge, p.z + dir.z * edge)
+	return {"shore": shore, "shore_y": p.y, "shore_depth": 0.0, "edge": edge, "edge_y": minf(p.y - 0.02, ge2 - TUCK)}
+
+## Mesh arrays for the sections (see river.gdshader for the attribute layout).
+static func ribbon_arrays(secs: Array, churn: Array = []) -> Array:
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var tangents := PackedFloat32Array()
+	var uvs := PackedVector2Array()
+	var uv2s := PackedVector2Array()
+	var cols := PackedColorArray()
+	var idx := PackedInt32Array()
+	var m := RIBBON_POINTS
+	for i in secs.size():
+		var s: Dictionary = secs[i]
+		var p: Vector3 = s["p"]
+		var acr: Vector3 = s["acr"]
+		var lat: PackedFloat32Array = s["lat"]
+		var ys: PackedFloat32Array = s["y"]
+		var dep: PackedFloat32Array = s["depth"]
+		var c := 0.0
+		for q in churn:
+			c = maxf(c, smoothstep(CHURN_R, CHURN_R * 0.35, Vector2(p.x, p.z).distance_to(q)))
+		var lo: float = lat[0]
+		var span := maxf(lat[m - 1] - lo, 0.01)
+		for k in m:
+			verts.append(Vector3(p.x + acr.x * lat[k], ys[k], p.z + acr.z * lat[k]))
+			var kl := maxi(k - 1, 0)
+			var kr := mini(k + 1, m - 1)
+			var slope := (ys[kr] - ys[kl]) / maxf(lat[kr] - lat[kl], 0.01)
+			normals.append((Vector3.UP - acr * slope).normalized())
+			tangents.append_array([acr.x, acr.y, acr.z, 1.0])
+			uvs.append(Vector2((lat[k] - lo) / span, float(s["along"]) / 10.0))
+			uv2s.append(Vector2(lat[k] / 10.0, float(s["along"]) / 10.0))
+			cols.append(Color(float(s["rapids"]), dep[k], c, 1.0))
+		if i < secs.size() - 1:
+			var b := i * m
+			for k in m - 1:
+				idx.append_array([b + k, b + k + 1, b + k + m, b + k + 1, b + k + m + 1, b + k + m])
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts
-	arrays[Mesh.ARRAY_TEX_UV] = uvs
-	arrays[Mesh.ARRAY_INDEX] = idx
-	var normals := PackedVector3Array()
-	normals.resize(verts.size())
-	normals.fill(Vector3.UP)
 	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TANGENT] = tangents
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_TEX_UV2] = uv2s
+	arrays[Mesh.ARRAY_COLOR] = cols
+	arrays[Mesh.ARRAY_INDEX] = idx
+	return arrays
+
+## Flowing liquid ribbon along r's centreline, drawn with the river shader in r.kind's colours
+## (or LavaLook's lava when T2's look is present).
+func _ribbon(r: River, margin: float, mesh_name: String, secs: Array = [], churn: Array = []) -> MeshInstance3D:
+	if secs.is_empty():
+		secs = ribbon_sections(r, world.hf, margin)
 	var am := ArrayMesh.new()
-	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, ribbon_arrays(secs, churn))
+	am.surface_set_material(0, liquid_material(r, GameState.quality == "low", world.get("planet")))
+	var mi := MeshInstance3D.new()
+	mi.name = mesh_name
+	mi.mesh = am
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	return mi
+
+## The ribbon's material: LavaLook's lava river (if T2's script exists) or the river shader.
+static func liquid_material(r: River, low: bool, planet = null) -> Material:
+	if r.kind == "lava" and ResourceLoader.exists(LAVA_LOOK):
+		var look = load(LAVA_LOOK)
+		if look != null and look.get_script_method_list().any(func(md): return md["name"] == "river_material"):
+			var lm = look.call("river_material", low)
+			if lm is Material:
+				return lm
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/river.gdshader")
 	var l: Array = LIQUID[r.kind]
@@ -143,14 +371,39 @@ func _ribbon(r: River, margin: float, mesh_name: String) -> MeshInstance3D:
 	m.set_shader_parameter("emission_strength", l[2])
 	m.set_shader_parameter("kind", SHADER_KIND[r.kind])
 	m.set_shader_parameter("noise_tex", Water.noise_tex())
-	am.surface_set_material(0, m)
-	var mi := MeshInstance3D.new()
-	mi.name = mesh_name
-	mi.mesh = am
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mi)
-	return mi
+	m.set_shader_parameter("normal_tex", load("res://assets/textures/water/water_normal.png"))
+	m.set_shader_parameter("foam_tex", load("res://assets/textures/water/water_foam.png"))
+	m.set_shader_parameter("channel_half", r.width * 0.5)
+	m.set_shader_parameter("clarity", CLARITY[r.kind])
+	m.set_shader_parameter("foam_color", Color(FOAM[r.kind]))
+	m.set_shader_parameter("low_quality", low)
+	var ground: Dictionary = planet.get("ground", {}) if planet is Dictionary else {}
+	m.set_shader_parameter("bed_color", Color(ground.get("sand", ground.get("low", "#6b6252"))))
+	var wx: Dictionary = planet.get("weather", {}).get("clear", {}) if planet is Dictionary else {}
+	if not wx.is_empty():
+		m.set_shader_parameter("sky_color", Color(wx.get("sky_mid", wx["sky_top"])))
+		m.set_shader_parameter("horizon_color", Color(wx["sky_bot"]))
+	return m
 
+static func _is_river_shader(m: Material) -> bool:
+	return m is ShaderMaterial and (m as ShaderMaterial).shader != null and (m as ShaderMaterial).shader.resource_path == "res://shaders/river.gdshader"
+
+## The water mirrors the sky SkyWeather draws (it changes with the weather and the time of day).
+func _update_sky(force: bool = false) -> void:
+	var sky = world.get("sky") if world != null else null
+	if sky == null or sky.get("sky_mat") == null:
+		return
+	var sm: ShaderMaterial = sky.sky_mat
+	var top = sm.get_shader_parameter("mid_color")
+	var hor = sm.get_shader_parameter("horizon_color")
+	if not (top is Color and hor is Color):
+		return
+	for m in [mat, creek_mat]:
+		if _is_river_shader(m):
+			m.set_shader_parameter("sky_color", top)
+			m.set_shader_parameter("horizon_color", hor)
+
+# ------------------------------------------------------------------ crossings
 func _build_crossing(c: Vector2, kind: String) -> void:
 	var cl := river.closest(Vector3(c.x, 0, c.y))
 	var t: Vector3 = cl["tangent"]
@@ -202,6 +455,7 @@ func _build_crossing(c: Vector2, kind: String) -> void:
 		_build_arch(centre, nrm, t, style)
 	elif kind == "ford":
 		_build_ford(centre, nrm, t, style)
+		_build_approach(centre, nrm, (river.width + 4.0) * 0.5, style)
 	else:
 		var count := 7
 		for k in count:
@@ -220,6 +474,45 @@ func _build_crossing(c: Vector2, kind: String) -> void:
 			body.add_child(cs)
 			body.position = Vector3(p.x, top - 0.6, p.z)
 			add_child(body)
+		_build_approach(centre, nrm, (river.width + 4.0) * 0.5 + APPROACH_STEP, style)
+
+## Offsets (m from the centreline, both sides) of the tall stones that carry a crossing from `from`
+## out to the bank across water that is still deeper than a step (empty for other kinds).
+static func approach_offsets(r: River, hf: HeightField, centre: Vector3, nrm: Vector3, from: float) -> Array:
+	var out := []
+	if not r.kind in APPROACH_KINDS:
+		return out
+	for side in [-1.0, 1.0]:
+		var d := from
+		while d < r.width * 0.5 + FILL_REACH:
+			var g := hf.height_at(centre.x + nrm.x * d * side, centre.z + nrm.z * d * side)
+			if g > centre.y - 0.5:
+				break   # the bank: shallow enough to step ashore
+			out.append(d * side)
+			d += APPROACH_STEP
+	return out
+
+func _build_approach(centre: Vector3, nrm: Vector3, from: float, style: Dictionary) -> void:
+	var hf: HeightField = world.hf
+	var top := centre.y + 0.35
+	for off in approach_offsets(river, hf, centre, nrm, from):
+		var p: Vector3 = centre + nrm * float(off)
+		var g := hf.height_at(p.x, p.z)
+		var tall := maxf(top - g + 0.4, 1.2)
+		var s := ModelLib.instance_tinted("res://assets/models/props/stepping_stone.glb", Color(style["rock"]), Color(style["glow"]))
+		s.name = "ApproachStone"
+		s.scale = Vector3(0.85, tall / 1.2, 0.85)
+		s.position = Vector3(p.x, top - tall * 0.5, p.z)
+		add_child(s, true)
+		var body := StaticBody3D.new()
+		var cs := CollisionShape3D.new()
+		var sh := CylinderShape3D.new()
+		sh.radius = 1.1
+		sh.height = tall
+		cs.shape = sh
+		body.add_child(cs)
+		body.position = s.position
+		add_child(body)
 
 ## Height of the arch walkway at s in [-1, 1] (bank to bank): rising from the bank ground g0/g1
 ## by `rise` at the middle; past |s| > 1 it dips into the ground so the ends meet the bank.
@@ -303,6 +596,175 @@ func _build_ford(centre: Vector3, nrm: Vector3, t: Vector3, style: Dictionary) -
 	tag.position = centre + Vector3(0, 3.0, 0)
 	tag.visibility_range_end = 70.0
 	add_child(tag)
+
+# ------------------------------------------------------------------ bank dressing (v4.1 §4.4)
+## Where the stones and reeds go along one river (pure: river, its sections, the ground, the crossing
+## plan, the map layout and a seed). Returns {model: [Transform3D]} for ROCKS and "reeds".
+## Rules: only in the bank band (past the channel, around the waterline or the channel's rim), none
+## near a crossing, the landing or the cave, none in the sea; reeds only by water (REED_KINDS), on
+## gentle ground from a little under the surface to a little above it.
+static func bank_plan(r: River, secs: Array, hf: HeightField, plan: Array, layout: Dictionary, density: float, seed: int) -> Dictionary:
+	var out := {"reeds": []}
+	for m in ROCKS:
+		out[m] = []
+	if secs.is_empty():
+		return out
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var half := r.width * 0.5
+	var reeds_ok := r.kind in REED_KINDS
+	var land: Vector2 = Layout.v2(layout["landing"]) if layout.has("landing") else Vector2(1e6, 1e6)
+	var cave: Vector2 = Layout.v2(layout["cave"]["entrance"]) if layout.get("cave", {}).has("entrance") else Vector2(1e6, 1e6)
+	var small := r.width < 12.0
+	for s in secs:
+		var p: Vector3 = s["p"]
+		var t: Vector3 = s["t"]
+		var acr: Vector3 = s["acr"]
+		var lat: PackedFloat32Array = s["lat"]
+		var dep: PackedFloat32Array = s["depth"]
+		for side: int in [-1, 1]:
+			var k1 := 3 + side * 2
+			# the visible waterline: where the surface meets the bank, or the rim of a thick liquid
+			var shore: float = absf(lat[k1]) if dep[k1] == 0.0 else absf(lat[3 + side * 3])
+			var tries := 2 if small else 3
+			for _k in tries:
+				var want_reed := reeds_ok and rng.randf() < 0.55
+				var off: float
+				if want_reed:
+					off = shore + rng.randf_range(-2.2, 1.6)
+				else:
+					off = shore + rng.randf_range(-1.2, 4.5 if not small else 2.5)
+				if rng.randf() > density * (0.45 if want_reed else 0.32):
+					continue
+				off = maxf(off, half + (1.0 if want_reed else 0.6))
+				var q := p + acr * off * side + t * rng.randf_range(-3.0, 3.0)
+				var q2 := Vector2(q.x, q.z)
+				if not bank_clear(q2, plan, land, cave, hf):
+					continue
+				var g := hf.height_at(q.x, q.z)
+				var nrm := hf.normal_at(q.x, q.z)
+				if want_reed:
+					# the river's surface here (it falls along the channel by the section's slope)
+					var sy := p.y - float(s["slope"]) * (q - p).dot(t)
+					if g < sy - 0.6 or g > sy + 1.1 or nrm.y < 0.8:
+						continue
+					var colony := rng.randi_range(1, 3)
+					for _c in colony:
+						var cq := q + Vector3(rng.randf_range(-1.6, 1.6), 0, rng.randf_range(-1.6, 1.6))
+						if absf((cq - p).dot(acr)) < half + 0.8 or not bank_clear(Vector2(cq.x, cq.z), plan, land, cave, hf):
+							continue
+						var cg := hf.height_at(cq.x, cq.z)
+						var csy := p.y - float(s["slope"]) * (cq - p).dot(t)
+						if cg < csy - 0.6 or cg > csy + 1.1:
+							continue
+						var sc := rng.randf_range(0.75, 1.3)
+						var b := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, sc * rng.randf_range(0.85, 1.2), sc))
+						out["reeds"].append(Transform3D(b, Vector3(cq.x, cg - 0.05, cq.z)))
+				else:
+					if nrm.y < 0.55 or g < hf.water_level - 0.3:
+						continue
+					var pick := rng.randf()
+					var mi := 0
+					var acc := 0.0
+					for j in ROCKS.size():
+						acc += ROCK_WEIGHTS[j]
+						if pick <= acc:
+							mi = j
+							break
+					var sc := rng.randf_range(0.55, 1.7) * (0.7 if small else 1.0)
+					var up := Vector3.UP.lerp(nrm, 0.6).normalized()
+					var b := Basis(Vector3.UP, rng.randf() * TAU)
+					b = Basis(Quaternion(Vector3.UP, up)) * b
+					b = b.scaled(Vector3(sc, sc * rng.randf_range(0.8, 1.15), sc))
+					out[ROCKS[mi]].append(Transform3D(b, Vector3(q.x, g, q.z)))
+	return out
+
+## A bank spot stays clear of crossings (bridges, arches, stepping stones, fords), the landing pad and
+## the cave mouth, and of hazard zones and the sea.
+static func bank_clear(q: Vector2, plan: Array, land: Vector2, cave: Vector2, hf: HeightField) -> bool:
+	for c in plan:
+		if q.distance_to(c[0]) < float(CLEAR_R.get(c[1], 24.0)):
+			return false
+	if q.distance_to(land) < 40.0 or q.distance_to(cave) < 30.0:
+		return false
+	var b := hf.biome_at(q.x, q.y)
+	return b != HeightField.BIOME_LANDING and b != HeightField.BIOME_CAVE and b != HeightField.BIOME_ZONE and b != HeightField.BIOME_OCEAN
+
+func _build_banks(plan: Array) -> void:
+	var hf: HeightField = world.hf
+	var low := GameState.quality == "low"
+	var density := LOW_DENSITY if low else 1.0
+	var key := Regions.seed_key(world.planet_id, Regions.region_of(world))
+	var lists := bank_plan(river, sections, hf, plan, world.layout, density, GameState.seed_for("%s:river_banks" % key))
+	if creek != null:
+		var more := bank_plan(creek, creek_sections, hf, plan, world.layout, density, GameState.seed_for("%s:creek_banks" % key))
+		for m in more:
+			lists[m].append_array(more[m])
+	var style: Dictionary = PropsScatter.STYLE.get(world.planet_id, PropsScatter.STYLE["aether"])
+	var root := Node3D.new()
+	root.name = "RiverBanks"
+	add_child(root)
+	var grain: Texture2D = load("res://assets/textures/water/water_foam.png")
+	var rock_mat := ShaderMaterial.new()
+	rock_mat.shader = load("res://shaders/river_rock.gdshader")
+	rock_mat.set_shader_parameter("rock_color", Color(style["rock"]).lightened(0.08))
+	rock_mat.set_shader_parameter("moss_color", Color(style["plant"]).darkened(0.35))
+	rock_mat.set_shader_parameter("moss_amount", MOSS.get(river.kind, 0.0))
+	rock_mat.set_shader_parameter("grain_tex", grain)
+	var reed_mat := ShaderMaterial.new()
+	reed_mat.shader = load("res://shaders/river_reeds.gdshader")
+	reed_mat.set_shader_parameter("atlas", load("res://assets/textures/water/reed_atlas.png"))
+	reed_mat.set_shader_parameter("tint", Color(style["plant"]))
+	var head_mat: ShaderMaterial = reed_mat.duplicate()
+	head_mat.set_shader_parameter("is_head", true)
+	var far := BANK_RANGE["rocks"] * (0.75 if low else 1.0)
+	for m in ROCKS:
+		_emit_bank(root, "res://assets/models/props/%s.glb" % m, lists[m], [rock_mat], far, m)
+	_emit_bank(root, "res://assets/models/props/reeds.glb", lists["reeds"], [reed_mat, head_mat], BANK_RANGE["reeds"] * (0.7 if low else 1.0), "reeds")
+	bank_counts = {}
+	for m in lists:
+		bank_counts[m] = lists[m].size()
+
+## MultiMeshes per 192 m cell (one per model part), drawn out to `far` metres from the cell.
+func _emit_bank(root: Node3D, path: String, xforms: Array, mats: Array, far: float, label: String) -> void:
+	if xforms.is_empty():
+		return
+	var parts := ModelLib.parts(path)
+	var cell := HeightField.SIZE / BANK_GRID
+	var buckets := {}
+	for xf in xforms:
+		var o: Vector3 = xf.origin
+		var key := Vector2i(clampi(int((o.x + HeightField.HALF) / cell), 0, BANK_GRID - 1), clampi(int((o.z + HeightField.HALF) / cell), 0, BANK_GRID - 1))
+		if not buckets.has(key):
+			buckets[key] = []
+		buckets[key].append(xf)
+	for pi in parts.size():
+		var mesh: Mesh = parts[pi]["mesh"]
+		var pxf: Transform3D = parts[pi]["xform"]
+		var m: Material = mats[mini(pi, mats.size() - 1)]
+		if mats.size() > 1:   # reeds: the cattail part (plain geometry) takes the head material
+			var nm: String = mesh.surface_get_material(0).resource_name if mesh.surface_get_material(0) else ""
+			m = mats[1] if nm.begins_with("ReedHead") else mats[0]
+		for k in buckets:
+			var list: Array = buckets[k]
+			var c := Vector3(-HeightField.HALF + (k.x + 0.5) * cell, 0, -HeightField.HALF + (k.y + 0.5) * cell)
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = mesh
+			mm.instance_count = list.size()
+			for i in list.size():
+				var t: Transform3D = list[i] * pxf
+				t.origin -= c
+				mm.set_instance_transform(i, t)
+			var mmi := MultiMeshInstance3D.new()
+			mmi.name = "%s_%d_%d_%d" % [label, pi, k.x, k.y]
+			mmi.multimesh = mm
+			mmi.material_override = m
+			mmi.position = c
+			mmi.visibility_range_end = far + cell * 0.5
+			mmi.visibility_range_end_margin = 20.0
+			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if label == "reeds" else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			root.add_child(mmi)
 
 # ------------------------------------------------------------------ methane bubbles
 func _build_bubbles(crossings: Array) -> void:
@@ -434,6 +896,12 @@ func _tick_bubbles(dt: float) -> void:
 			if b["regrow"] <= 0.0:
 				(b["fx"] as CPUParticles3D).emitting = true
 
+func _process(dt: float) -> void:
+	_sky_t -= dt
+	if _sky_t <= 0.0:
+		_sky_t = 0.5
+		_update_sky()
+
 func _physics_process(dt: float) -> void:
 	if world == null or world.player == null or river == null:
 		return
@@ -441,7 +909,9 @@ func _physics_process(dt: float) -> void:
 	mesh_inst.visible = not river.is_dry()
 	mesh_inst.position.y = river.surge * River.SURGE_HEIGHT
 	var sp := float(river.spec()["push"]) if river.surge < 0.5 else float(river.spec()["surge_push"])
-	mat.set_shader_parameter("speed", sign(sp) * clampf(absf(sp) * 0.12, 0.15, 1.6))
+	if _is_river_shader(mat):
+		mat.set_shader_parameter("speed", sign(sp) * clampf(absf(sp) * 0.12, 0.15, 1.6))
+		mat.set_shader_parameter("surge", river.surge)
 	var pl: Player = world.player
 	var feet := pl.global_position - Vector3(0, Player.CAPSULE_HALF_HEIGHT, 0)
 	if not river.is_dry():   # the river is heard along its whole bank, louder in a surge
