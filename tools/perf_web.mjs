@@ -33,8 +33,10 @@ const server = spawn("python3", ["-c", `import sys, pathlib, http.server; sys.pa
 process.on("exit", () => server.kill());
 for (let i = 0; i < 50 && !(await probe()); i++) await new Promise((r) => setTimeout(r, 200));
 
-const browser = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+// no program cache in the GPU process, and a fresh browser per planet: every run compiles its shaders
+const launch = () => chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--disable-gpu-program-cache", "--disable-gpu-shader-disk-cache"] });
 for (const planet of planetsArg.split(",")) {
+  const browser = await launch();
   const ctx = await browser.newContext({ viewport: { width, height } });
   const page = await ctx.newPage();
   // every frame's time stamp from the very start (the first world frames: shader compiles)
@@ -63,8 +65,9 @@ for (const planet of planetsArg.split(",")) {
     const f = window.__frames;
     const gaps = [];
     for (let i = 1; i < f.length; i++) if (f[i] >= at) gaps.push(+(f[i] - f[i - 1]).toFixed(1));
+    const tail = gaps.slice(Math.min(10, gaps.length)).sort((a, b) => a - b);
     return { perf: window.__exolens_perf || null, first_gaps: gaps.slice(0, 10), first_peak: Math.max(0, ...gaps.slice(0, 30)),
-      steady_median: gaps.slice(30, 90).sort((a, b) => a - b)[Math.floor(Math.min(60, Math.max(0, gaps.length - 30)) / 2)] || null };
+      steady_median: tail.length ? tail[Math.floor(tail.length / 2)] : null };
   }, worldAt);
   const row = { web: true, planet, quality, action, boot_ms: bootMs, load_ms: res.perf ? res.perf.total_ms : null,
     stages: res.perf ? res.perf.stages : null, first_gaps_ms: res.first_gaps, first_peak_ms: res.first_peak,
@@ -72,6 +75,6 @@ for (const planet of planetsArg.split(",")) {
   console.log("PERF_WEB", JSON.stringify(row));
   fs.appendFileSync(out, JSON.stringify(row) + "\n");
   await ctx.close();
+  await browser.close();
 }
-await browser.close();
 process.exit(0);

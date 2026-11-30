@@ -47,6 +47,9 @@ func _initialize() -> void:
 		var r: Dictionary = await drive.finished
 		r["load_total_ms"] = res["total_ms"]
 		_emit("PERF_USE_RESULT", r, out)
+	var wu = load("res://scripts/world/warmup.gd")
+	if wu.has_method("release"):
+		wu.release()   # the session's kept shaders (no resources reported in use at exit)
 	DirAccess.remove_absolute("user://perf_probe_save.json")
 	DirAccess.remove_absolute("user://perf_probe_save_story.json")
 	quit()

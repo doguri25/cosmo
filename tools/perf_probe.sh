@@ -8,6 +8,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
 rm -rf "$DATA/godot/app_userdata/EXO-LENS ARCADIA/shader_cache"
+# a first session: no terrain AO files from earlier runs (KEEP_CACHE=1: a later session)
+[[ "${KEEP_CACHE:-0}" == "1" ]] || rm -rf "$DATA/godot/app_userdata/EXO-LENS ARCADIA/cache"
 export MESA_SHADER_CACHE_DISABLE=true
 # Godot's own program cache off for the run (override.cfg is read at start-up), so a second load in the
 # same run compiles what it must, like the web build (no program binaries in WebGL)
