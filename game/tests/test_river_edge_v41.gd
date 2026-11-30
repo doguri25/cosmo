@@ -99,3 +99,32 @@ func test_water_edge_is_shallow_wading() -> void:
 	w.queue_free()
 	await tree.process_frame
 	GameState.reset()
+
+# props (trees, rocks, ferns) never stand in a river's channel or its visible edge
+func test_props_keep_out_of_the_river_and_its_edge() -> void:
+	var Planets = load("res://data/planets.gd")
+	for pid in ["aether", "verdant", "thalassia", "nyx", "architect", "pyro"]:
+		var hf := HeightField.load_planet(pid)
+		var lay := Layout.get_region(pid, "main")
+		var rivers := []
+		if hf.river_line.size() >= 2:
+			var r := River.new()
+			r.setup(hf.river_line, float(lay["river"]["width"]), "tidal")
+			rivers.append(r)
+		if hf.creek_line.size() >= 2 and lay.has("creek"):
+			var c := River.new()
+			c.setup(hf.creek_line, float(lay["creek"]["width"]), "tidal")
+			rivers.append(c)
+		var ps := PropsScatter.new()
+		ps.build(pid, hf, lay, 1.0)
+		var wet := 0
+		for col in ps.colliders:
+			var g := hf.height_at(col["x"], col["z"])
+			var p := Vector3(col["x"], g, col["z"])
+			for r in rivers:
+				if r.is_inside(p) or r.in_edge(p, g):
+					wet += 1
+		assert_eq(wet, 0, "%s: no tree or rock in the river or its edge" % pid)
+		for r in rivers:
+			r.free()
+		ps.free()

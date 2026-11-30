@@ -106,6 +106,7 @@ func build(planet_id: String, hf: HeightField, layout: Dictionary, density: floa
 	var cave: Vector2 = Layout.v2(layout["cave"]["entrance"]) if layout["cave"].has("entrance") else Vector2(99999, 99999)
 	var city_r: float = float(layout["city"]["r"]) if layout.has("city") else 0.0
 	var fern_list: Array = []   # Transform3D
+	_setup_rivers(hf, layout)
 	for entry in SETS.get(planet_id, []):
 		var model: String = entry[0]
 		var count := int(entry[1] * density * float(mult.get(model, 1.0)))
@@ -139,6 +140,8 @@ func build(planet_id: String, hf: HeightField, layout: Dictionary, density: floa
 				continue
 			var b := hf.biome_at(x, z)
 			if b == HeightField.BIOME_RIVER or b == HeightField.BIOME_LANDING or b == HeightField.BIOME_CAVE:
+				continue
+			if _wet(x, z, h):
 				continue
 			var n := hf.normal_at(x, z)
 			if rule == "slope" and n.y > 0.85:
@@ -217,6 +220,8 @@ func _fern_near(x: float, z: float, s: float, r0: float, hf: HeightField, r: Ran
 		return
 	var b := hf.biome_at(fx, fz)
 	if b == HeightField.BIOME_RIVER or b == HeightField.BIOME_LANDING or b == HeightField.BIOME_CAVE or b == HeightField.BIOME_BEACH:
+		return
+	if _wet(fx, fz, h):
 		return
 	var n := hf.normal_at(fx, fz)
 	if n.y < 0.78:
@@ -355,3 +360,61 @@ func _emit(model: String, buckets: Dictionary, skin: Color, glow: Color) -> void
 				t.origin -= c
 				mm.set_instance_transform(i, t)
 			add_child(mmi)
+
+
+# ------------------------------------------------------------------ rivers (v4.1)
+## The drawn river surface fills its valley up to EDGE_REACH m past the channel (RiverSystem):
+## nothing grows or stands in it. A coarse mask of WET_CELL cells near a centreline keeps the
+## exact River test to the few spots near water.
+const WET_CELL := 16.0
+const WET_N := 96
+var _rivers: Array = []            # River (rules only; never dry) for the river and the creek
+var _wet_mask := PackedByteArray()
+
+func _setup_rivers(hf: HeightField, layout: Dictionary) -> void:
+	_free_rivers()
+	for pair in [["river_line", "river"], ["creek_line", "creek"]]:
+		var line: Array = hf.get(pair[0])
+		var lay = layout.get(pair[1], {})
+		if line.size() >= 2 and lay is Dictionary and lay.has("width"):
+			var r := River.new()
+			r.setup(line, float(lay["width"]), "tidal")
+			_rivers.append(r)
+	_wet_mask.resize(WET_N * WET_N)
+	_wet_mask.fill(0)
+	for r in _rivers:
+		var reach: float = r.width * 0.5 + River.EDGE_REACH + WET_CELL
+		var k := int(ceil(reach / WET_CELL))
+		for p in r.pts:
+			var cx := int(floor((p.x + HeightField.HALF) / WET_CELL))
+			var cz := int(floor((p.z + HeightField.HALF) / WET_CELL))
+			for iz in range(maxi(0, cz - k), mini(WET_N, cz + k + 1)):
+				for ix in range(maxi(0, cx - k), mini(WET_N, cx + k + 1)):
+					_wet_mask[iz * WET_N + ix] = 1
+
+## True when (x, z) with ground h is in a river's channel or under its drawn surface.
+func _wet(x: float, z: float, h: float) -> bool:
+	if _rivers.is_empty():
+		return false
+	var ix := int(floor((x + HeightField.HALF) / WET_CELL))
+	var iz := int(floor((z + HeightField.HALF) / WET_CELL))
+	if ix < 0 or iz < 0 or ix >= WET_N or iz >= WET_N or _wet_mask[iz * WET_N + ix] == 0:
+		return false
+	var p := Vector3(x, h, z)
+	for r in _rivers:
+		if r.is_inside(p) or r.in_edge(p, h):
+			return true
+	return false
+
+func _free_rivers() -> void:
+	for r in _rivers:
+		if is_instance_valid(r):
+			r.free()
+	_rivers.clear()
+
+func _exit_tree() -> void:
+	_free_rivers()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		_free_rivers()
