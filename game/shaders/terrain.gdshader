@@ -47,6 +47,13 @@ uniform float far_contrast = 0.55;  // the far scale magnifies features 11x: kee
 uniform float snow_amount = 0.0;    // planet ground.snow: 0 none .. 1 down to the shore
 uniform float wet_strength = 1.0;   // 0 beside lava
 uniform float ao_strength = 0.5;
+// v4.2 strata on cliffs (mesa and canyon walls, sinkholes, karst towers): beds of three rock
+// colours of the planet (GroundLook.strata_colors), thin laminae, dark seams between beds, a
+// gentle dip; ALU only (no extra texture fetch), so it costs the same at low quality
+uniform vec3 strata_a : source_color = vec3(0.62, 0.50, 0.40);
+uniform vec3 strata_b : source_color = vec3(0.30, 0.26, 0.24);
+uniform vec3 strata_c : source_color = vec3(0.50, 0.48, 0.46);
+uniform float strata_strength = 1.0;
 
 varying vec3 wpos;
 varying vec3 wnorm;
@@ -84,6 +91,21 @@ vec4 triplanar_rock(vec3 p, vec3 w, float layer, out float alb) {
 	vec2 nz = z.rg * 2.0 - 1.0;   // u -> world x, v -> world y
 	vec3 off = vec3(ny.x * w.y + nz.x * w.z, nx.y * w.x + nz.y * w.z, nx.x * w.x + ny.y * w.y);
 	return vec4(off, x.b * w.x + y.b * w.y + z.b * w.z);
+}
+
+// Sedimentary beds at world point p: `grain` is the rock texture (or noise) for the laminae,
+// `warp` a broad noise that bends the beds. Returns the bed colour (darker in the seams).
+vec3 strata_col(vec3 p, float grain, float warp) {
+	float y = p.y + p.x * 0.035 + p.z * 0.021 + (warp - 0.5) * 7.0 + grain * 0.6;
+	float yb = y * 0.137;                                  // beds ~7.3 m thick
+	float bed = fract(yb);
+	float pick = fract(sin(floor(yb) * 12.9898 + 4.1) * 43758.5453);
+	vec3 c = mix(strata_a, strata_b, smoothstep(0.3, 0.6, pick));
+	c = mix(c, strata_c, smoothstep(0.72, 0.92, pick));
+	float thin = 0.5 + 0.5 * sin(y * 2.9 + grain * 2.0);   // laminae within a bed
+	c *= 0.84 + 0.28 * thin;
+	float seam = smoothstep(0.0, 0.05, bed) * (1.0 - smoothstep(0.93, 1.0, bed));
+	return c * mix(0.62, 1.0, seam);
 }
 
 // height blend of two materials: share of the second (0..1)
@@ -139,6 +161,7 @@ void fragment() {
 
 	float rock_w = smoothstep(0.28, 0.46, slope + (n1 - 0.5) * 0.12);
 	float steep = smoothstep(0.18, 0.5, slope);    // where a top-down projection would smear
+	float cliff = smoothstep(0.24, 0.5, slope) * strata_strength;   // strata show on cliffs
 	vec3 tw = pow(abs(wnorm), vec3(4.0));
 	tw /= max(tw.x + tw.y + tw.z, 1e-4);
 
@@ -179,7 +202,7 @@ void fragment() {
 		}
 		rn = ralb;
 		float strata = 0.5 + 0.5 * sin(wpos.y * 1.35 + rn * 6.0);
-		vec3 rock = col_rock * (0.86 + 0.2 * strata);
+		vec3 rock = mix(col_rock * (0.86 + 0.2 * strata), strata_col(wpos, rn, n2), cliff);
 		float rs = height_share(hgt, 1.0 - rock_w, tr.w, rock_w);
 		rs = mix(rs * smoothstep(0.0, 0.15, rock_w), 1.0, smoothstep(0.85, 1.0, rock_w));
 		vec3 rnrm = normalize(wnorm + tr.xyz * normal_strength);
@@ -199,7 +222,7 @@ void fragment() {
 		hgt = t.b;
 		rn = n1;
 		float strata = 0.5 + 0.5 * sin(wpos.y * 1.35 + rn * 6.0);
-		vec3 rock = col_rock * (0.7 + rn * 0.5) * (0.86 + 0.2 * strata);
+		vec3 rock = mix(col_rock * (0.7 + rn * 0.5) * (0.86 + 0.2 * strata), strata_col(wpos, rn, n2), cliff);
 		c = mix(cs, rock, rock_w);
 		rough = mix(0.93, 0.62, W.w);
 	}

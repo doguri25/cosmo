@@ -336,6 +336,14 @@ def bake(pid, L=None):
         d = np.hypot(X - f["c"][0], Z - f["c"][1])
         h += np.clip(1 - (d / f["r"]) ** 1.6, 0, 1) ** 0.8 * f["h"]
 
+    # v4.2 landforms (mesas, canyons, terraces, sinkholes, karst, dune sea, basalt columns): after
+    # the smoothing so cliffs stay crisp, kept off the landing, cave, rivers, POIs, seas and
+    # craters by a protection mask
+    if any(L.get(k) for k in LANDFORMS):
+        before = h
+        h = landforms(h, X, Z, L, seed, wl)
+        h = relax_seams(h, np.abs(h - before) > 0.3)
+
     # v4 escape ramps (layout "ramps", world coords): a walkable grade from the floor of a pit the
     # noise or a crater made ("a") up to open ground ("b"), so no map has a hollow you cannot leave
     for rp in L.get("ramps", []):
@@ -372,6 +380,361 @@ def bake(pid, L=None):
 
 
 VEIN_H = 1.7   # Nyx vein ridges, metres
+
+
+# ---------------------------------------------------------------- v4.2 landforms
+# Layout keys, in the order they are applied: broad reshaping first (dunes, terraces), then what
+# stands up (mesas, karst towers, basalt column steps), then what is cut (canyons, sinkholes).
+LANDFORMS = ("dune_sea", "terraces", "mesas", "karst", "columns", "canyons", "sinkholes")
+CANYON_GRADE = 0.2     # the floor of a canyon climbs at most this (m per m), ends included
+SINK_GRADE = 0.24      # the ramp side of a sinkhole
+DRY_FLOOR = 2.0        # m above the sea a dry canyon or sinkhole floor stays (the sea plane covers the map)
+WET_FLOOR = 2.5        # m below the sea the floor of a flooded sinkhole (cenote, blue hole) lies
+
+
+def protect_mask(L, X, Z):
+    """0..1, 1 where a landform must leave the ground alone: the landing pad and city, the cave
+    mouth and its hill, rivers and their valleys (with the crossings), POIs, hazard zones, the sea,
+    lakes, craters and volcano cones, Nyx's spires, and the border (and the strider's loop past it)."""
+    P = np.zeros(X.shape)
+
+    def keep(d, r_in, r_out):
+        np.maximum(P, smoothstep(r_out, r_in, d), out=P)
+
+    lx, lz = L["landing"]
+    keep(np.hypot(X - lx, Z - lz), 95.0, 150.0)
+    city = L.get("city")
+    if city:
+        keep(np.hypot(X - city["c"][0], Z - city["c"][1]), city["r"] * 1.2, city["r"] * 1.6)
+    cave = L.get("cave") or {}
+    if cave.get("entrance"):
+        cx, cz = cave["entrance"]
+        fa = math.radians(cave["facing_deg"])
+        keep(np.hypot(X - cx, Z - cz), 100.0, 145.0)
+        keep(np.hypot(X - (cx - math.sin(fa) * 55), Z - (cz - math.cos(fa) * 55)), 90.0, 130.0)
+    for key, valley in (("river", 3.0), ("creek", CREEK_VALLEY)):
+        R = L.get(key) or {}
+        if R.get("points"):
+            d, _ = polyline_distance(X, Z, catmull_rom(R["points"], spacing=9.0))
+            w = float(R["width"]) * valley
+            keep(d, w + 25.0, w + 60.0)
+    for p in L.get("pois", []):
+        keep(np.hypot(X - p["c"][0], Z - p["c"][1]), 35.0, 60.0)
+    for z in L.get("hazard_zones", []):
+        keep(np.hypot(X - z["c"][0], Z - z["c"][1]), z["r"] + 20.0, z["r"] + 50.0)
+    oc = L["ocean"]
+    keep(np.hypot(X - oc["c"][0], Z - oc["c"][1]), oc["r"] * 1.05, oc["r"] * 1.2)
+    lk = L["lake"]
+    keep(np.hypot(X - lk["c"][0], Z - lk["c"][1]), lk["r"] * 1.2, lk["r"] * 1.5)
+    for c in L.get("craters", []):
+        r = c["r"] * (2.4 if c["depth"] < 0 else 1.25)
+        keep(np.hypot(X - c["c"][0], Z - c["c"][1]), r, r * 1.3)
+    for f in L.get("formations", []):
+        keep(np.hypot(X - f["c"][0], Z - f["c"][1]), f["r"] * 2.5, f["r"] * 4.0)
+    np.maximum(P, smoothstep(560.0, 610.0, np.maximum(np.abs(X), np.abs(Z))), out=P)
+    return P
+
+
+def sample(h, x, z):
+    """Bilinear heights at arrays of world points (bilinear() for many points at once)."""
+    fx = np.clip((np.asarray(x, dtype=np.float64) + HALF) / STEP, 0.0, N - 1.0001)
+    fz = np.clip((np.asarray(z, dtype=np.float64) + HALF) / STEP, 0.0, N - 1.0001)
+    ix = fx.astype(np.int64)
+    iz = fz.astype(np.int64)
+    tx = fx - ix
+    tz = fz - iz
+    return ((h[iz, ix] * (1 - tx) + h[iz, ix + 1] * tx) * (1 - tz)
+            + (h[iz + 1, ix] * (1 - tx) + h[iz + 1, ix + 1] * tx) * tz)
+
+
+def _box(cx, cz, reach):
+    """Row / column slices of the grid within `reach` m of (cx, cz) (landforms work on a crop)."""
+    def sl(c):
+        a = int(max(0, math.floor((c - reach + HALF) / STEP)))
+        b = int(min(N, math.ceil((c + reach + HALF) / STEP) + 1))
+        return slice(a, max(a, b))
+    return sl(cz), sl(cx)
+
+
+def _blob(X, Z, f, seed, rough=0.28):
+    """Normalised distance (1 at the rim) of an irregular ellipse: radius r, aspect e, major axis
+    at angle a (deg); noise frays the outline into spurs and alcoves."""
+    a = math.radians(f.get("a", 0.0))
+    rx, rz = X - f["c"][0], Z - f["c"][1]
+    xr = rx * math.cos(a) + rz * math.sin(a)
+    zr = -rx * math.sin(a) + rz * math.cos(a)
+    r = float(f["r"])
+    t = np.sqrt((xr / r) ** 2 + (zr / (r * float(f.get("e", 1.0)))) ** 2)
+    # broad lobes, then spurs and gullies (finer noise, stronger where it is sharpened)
+    spur = np.abs(fbm(X * 0.03, Z * 0.03, seed + 1, 3) - 0.5) * 2.0
+    return t + rough * (fbm(X * 0.012, Z * 0.012, seed, 4) - 0.5) + 0.45 * rough * (spur - 0.4)
+
+
+def dune_sea(h, X, Z, D, seed, free):
+    """Big transverse dune ridges across the wind: a long gentle windward slope, a short slip
+    face near the angle of repose on the lee side, sinuous crests that split and merge."""
+    cx, cz = D["c"]
+    R, H, lam = float(D["r"]), float(D["h"]), float(D.get("wl", 110.0))
+    w = math.radians(D["wind"])
+    u = (X - cx) * math.cos(w) + (Z - cz) * math.sin(w)
+    v = -(X - cx) * math.sin(w) + (Z - cz) * math.cos(w)
+    d = np.hypot(X - cx, Z - cz) * (1.0 + 0.6 * (fbm(X * 0.004, Z * 0.004, seed + 51, 3) - 0.5))
+    m = smoothstep(R, R * 0.6, d)
+    phase = (u / lam + 0.3 * np.sin(v / (lam * 1.7) + 6.0 * fbm(X * 0.003, Z * 0.003, seed + 53, 3))
+             + 0.9 * (fbm(X * 0.006, Z * 0.006, seed + 55, 3) - 0.5))
+    f = phase - np.floor(phase)
+    a = 0.78
+    # windward slope rounding over the crest, then a sharp brink and a straight slip face
+    p = np.where(f < a, np.sin(0.5 * np.pi * np.clip(f / a, 0.0, 1.0)), 1.0 - (f - a) / (1.0 - a))
+    amp = H * np.clip(0.55 + 1.1 * (fbm(X * 0.005, Z * 0.005, seed + 57, 3) - 0.5), 0.15, 1.0)
+    return h + p * amp * m * free   # only raised: the troughs keep the old ground (no new pools)
+
+
+def terraces(h, X, Z, T, seed, free):
+    """Stepped benches: the ground is quantised into `step` m levels with flat treads and risers
+    no steeper than ~33 degrees (the riser share grows with the natural slope); they fade out on
+    steep ground and at the edge of the area."""
+    rows, cols = _box(T["c"][0], T["c"][1], T["r"] * 1.4)
+    hh, Xc, Zc = h[rows, cols], X[rows, cols], Z[rows, cols]
+    step = float(T["step"])
+    d = np.hypot(Xc - T["c"][0], Zc - T["c"][1]) * (1.0 + 0.5 * (fbm(Xc * 0.008, Zc * 0.008, seed + 61, 3) - 0.5))
+    gz, gx = np.gradient(hh, STEP)
+    slope = np.hypot(gx, gz)
+    m = smoothstep(T["r"], T["r"] * 0.6, d) * (1.0 - smoothstep(0.3, 0.45, slope)) * free[rows, cols]
+    q = (hh + step * 0.7 * (fbm(Xc * 0.03, Zc * 0.03, seed + 63, 3) - 0.5)) / step
+    k = np.clip(1.5 * slope / 0.62, 0.15, 1.0)
+    fl = np.floor(q)
+    t = smoothstep(1.0 - k, 1.0, q - fl)
+    out = h.copy()
+    out[rows, cols] = hh + ((fl + t) * step - hh) * m
+    return out
+
+
+def mesa(h, X, Z, M, seed, free):
+    """A table mountain (or a butte, when small): a flat caprock top `h` m above the ground at
+    its centre, cliffs ~9 m wide all round, and a talus apron at their foot."""
+    R = float(M["r"]) * max(1.0, float(M.get("e", 1.0)))
+    rows, cols = _box(M["c"][0], M["c"][1], R * 1.7 + 20)
+    hh, Xc, Zc = h[rows, cols], X[rows, cols], Z[rows, cols]
+    t = _blob(Xc, Zc, M, seed, rough=0.42)
+    cw = 8.0 / float(M["r"])
+    aw = float(M.get("apron", 0.4))
+    S = smoothstep(1.0, 1.0 - cw, t)
+    apron = smoothstep(1.0 + aw, 1.0, t) ** 1.8   # concave scree slope
+    top = float(bilinear(h, *M["c"])) + float(M["h"]) + 0.6 * (fbm(Xc * 0.05, Zc * 0.05, seed + 3, 2) - 0.5)
+    ap = hh + 0.38 * float(M["h"]) * apron
+    hn = np.maximum(ap + (top - ap) * S, hh)
+    out = h.copy()
+    out[rows, cols] = hh + (hn - hh) * free[rows, cols]
+    return out
+
+
+def karst(h, X, Z, towers, seed, free):
+    """Clusters of tall, narrow limestone towers: near-vertical fluted sides, domed tops, a little
+    scree at the foot."""
+    T = np.zeros(h.shape)
+    for k, tw in enumerate(towers):
+        r, ht = float(tw["r"]), float(tw["h"])
+        rows, cols = _box(tw["c"][0], tw["c"][1], r * 1.9)
+        Xc, Zc = X[rows, cols], Z[rows, cols]
+        dx, dz = Xc - tw["c"][0], Zc - tw["c"][1]
+        d = np.hypot(dx, dz)
+        ang = np.arctan2(dz, dx)
+        flute = (1.0 + 0.11 * np.sin(ang * 7.0 + k * 1.7) + 0.06 * np.sin(ang * 13.0 + k)
+                 + 0.34 * (fbm(Xc * 0.07, Zc * 0.07, seed + 31 + k, 3) - 0.5))
+        t = d / (r * flute)
+        body = np.clip(1.0 - t ** 3, 0.0, 1.0) ** 0.38
+        crown = 1.0 - 0.18 * smoothstep(0.0, 0.8, t) + 0.12 * (fbm(Xc * 0.15, Zc * 0.15, seed + 37 + k, 2) - 0.5)
+        foot = 0.1 * smoothstep(1.9, 1.0, t) ** 1.5
+        np.maximum(T[rows, cols], (body * 0.9 * crown + foot) * ht, out=T[rows, cols])
+    return h + T * free
+
+
+def columns(h, X, Z, C, seed, free):
+    """A basalt lava sheet in columnar steps: `steps` raised benches of `step_h` m whose risers
+    (where the props stand the hexagonal columns) are sheer in places and gentle in others, so
+    the top can be reached."""
+    R = float(C["r"]) * max(1.0, float(C.get("e", 1.0)))
+    rows, cols = _box(C["c"][0], C["c"][1], R * 1.6 + 20)
+    Xc, Zc = X[rows, cols], Z[rows, cols]
+    gentle = smoothstep(0.5, 0.64, fbm(Xc * 0.012, Zc * 0.012, seed + 71, 3))
+    total = np.zeros(Xc.shape)
+    sh = float(C.get("step_h", 3.0))
+    for i in range(int(C.get("steps", 3))):
+        # each sheet has its own frayed outline (lobes of separate flows), not a ring of the last
+        off = math.radians(float(C.get("a", 0.0)) + 130.0 * i)
+        sheet = dict(C, r=float(C["r"]) * (1.0 - i * 0.3), a=float(C.get("a", 0.0)) + 37.0 * i,
+                     c=[C["c"][0] + math.cos(off) * C["r"] * 0.3 * min(i, 1), C["c"][1] + math.sin(off) * C["r"] * 0.3 * min(i, 1)])
+        t = _blob(Xc, Zc, sheet, seed + 13 * i, rough=0.42)
+        wd = (4.0 + 34.0 * gentle) / float(sheet["r"])
+        total += sh * (1.0 + 0.35 * i) * smoothstep(1.0 + wd * 0.5, 1.0 - wd * 0.5, t)
+    out = h.copy()
+    out[rows, cols] = h[rows, cols] + total * free[rows, cols]
+    return out
+
+
+def canyon(h, X, Z, Cn, seed, free, wl):
+    """A winding gorge along `points`: a flat floor `w` m half-wide (it narrows and widens), walls
+    with a ledge, depth `d` below the smoothed ground; the depth tapers to nothing at both ends
+    and the floor never climbs steeper than CANYON_GRADE, so you can walk in and out."""
+    line = catmull_rom(Cn["points"], spacing=6.0)
+    xs, zs = line[:, 0], line[:, 1]
+    reach = float(Cn["w"]) * 1.6 + float(Cn["d"]) * 1.2 + 30.0
+    a = int(max(0, math.floor((zs.min() - reach + HALF) / STEP)))
+    b = int(min(N, math.ceil((zs.max() + reach + HALF) / STEP) + 1))
+    c = int(max(0, math.floor((xs.min() - reach + HALF) / STEP)))
+    e = int(min(N, math.ceil((xs.max() + reach + HALF) / STEP) + 1))
+    rows, cols = slice(a, b), slice(c, e)
+    hh, Xc, Zc = h[rows, cols], X[rows, cols], Z[rows, cols]
+    dist, t = polyline_distance(Xc, Zc, line)
+    seg = np.linalg.norm(np.diff(line, axis=0), axis=1)
+    s_m = np.concatenate([[0.0], np.cumsum(seg)])
+    total = s_m[-1]
+    cum = s_m / max(total, 1e-6)
+    g = sample(h, xs, zs)
+    k = 5
+    g = np.convolve(np.pad(g, (k, k), mode="edge"), np.ones(2 * k + 1) / (2 * k + 1), mode="same")[k:-k]
+    depth = float(Cn["d"])
+    lend = depth / CANYON_GRADE
+    floor = g - depth * smoothstep(0.0, lend, s_m) * smoothstep(total, total - lend, s_m)
+    for i in range(1, len(floor)):
+        floor[i] = min(floor[i], floor[i - 1] + CANYON_GRADE * seg[i - 1])
+    for i in range(len(floor) - 2, -1, -1):
+        floor[i] = min(floor[i], floor[i + 1] + CANYON_GRADE * seg[i])
+    floor = np.maximum(floor, wl + DRY_FLOOR)
+    wn = _value_noise(s_m / 70.0, np.full(s_m.shape, 0.5), seed + 81)
+    wline = float(Cn["w"]) * (0.7 + 0.6 * wn)
+    F = np.interp(t, cum, floor)
+    W = np.interp(t, cum, wline)
+    dist = dist + 5.0 * (fbm(Xc * 0.05, Zc * 0.05, seed + 83, 3) - 0.5)
+    ww = np.maximum(6.0, 0.35 * (hh - F))
+    s2 = 0.62 * smoothstep(W, W + ww * 0.5, dist) + 0.38 * smoothstep(W + ww * 0.62, W + ww, dist)
+    hn = np.minimum(hh, F + (hh - F) * s2)
+    out = h.copy()
+    out[rows, cols] = hh + (hn - hh) * free[rows, cols]
+    return out
+
+
+def sinkhole(h, X, Z, S, seed, free, wl):
+    """A round collapse `d` m deep with sheer walls and one walkable side: a ramp corridor from
+    the floor out to `ramp_to` at SINK_GRADE. A wet one (cenote, blue hole) floors below the sea
+    and holds water; a dry one keeps its floor above it."""
+    cx, cz = S["c"]
+    r = float(S["r"])
+    g0 = float(bilinear(h, cx, cz))
+    floor = g0 - float(S["d"])
+    floor = min(floor, wl - WET_FLOOR) if S.get("wet") else max(floor, wl + DRY_FLOOR)
+    rows, cols = _box(cx, cz, r * 1.3)
+    hh, Xc, Zc = h[rows, cols], X[rows, cols], Z[rows, cols]
+    d = np.hypot(Xc - cx, Zc - cz) * (1.0 + 0.16 * (fbm(Xc * 0.06, Zc * 0.06, seed + 91, 3) - 0.5))
+    s = smoothstep(r * 0.68, r, d) ** 1.3
+    bowl = floor + 0.8 * np.clip(d / (r * 0.68), 0.0, 1.0) ** 2
+    out = h.copy()
+    out[rows, cols] = np.minimum(hh, bowl + (hh - bowl) * s)
+    # the walkable side: a corridor graded from the floor up to open ground, toward `ramp_to` when
+    # the ground there allows SINK_GRADE, else the nearest way out that does (on a hillside, the
+    # downhill side)
+    a, b = sink_ramp(h, free, S, floor)
+    out = np.minimum(out, ramp(out, X, Z, a, b, 7.0))
+    return h + (out - h) * free
+
+
+def sink_ramp(h, free, S, floor):
+    """(foot, top) of a sinkhole's ramp: the shortest corridor from the floor to unprotected ground
+    it can reach at SINK_GRADE, trying the layout's direction first and then the others around it."""
+    cx, cz = S["c"]
+    r = float(S["r"])
+    bx, bz = S["ramp_to"]
+    a0 = math.atan2(bz - cz, bx - cx)
+    best = None
+    for k in range(16):
+        turn = ((k + 1) // 2) * (1 if k % 2 else -1)
+        ang = a0 + turn * math.tau / 16
+        dx, dz = math.cos(ang), math.sin(ang)
+        for dist in np.arange(r + 8.0, r + 160.0, 6.0):
+            px, pz = cx + dx * dist, cz + dz * dist
+            run = dist - 0.4 * r
+            if bilinear(free, px, pz) < 0.95:
+                break
+            if bilinear(h, px, pz) - floor <= SINK_GRADE * run:
+                if best is None or run < best[0] * 0.85:
+                    best = (run, (cx + dx * r * 0.4, cz + dz * r * 0.4), (px, pz))
+                break
+    if best is None:
+        ux, uz = bx - cx, bz - cz
+        n = math.hypot(ux, uz) or 1.0
+        return (cx + ux / n * r * 0.4, cz + uz / n * r * 0.4), (bx, bz)
+    return best[1], best[2]
+
+
+CHUNK_CELLS = 64     # = TerrainChunks.CHUNK_CELLS: chunk borders every 64 samples (192 m)
+SEAM_LIMIT = 11.0    # m; TerrainChunks.SKIRT (16 m) x 0.75 is what its skirt can hide
+
+
+def relax_seams(h, changed, limit=SEAM_LIMIT):
+    """The game's far terrain mesh keeps every other sample of a chunk's border, and its skirt hides
+    the difference only up to 12 m (test_terrain: test_chunks_have_near_and_far_lods). Where a
+    landform's cliff crosses a chunk border so steeply that a sample leaves the line of its two
+    neighbours (1 or 2 samples away) by more than `limit`, the ground in a band across the border is
+    eased toward its average along the border; only cells the landforms changed are touched."""
+    h = h.copy()
+    lines = list(range(0, N, CHUNK_CELLS))
+    near = np.zeros(h.shape, dtype=bool)
+    k = 6
+    for ln in lines:
+        near[max(0, ln - k):ln + k + 1, :] = True
+        near[:, max(0, ln - k):ln + k + 1] = True
+    changed = changed & near
+    if not changed.any():
+        return h
+    for _ in range(8):
+        worst = 0.0
+        for axis in (0, 1):
+            g = h if axis == 0 else h.T       # rows of g run along a border line
+            cg = changed if axis == 0 else changed.T
+            for ln in lines:
+                row = g[ln]
+                bad = np.zeros(N, dtype=bool)
+                for s in (1, 2):
+                    i = np.arange(s, N - s)
+                    dev = np.abs(row[i] - (row[i - s] + row[i + s]) * 0.5)
+                    worst = max(worst, float(dev[cg[ln, i]].max()) if cg[ln, i].any() else 0.0)
+                    hit = i[(dev > limit) & cg[ln, i]]
+                    for d in range(-3, 4):
+                        bad[np.clip(hit + d, 0, N - 1)] = True
+                if not bad.any():
+                    continue
+                for d in range(-k, k + 1):
+                    r = ln + d
+                    if r < 0 or r >= N:
+                        continue
+                    w = 1.0 - abs(d) / (k + 1.0)
+                    src = g[r].copy()
+                    sm = np.convolve(np.pad(src, 3, mode="edge"), np.ones(7) / 7.0, mode="same")[3:-3]
+                    m = bad & cg[r]
+                    g[r, m] = src[m] + (sm[m] - src[m]) * w
+        if worst <= limit:
+            break
+    return h
+
+
+def landforms(h, X, Z, L, seed, wl):
+    free = 1.0 - protect_mask(L, X, Z)
+    for i, D in enumerate(L.get("dune_sea", [])):   # gentle ground: dunes may come closer
+        h = dune_sea(h, X, Z, D, seed + 500 + i, free ** 0.3)
+    for i, T in enumerate(L.get("terraces", [])):
+        h = terraces(h, X, Z, T, seed + 520 + i, free)
+    for i, M in enumerate(L.get("mesas", [])):
+        h = mesa(h, X, Z, M, seed + 540 + i * 3, free)
+    if L.get("karst"):
+        h = karst(h, X, Z, L["karst"], seed + 600, free)
+    for i, C in enumerate(L.get("columns", [])):
+        h = columns(h, X, Z, C, seed + 660 + i, free)
+    for i, Cn in enumerate(L.get("canyons", [])):
+        h = canyon(h, X, Z, Cn, seed + 700 + i * 3, free, wl)
+    for i, S in enumerate(L.get("sinkholes", [])):
+        h = sinkhole(h, X, Z, S, seed + 760 + i, free, wl)
+    return h
 
 
 def archipelago(h, X, Z, L, seed, wl):
