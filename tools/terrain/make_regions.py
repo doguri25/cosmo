@@ -25,7 +25,7 @@ import sys
 import numpy as np
 
 import bake_planets as bp
-from make_layout import rot
+from make_layout import auto_ramps, rot
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 OUT = ROOT / "game" / "data" / "region_layout.json"
@@ -240,7 +240,8 @@ def floating(seed, n):
     return out
 
 
-def region_layout(pid, rid, cfg):
+def region_layout(pid, rid, cfg, auto=None):
+    """auto: {map: ramps} from auto_ramps.py (None: the stored file)."""
     t = TEMPLATES[cfg["template"]]
     r = cfg["rot"]
     mirror = bool(cfg.get("mirror"))
@@ -284,16 +285,18 @@ def region_layout(pid, rid, cfg):
             out[key] = [dict(x, c=tf(x["c"], cfg)) for x in cfg[key]]
     if cfg.get("floating"):
         out["floating"] = floating(cfg["seed"], cfg["floating"])
-    if "ramps" in cfg:
-        out["ramps"] = cfg["ramps"]   # escape ramps, already in world coords
+    ramps = cfg.get("ramps", []) + (auto_ramps() if auto is None else auto).get(stem(pid, rid), [])
+    if ramps:
+        out["ramps"] = ramps   # escape ramps, already in world coords (hand-placed, then automatic)
     if out["tidal_lock"]:
         out["sun_az"] = cfg["sun_az"]
         out["tidal_offset"] = cfg.get("tidal_offset", 0.0)
     return out
 
 
-def all_layouts():
-    return {pid: {rid: region_layout(pid, rid, cfg) for rid, cfg in regs.items()} for pid, regs in REGIONS.items()}
+def all_layouts(auto=None):
+    auto = auto_ramps() if auto is None else auto
+    return {pid: {rid: region_layout(pid, rid, cfg, auto) for rid, cfg in regs.items()} for pid, regs in REGIONS.items()}
 
 
 def stem(pid, rid):

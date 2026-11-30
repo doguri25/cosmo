@@ -92,13 +92,9 @@ func test_ground_follows_the_shader_roles() -> void:
 				var s := TerrainSurface.classify(P.call(id), id, b, h, 0.05)
 				assert_true(Surfaces.ALL.has(s), "%s/%d/%.1f gives a surface (%s)" % [id, b, h, s])
 
-func test_footstep_rules_delegate_to_the_surface() -> void:
-	var HF := HeightField
-	for id in Planets.ORDER:
-		for b in [HF.BIOME_PLAIN, HF.BIOME_BEACH, HF.BIOME_HIGH, HF.BIOME_NIGHT, HF.BIOME_DAY]:
-			var s1 := 1.0 - 1.0 / sqrt(1.0 + 0.2 * 0.2)
-			assert_eq(AudioRules.surface(id, b, 0.2, false, false), Surfaces.sound(TerrainSurface.classify(Planets.get_planet(id), id, b, 8.0, s1)), "%s/%d" % [id, b])
-	assert_eq(AudioRules.surface("aether", 0, 0.1, true, false), "water", "shallow water splashes")
+## (v4.1: the old "footstep rules delegate to the surface" check compared the rule with itself;
+## test_minors_v41.gd :: test_footsteps_play_the_ground_underfoot walks on a planet and checks
+## the footsteps Audio plays.)
 
 func test_world_lookup_shallow_sea_and_ground() -> void:
 	var w = await _fake("glacies")

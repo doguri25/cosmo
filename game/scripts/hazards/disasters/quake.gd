@@ -31,6 +31,9 @@ var _to_spawn := 0
 var _spawn_t := 0.0
 var _rng := RandomNumberGenerator.new()
 var spawned := 0
+var safe_now := true          # Disaster.safe("quake", shelter_ctx) during the S wave, twice a second
+var _ctx := {}
+var _ctx_t := 0.0
 
 ## Seconds between the P and the S wave for an epicentre d km away.
 static func ps_gap(d_km: float) -> float:
@@ -67,6 +70,7 @@ func on_state(s: int) -> void:
 			_open_cracks()
 			_to_spawn = int(def.get("rocks", 0))
 			_spawn_t = 0.3
+			_ctx = {}
 			if world != null:
 				world.set_meta("cave_blocked", true)
 		HazardEvent.COOLDOWN:
@@ -94,17 +98,46 @@ func tick(dt: float, pl: Player, sheltered: bool) -> void:
 	super.tick(dt, pl, sheltered)
 	if pl == null or phase != HazardEvent.ACTIVE:
 		return
+	_ctx_t -= dt
+	if _ctx_t <= 0.0 or _ctx.is_empty():
+		_ctx_t = 0.5
+		_ctx = shelter_ctx(pl)
+		safe_now = Disaster.safe("quake", _ctx)
+	# open flat ground away from the cave mouth is safe: nothing falls there
 	if _to_spawn > 0:
 		_spawn_t -= dt
 		if _spawn_t <= 0.0:
 			_spawn_t = SPAWN_EVERY
-			if spawn_rock(pl.global_position) != null:
-				_to_spawn -= 1
-			else:
+			if safe_now or not _ctx.get("steep_above", false) or spawn_rock(pl.global_position) == null:
 				_to_spawn = 0   # no slope above: nothing (more) to fall here
-	var cv = cave_xz()
-	if cv != null and Vector2(pl.global_position.x, pl.global_position.z).distance_to(cv) < MOUTH_R:
+			else:
+				_to_spawn -= 1
+	if not safe_now and _ctx.get("near_cave_mouth", false):
 		GameState.apply_damage(MOUTH_DPS * director.resist("impact") * dt, 0.0, "동굴 입구 낙석")
+
+## Quake shelter context: a slope above that could shed a boulder, the cave mouth close by.
+func shelter_ctx(pl: Node3D, at = null) -> Dictionary:
+	var ctx := super.shelter_ctx(pl, at)
+	if pl == null:
+		return ctx
+	var cv = cave_xz()
+	ctx["steep_above"] = steep_above(pl.global_position)
+	ctx["near_cave_mouth"] = cv != null and Vector2(pl.global_position.x, pl.global_position.z).distance_to(cv) < MOUTH_R
+	return ctx
+
+## A slope above `at` a boulder could roll down from: rock_source's test, without its random pick.
+func steep_above(at: Vector3) -> bool:
+	var f = hf()
+	if f == null:
+		return false
+	for r in [SOURCE_R[0], 30.0, 42.0, SOURCE_R[1]]:
+		for k in 16:
+			var a: float = TAU * k / 16.0 + r * 0.1
+			var p: Vector2 = Vector2(at.x, at.z) + Vector2(cos(a), sin(a)) * r
+			var h: float = f.height_at(p.x, p.y)
+			if h >= at.y + SOURCE_RISE and PlayerPhysics.slope_deg(f.normal_at(p.x, p.y)) >= SOURCE_MIN_DEG:
+				return true
+	return false
 
 ## A place on a slope above `at` from which a boulder can roll down, or null (open ground).
 func rock_source(at: Vector3) -> Variant:
@@ -178,13 +211,17 @@ func _open_cracks() -> void:
 			p += dir * seg_len
 		cracks.append(root)
 
-func status_lines() -> Array:
+## The P–S countdown leads the hazard panel (v4.1: an early warning never hides it).
+func countdown_lines() -> Array:
+	if phase != HazardEvent.WARNING:
+		return []
 	var ev := event()
+	return ["▲ P파 감지 — S파까지 %d초 · 진앙 %d km" % [int(ceil(ev.timer if ev != null else gap)), int(round(distance_km))]]
+
+func status_lines() -> Array:
 	match phase:
-		HazardEvent.WARNING:
-			return ["▲ P파 — S파까지 %d초 · 진앙 %d km" % [int(ceil(ev.timer if ev != null else gap)), int(round(distance_km))]]
 		HazardEvent.ACTIVE:
-			var out := ["● S파 — 절벽 아래를 피해 평지로"]
+			var out := ["■ S파 — 탁 트인 평지, 안전" if safe_now else "● S파 — 절벽 아래를 피해 평지로"]
 			if cave_xz() != null:
 				out.append("■ 동굴 입구 붕괴 위험 — 멎은 뒤 진입")
 			return out

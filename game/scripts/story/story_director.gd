@@ -29,6 +29,12 @@ var _current := {}
 var _phase := ""                  # "lines" | "reply"
 var _world: Node = null           # the world paused by an open dialogue
 var _toasts: Array = []           # rewards shown once the dialogue closes
+## v4.1: evaluate() walks the graph only when the state its conditions read has changed
+## (state_signature); these count its work for tests and profiling.
+const MAX_PASSES := 4             # passes per evaluate() until the state stops changing
+var passes := 0                   # full walks over the graph
+var cond_checks := 0              # nodes whose dependencies and conditions those walks checked
+var _checked_sig := 0             # signature of the state last walked (0: walk next time)
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS   # keeps running while it pauses the world
@@ -57,6 +63,7 @@ func reset_runtime() -> void:
 	ending_screen = null
 	_resume_world()
 	world_override = null
+	_checked_sig = 0   # the queue is gone: walk the graph again
 
 func world() -> Node:
 	if world_override != null and is_instance_valid(world_override):
@@ -152,10 +159,30 @@ func _deps_done(n: Dictionary, all: Array) -> bool:
 			return false
 	return true
 
-## Offers missions, completes them and queues scenes whose moment has come.
+## A fingerprint of everything a story condition (StoryCond) reads: the role and mode, where the
+## explorer is (planet, region), the progress GameState keeps (visits, cores, scans, captures,
+## items, chapters, credits, analyses, quizzes, notes and sites) and the whole story state (vars,
+## done, missions, hazards met, captures). Hashed by content.
+func state_signature() -> int:
+	var gs := GameState
+	return hash([role(), gs.mode, gs.current_planet, gs.current_region, gs.visited, gs.visited_regions, gs.cores,
+		gs.discovered, gs.captured, gs.owned, gs.claimed, gs.credits, gs.analyzed_count, gs.quiz_done, gs.seen_notes, gs.story])
+
+## Offers missions, completes them and queues scenes whose moment has come. Skips the walk while
+## the state is unchanged since the last one (v4.1: called on every quest change and twice a
+## second); a walk that changes the state (a mission offered or finished) walks again at once.
 func evaluate() -> void:
 	if not enabled():
 		return
+	for i in MAX_PASSES:
+		var sig := state_signature()
+		if sig == _checked_sig:
+			return
+		_checked_sig = sig
+		_walk()
+
+func _walk() -> void:
+	passes += 1
 	var r := role()
 	var st: Dictionary = GameState.story
 	var all := StoryBook.nodes(r)
@@ -163,6 +190,7 @@ func evaluate() -> void:
 		var id: String = n["id"]
 		if st["done"].has(id) or queue.has(id) or (not _current.is_empty() and _current["id"] == id):
 			continue
+		cond_checks += 1
 		if not StoryCheck.is_live(n) or not _deps_done(n, all):
 			continue
 		if n["kind"] == "mission":
@@ -235,6 +263,7 @@ func _next_due() -> Dictionary:
 		var n := StoryBook.node(role(), String(queue.pop_front()))
 		if not n.is_empty() and _due(n):
 			return n
+		_checked_sig = 0   # dropped from the queue: the next evaluate() may queue it again
 	return {}
 
 ## Opens the next queued scene if now is calm. Returns whether a dialogue opened.

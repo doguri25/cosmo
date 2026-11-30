@@ -207,9 +207,15 @@ func _mural(c: Vector2, y: float, face: float, mural: String, i: int) -> void:
 			_once(key, 40, "벽화 해독", MURAL_TEXT.get(mural, ""))
 			Events.info_card.emit("설계자 벽화", MURAL_TEXT.get(mural, ""), "res://assets/murals/%s.png" % mural)})
 
+## Puzzle key of an obelisk: "obelisk_<planet>_<i>" on the main map (the key since v3) and
+## "obelisk_<planet>_<region>_<i>" in a region (the region seed key, as relic keys are built), so a
+## region's obelisks never share a key — or a reward — with the main map's (v4.1).
+static func obelisk_key(planet_id: String, region_id: String, i: int) -> String:
+	return "obelisk_%s_%d" % [Regions.seed_key(planet_id, region_id).replace(":", "_"), i]
+
 func _obelisk(c: Vector2, y: float, face: float, i: int) -> void:
 	_prop("obelisk_glyph", Vector3(c.x, y - 0.2, c.y), face, 1.0, Vector3(2.2, 8, 2.2), "6진법 오벨리스크")
-	var key := "obelisk_%s_%d" % [world.planet_id, i]
+	var key := obelisk_key(world.planet_id, Regions.region_of(world), i)
 	world.interactables.append({"pos": Vector3(c.x, y, c.y), "r": 5.0, "prompt": "E · 6진법 오벨리스크 해독",
 		"action": func(): Events.open_terminal.emit("puzzle:" + key)})
 

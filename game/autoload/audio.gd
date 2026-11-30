@@ -33,6 +33,8 @@ const RANDOM_START := ["amb", "rain", "wind", "breath", "breath_hard"]  # long b
 var muted := false
 var cave := false                   # "_cave" variants replace dry sounds
 var started := 0                    # sounds started so far (tests)
+var footsteps := 0                  # footsteps asked for so far, and the surface sound of the last (tests)
+var last_footstep := ""
 var recent: Array[String] = []      # files started, newest last (tests, debugging)
 var rng := RandomNumberGenerator.new()
 var _voices: Array[AudioStreamPlayer2D] = []
@@ -199,7 +201,9 @@ func _stream(file: String) -> AudioStream:
 
 # ------------------------------------------------------------------ game sounds
 func footstep(surface: String, db: float = 0.0) -> void:
-	play("step_" + (surface if AudioRules.SURFACES.has(surface) else "rock"), -13.0 + db, 0.08)
+	last_footstep = surface if AudioRules.SURFACES.has(surface) else "rock"
+	footsteps += 1
+	play("step_" + last_footstep, -13.0 + db, 0.08)
 
 ## Touch-down after a jump or fall; strength 0..1 (AudioRules.land_strength).
 func land(strength: float, surface: String = "rock") -> void:

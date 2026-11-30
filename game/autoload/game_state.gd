@@ -53,10 +53,15 @@ var current_planet := "novaterra"
 var current_region := "main"
 var visited_regions := {}
 var quality := "high"
-## Sound settings (spec v3.2 §3.3): slider values 0..1 and mute. A setting like quality: kept
-## by reset(), saved with the game, and an old save without it leaves the current values.
+## Sound settings (spec v3.2 §3.3): slider values 0..1 and mute. Kept by reset(). Since v4.1 they
+## live in their own file (settings_path(), user://settings.json), shared by the free and the
+## story slot: every change is written there at once, a load reads them from there, and a save
+## from before (sound settings inside the slot) hands its settings over once, when the file does
+## not exist yet. A slot still carries a copy for older versions of the game.
 const AUDIO_DEFAULTS := {"master": 0.9, "sfx": 1.0, "ambience": 0.8, "music": 0.7, "muted": false}
+const SETTINGS_FILE := "settings.json"
 var audio := AUDIO_DEFAULTS.duplicate()
+var _settings_written := ""   # the settings file's text as last written (skips writing it again)
 var intro_seen := false
 var dead := false
 var save_path := SAVE_PATH   # tests redirect this; the free-exploration slot
@@ -70,6 +75,10 @@ var saved_at := 0.0      # unix time of the last save: "continue" picks the newe
 func _ready() -> void:
 	if run_seed == 0:
 		run_seed = (randi() & 0x7fffffff) | 1
+	var saved = read_settings()
+	if saved is Dictionary:
+		audio = parse_audio(saved.get("audio"))
+	audio_changed.connect(save_settings)   # every change of the sound settings is kept at once
 
 ## Seed for one purpose of one planet in this run, e.g. seed_for("aether:props").
 func seed_for(key: String) -> int:
@@ -173,6 +182,35 @@ func set_audio(key: String, value) -> void:
 	audio = parse_audio(d)
 	audio_changed.emit()
 
+## The settings file, next to the free slot: user://settings.json (a redirected slot, as in the
+## tests, gets "<slot>_settings.json" so the player's real settings stay untouched).
+func settings_path() -> String:
+	if save_path == SAVE_PATH:
+		return save_path.get_base_dir().path_join(SETTINGS_FILE)
+	return "%s_%s" % [save_path.get_basename(), SETTINGS_FILE]
+
+## The settings file's contents ({"audio": {...}}), or null when it is missing or corrupt.
+func read_settings():
+	var p := settings_path()
+	if not FileAccess.file_exists(p):
+		return null
+	var j := JSON.new()   # a corrupt file is just "no settings" (parse() does not log)
+	if j.parse(FileAccess.get_file_as_string(p)) != OK or typeof(j.data) != TYPE_DICTIONARY:
+		return null
+	return j.data
+
+func save_settings() -> bool:
+	var text := JSON.stringify({"audio": audio})
+	if text == _settings_written and FileAccess.file_exists(settings_path()):
+		return true
+	var f := FileAccess.open(settings_path(), FileAccess.WRITE)
+	if f == null:
+		return false
+	f.store_string(text)
+	f.close()
+	_settings_written = text
+	return true
+
 ## Safe parsing of saved sound settings: numbers clamped to 0..1, anything else falls back to
 ## the default; only a real bool mutes.
 static func parse_audio(v) -> Dictionary:
@@ -238,7 +276,8 @@ func from_dict(d: Dictionary) -> void:
 		seen_notes["poi:fossil_abyssia_%d" % i] = true
 	for k in seen_notes.keys():   # v3 saves: an obelisk solved before v3.1 keeps the temple on the map
 		if String(k).begins_with("poi:obelisk_"):
-			var pid := String(k).trim_prefix("poi:obelisk_").rsplit("_", true, 1)[0]
+			# "obelisk_<planet>_<i>" or, in a region (v4.1), "obelisk_<planet>_<region>_<i>"
+			var pid := String(k).trim_prefix("poi:obelisk_").get_slice("_", 0)
 			seen_notes["temple_map:" + pid] = true
 	var cap = d.get("captured")
 	if cap is Array:
@@ -266,9 +305,15 @@ func from_dict(d: Dictionary) -> void:
 	if q is String and q in ["high", "low"]:
 		quality = q
 	intro_seen = d.get("intro_seen") == true
-	if d.has("audio"):
-		audio = parse_audio(d["audio"])
+	# v4.1: sound settings come from the shared settings file, not from the slot; a save from
+	# before hands its settings over once, while the file does not exist yet
+	var shared = read_settings()
+	if shared is Dictionary:
+		audio = parse_audio(shared.get("audio"))
 		audio_changed.emit()
+	elif d.has("audio"):
+		audio = parse_audio(d["audio"])
+		audio_changed.emit()   # writes the settings file (save_settings)
 	var lv = d.get("edu_level")
 	if lv is String and lv in ["elementary", "middle", "high"]:
 		edu_level = lv

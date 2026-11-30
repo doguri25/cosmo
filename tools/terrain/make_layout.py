@@ -14,6 +14,12 @@ import pathlib
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 OUT = ROOT / "game" / "data" / "world_layout.json"
+# v4.1: escape ramps found by auto_ramps.py ({map: [ramp, ...]}), appended to a layout's "ramps"
+AUTO_RAMPS = pathlib.Path(__file__).resolve().with_name("auto_ramps.json")
+
+
+def auto_ramps():
+    return json.loads(AUTO_RAMPS.read_text(encoding="utf-8")) if AUTO_RAMPS.exists() else {}
 
 TEMPLATE = {
     "landing": [0, 0],
@@ -227,7 +233,8 @@ def rot(p, deg):
     return [round(x * math.cos(a) - z * math.sin(a), 1), round(x * math.sin(a) + z * math.cos(a), 1)]
 
 
-def wild(pid, cfg):
+def wild(pid, cfg, auto=None):
+    """auto: {map: ramps} from auto_ramps.py (None: the stored file)."""
     r = cfg["rot"]
     t = TEMPLATE
     river = {
@@ -263,8 +270,9 @@ def wild(pid, cfg):
     for key in ("ruins", "horror", "floating", "formations"):
         if key in cfg:
             out[key] = [dict(x, c=rot(x["c"], r)) for x in cfg[key]]
-    if "ramps" in cfg:
-        out["ramps"] = cfg["ramps"]   # escape ramps, already in world coords
+    ramps = cfg.get("ramps", []) + (auto_ramps() if auto is None else auto).get(pid, [])
+    if ramps:
+        out["ramps"] = ramps   # escape ramps, already in world coords (hand-placed, then automatic)
     if "impact_craters" in cfg:
         out["craters"] += [dict(x, c=rot(x["c"], r)) for x in cfg["impact_craters"]]
     if "archipelago" in cfg:
@@ -284,7 +292,9 @@ def wild(pid, cfg):
     return out
 
 
-def main():
+def build(auto=None):
+    """The whole world_layout.json as a dict; auto as in wild()."""
+    auto = auto_ramps() if auto is None else auto
     data = {
         "world_size": 1536, "resolution": 513,
         "planets": {
@@ -301,9 +311,15 @@ def main():
             }
         },
     }
+    if auto.get("novaterra"):
+        data["planets"]["novaterra"]["ramps"] = auto["novaterra"]
     for pid, cfg in PLANETS.items():
-        data["planets"][pid] = wild(pid, cfg)
-    OUT.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        data["planets"][pid] = wild(pid, cfg, auto)
+    return data
+
+
+def main():
+    OUT.write_text(json.dumps(build(), ensure_ascii=False, indent=1), encoding="utf-8")
     print("wrote", OUT)
 
 
