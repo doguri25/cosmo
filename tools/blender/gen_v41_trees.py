@@ -827,7 +827,7 @@ def jungle_a(rng):
 		out = Vector((math.cos(az), math.sin(az), 0))
 		elev = math.radians(rng.uniform(30, 48) + 18 * (1 - i / n_limbs))
 		d = (UP * math.cos(elev) + out * math.sin(elev)).normalized()
-		ln = rng.uniform(4.6, 6.2) * (1.15 - 0.45 * i / n_limbs)
+		ln = rng.uniform(3.6, 4.8) * (1.15 - 0.45 * i / n_limbs)
 		cv = grow(pos, d, ln, rng, n=12, bias=(-0.05, 0.12), wiggle=0.18)
 		br = Branch(cv, trunk.radius(t) * 0.62, 0.05, 1, trunk.sway(t), 0.42, rng.random(), 0.15, 1.0)
 		sk.branches.append(br)
@@ -835,7 +835,7 @@ def jungle_a(rng):
 	# the leader continues past the last limb
 	for br in limbs + [trunk]:
 		is_trunk = br is trunk
-		add_twigs(sk, br, rng, 4 if is_trunk else 7, (0.88, 1.0) if is_trunk else (0.3, 1.0), (1.5, 2.4), (35, 70),
+		add_twigs(sk, br, rng, 4 if is_trunk else 7, (0.88, 1.0) if is_trunk else (0.3, 1.0), (1.3, 2.0), (35, 70),
 				  0.55, "broad", (2.9, 2.9), sway_gain=0.3, crown=crown, extra_clusters=2, pods=2)
 	return sk
 
@@ -854,9 +854,9 @@ def jungle_b(rng):
 		pos, tan = trunk_c.at(0.9 + 0.025 * i)
 		az = az0 + i * math.tau / n_limbs + rng.uniform(-0.3, 0.3)
 		out = Vector((math.cos(az), math.sin(az), 0))
-		elev = math.radians(rng.uniform(38, 55))
+		elev = math.radians(rng.uniform(28, 42))
 		d = (UP * math.cos(elev) + out * math.sin(elev)).normalized()
-		ln = rng.uniform(6.5, 8.0)
+		ln = rng.uniform(4.6, 5.6)
 		cv = grow(pos, d, ln, rng, n=14, bias=(-0.08, 0.06), wiggle=0.15)
 		limb = Branch(cv, 0.36, 0.06, 1, trunk.sway(1.0), 0.4, rng.random(), 0.15, 1.0)
 		sk.branches.append(limb)
@@ -869,14 +869,14 @@ def jungle_b(rng):
 			p, tn = cv.at(t)
 			perp = Matrix.Rotation(rng.uniform(-1.6, 1.6), 3, tn) @ Vector((-out.y, out.x, 0))
 			dd = (tn * 0.5 + perp * 0.8 + UP * 0.1).normalized()
-			sc = grow(p, dd, rng.uniform(2.6, 3.6), rng, n=8, bias=(0.0, 0.1), wiggle=0.2)
+			sc = grow(p, dd, rng.uniform(2.0, 2.8), rng, n=8, bias=(0.0, 0.1), wiggle=0.2)
 			sub = Branch(sc, limb.radius(t) * 0.6, 0.03, 1, limb.sway(t), 0.3, (limb.phase + 0.1) % 1, 0.15, 1.0)
 			sk.branches.append(sub)
 			subs.append(sub)
 		for br in [limb] + subs:
 			add_twigs(sk, br, rng, 4 if br is limb else 3, (0.45, 1.0), (1.3, 2.0), (40, 75), 0.6,
 					  "broad", (2.7, 2.5), sway_gain=0.3, crown=crown, extra_clusters=2, level=2, card_tilt=0.75,
-					  pods=2 if br is limb else 0, pod_p=0.35)
+					  pods=2, pod_p=0.1)
 	return sk
 
 
@@ -953,7 +953,8 @@ def mesh_tree(sk, lod, bark_mat="Bark"):
 				continue
 			if c["pair"] == 0 and (i // 2) % 2 == 0:
 				cc = dict(c)
-				cc["size"] = (c["size"][0] * 1.55, c["size"][1] * 1.55)
+				cc["size"] = (c["size"][0] * 1.4, c["size"][1] * 1.4)
+				cc["pos"] = c["pos"] - c["dir"] * c["size"][1] * 0.2
 				keep.append(cc)
 				c2 = dict(cc)
 				c2["side"] = Matrix.Rotation(math.pi / 2, 3, c["dir"]) @ c["side"]
@@ -1315,18 +1316,43 @@ def export(m, name, ao_dist=3.5):
 	bpy.ops.export_scene.gltf(filepath=str(path), export_format="GLB", use_selection=True, export_apply=True,
 							  export_yup=True, export_vertex_color="ACTIVE", export_normals=True,
 							  export_image_format="NONE", export_tangents=False)
-	print(f"  props/{name}.glb  tris={m.tris()} (bark {m.bark.tris()}, leaf {m.leaf.tris()}, glow {m.glow.tris()})")
+	h, r = extent(m)
+	print(f"  props/{name}.glb  tris={m.tris()} (bark {m.bark.tris()}, leaf {m.leaf.tris()}, glow {m.glow.tris()})"
+		  f"  height {h:.1f} m, radius {r:.1f} m")
+
+
+def extent(m):
+	"""(height of the top, crown radius) of a model."""
+	pts = m.bark.v + m.leaf.v + m.glow.v
+	return max(p.z for p in pts), max(math.hypot(p.x, p.y) for p in pts)
+
+
+def scale_model(m, k):
+	for part in (m.bark, m.leaf, m.glow):
+		part.v = [v * k for v in part.v]
+
+
+# heights of the old models' tops (gen_props.py, v1..v4): the scatter scale ranges and the
+# collider radii in props_scatter.gd were tuned for them
+HEIGHTS = {"alien_tree_jungle": 16.0, "alien_tree_jungle_b": 13.5, "alien_tree_jungle_c": 15.0,
+		   "alien_tree_mushroom": 8.5, "alien_tree_mushroom_b": 8.8}
 
 
 def make_models():
 	for name, fn, seed in (("alien_tree_jungle", jungle_a, 5101), ("alien_tree_jungle_b", jungle_b, 5202),
 						   ("alien_tree_jungle_c", jungle_c, 5303)):
-		for lod in (False, True):
-			sk = fn(random.Random(seed))      # same seed: the LOD has the same skeleton
-			export(mesh_tree(sk, lod), name + ("_lod" if lod else ""))
+		near = mesh_tree(fn(random.Random(seed)), False)
+		far = mesh_tree(fn(random.Random(seed)), True)   # same seed: the LOD has the same skeleton
+		k = HEIGHTS[name] / extent(near)[0]
+		for m, suffix in ((near, ""), (far, "_lod")):
+			scale_model(m, k)
+			export(m, name + suffix)
 	for name, fn in (("alien_tree_mushroom", mushroom_a), ("alien_tree_mushroom_b", mushroom_b)):
-		for lod in (False, True):
-			export(fn(lod), name + ("_lod" if lod else ""), 2.6)
+		near, far = fn(False), fn(True)
+		k = HEIGHTS[name] / extent(near)[0]
+		for m, suffix in ((near, ""), (far, "_lod")):
+			scale_model(m, k)
+			export(m, name + suffix, 2.6)
 	export(fern(False), "fern_bush", 0.8)
 
 

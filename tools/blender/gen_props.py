@@ -8,7 +8,6 @@ import sys
 
 sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent))
 import bpy  # noqa: E402
-from mathutils import Vector  # noqa: E402
 
 import common as C  # noqa: E402
 
