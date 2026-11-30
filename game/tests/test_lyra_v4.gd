@@ -317,8 +317,8 @@ func test_lyra_caves_and_cores() -> void:
 func test_lyra_species() -> void:
 	var names := {}
 	for id in NEW:
-		var sp: Array = Species.for_planet(id).filter(func(s): return not s.get("colossal", false))
-		assert_eq(sp.size(), 4, id + " has four new species")
+		var sp: Array = Species.for_planet(id).filter(func(s): return not s.get("colossal", false) and s.get("added", "") != "v4.2")
+		assert_eq(sp.size(), 4, id + " has four new species")   # (v4.2 species: test_species_v42.gd)
 		var zones := {}
 		var guard := false
 		for s in sp:
@@ -344,7 +344,7 @@ func test_lyra_species() -> void:
 		"leviathan", "eye_flower", "flesh_tree", "void_jelly", "sentinel"]
 	for id in NEW:
 		for s in Species.for_planet(id):
-			if not s.get("colossal", false):
+			if not s.get("colossal", false) and s.get("added", "") != "v4.2":
 				assert_false(old.has(s["archetype"]), s["id"] + " has its own model")
 
 # ------------------------------------------------------------------ hazards

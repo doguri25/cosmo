@@ -18,7 +18,8 @@ func test_planets_v3() -> void:
 	assert_false(Planets.ALL["architect"]["unlocked_by_default"], "architect locked")
 
 func test_species_have_valid_planet() -> void:
-	assert_eq(Species.ALL.filter(func(s): return not s.get("colossal", false)).size(), 48, "species count (20 + 16 Corvus + 12 Lyra)")
+	assert_eq(Species.ALL.filter(func(s): return not s.get("colossal", false) and s.get("added", "") != "v4.2").size(), 48, "species count (20 + 16 Corvus + 12 Lyra)")
+	assert_true(Species.ALL.filter(func(s): return s.get("added", "") == "v4.2").size() >= 30, "v4.2: 20+ new land species and 10+ swimmers")
 	assert_eq(Species.ALL.filter(func(s): return s.get("colossal", false)).size(), 3, "v4: three colossi")
 	var lyra := ["thalassia", "meteora", "nyx"]   # v4 Lyra planets
 	var ids := {}

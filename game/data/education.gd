@@ -151,6 +151,19 @@ const CONCEPTS := [
 			"middle": "판 경계에서 생긴 마그마가 올라오면 지면 융기·가스·미진 같은 전조가 나타난 뒤 분화한다. 지진의 P파와 S파 도착 시간 차에 약 8.4 km/s를 곱하면 진앙 거리다. 해저 지진으로 생긴 쓰나미는 파도의 골이 먼저 와 바닷물이 빠지는 경우가 많다. 유성체가 대기에서 타면 유성, 땅에 떨어지면 운석이며 큰 운석은 충돌구를 남긴다.",
 			"high": "화산의 전조는 마그마 축적에 따른 지표 변형(경사계·GNSS), 화산 가스(SO₂) 방출량, 마그마 이동이 만드는 화산성 지진으로 감시한다. 진앙 거리는 d = Δt/(1/v_S − 1/v_P)이며, S파 그림자로 외핵이 액체임을 안다. 쓰나미는 천해파라 v = √(gh)로 움직이고 얕은 해안에서 파고가 커진다. 충돌구는 충돌체 운동 에너지 ½mv²의 순간 방출로 거의 원형으로 생긴다."
 		}},
+	# v4.2 — animals and the underwater world
+	{"id": "animal_behavior", "title": "동물의 행동 — 영역·경고·무리", "planets": ["verdant", "glacies", "abyssia", "thalassia"],
+		"text": {
+			"elementary": "동물은 먹이와 물이 있는 자기 영역을 지켜요. 싸우기 전에 몸을 낮추고 울거나 빛을 내 경고하니, 경고를 보면 물러나세요. 물고기와 초식 동물은 무리를 지어 함께 움직여 포식자를 피해요.",
+			"middle": "영역 방어는 자원을 지키는 대신 에너지와 부상 위험이 따르므로, 동물은 공격 전에 위협 자세·울음·발광 같은 경고를 먼저 한다. 무리 짓기는 각자 이웃과의 거리·방향·가운데를 맞추는 간단한 규칙만으로 이루어지며, 포식자가 한 마리를 골라내기 어렵게 만든다.",
+			"high": "행동생태학은 행동을 비용과 이익의 저울질로 설명한다. 정직한 경고 신호는 싸움 비용을 줄이는 진화적 안정 전략이 될 수 있고, 떼 운동은 분리·정렬·응집 같은 국소 규칙에서 전체 질서가 생기는 창발 현상이다. 희석·혼란 효과가 무리의 개체당 포식 위험을 낮춘다."
+		}},
+	{"id": "ocean_life", "title": "물속의 생명 — 부력·수압·아가미·심해 발광", "planets": ["thalassia", "aether", "abyssia", "glacies", "nyx"],
+		"text": {
+			"elementary": "물속에서는 물이 몸을 떠받치고(부력), 깊이 갈수록 물이 세게 눌러요(수압). 물고기는 아가미로 물에 녹은 산소를 마셔요. 햇빛이 닿지 않는 깊은 물에서는 생물이 스스로 파란빛을 내요.",
+			"middle": "부력은 밀어낸 액체의 무게만큼 작용하고, 수압은 10 m마다 약 1기압씩 늘어난다. 산소는 찬물에 더 많이 녹으며, 아가미는 물과 피를 반대로 흘려 산소를 받아들인다. 물은 빨간빛을 먼저 흡수해 깊은 곳에는 파란빛만 남는다.",
+			"high": "정수압 P = P₀ + ρgh, 기체 용해도의 헨리 법칙과 온도 의존성, 아가미의 역류 교환, 빛의 지수 감쇠(비어-람베르트 법칙)가 수중 생물의 몸과 행동을 정한다. 액체 메탄이나 흑수처럼 밀도와 화학이 다른 바다에서는 같은 원리가 다른 결과를 낳는다."
+		}},
 ]
 
 ## Quiz bank. level: elementary|middle|high. answer: index 0..3 into choices. why: short explanation shown after answering.
@@ -347,6 +360,36 @@ const QUIZ := [
 	{"id": "q_meteor_e1", "concept": "earth_hazards", "level": "elementary", "q": "다 타지 않고 땅에 떨어진 우주의 돌을 무엇이라고 할까요?", "choices": ["유성", "운석", "혜성", "위성"], "answer": 1, "why": "하늘에서 빛나며 타는 것은 유성(별똥별), 땅에 떨어진 돌은 운석이에요."},
 	{"id": "q_meteor_m1", "concept": "earth_hazards", "level": "middle", "q": "1.7 km 떨어진 곳에 운석이 떨어졌다. 섬광을 본 뒤 폭음이 들리기까지 약 몇 초가 걸릴까? (음속 340 m/s)", "choices": ["약 0.5초", "약 5초", "약 50초", "바로 들린다"], "answer": 1, "why": "빛은 거의 즉시 오고 소리는 1,700 ÷ 340 = 5초 뒤에 온다."},
 	{"id": "q_meteor_h1", "concept": "earth_hazards", "level": "high", "q": "충돌구가 충돌체보다 훨씬 크고 대개 둥근 까닭으로 가장 알맞은 것은?", "choices": ["충돌체가 늘 둥글어서", "충돌체의 운동 에너지가 순간적으로 풀려 폭발처럼 사방으로 퍼지기 때문에", "땅이 물처럼 녹아 있어서", "중력이 충돌구를 둥글게 당겨서"], "answer": 1, "why": "초속 수십 km로 부딪히면 운동 에너지 ½mv²가 한꺼번에 열과 충격파로 풀려, 들어온 방향과 상관없이 거의 둥근 구덩이가 파인다."},
+	# --- v4.2 — animals and the underwater world (spec v4.2 §6.2-§6.4) ---
+	{"id": "q_territory_e1", "concept": "animal_behavior", "level": "elementary", "q": "돌진수가 몸을 낮추고 울며 등을 빛낸다면 어떻게 하는 것이 가장 좋을까요?", "choices": ["더 가까이 가서 쓰다듬는다", "천천히 뒤로 물러난다", "큰 소리로 마주 운다", "그 자리에 누워 잔다"], "answer": 1, "why": "몸을 낮추고 울고 빛내는 것은 '내 영역이니 오지 마!' 하는 경고예요. 물러나면 싸우지 않아도 돼요."},
+	{"id": "q_territory_m1", "concept": "animal_behavior", "level": "middle", "q": "영역을 지키는 동물이 공격하기 전에 먼저 경고 행동을 하는 까닭으로 가장 알맞은 것은?", "choices": ["싸움은 자기도 다칠 수 있어, 상대가 물러나면 힘을 아낄 수 있으므로", "경고하는 동안 소화가 잘 되므로", "울음소리로 먹이를 부르려고", "체온을 낮추려고"], "answer": 0, "why": "실제 싸움은 에너지와 부상 위험이 크다. 경고로 상대를 쫓아내면 비용 없이 영역을 지킬 수 있다."},
+	{"id": "q_territory_h1", "concept": "animal_behavior", "level": "high", "q": "동물의 경고 신호가 진화적으로 안정되려면 어떤 조건이 가장 중요할까?", "choices": ["신호가 아주 작아 눈에 띄지 않아야 한다", "약한 개체도 쉽게 흉내 낼 수 있어야 한다", "신호의 세기가 실제 싸움 능력과 어느 정도 맞아떨어져야(정직해야) 한다", "신호를 보낸 뒤에는 절대 공격하지 않아야 한다"], "answer": 2, "why": "흉내 내기 어려운 정직한 신호여야 받는 쪽이 신호만 보고 물러날지 판단할 수 있다. 신호가 거짓이 많아지면 무시당해 쓸모가 없어진다."},
+	{"id": "q_projectile_e1", "concept": "forces_motion", "level": "elementary", "q": "침뱉이가 쏜 침 덩이는 어떤 길로 날아올까요?", "choices": ["곧게 하늘로 올라간다", "땅에 닿을 때까지 직선으로 온다", "앞으로 가면서 아래로 휘어지는 굽은 길(포물선)로 온다", "제자리에서 맴돈다"], "answer": 2, "why": "던진 물체는 앞으로 나아가면서 중력 때문에 아래로 떨어져 포물선을 그려요."},
+	{"id": "q_projectile_m1", "concept": "forces_motion", "level": "middle", "q": "같은 힘으로 침을 쏠 때, 중력이 더 센 행성에서는 침이 날아가는 거리가 어떻게 될까?", "choices": ["더 멀리 간다", "더 짧아진다", "똑같다", "공중에 멈춘다"], "answer": 1, "why": "중력이 세면 침이 더 빨리 떨어져 땅에 닿는 시간이 짧아지므로 날아가는 거리도 짧아진다."},
+	{"id": "q_projectile_h1", "concept": "forces_motion", "level": "high", "q": "공기 저항을 무시할 때, 같은 속력 v₀로 쏜 물체의 수평 사거리가 가장 길어지는 발사 각도는?", "choices": ["15°", "30°", "45°", "60°"], "answer": 2, "why": "사거리 R = v₀² sin2θ / g이므로 sin2θ가 1이 되는 θ = 45°에서 가장 길다."},
+	{"id": "q_group_e1", "concept": "animal_behavior", "level": "elementary", "q": "물고기들이 떼를 지어 다니면 좋은 점은 무엇일까요?", "choices": ["포식자가 한 마리를 골라 잡기 어렵다", "물이 따뜻해진다", "먹이가 저절로 생긴다", "헤엄을 안 쳐도 된다"], "answer": 0, "why": "여러 마리가 함께 움직이면 포식자가 누구를 쫓아야 할지 헷갈려요."},
+	{"id": "q_group_m1", "concept": "animal_behavior", "level": "middle", "q": "대장 없이도 물고기 떼가 한 몸처럼 움직이는 까닭은?", "choices": ["가장 큰 물고기가 소리로 명령해서", "각자 이웃과 거리를 두고, 같은 방향으로 가고, 무리 가운데로 모이는 규칙을 지켜서", "물살이 모두 같은 쪽으로 밀어서", "떼 전체가 하나의 생물이라서"], "answer": 1, "why": "분리·정렬·응집 세 가지 규칙을 각자 지키면 무리 전체의 질서 있는 움직임이 저절로 생긴다."},
+	{"id": "q_group_h1", "concept": "animal_behavior", "level": "high", "q": "보이드(Boids) 모형에서 '분리' 규칙의 가중치를 0으로 하면 떼에 어떤 일이 생길까?", "choices": ["떼가 즉시 흩어진다", "개체들이 한 점으로 뭉치며 서로 겹친다", "모두 같은 속도로 멈춘다", "아무 변화가 없다"], "answer": 1, "why": "분리 규칙은 가까운 이웃을 밀어내는 유일한 힘이다. 이것이 없으면 응집 규칙만 남아 개체들이 무게중심으로 계속 모여 겹친다."},
+	{"id": "q_gills_e1", "concept": "ocean_life", "level": "elementary", "q": "물고기는 물속에서 무엇으로 숨을 쉴까요?", "choices": ["허파", "아가미", "지느러미", "비늘"], "answer": 1, "why": "물고기는 아가미로 물에 녹아 있는 산소를 걸러 숨 쉬어요."},
+	{"id": "q_gills_m1", "concept": "ocean_life", "level": "middle", "q": "같은 호수에서 물고기가 숨쉬기 가장 힘든 때는?", "choices": ["물이 차가운 겨울 아침", "물이 따뜻한 한여름 오후", "비가 와서 물이 많을 때", "바람이 불어 물결이 칠 때"], "answer": 1, "why": "기체는 따뜻한 물에 덜 녹는다. 한여름 오후에는 녹아 있는 산소가 가장 적다."},
+	{"id": "q_gills_h1", "concept": "ocean_life", "level": "high", "q": "물고기 아가미에서 물과 혈액이 서로 반대 방향으로 흐르는(역류 교환) 까닭은?", "choices": ["물살을 빠르게 하려고", "혈액 쪽 산소 분압이 늘 물보다 낮게 유지되어, 아가미 전체에서 산소가 계속 넘어가도록", "아가미를 차갑게 하려고", "소금을 걸러 내려고"], "answer": 1, "why": "반대 방향으로 흐르면 아가미 끝까지 농도 차가 유지되어, 같은 방향일 때(최대 약 50%)보다 훨씬 많은 산소를 얻는다."},
+	{"id": "q_pressure_e1", "concept": "ocean_life", "level": "elementary", "q": "물속 깊이 들어갈수록 귀가 먹먹해지는 까닭은 무엇일까요?", "choices": ["물이 차가워서", "위에 있는 물이 더 세게 눌러서(수압)", "물고기가 시끄러워서", "물이 짜서"], "answer": 1, "why": "깊이 들어갈수록 위에 쌓인 물이 무거워져 몸을 더 세게 눌러요. 이것이 수압이에요."},
+	{"id": "q_pressure_m1", "concept": "ocean_life", "level": "middle", "q": "바다 수면의 기압이 1기압일 때, 물속 20 m에서의 압력은 약 얼마일까?", "choices": ["1기압", "2기압", "3기압", "20기압"], "answer": 2, "why": "물속 10 m마다 약 1기압씩 늘어난다. 공기의 1기압에 물 20 m의 2기압을 더하면 약 3기압이다."},
+	{"id": "q_pressure_h1", "concept": "ocean_life", "level": "high", "q": "중력이 1.6G인 행성의 물(ρ = 1000 kg/m³) 속 10 m에서, 물만으로 생기는 압력은 지구의 같은 깊이와 비교해 어떨까?", "choices": ["같다", "1.6배", "0.6배", "2.56배"], "answer": 1, "why": "물이 누르는 압력은 ρgh이므로 g가 1.6배면 압력도 1.6배다."},
+	{"id": "q_deepglow_e1", "concept": "ocean_life", "level": "elementary", "q": "깊은 물속 생물이 파란빛으로 빛나는 경우가 많은 까닭은 무엇일까요?", "choices": ["파란빛이 물속에서 가장 멀리 가서", "파란색이 가장 예뻐서", "물이 원래 파래서 다른 색을 낼 수 없어서", "파란빛이 따뜻해서"], "answer": 0, "why": "물은 빨간빛을 먼저 먹어 버리고 파란빛은 멀리 보내요. 그래서 깊은 물 생물은 파랗게 빛나요."},
+	{"id": "q_deepglow_m1", "concept": "ocean_life", "level": "middle", "q": "심해 생물이 배 쪽을 희미하게 빛내는 '역조명'의 쓸모로 알맞은 것은?", "choices": ["몸을 따뜻하게 하려고", "아래에서 올려다보는 포식자에게 위쪽 빛 속 그림자를 숨기려고", "짠물을 빼려고", "잠을 자려고"], "answer": 1, "why": "위에서 희미한 빛이 내려오면 몸이 검은 그림자로 보인다. 배를 비슷한 밝기로 빛내면 그림자가 사라진다."},
+	{"id": "q_deepglow_h1", "concept": "ocean_life", "level": "high", "q": "맑은 바닷물에서 깊이에 따라 가장 먼저 사라지는 빛의 색은?", "choices": ["청색", "녹색", "적색", "보라색(자외선 제외)"], "answer": 2, "why": "물의 흡수 계수는 적색에서 가장 커, 적색광은 몇 m 안에 대부분 흡수되고 청색광이 가장 깊이 닿는다."},
+	{"id": "q_filter_e1", "concept": "ocean_life", "level": "elementary", "q": "바닥에 붙어 사는 깃부채 정원 생물은 어떻게 먹이를 먹을까요?", "choices": ["뛰어다니며 사냥한다", "부채를 펴서 물에 떠다니는 작은 먹이를 걸러 먹는다", "햇빛만 먹는다", "아무것도 먹지 않는다"], "answer": 1, "why": "움직일 수 없는 대신 부채를 그물처럼 펴서 떠다니는 먹이를 걸러 먹어요(여과 섭식)."},
+	{"id": "q_filter_m1", "concept": "ocean_life", "level": "middle", "q": "여과 섭식을 하는 바다 부채 생물이 부채를 펴는 방향으로 가장 알맞은 것은?", "choices": ["물살과 나란하게", "물살에 맞서는(수직인) 방향으로", "바닥을 향하게", "아무 방향이나 같다"], "answer": 1, "why": "물살에 수직으로 펴야 같은 시간에 가장 많은 물이 부채를 지나가 먹이가 많이 걸린다."},
+	{"id": "q_filter_h1", "concept": "ocean_life", "level": "high", "q": "여과 섭식자가 바다 생태계에서 맡는 역할로 가장 알맞은 것은?", "choices": ["바닷물의 염분을 높인다", "수층의 유기 입자를 걸러 바닥으로 옮기는 탄소 순환의 한 고리가 된다", "바다의 수온을 정한다", "햇빛을 차단해 광합성을 막는다"], "answer": 1, "why": "플랑크톤과 유기 입자를 걸러 몸과 배설물로 바닥에 쌓아, 표층의 탄소를 깊은 곳으로 옮긴다(생물 펌프)."},
+	{"id": "q_methane_life_e1", "concept": "ocean_life", "level": "elementary", "q": "글라시에스의 액체 메탄 바다에서 물이 바위처럼 단단한 까닭은 무엇일까요?", "choices": ["너무 추워서 물이 얼어 있어서", "물이 메탄과 섞여서", "물이 하늘로 날아가서", "물이 원래 단단해서"], "answer": 0, "why": "영하 180도에서는 물이 꽁꽁 얼어 바위처럼 돼요. 그래서 그곳 생물은 물 대신 메탄을 쓸지도 몰라요."},
+	{"id": "q_methane_life_m1", "concept": "ocean_life", "level": "middle", "q": "아주 추운 메탄 바다의 생명이 있다면 지구 생물과 비교해 어떨 것으로 예상할까?", "choices": ["화학 반응이 느려 몸의 활동도 아주 느리다", "지구 생물보다 훨씬 빠르게 움직인다", "물을 마셔야 살 수 있다", "햇빛이 없으면 바로 죽는다"], "answer": 0, "why": "온도가 낮으면 분자 운동이 느려 화학 반응 속도가 크게 줄어든다."},
+	{"id": "q_methane_life_h1", "concept": "ocean_life", "level": "high", "q": "액체 메탄 속 생명에 인지질 이중막 세포막이 맞지 않는다고 보는 주된 까닭은?", "choices": ["메탄이 극성 용매라 막이 녹아서", "메탄이 비극성 용매라 친수성 머리와 소수성 꼬리로 만든 막 구조가 뒤집혀야 하므로", "메탄에는 탄소가 없어서", "막이 너무 따뜻해져서"], "answer": 1, "why": "인지질 막은 물(극성) 속에서 소수성 꼬리를 안으로 숨겨 생긴다. 비극성인 메탄 속에서는 극성 부분을 안으로 향한 다른 막(아조토좀 같은)이 필요하다."},
+	{"id": "q_waterlight_e1", "concept": "ocean_life", "level": "elementary", "q": "물속에 들어가면 세상이 파랗게 보이는 까닭은 무엇일까요?", "choices": ["물이 빨간빛을 먼저 먹어 버려서", "물고기가 파래서", "고글이 파래서", "하늘이 물에 비쳐서만"], "answer": 0, "why": "물은 빨간빛부터 흡수해요. 남은 파란빛이 많아서 물속은 푸르게 보여요."},
+	{"id": "q_waterlight_m1", "concept": "ocean_life", "level": "middle", "q": "물속에서 레이저가 몇 m밖에 닿지 않는 까닭으로 알맞은 것은?", "choices": ["물이 빛을 흡수하고 물속 알갱이가 빛을 흩어서", "물속에서는 전기가 끊겨서", "레이저가 물보다 무거워서", "물속에서 빛이 더 빨라져서"], "answer": 0, "why": "빛은 물을 지나며 흡수와 산란으로 세기가 빠르게 줄어든다. 그래서 물속에서는 가까운 거리에만 닿는다."},
+	{"id": "q_waterlight_h1", "concept": "ocean_life", "level": "high", "q": "빛이 물속 1 m를 지날 때마다 세기가 20%씩 줄어든다면, 3 m를 지난 뒤 남는 세기는 처음의 약 몇 %일까?", "choices": ["40%", "51%", "60%", "80%"], "answer": 1, "why": "지수 감쇠이므로 0.8³ = 0.512, 약 51%가 남는다."},
+	{"id": "q_tidal_lock_m1", "concept": "tides", "level": "middle", "q": "조석 고정 행성의 낮과 밤의 경계(노을 띠)가 생물이 살기 좋은 곳으로 꼽히는 까닭은?", "choices": ["늘 비가 오기 때문에", "낮 쪽의 더위와 밤 쪽의 추위 사이에서 기온이 알맞게 유지되기 때문에", "중력이 약하기 때문에", "별빛이 전혀 들지 않기 때문에"], "answer": 1, "why": "낮 쪽은 계속 달궈지고 밤 쪽은 계속 식는다. 그 사이 경계 띠는 늘 알맞은 온도라 물과 생명이 유지되기 쉽다."},
+	{"id": "q_tidal_lock_h1", "concept": "tides", "level": "high", "q": "행성이 별에 조석 고정되었을 때 자전 주기와 공전 주기의 관계는?", "choices": ["자전 주기가 공전 주기의 절반", "자전 주기와 공전 주기가 같다", "자전하지 않는다(자전 주기 0)", "자전 주기가 공전 주기의 두 배"], "answer": 1, "why": "늘 같은 면이 별을 향하려면 한 바퀴 공전하는 동안 정확히 한 바퀴 자전해야 한다(1:1 공명)."},
 ]
 
 const GLOSSARY := [
@@ -440,6 +483,17 @@ const GLOSSARY := [
 	{"term": "쓰나미", "desc": "해저 지진이나 화산·산사태로 바닷물 전체가 움직여 생기는, 파장이 아주 긴 파도."},
 	{"term": "운석", "desc": "유성체가 대기에서 다 타지 않고 땅에 떨어진 것."},
 	{"term": "충돌구", "desc": "운석이 부딪히며 순간적으로 풀린 에너지로 파인 둥근 구덩이."},
+	# v4.2 — animals and the underwater world
+	{"term": "영역", "desc": "동물이 먹이·물·짝을 지키려고 다른 동물을 쫓아내는 자기만의 구역."},
+	{"term": "포물선 운동", "desc": "비스듬히 던진 물체가 앞으로 나아가며 중력에 끌려 그리는 굽은 길."},
+	{"term": "보이드 모형", "desc": "분리·정렬·응집 세 규칙만으로 새 떼와 물고기 떼의 움직임을 흉내 내는 모형."},
+	{"term": "아가미", "desc": "물에 녹은 산소를 걸러 받아들이는 물고기의 숨 쉬는 기관."},
+	{"term": "용존 산소", "desc": "물에 녹아 있는 산소. 찬물에 많이, 따뜻한 물과 짠물에 적게 녹는다."},
+	{"term": "수압", "desc": "위에 있는 물의 무게가 누르는 압력. 물속 10 m마다 약 1기압씩 늘어난다."},
+	{"term": "부레", "desc": "물고기 몸속의 공기주머니. 공기 양을 바꿔 뜨고 가라앉는 깊이를 맞춘다."},
+	{"term": "여과 섭식", "desc": "물에 떠다니는 작은 먹이를 그물 같은 몸으로 걸러 먹는 방법."},
+	{"term": "역조명", "desc": "배 쪽을 빛내 위에서 오는 빛 속 그림자를 지우는 심해 생물의 위장."},
+	{"term": "측선(옆줄)", "desc": "물고기 몸 옆에 줄지어 있는 감각 기관. 물의 흔들림과 압력 변화를 느낀다."},
 ]
 
 ## In-field "lens quiz" hooks: event key -> quiz ids (any level; the game filters by the player's level).
@@ -528,6 +582,24 @@ const HOOKS := {
 	"planet:meteora": ["q_impact_cratering_e1", "q_impact_cratering_m2", "q_impact_cratering_h2"],
 	"planet:nyx": ["q_dark_life_e1", "q_dark_life_m1", "q_dark_life_h2"],
 	"note:square_cube": ["q_square_cube_e1", "q_square_cube_m1", "q_square_cube_h1"],
+	# v4.2 — new species notes, the first dive and the first hostile warning
+	"note:territory": ["q_territory_e1", "q_territory_m1", "q_territory_h1"],
+	"note:projectile": ["q_projectile_e1", "q_projectile_m1", "q_projectile_h1"],
+	"note:group_rules": ["q_group_e1", "q_group_m1", "q_group_h1"],
+	"note:gills_oxygen": ["q_gills_e1", "q_gills_m1", "q_gills_h1"],
+	"note:water_pressure": ["q_pressure_e1", "q_pressure_m1", "q_pressure_h1"],
+	"note:deep_glow": ["q_deepglow_e1", "q_deepglow_m1", "q_deepglow_h1"],
+	"note:filter_feeding": ["q_filter_e1", "q_filter_m1", "q_filter_h1"],
+	"note:methane_life": ["q_methane_life_e1", "q_methane_life_m1", "q_methane_life_h1"],
+	"note:light_in_water": ["q_waterlight_e1", "q_waterlight_m1", "q_waterlight_h1"],
+	"note:momentum": ["q_momentum_e1", "q_momentum_m1", "q_momentum_h1"],
+	"note:buoyancy": ["q_buoyancy_e1", "q_buoyancy_m1", "q_buoyancy_h1"],
+	"note:chemosynthesis": ["q_dark_life_e1", "q_dark_life_m1", "q_dark_life_h1"],
+	"note:tidal_lock": ["q_tides_e3", "q_tidal_lock_m1", "q_tidal_lock_h1"],
+	"note:low_gravity": ["q_gravity_e1", "q_gravity_m3", "q_gravity_h2"],
+	"note:impact_craters": ["q_impact_cratering_e1", "q_impact_cratering_m2", "q_impact_cratering_h2"],
+	"first:dive": ["q_waterlight_e1", "q_waterlight_m1", "q_waterlight_h1"],
+	"first:hostile": ["q_territory_e1", "q_territory_m1", "q_territory_h1"],
 }
 
 static func concept(id: String) -> Dictionary:
