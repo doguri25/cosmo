@@ -577,6 +577,10 @@ func test_warp_warm_host_sees_only_proxies() -> void:
 	for l in w.find_children("*", "Light3D", true, false):
 		if l is OmniLight3D or l is SpotLight3D:
 			assert_eq((l as Light3D).light_cull_mask & Warmup.PROXY_LAYER, (Warmup.PROXY_LAYER if l.has_meta("warmup_proxy") else 0), "%s: only the warm lights reach the proxies" % l.name)
+		if l is DirectionalLight3D or l.has_meta("warmup_proxy"):
+			# a light on no layer the camera sees is culled with the scene: the proxies would compile
+			# variants without the scene's sun (or without the warm light) that the warp never uses
+			assert_true((l as Light3D).layers & w._cam.cull_mask != 0, "%s is seen by the warm-up camera (it lights the proxies)" % l.name)
 	host.queue_free()
 	await tree.process_frame
 	Warmup.release()

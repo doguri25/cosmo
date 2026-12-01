@@ -199,10 +199,20 @@ func warm_build_step() -> bool:
 	if _warm_parts.is_empty():
 		return false
 	(_warm_parts.pop_front() as Callable).call()
-	for l in find_children("*", "Light3D", true, false):
-		if (l is OmniLight3D or l is SpotLight3D) and not l.has_meta("warmup_proxy"):
-			Warmup.exclude_proxy_layer(l)
+	_warm_lights()
 	return true
+
+## The warm-up camera sees only the proxy layer, and a light it does not see is culled with the
+## scene: the sun and fill light join that layer (the proxies compile the variants the warp draws
+## with them); the scene's own omni and spot lights do not reach the proxies.
+func _warm_lights() -> void:
+	for l in find_children("*", "Light3D", true, false):
+		if l.has_meta("warmup_proxy"):
+			continue
+		if l is DirectionalLight3D:
+			(l as Light3D).layers |= Warmup.PROXY_LAYER
+		else:
+			Warmup.exclude_proxy_layer(l)
 
 ## Once a session: the warp scene is built in a small hidden viewport with its own environment and
 ## lights (they pick the shader variants), so a proxy of each of its materials can draw there and the
@@ -225,6 +235,7 @@ static func warm_host(parent: Node, ctx: String) -> Array:
 	w.warm_quality = ctx.get_slice(":", 1)
 	vp.add_child(w)
 	w._cam.cull_mask = Warmup.PROXY_LAYER   # it draws the proxies, not the scene (its environment and lights stay)
+	w._warm_lights()
 	var r := Node3D.new()
 	r.name = "WarmupRig"
 	r.set_meta("warmup_proxy", true)

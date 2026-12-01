@@ -444,6 +444,7 @@ static func _light_rig(r: Node3D, reach: float = 4.0) -> void:
 	omni.shadow_enabled = false
 	omni.position = Vector3(0, 0, -0.9) * reach / 4.0
 	omni.light_cull_mask = PROXY_LAYER   # the proxies only: no world draw takes a variant from it
+	omni.layers = PROXY_LAYER            # and seen by a camera that sees only the proxies (a light is culled too)
 	omni.set_meta("warmup_proxy", true)
 	r.add_child(omni)
 	var spot := SpotLight3D.new()
@@ -453,6 +454,7 @@ static func _light_rig(r: Node3D, reach: float = 4.0) -> void:
 	spot.light_energy = 0.01
 	spot.shadow_enabled = false
 	spot.light_cull_mask = PROXY_LAYER
+	spot.layers = PROXY_LAYER
 	spot.set_meta("warmup_proxy", true)
 	r.add_child(spot)   # at r's origin, looking ahead (-Z) at the proxies
 
