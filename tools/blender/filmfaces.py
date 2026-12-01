@@ -206,6 +206,28 @@ class PKHead:
                 r[on] = np.linalg.norm(q - CENTRE, axis=1)
         return r
 
+    def hrays(self, origins, dirs, step=0.0015, r1=0.12):
+        """Distance along horizontal rays from points on the neck's axis to the first way out."""
+        n = len(dirs)
+        lo = np.zeros(n)
+        hi = np.full(n, r1)
+        found = np.zeros(n, bool)
+        t = step
+        while t < r1 and not found.all():
+            idx = np.nonzero(~found)[0]
+            d = self.sdf(origins[idx] + dirs[idx] * t)
+            hit = idx[d > 0]
+            hi[hit] = t
+            lo[hit] = t - step
+            found[hit] = True
+            t += step
+        for _ in range(14):
+            m = (lo + hi) * 0.5
+            inside = self.sdf(origins + dirs * m[:, None]) < 0
+            lo = np.where(inside, m, lo)
+            hi = np.where(inside, hi, m)
+        return (lo + hi) * 0.5
+
     def table(self, na=360, nv=181):
         """Surface distances on a (v, az) table (cached on disk by spec)."""
         if self._table is not None:
@@ -255,6 +277,10 @@ class PKHead:
 
 
 # ------------------------------------------------------------------ the grid
+V_NECK = 0.16                  # rows under this go round the neck (horizontal rays from its axis)
+NECK_Y = 0.026                 # the neck's axis (portrait frame)
+
+
 def rows(lod):
     if lod:
         return [0.0, 0.08, 0.15, 0.22, 0.28, 0.33, 0.38, 0.43, 0.48, 0.53, 0.58, 0.64, 0.7, 0.77, 0.84, 0.91, 0.96, 1.0]
@@ -298,7 +324,19 @@ def grid(head, lod=False):
     inner = R[1:-1]
     AA, VV = np.meshgrid(np.array(A), np.array(inner))
     pts = head.point(AA.ravel(), VV.ravel(), exact=True).reshape(len(inner), nA, 3)
-    bottom = head.point(np.array([-math.pi / 2]), np.array([R[0]]), exact=True)[0]
+    # under the jaw the head is not star-shaped from CENTRE (the chin hangs over the throat): the rows
+    # below V_NECK go round the neck instead, on horizontal rays from its axis, from a clean ring at the
+    # cut up to the first radial row (the submental surface closes between them, no holes, no rags)
+    k = next(i for i, v in enumerate(inner) if v >= V_NECK)
+    if k > 0:
+        dirs = np.stack([np.cos(np.array(A)) * RE[0], np.sin(np.array(A)) * RE[1], np.zeros(nA)], -1)
+        dirs /= np.linalg.norm(dirs, axis=1, keepdims=True)
+        for i in range(k):
+            t = (i / k) ** 0.85
+            zz = (CUT_Z + 0.0005) + (pts[k, :, 2] - 0.004 - (CUT_Z + 0.0005)) * t
+            o = np.stack([np.zeros(nA), np.full(nA, NECK_Y), zz], -1)
+            pts[i] = o + dirs * head.hrays(o, dirs)[:, None]
+    bottom = np.array([0.0, NECK_Y, CUT_Z])
     top = head.point(np.array([-math.pi / 2]), np.array([R[-1]]), exact=True)[0]
     verts = [bottom] + [pts[i, j] for i in range(len(inner)) for j in range(nA)] + [top]
     vid = lambda i, j: 1 + i * nA + (j % nA)   # noqa: E731
@@ -529,17 +567,18 @@ def pk_neck(b, F, skin, kind):
     head = PKHead(head_spec(kind))
     to_game = Frame(F, head)
     H = F.H
-    z_top = CUT_Z + 0.015
     secs = []
     zs = [F.neck_base - 0.035 * H, F.neck_base - 0.012 * H, F.neck_base + 0.012 * H]
     zs = [z for z in zs if z < to_game(np.array([0.0, 0.0, CUT_Z]))[2] - 0.012]
     ax = np.array([0.0, 0.026, 0.0])
-    for zp in (CUT_Z - 0.04, CUT_Z - 0.02, CUT_Z, z_top):
+    for zp, shrink in ((CUT_Z - 0.04, 0.0), (CUT_Z - 0.02, 0.0), (CUT_Z - 0.002, -0.003), (CUT_Z + 0.003, 0.009)):
         hw = _extent(head, ax + np.array([0, 0, zp]), (1, 0, 0))
         fr = _extent(head, ax + np.array([0, 0, zp]), (0, -1, 0))
         bk = _extent(head, ax + np.array([0, 0, zp]), (0, 1, 0))
         g = to_game(ax + np.array([0.0, (bk - fr) * 0.5, zp]))
-        shrink = 0.002 if zp > CUT_Z else -0.0008
+        # the kit's neck below the cut, a little proud of the head's stub at the cut (its ring, where the
+        # rays change from the stub's side to the cut, is ragged), then straight in: the two meet on the
+        # stub's upright wall in a clean line (a shallow crossing under the jaw left a ragged one)
         secs.append((0.0, g.y, g.z, hw - shrink, (fr + bk) * 0.5 - shrink))
     lowest = secs[0]
     base = []
@@ -554,8 +593,8 @@ def _extent(head, o, d):
     r = np.linspace(0.0, 0.09, 361)
     p = np.asarray(o)[None, :] + r[:, None] * d[None, :]
     dd = head.h.sdf(p)
-    inside = np.nonzero(dd < 0)[0]
-    return float(r[inside.max()]) if len(inside) else 0.04
+    out = np.nonzero(dd >= 0)[0]   # the first way out from the axis (not the farthest inside point: the jaw is ahead)
+    return float(r[max(out[0] - 1, 0)]) if len(out) else float(r[-1])
 
 
 # ------------------------------------------------------------------ the face tiles
