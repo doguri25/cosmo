@@ -17,8 +17,8 @@ const SHOPS := [["mission_board", Vector3(-14, 0, 42.6), PI], ["workshop", Vecto
 ## domes keep their detail, and at high quality (the glow pass is already there, so no shader changes)
 ## a little more contrast, a little less saturation and a grade that takes the most out of the
 ## green-cyans (the lawn reads as grass, skin and clothes keep their colour). The plaza lamp is warm.
-const FILM := {"sky_mix": 0.5, "ambient_day": Color("#c4beb0"), "ambient_night": Color("#4a5470"), "exposure": 0.95, "white": 6.0,
-	"contrast": 1.12, "saturation": 0.92, "green_sat": 0.62, "lamp_day": 1.0, "lamp_night": 1.6, "lamp": Color("#ffdcb0")}
+const FILM := {"sky_mix": 0.45, "ambient_day": Color("#ece6da"), "ambient_night": Color("#4a5470"), "exposure": 0.95, "white": 6.0,
+	"contrast": 1.06, "saturation": 0.92, "green_sat": 0.62, "toe": 0.035, "lamp_day": 1.0, "lamp_night": 1.6, "lamp": Color("#ffdcb0")}
 
 var world: Node = null
 var plaza: OmniLight3D = null
@@ -74,7 +74,7 @@ static func film_tone(env: Environment, slot: String, quality: String) -> void:
 	env.adjustment_color_correction = grade_lut()
 
 ## The grade: a 16^3 lookup that keeps every colour but the green-cyans, whose saturation it lowers to
-## green_sat (smoothly over the hue), and lifts nothing.
+## green_sat (smoothly over the hue), and lifts the deepest shadows a little (toe: a film stock's).
 static func grade_lut() -> ImageTexture3D:
 	var imgs := grade_images()
 	var t := ImageTexture3D.new()
@@ -94,7 +94,8 @@ static func grade_images() -> Array[Image]:
 				var w := clampf(1.0 - absf(h - 140.0) / 70.0, 0.0, 1.0)   # 70 .. 210 degrees, most at 140
 				w = w * w * (3.0 - 2.0 * w)
 				var s := c.s * lerpf(1.0, FILM["green_sat"], w)
-				img.set_pixel(r, g, Color.from_hsv(c.h, s, c.v))
+				var v := c.v + float(FILM["toe"]) * pow(1.0 - c.v, 3.0)   # a film toe: the shadows keep some detail
+				img.set_pixel(r, g, Color.from_hsv(c.h, s, v))
 		imgs.append(img)
 	return imgs
 

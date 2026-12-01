@@ -213,8 +213,8 @@ class RaccoonHead(_Head):
         e = self.eye_m
         front = sst(-0.02, -0.045, y)
         # the mask: a black band across the eyes to the cheeks, a dark stripe down the nose bridge
-        band = sst(0.020, 0.012, np.abs(z - e[2] + 0.002 + 0.10 * (ax - e[0]))) * sst(0.006, 0.014, ax) * sst(0.075, 0.06, ax) * front
-        stripe = sst(0.007, 0.003, ax) * sst(0.035, 0.02, z) * sst(-0.04, -0.06, y) * sst(-0.115, -0.105, y) * 0.75
+        band = sst(0.0135, 0.008, np.abs(z - e[2] + 0.002 + 0.12 * (ax - e[0]))) * sst(0.008, 0.016, ax) * sst(0.06, 0.048, ax) * front
+        stripe = sst(0.006, 0.0025, ax) * sst(0.004, 0.012, z - e[2]) * sst(0.045, 0.03, z) * sst(-0.03, -0.05, y) * 0.7
         black = np.maximum(band, stripe)
         # white: the brows over the mask, the muzzle round the nose and the chin, the ear rims
         brow = sst(0.006, 0.002, np.abs(z - (e[2] + 0.021 + 0.12 * (ax - e[0])))) * sst(0.008, 0.016, ax) * sst(0.06, 0.045, ax) * front
@@ -223,8 +223,10 @@ class RaccoonHead(_Head):
         qm = np.column_stack([ax, y, z])
         l = S.local(qm, self.ear_c_m, self.ear_R)
         rim = self.is_ear(q) * sst(0.85, 1.0, np.linalg.norm((l - np.array([0, 0, 0.012])) / np.array([0.022, 0.03, 0.025]), axis=1))
-        white = np.clip(np.maximum.reduce([brow, muzzle * 0.9, chin * 0.8, rim]) * (1 - black), 0, 1)
-        dark = 0.5 * sst(0.0, 0.03, y) * sst(0.03, 0.06, z)
+        cheek = sst(-0.006, -0.012, z - e[2]) * sst(-0.05, -0.036, z - e[2]) * sst(0.01, 0.018, ax) * sst(0.058, 0.044, ax) * front
+        throat = sst(-0.045, -0.065, z) * sst(0.02, -0.01, y) * sst(0.05, 0.03, ax) * 0.55   # a paler grey throat
+        white = np.clip(np.maximum.reduce([brow, muzzle * 0.9, chin * 0.8, rim, cheek * 0.85, throat]) * (1 - black), 0, 1)
+        dark = 0.35 * sst(0.0, 0.03, y) * sst(0.04, 0.07, z)
         return {"white": white, "black": black, "dark": dark * (1 - white) * (1 - black), "inner": np.zeros(len(q))}
 
     COLS = {"white": (0.78, 0.77, 0.74), "black": (0.03, 0.028, 0.03), "dark": (0.12, 0.11, 0.11), "inner": (0.3, 0.25, 0.24)}

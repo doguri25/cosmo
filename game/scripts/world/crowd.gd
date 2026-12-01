@@ -133,7 +133,7 @@ const ACT_KEYS := ["Thigh_L", "Thigh_R", "Shin_L", "Shin_R", "UpperArm_L", "Uppe
 	"Head", "HeadYaw", "lean", "roll", "Spread_L", "Spread_R", "ArmIn_L", "ArmIn_R"]
 ## Fur palettes of the animal-folk (their "Skin" material is the fur).
 const FUR := {
-	"raccoon": ["#8a8d93", "#6f7278", "#a3a29e", "#7d746a"],
+	"raccoon": ["#9a9ca0", "#85878a", "#aeaca6", "#8f877c"],   # T10b: a raccoon's grizzled grey, not charcoal
 	"fox": ["#e0782f", "#c8551e", "#d99a5b", "#b9bcc4"],
 	"rabbit": ["#e9e1d4", "#c9a98a", "#8f7a66", "#f4f1ec"],
 }
@@ -435,7 +435,7 @@ static func card_material(t: String) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = CARD_SHADER
 	m.set_shader_parameter("strand_tex", load(STRANDS))
-	m.set_shader_parameter("shine", 0.55)   # T10b: the strands caught too much light (white streaks)
+	m.set_shader_parameter("shine", 0.25 if FUR.has(t) else 0.55)   # T10b: strands caught too much light (streaks, speckled fur)
 	var arr := PackedVector3Array()
 	for hex in HAIR:
 		var c := Color(hex).srgb_to_linear()

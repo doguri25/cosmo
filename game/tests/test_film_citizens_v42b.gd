@@ -239,8 +239,8 @@ func test_city_film_tone() -> void:
 	# the grade leaves skin alone and greys the lawn's cyan-green
 	var data: Array = load("res://scripts/world/novaterra.gd").grade_images()
 	assert_eq(data.size(), 16, "a 16^3 lookup")
-	var skin := data[int(0.55 * 15)].get_pixel(int(0.86 * 15), int(0.68 * 15))
-	var lawn := data[int(0.53 * 15)].get_pixel(int(0.2 * 15), int(0.67 * 15))
+	var skin: Color = data[int(0.55 * 15)].get_pixel(int(0.86 * 15), int(0.68 * 15))
+	var lawn: Color = data[int(0.53 * 15)].get_pixel(int(0.2 * 15), int(0.67 * 15))
 	assert_true(absf(skin.s - Color(0.86, 0.68, 0.55).s) < 0.08, "skin keeps its saturation (%.2f)" % skin.s)
 	assert_true(lawn.s < Color(0.2, 0.67, 0.53).s - 0.15, "the cyan-green lawn loses saturation (%.2f)" % lawn.s)
 
