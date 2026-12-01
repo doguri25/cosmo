@@ -1,7 +1,6 @@
 // Service worker (web/pwa/sw.js, filled in by tools/web/finish_web.py) and build info.
-// The page waits until the worker of its own build controls it before the engine downloads anything,
-// so the wasm and the chosen pack go through the worker (stored on first use) and a page of a new
-// release never gets files of the old one from the old worker's cache.
+// The worker serves the small shell files offline; the page stores the engine and the pack itself
+// (store.ts), so the engine never waits for a worker and never gets files of another build from one.
 
 export interface BuildInfo {
   version: string;
@@ -19,32 +18,18 @@ export function readBuildInfo(): BuildInfo | null {
   return null;
 }
 
-export type WorkerState = "controlled" | "timeout" | "unsupported" | "disabled" | "error";
+export type WorkerState = "registered" | "unsupported" | "disabled" | "error";
 
-function controlledBy(version: string): boolean {
-  const c = navigator.serviceWorker.controller;
-  return !!c && new URL(c.scriptURL).searchParams.get("v") === version;
-}
-
-export async function startServiceWorker(version: string, timeoutMs: number): Promise<WorkerState> {
+/** Registers sw.js?v=<build> (a new release is a new script URL, so it installs on the next visit). */
+export async function startServiceWorker(version: string): Promise<WorkerState> {
   if (!("serviceWorker" in navigator) || !window.isSecureContext) return "unsupported";
   if (new URLSearchParams(window.location.search).get("sw") === "0") return "disabled";
-  const ready = new Promise<WorkerState>((resolve) => {
-    if (controlledBy(version)) {
-      resolve("controlled");
-      return;
-    }
-    navigator.serviceWorker.addEventListener("controllerchange", () => {
-      if (controlledBy(version)) resolve("controlled");
-    });
-  });
   try {
     const url = `sw.js?v=${encodeURIComponent(version)}`;
     await navigator.serviceWorker.register(url, { scope: "./", updateViaCache: "none" });
+    return "registered";
   } catch (e) {
     console.warn("service worker not registered:", e);
     return "error";
   }
-  const timeout = new Promise<WorkerState>((resolve) => window.setTimeout(() => resolve("timeout"), timeoutMs));
-  return Promise.race([ready, timeout]);
 }
