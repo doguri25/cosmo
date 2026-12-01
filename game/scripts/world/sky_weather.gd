@@ -17,6 +17,8 @@ const MIN_SEC := 60.0               # random weather lasts 60..150 s (spec v3 §
 const MAX_SEC := 150.0
 const SKY_SHADER := preload("res://shaders/sky.gdshader")
 const ANIM_HZ := 15.0               # sky uniforms update rate (each update dirties the radiance map)
+const MOBILE_ANIM_HZ := 5.0         # v4.3: on a phone (the radiance map redrawn a third as often)
+const MOBILE_APPLY_HZ := 10.0       # v4.3: a phone eases the weather's colours, fog and light at this rate
 const FAR_HIGH := 1400.0            # camera far plane (m)
 const FAR_LOW := 1000.0             # v1 §4.11 'low': shorter draw distance…
 const FOG_LOW_MULT := 1.8           # …hidden by denser fog (shorter fog distance)
@@ -53,6 +55,10 @@ var _cloud_lit := Color.WHITE
 var _cloud_shade := Color.GRAY
 var _anim := 0.0
 var _anim_acc := 0.0
+var applies := 0                    # tests: eased steps and sky uniform pushes
+var pushes := 0
+var _mobile := false
+var _apply_acc := 0.0
 
 static func sky_fx(p: Dictionary) -> Dictionary:
 	var d := {"stars": 0.25, "nebula": "#8b5cf6", "nebula_amt": 0.2, "aurora": "#5eead4", "aurora_amt": 0.0,
@@ -196,6 +202,7 @@ func star_amount(w: Dictionary) -> float:
 	return clampf(s, 0.0, 1.0)
 
 func setup(p: Dictionary, quality: String) -> void:
+	_mobile = RenderBudget.is_mobile()
 	planet = p
 	env = Environment.new()
 	env.background_mode = Environment.BG_SKY
@@ -392,6 +399,7 @@ func temperature() -> float:
 	return float(planet["weather"][weather]["temp"]) + float(TimeOfDay.TEMP.get(time_slot, 0.0))
 
 func _apply(t: float) -> void:
+	applies += 1
 	var w := _target
 	_top = _top.lerp(Color(w["sky_top"]), t)
 	_mid = _mid.lerp(Color(w.get("sky_mid", w["sky_top"])), t)
@@ -412,6 +420,7 @@ func _apply(t: float) -> void:
 	env.fog_density = lerpf(env.fog_density, _fog_base * visibility_mult * fog_quality, t)
 
 func _push_sky() -> void:
+	pushes += 1
 	sky_mat.set_shader_parameter("top_color", _top)
 	sky_mat.set_shader_parameter("mid_color", _mid)
 	sky_mat.set_shader_parameter("horizon_color", _hor)
@@ -435,10 +444,16 @@ func _process(dt: float) -> void:
 		_left = roll_duration(rng)
 		if changed:
 			Events.notify("기상 변화: " + label())
-	_apply(clampf(dt * 0.6, 0.0, 1.0))
+	if _mobile:   # (the same easing, in fewer, larger steps)
+		_apply_acc += dt
+		if _apply_acc >= 1.0 / MOBILE_APPLY_HZ - 0.001:
+			_apply(clampf(_apply_acc * 0.6, 0.0, 1.0))
+			_apply_acc = 0.0
+	else:
+		_apply(clampf(dt * 0.6, 0.0, 1.0))
 	_anim += dt
 	_anim_acc += dt
-	if _anim_acc >= 1.0 / ANIM_HZ:
+	if _anim_acc >= 1.0 / (MOBILE_ANIM_HZ if _mobile else ANIM_HZ):
 		_anim_acc = 0.0
 		_push_sky()
 	if follow and particles.emitting:

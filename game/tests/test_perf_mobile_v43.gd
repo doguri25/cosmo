@@ -182,3 +182,25 @@ func test_phone_warm_up_rests_while_the_explorer_moves() -> void:
 	await _free(w)
 	GameState.quality = "high"
 	Warmup.release()
+
+## The sky's per-frame work (the weather's colours, fog and light eased toward the target; the sky
+## shader's uniforms, each push dirtying the radiance map): on a phone at 10 Hz and 5 Hz, not every
+## frame and 15 Hz — the eased look is the same at that pace.
+func test_phone_sky_updates_at_a_lower_rate() -> void:
+	for mobile in [1, 0]:
+		RenderBudget.mobile_override = mobile
+		var sky := SkyWeather.new()
+		tree.root.add_child(sky)
+		sky.setup(load("res://data/planets.gd").ALL["aether"], "low")
+		sky.set_process(false)
+		var a0: int = sky.applies
+		var p0: int = sky.pushes
+		for i in 120:   # two seconds at 60 fps
+			sky._process(1.0 / 60.0)
+		if mobile == 1:
+			assert_true(sky.applies - a0 <= 21, "a phone eases the sky at 10 Hz (%d in 2 s)" % (sky.applies - a0))
+			assert_true(sky.pushes - p0 <= 11, "and pushes its uniforms at 5 Hz (%d in 2 s)" % (sky.pushes - p0))
+			assert_true(sky.applies - a0 >= 18, "but still eases it (%d)" % (sky.applies - a0))
+		else:
+			assert_eq(sky.applies - a0, 120, "a desktop every frame, as before")
+		sky.free()

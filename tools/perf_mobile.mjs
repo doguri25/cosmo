@@ -78,7 +78,7 @@ for (const planet of planetsArg.split(",")) {
   });
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
-  const q = `planet=${planet}&skip_intro=1&seed=1234` + (process.env.QUALITY ? `&quality=${process.env.QUALITY}` : "");
+  const q = `planet=${planet}&skip_intro=1&seed=1234` + (process.env.QUALITY ? `&quality=${process.env.QUALITY}` : "") + (process.env.EXTRA ? `&${process.env.EXTRA}` : "");
   const t0 = Date.now();
   await page.goto(`${BASE}?${q}`);
   await page.waitForFunction(() => window.__exolens && window.__exolens.scene === "world", null, { timeout: 1800000, polling: 250 });
@@ -91,6 +91,9 @@ for (const planet of planetsArg.split(",")) {
   await touch("touchEnd", []);
   await sleep(300);
   const start = await page.evaluate(() => performance.now());
+  await cdp.send("Performance.enable");
+  const metrics = async () => Object.fromEntries((await cdp.send("Performance.getMetrics")).metrics.map((m) => [m.name, m.value]));
+  const m0 = await metrics();
   const pad = { x: W * 0.18, y: H * 0.7 };
   let look = { x: W * 0.75, y: H * 0.45 };
   let down = [];   // the fingers down now (DevTools diffs each event's points against the last)
@@ -118,6 +121,7 @@ for (const planet of planetsArg.split(",")) {
     await sleep(50);
   }
   await touch("touchEnd", []);
+  const m1 = await metrics();
   await shot("end");
   const res = await page.evaluate((from) => {
     const f = window.__frames;
@@ -129,6 +133,10 @@ for (const planet of planetsArg.split(",")) {
       heap: performance.memory ? performance.memory.usedJSHeapSize : null, wasm: mem, dpr: window.devicePixelRatio, ua: navigator.userAgent };
   }, start);
   const st = stats(res.gaps);
+  // the page's main thread (JS and wasm: the engine's CPU work, its GL calls) per frame, throttled
+  const busy = (k) => (m1[k] - m0[k]) * 1000 / Math.max(1, st.frames);
+  st.main_ms_per_frame = +busy("TaskDuration").toFixed(1);
+  st.script_ms_per_frame = +busy("ScriptDuration").toFixed(1);
   const px3d = res.render && res.render.px ? res.render.px : res.canvas ? Math.round(res.canvas[0] * res.canvas[1] * 0.75 * 0.75) : null;
   const row = { label: process.env.LABEL || path.basename(webDir), planet, cpu_throttle: CPU, viewport: [W, H, DPR], seconds: SECONDS,
     boot_ms: bootMs, load_ms: res.perf ? res.perf.total_ms : null, quality: res.perf && res.perf.quality ? res.perf.quality : (process.env.QUALITY || "default"),
