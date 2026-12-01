@@ -25,7 +25,7 @@ const DUTY := 1.0           # after a warm frame that overshot the median by x, 
 const MAX_WAIT := 240       # frames: the longest wait after one warm frame
 const GRACE := 20           # frames to wait after a pause (a tool released, a threat gone, a menu closed)
 const INPUT_REST_MS := 1000 # ms of rest after a key, button or touch (no stall right after the explorer acts)
-const MIN_GAP_MS := 500     # wall-clock ms at least between two warm frames (a fast screen too: review B, I6)
+const MIN_GAP_MS := 300     # wall-clock ms at least between two warm frames (a fast screen too: review B, I6)
 
 var world: Node = null
 var queue: Array = []        # [{"e": entry, "state": String}] then {"warp": true} steps

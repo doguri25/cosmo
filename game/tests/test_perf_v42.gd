@@ -637,6 +637,34 @@ func test_warm_pacing_rests_after_input_and_keeps_a_gap() -> void:
 	await tree.process_frame
 	Warmup.release()
 
+## I6: the background warm-up too: warm frames at least MIN_GAP_MS apart, a second's rest after a
+## key, a button or a touch.
+func test_idle_warm_up_rests_after_input_and_keeps_a_gap() -> void:
+	Warmup.release()
+	var w = await _world("aether", false)
+	var idle: WarmupIdle = w.warm_idle
+	w.player.set_look(w.player.yaw, -0.3)   # (ground in view: a place for proxies)
+	var times := []
+	var last := idle.steps
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 2500:
+		await tree.process_frame
+		if idle.steps > last:
+			times.append(Time.get_ticks_msec())
+			last = idle.steps
+	assert_true(times.size() >= 2, "it warms (%d)" % times.size())
+	for i in times.size() - 1:
+		assert_true(times[i + 1] - times[i] >= WarmupIdle.MIN_GAP_MS - 20, "warm frames %d ms apart" % (times[i + 1] - times[i]))
+	var key := InputEventKey.new()
+	key.pressed = true
+	idle._input(key)
+	var steps := idle.steps
+	t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 800:
+		await tree.process_frame
+	assert_eq(idle.steps, steps, "no warm-up for a while after a key")
+	await _free(w)
+
 ## M8: a long frame (a warm frame on a slow renderer) does not eat an intro still's caption time.
 func test_intro_time_is_capped_per_frame() -> void:
 	var intro = load("res://scenes/intro.tscn").instantiate()
