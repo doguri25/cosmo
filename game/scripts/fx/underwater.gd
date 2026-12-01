@@ -30,6 +30,7 @@ var _motes: CPUParticles3D
 var _mote_mat: StandardMaterial3D
 var _saved := {}
 var _ducked := {}
+var web := OS.has_feature("web")   # the web build: no bus effects (tests set it)
 
 func setup(w: Node) -> void:
 	world = w
@@ -219,7 +220,7 @@ func _set_lowpass(on: bool) -> void:
 		var e := _filter_index(i)
 		if e >= 0:
 			AudioServer.set_bus_effect_enabled(i, e, on)
-		if OS.has_feature("web"):   # sample playback ignores bus effects: turn the buses down instead
+		if web:   # sample playback ignores bus effects: turn the buses down instead
 			if on and not _ducked.has(b):
 				_ducked[b] = AudioServer.get_bus_volume_db(i)
 				AudioServer.set_bus_volume_db(i, _ducked[b] + WEB_DUCK_DB)
