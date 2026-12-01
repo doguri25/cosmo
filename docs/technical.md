@@ -448,7 +448,7 @@ boot.tscn ─ boot.gd (저장 불러오기 · URL 파라미터 · 휴대폰 UI �
   - `test_sky_v42`: 텍스처 압축, 천체 2~4개, 하늘 재질, 낮음 품질, 워프 행성, 아이콘.
   - `test_perf_v42`: 아래 성능 측정 항목.
 - **pytest**: `python3 -m pytest tools/terrain tools/audio`(베이커·레이아웃·자동 경사로·지형 형태·소리 합성).
-- **웹 스모크**(Playwright): `node tools/smoke_test.mjs <dir>` — 로딩 셸, 인트로·타이틀, 행성 11곳, 동굴, 시장, 밤·노을(고정 시드), 아카데미(데스크톱·휴대폰), 휴대폰 화면, 셸 오류 카드. `--shell-only`는 셸만.
+- **웹 스모크**(Playwright): `node tools/smoke_test.mjs <dir>` — 로딩 셸, 인트로·타이틀, 행성 14곳, 동굴, 시장, 밤·노을(고정 시드), 아카데미(데스크톱·휴대폰), 휴대폰 화면, 셸 오류 카드. `--shell-only`는 셸만.
 - 스크린샷: `tools/shot.gd`(행성·위치·시점·메뉴), `tools/ui_shot.gd`, `tools/gallery.gd`.
 - **성능 측정**(v4.2 §8): `tools/perf_probe.sh load <행성들> <low|high> [반복] <out.jsonl>`(실제 렌더, 셰이더 캐시를 끄고 웹처럼 매번 컴파일), `... use <행성> <품질> <laser|capture|scanner|terminal|warp> <out.jsonl>`(첫 사용 프레임), `HEADLESS=1`은 CPU만. 웹은 `node tools/perf_web.mjs <out.jsonl> <행성들> <품질> [동작]`(`WEB_DIR`로 다른 빌드). 테스트 `test_perf_v42.gd`(캐시 적중, 단계 로딩, 워밍업 범위, 같은 월드, 낮음 품질).
 

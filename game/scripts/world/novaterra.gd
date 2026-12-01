@@ -6,7 +6,7 @@ extends Node3D
 const T := "res://assets/thirdparty/"
 const SHOP_DIR := "res://assets/models/market/"
 ## model, position (y from the ground), yaw: Elena's mission board behind her, Victor's workshop
-## behind his assistant robot, the specimen lab's tank counter under the hovering drone.
+## behind him, the specimen lab's tank counter under the hovering drone.
 const SHOPS := [["mission_board", Vector3(-14, 0, 42.6), PI], ["workshop", Vector3(14.5, 0, 43.0), PI],
 	["specimen_lab", Vector3(0, 0, 32.0), 0.0]]
 
