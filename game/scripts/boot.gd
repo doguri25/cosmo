@@ -10,10 +10,15 @@ func _ready() -> void:
 	Controls.ensure_actions()
 	GameState.load_latest()   # spec v4 §9: the slot (story / free) played last
 	if not GameState.has_save():
-		GameState.quality = "low" if InputMode.is_mobile_device() else "high"
+		GameState.quality = default_quality()
 	var args := read_args()
 	apply_args(args)
 	call_deferred("_route", args)
+
+## The first run's graphics quality: low on phones and tablets (InputMode: on the web, as the shell
+## decides it), high elsewhere.
+static func default_quality() -> String:
+	return "low" if InputMode.is_mobile_device() else "high"
 
 ## Applies URL/command-line options, ignoring unknown values.
 static func apply_args(args: Dictionary) -> void:

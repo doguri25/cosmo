@@ -3,22 +3,30 @@ extends Node
 ## v4.3 T2: the 3D resolution and anti-aliasing for the device. A phone's canvas is its CSS size × its
 ## device pixel ratio (an iPhone in landscape: 2532×1170, 3 MP); the 3D is drawn at a scale of that
 ## (`scaling_3d_scale`) so it stays near BUDGET_PX, and the UI keeps the full resolution (it is 2D,
-## drawn after the 3D is scaled up). On phones a governor then follows the frame time: a second of slow
-## frames steps the 3D scale down, a few seconds of fast ones step it back up toward the budget's. It
-## holds still while a menu or the terminal is open, during dialogue (the director stops the world) and
-## when the game is paused, and a step down that bought nothing (the frame is not limited by the pixels)
-## is taken back. Desktops keep v4.2's fixed scale (high 1.0, low 0.75) and MSAA 2× at high quality;
-## phones and low quality draw without MSAA.
+## drawn after the 3D is scaled up). On phones a governor then follows the frame time: a slow second
+## (its pace: the mean of at least MIN_FRAMES frames, the slowest tenth left out) steps the 3D scale
+## down, a few fast ones step it back up toward the budget's — "fast" is below FAST_MS or near the
+## display's own pace (a 30 Hz Low Power Mode never shows a frame under 33.3 ms). Frames are shown at
+## whole vsync intervals, so a step down is judged together with a second one; if both bought nothing
+## (the frame is not limited by its pixels) both are taken back and it waits; a step up that brings
+## slowness back is taken back and the next try waits longer. It holds still while a menu or the
+## terminal is open, during dialogue (the director stops the world) and when the game is paused.
+## Desktops keep v4.2's fixed scale (high 1.0, low 0.75) and MSAA 2× at high quality; phones and low
+## quality draw without MSAA.
 
 const BUDGET_PX := 900000.0   # 3D pixels on a phone (design goal: at most 1 MP)
 const FLOOR_PX := 200000.0    # the lowest the governor goes (a phone: 0.26 of its 2532×1170 canvas, below one pixel per CSS pixel)
 const STEP := 0.08            # scale per governor step
-const WINDOW_MS := 1000.0     # frame time is judged over windows this long
-const SLOW_MS := 45.0         # a window's median frame above this: step down (about 22 fps)
-const FAST_MS := 28.0         # ... below this for UP_WINDOWS windows in a row: step back up
+const WINDOW_MS := 1000.0     # frame time is judged over windows this long ...
+const MIN_FRAMES := 8         # ... and at least this many frames (a single long frame is no window)
+const TRIM := 0.1             # a window's slowest tenth is left out of its pace
+const SLOW_MS := 45.0         # a window's pace above this: step down (about 22 fps)
+const FAST_MS := 28.0         # ... below this (or near the display's own pace, FAST_OF_DISPLAY) for
+const FAST_OF_DISPLAY := 1.2  #     UP_WINDOWS windows in a row: step back up
 const UP_WINDOWS := 3
-const NO_GAIN := 0.92         # a step down that leaves the median above this share of before: undone
-const HOLD_MS := 20000.0      # after an undone step, no step down for this long
+const NO_GAIN := 0.92         # up to two steps down that leave the pace above this share of before: undone
+const HOLD_MS := 20000.0      # after undone steps, no step down for this long; after a step up that
+                              # brought slowness back, no step up for this long (doubling each time)
 
 static var mobile_override := -1   # tests: 1 a phone, 0 not, -1 ask the device
 
@@ -32,7 +40,13 @@ var _frames := PackedFloat32Array()
 var _window_ms := 0.0
 var _fast := 0
 var _last_us := 0
-var _before_ms := 0.0         # the median before the last step down (0: none to judge)
+var _before_ms := 0.0         # the pace before the steps down being judged
+var _probe := 0               # steps down being judged (0: none, 1, 2)
+var _probe_from := 1.0        # the scale before them
+var _since_up := 0            # windows since a step up (0: none being watched)
+var _hold_up_until := 0.0     # ms of play until which no step up
+var _up_hold := HOLD_MS
+var _fastest := PackedFloat32Array()   # recent windows' fastest frames (the display's pace)
 var _hold_until := 0.0        # ms of play (the windows' sum) until which no step down
 var _played_ms := 0.0
 var _publish_ms := 0.0
@@ -85,7 +99,12 @@ func setup(w: Node) -> void:
 	_window_ms = 0.0
 	_fast = 0
 	_before_ms = 0.0
+	_probe = 0
+	_since_up = 0
+	_fastest.clear()
 	_hold_until = _played_ms
+	_hold_up_until = _played_ms
+	_up_hold = HOLD_MS
 	set_process(is_mobile())
 	if not vp.size_changed.is_connected(_on_resized):
 		vp.size_changed.connect(_on_resized)
@@ -127,33 +146,63 @@ func observe(ms: float) -> void:
 	if _publish_ms >= 1000.0:
 		_publish_ms = 0.0
 		_publish()
-	if _window_ms < WINDOW_MS:
-		return
+	if _window_ms < WINDOW_MS or _frames.size() < MIN_FRAMES:
+		return   # (a hitch alone is not a window: M8)
 	var s := _frames.duplicate()
 	s.sort()
-	var median: float = s[s.size() / 2]
+	var keep := s.size() - maxi(1, int(s.size() * TRIM))   # the slowest tenth left out (hitches)
+	var sum := 0.0
+	for i in keep:
+		sum += s[i]
 	_frames.clear()
 	_window_ms = 0.0
-	_judge(median)
+	_judge(sum / keep, s[0])
 
-func _judge(median: float) -> void:
-	if _before_ms > 0.0:   # the window after a step down: did it buy anything?
-		var before := _before_ms
-		_before_ms = 0.0
-		if median > before * NO_GAIN:
-			_set_scale(minf(scale + STEP, base))   # no: the frame is not limited by the pixels
-			_hold_until = _played_ms + HOLD_MS
+## A window's pace (the mean of its frames, the slowest tenth left out: with frames shown at whole
+## vsync intervals a mean follows how many fall in each, where a median jumps from one to the next)
+## and its fastest frame (what the display allows: 16.7 ms at 60 Hz, 33.3 ms in Low Power Mode).
+func _judge(pace: float, fastest: float) -> void:
+	_fastest.append(fastest)
+	if _fastest.size() > 8:
+		_fastest.remove_at(0)
+	var fast_ms := maxf(FAST_MS, Array(_fastest).min() * FAST_OF_DISPLAY)   # (relative to the display's pace)
+	if _since_up > 0:   # a step up: if it brought slowness back, down again and no step up for a while
+		_since_up += 1
+		if pace > SLOW_MS:
+			_since_up = 0
+			_fast = 0
+			_set_scale(maxf(scale - STEP, floor_scale))
+			_hold_up_until = _played_ms + _up_hold
+			_up_hold = minf(_up_hold * 2.0, HOLD_MS * 8.0)   # longer each time: no see-saw
 			return
-	if median > SLOW_MS:
-		_fast = 0
-		if scale > floor_scale + 0.001 and _played_ms >= _hold_until:
-			_before_ms = median
+		if _since_up > 2:
+			_since_up = 0
+	if _probe > 0:   # judging the step(s) down
+		if pace <= _before_ms * NO_GAIN:
+			_probe = 0   # it bought something: kept
+		elif _probe < 2 and pace > SLOW_MS and scale > floor_scale + 0.001:
+			_probe = 2   # one more step before judging: the shown interval moves in vsync steps (M7)
 			_set_scale(maxf(scale - STEP, floor_scale))
 			steps_down += 1
-	elif median < FAST_MS:
+			return
+		else:
+			_probe = 0   # two steps bought nothing: the frame is not limited by its pixels
+			_set_scale(_probe_from)
+			_hold_until = _played_ms + HOLD_MS
+			return
+	if pace > SLOW_MS:
+		_fast = 0
+		if scale > floor_scale + 0.001 and _played_ms >= _hold_until:
+			_before_ms = pace
+			_probe_from = scale
+			_probe = 1
+			_set_scale(maxf(scale - STEP, floor_scale))
+			steps_down += 1
+	elif pace < fast_ms:
 		_fast += 1
-		if _fast >= UP_WINDOWS and scale < base - 0.001:
+		if _fast >= UP_WINDOWS and scale < base - 0.001 and _played_ms >= _hold_up_until:
 			_fast = 0
+			_since_up = 1
 			_set_scale(minf(scale + STEP, base))
 			steps_up += 1
 	else:

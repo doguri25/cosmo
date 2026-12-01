@@ -119,10 +119,65 @@ func test_governor_takes_back_a_step_that_buys_nothing() -> void:
 	_feed(g, 100.0, 1.0)
 	assert_true(g.scale < top, "stepped down")
 	_feed(g, 100.0, 1.0)
-	assert_eq(g.scale, top, "no faster: the step is taken back")
+	assert_true(g.scale < top - RenderBudget.STEP * 1.5, "no faster yet: a second step before judging (vsync buckets)")
+	_feed(g, 100.0, 1.0)
+	assert_eq(g.scale, top, "two steps bought nothing: both taken back")
 	_feed(g, 100.0, 10.0)
 	assert_eq(g.scale, top, "and it does not try again at once (no see-saw)")
 	_done(r)
+
+## M7: a device's frames are shown at whole vsync intervals (16.7, 33.3, 50, 66.7 ms). One step down can
+## cut the real cost from 64 to 51 ms and still show 66.7; the second reaches 50. The governor takes
+## two steps before judging, so it gets there (and further, to 33.3) instead of locking itself out.
+func test_governor_reaches_the_next_vsync_interval() -> void:
+	var r := _governor()
+	var g: RenderBudget = r[1]
+	var cost := func(s: float) -> float: return 15.75 + 158.9 * s * s   # 64 ms at the budget's 0.551
+	var shown := []
+	for i in 30:
+		shown.append(_show(g, cost.call(g.scale), 60.0))
+	assert_eq(shown[0], 66.7, "it starts at 66.7 ms")
+	var last: Array = shown.slice(15)
+	assert_true(last.max() <= 50.0, "it got under 66.7 and stays there (%s)" % str(last))
+	assert_true(last.filter(func(v): return absf(v - 33.3) < 0.1).size() >= 10, "mostly at 33.3 ms (%s)" % str(last))
+	_done(r)
+
+## M7: in iOS Low Power Mode the display runs at 30 Hz, so no frame is shorter than 33.3 ms. One slow
+## second steps the scale down; back at 33.3 ms (the display's own pace: the fastest it shows) the
+## governor steps back up to the budget's scale — "fast" is measured against that, not a fixed 28 ms.
+func test_governor_comes_back_up_at_30_hz() -> void:
+	var r := _governor()
+	var g: RenderBudget = r[1]
+	var top := g.scale
+	var cost := func(s: float) -> float: return 10.0 + 40.0 * s * s   # well within 33.3 ms
+	_show(g, 60.0, 30.0)   # one slow second (something loading)
+	assert_true(g.scale < top, "a slow second steps down")
+	for i in 12:
+		_show(g, cost.call(g.scale), 30.0)
+	assert_eq(g.scale, top, "at the display's pace again it climbs back to the budget's scale")
+	_done(r)
+
+## M8: one long frame (a hitch) does not make a window of its own: a window holds at least
+## RenderBudget.MIN_FRAMES frames and its slowest tenth is left out.
+func test_governor_ignores_a_single_long_frame() -> void:
+	var r := _governor()
+	var g: RenderBudget = r[1]
+	var top := g.scale
+	_feed(g, 16.7, 1.0)
+	g.observe(1500.0)
+	_feed(g, 16.7, 2.0)
+	assert_eq(g.scale, top, "one 1.5 s frame among fast ones: no step down")
+	_done(r)
+
+## A window of frames shown at whole intervals of a `hz` display for a real cost of `ms`; returns the
+## interval shown.
+func _show(g: RenderBudget, ms: float, hz: float) -> float:
+	var tick := 1000.0 / 60.0
+	var shown := maxf(ceil(ms / tick - 0.001) * tick, 1000.0 / hz)
+	shown = snappedf(shown, 0.1)
+	for i in int(ceil(RenderBudget.WINDOW_MS / shown)):
+		g.observe(shown)
+	return shown
 
 ## While a menu or the terminal is open, or the game is paused, the scale holds still.
 func test_governor_holds_still_in_menus() -> void:
@@ -243,4 +298,32 @@ func test_hud_flash_hidden_when_clear() -> void:
 	assert_eq(hud.flash.color.a, 0.0, "it fades out")
 	assert_false(hud.flash.visible, "and hides again")
 	await _free(w)
+	GameState.quality = "high"
+
+## I2: iPadOS Safari sends a Mac user agent, so the engine's web_ios feature is false there. On the web
+## the game asks the page the way the shell picks the phone pack (a coarse pointer with more than one
+## touch point, or the browser saying "mobile"): an iPad then takes the phone path — the phone default
+## quality, the 3D budget without MSAA, the phone warm-up policy. A Mac with a mouse does not.
+func test_ipad_on_the_web_takes_the_phone_path() -> void:
+	InputMode.web_probe = func(): return {"touch_points": 5, "coarse": true, "ua_mobile": null}
+	InputMode.reset()
+	assert_true(InputMode.is_mobile_device(), "a coarse-touch handheld with a Mac user agent is a handheld")
+	assert_eq(load("res://scripts/boot.gd").default_quality(), "low", "its default quality is the phone's")
+	var old: Vector2i = tree.root.size
+	tree.root.size = Vector2i(2160, 1620)   # iPad 10th gen landscape at the shell's 2x canvas
+	await tree.process_frame
+	var w = await _world("novaterra", "high", false)
+	var vp: Viewport = w.get_viewport()
+	var px: float = 2160.0 * 1620.0 * vp.scaling_3d_scale * vp.scaling_3d_scale
+	assert_true(px <= RenderBudget.BUDGET_PX * 1.01, "its 3D within the phone budget (%.2f MP)" % (px / 1e6))
+	assert_eq(vp.msaa_3d, Viewport.MSAA_DISABLED, "no MSAA")
+	assert_true(w.render_budget.is_processing(), "the governor runs")
+	assert_true(w.warm_idle._mobile, "the phone warm-up policy")
+	await _free(w)
+	InputMode.web_probe = func(): return {"touch_points": 0, "coarse": false, "ua_mobile": false}
+	InputMode.reset()
+	assert_false(InputMode.is_mobile_device(), "a Mac with a mouse is not")
+	InputMode.web_probe = Callable()
+	InputMode.reset()
+	tree.root.size = old
 	GameState.quality = "high"
