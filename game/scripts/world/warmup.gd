@@ -44,6 +44,8 @@ const STAGE_UP := 4000.0
 ## A recorded draw list (tools/warm_draws.gd): planet-independent draws the title screen warms.
 const RECORD_PATH := "res://data/warm_draws.json"
 
+const PROXY_LAYER := 1 << 19     # render layer 20: warm-up proxies only (the warm lights reach only it)
+static var world_scans := 0      # whole-world draws() scans (tests: the idle warm-up does not repeat them)
 static var _kept := {}           # signature -> Resource kept alive for the session
 static var _drawn := {}          # signature -> light states drawn (bits of _BIT)
 static var last_proxies := 0     # proxies the last rig drew
@@ -118,6 +120,8 @@ static func mesh_format(mesh: Mesh) -> int:
 ## `context`: the scene the draws belong to (its environment and lights pick the shader variants):
 ## a draw warmed for the planet is not warm for the warp.
 static func draws(root: Node, context: String = "world:high") -> Array:
+	if root.has_method("warm_context"):
+		world_scans += 1
 	var out := []
 	var at := {}     # key -> its entry
 	var sigs := {}   # material instance -> signature (many nodes share a material)
@@ -307,9 +311,12 @@ static func lit_state(nodes: Array, lights: Array) -> String:
 		if not is_instance_valid(n) or not (n as Node3D).is_visible_in_tree():
 			continue
 		var box := _world_aabb(n)
+		var layers: int = (n as VisualInstance3D).layers
 		for l in lights:
 			if not is_instance_valid(l) or not (l as Light3D).is_visible_in_tree():
 				continue
+			if (l as Light3D).light_cull_mask & layers == 0:
+				continue   # its cull mask leaves this draw out
 			var p: Vector3 = (l as Node3D).global_position
 			if l is OmniLight3D:
 				omni = omni or _distance_to(box, p) <= (l as OmniLight3D).omni_range
@@ -404,6 +411,7 @@ static func _grid(r: Node3D, todo: Array, state: String, where: String, shadow_o
 			(p as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 		r.add_child(p)
 		mark_drawn(e["sig"], "shadow" if shadow_only.has(e["sig"]) else state)
+		keep_drawn(e["mat"])
 		_trace(e, "shadow" if shadow_only.has(e["sig"]) else state, where)
 		i += 1
 	last_proxies = i
@@ -435,6 +443,8 @@ static func _light_rig(r: Node3D, reach: float = 4.0) -> void:
 	omni.light_energy = 0.01
 	omni.shadow_enabled = false
 	omni.position = Vector3(0, 0, -0.9) * reach / 4.0
+	omni.light_cull_mask = PROXY_LAYER   # the proxies only: no world draw takes a variant from it
+	omni.layers = PROXY_LAYER            # and seen by a camera that sees only the proxies (a light is culled too)
 	omni.set_meta("warmup_proxy", true)
 	r.add_child(omni)
 	var spot := SpotLight3D.new()
@@ -443,15 +453,44 @@ static func _light_rig(r: Node3D, reach: float = 4.0) -> void:
 	spot.spot_angle = 80.0
 	spot.light_energy = 0.01
 	spot.shadow_enabled = false
+	spot.light_cull_mask = PROXY_LAYER
+	spot.layers = PROXY_LAYER
 	spot.set_meta("warmup_proxy", true)
 	r.add_child(spot)   # at r's origin, looking ahead (-Z) at the proxies
 
 ## A tiny copy of the draw (its material on its mesh, scaled to PROXY_SIZE).
+## On PROXY_LAYER only: the warm lights reach it and nothing else, and no world light reaches it
+## (exclude_proxy_layer), so it compiles exactly the light state it is drawn for (review B, I1·I2).
 static func proxy(e: Dictionary) -> Node3D:
 	var p := _proxy(e)
 	if p != null:
 		p.set_meta("warmup_proxy", true)
+		(p as VisualInstance3D).layers = PROXY_LAYER
 	return p
+
+## A world light (omni, spot) does not light warm-up proxies.
+static func exclude_proxy_layer(l: Light3D) -> void:
+	l.light_cull_mask &= ~PROXY_LAYER
+
+## The material a proxy drew holds its shader: keep that one for the session (a material of the same
+## key that was only listed first may never have been drawn — review B, I5).
+static func keep_drawn(m: Material) -> void:
+	if m == null:
+		return
+	var sig := signature(m)
+	if _kept_drawn.has(sig):
+		return
+	if m is ShaderMaterial:
+		if (m as ShaderMaterial).shader == null:
+			return
+		_kept[sig] = (m as ShaderMaterial).shader
+	elif m is BaseMaterial3D:
+		_kept[sig] = m
+	else:
+		return
+	_kept_drawn[sig] = true
+
+static var _kept_drawn := {}     # signature -> true once the kept one is a material a proxy drew
 
 static func _proxy(e: Dictionary) -> Node3D:
 	match e["kind"]:
@@ -480,7 +519,7 @@ static func _proxy(e: Dictionary) -> Node3D:
 			var s := _scale_for(e["mesh"])
 			mi.scale = Vector3.ONE * s
 			mi.custom_aabb = (e["mesh"] as Mesh).get_aabb()
-			mi.extra_cull_margin = 4.0
+			mi.extra_cull_margin = 0.0
 			mi.cast_shadow = e["cast"]
 			return mi
 		"multi", "particles":
@@ -499,7 +538,7 @@ static func _proxy(e: Dictionary) -> Node3D:
 			var mmi := MultiMeshInstance3D.new()
 			mmi.multimesh = mm
 			mmi.material_override = e["mat"]
-			mmi.custom_aabb = AABB(Vector3(-1, -1, -1), Vector3(2, 2, 2))
+			mmi.custom_aabb = AABB(-Vector3.ONE * PROXY_SIZE, Vector3.ONE * PROXY_SIZE * 2.0)   # its one instance
 			mmi.cast_shadow = e["cast"]
 			return mmi
 	return null
@@ -825,6 +864,7 @@ static func load_shared(path: String) -> Resource:
 ## Lets everything go (test runner exit: no resources reported in use).
 static func release() -> void:
 	_kept.clear()
+	_kept_drawn.clear()
 	_drawn.clear()
 	shared.clear()
 	last_proxies = 0

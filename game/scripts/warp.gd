@@ -178,23 +178,49 @@ func _ready() -> void:
 var warm_only := false         # built quietly in a hidden viewport (warm_host): no sound, UI or phases
 var warm_quality := ""         # the quality it is warmed for ("": GameState.quality)
 
-## The 3D scene only, for the planet the explorer stands on, held still.
+var _warm_parts: Array = []    # the scene's parts still to build (warm_build_step)
+
+## The 3D scene only, for the planet the explorer stands on, held still: its environment, sun and
+## camera now, the rest a part a step (warm_build_step: the ship alone is a heavy frame).
 func _ready_warm() -> void:
 	target = GameState.current_planet if Planets.ALL.has(GameState.current_planet) else "aether"
 	origin = target
 	low = (warm_quality if warm_quality != "" else GameState.quality) == "low"
 	_p = Regions.planet_view(target, "main")
-	_build_scene()
+	_build_base()
+	_warm_parts = _parts_builders()
 	_done = true
 	set_process(false)
 	set_process_unhandled_input(false)
 
+## Builds the next part of the scene (warm-up); false when it is all built. Its own positional
+## lights do not reach the warm-up proxies (their light state is the warm lights' alone).
+func warm_build_step() -> bool:
+	if _warm_parts.is_empty():
+		return false
+	(_warm_parts.pop_front() as Callable).call()
+	_warm_lights()
+	return true
+
+## The warm-up camera sees only the proxy layer, and a light it does not see is culled with the
+## scene: the sun and fill light join that layer (the proxies compile the variants the warp draws
+## with them); the scene's own omni and spot lights do not reach the proxies.
+func _warm_lights() -> void:
+	for l in find_children("*", "Light3D", true, false):
+		if l.has_meta("warmup_proxy"):
+			continue
+		if l is DirectionalLight3D:
+			(l as Light3D).layers |= Warmup.PROXY_LAYER
+		else:
+			Warmup.exclude_proxy_layer(l)
+
 ## Once a session: the warp scene is built in a small hidden viewport with its own environment and
 ## lights (they pick the shader variants), so a proxy of each of its materials can draw there and the
-## first warp compiles nothing. Returns [viewport, warp, draws, rig (in front of the warp's camera, with
-## the warm-up lights)]; the caller draws the proxies a step at a time (WarmupIdle, WarmupPre: the
-## viewport draws once per step), then Warmup.retain()s the draws, marks `ctx` drawn and frees the
-## viewport. [] when already warm. `ctx`: "warp:<quality>".
+## first warp compiles nothing. Returns [viewport, warp, [] (its draws: Warmup.draws(warp, ctx) once
+## warm_build_step() has built every part), rig (in front of the warp's camera, with the warm-up
+## lights)]; the caller builds the scene a part a step, then draws the proxies a step at a time
+## (WarmupIdle, WarmupPre: the viewport draws once per step, its camera sees only the proxies), keeps
+## each drawn material, marks `ctx` drawn and frees the viewport. [] when already warm.
 static func warm_host(parent: Node, ctx: String) -> Array:
 	if Warmup.is_drawn(ctx):
 		return []
@@ -208,13 +234,14 @@ static func warm_host(parent: Node, ctx: String) -> Array:
 	w.warm_only = true
 	w.warm_quality = ctx.get_slice(":", 1)
 	vp.add_child(w)
-	var draws: Array = Warmup.draws(w, ctx)
+	w._cam.cull_mask = Warmup.PROXY_LAYER   # it draws the proxies, not the scene (its environment and lights stay)
+	w._warm_lights()
 	var r := Node3D.new()
 	r.name = "WarmupRig"
 	r.set_meta("warmup_proxy", true)
 	w._cam.add_child(r)
 	Warmup.lights_for(r)
-	return [vp, w, draws, r]
+	return [vp, w, [], r]
 
 func duration() -> float:
 	return _dur
@@ -323,7 +350,8 @@ func _finish() -> void:
 		tr.change_scene_to_file("res://scenes/world.tscn")
 
 # ------------------------------------------------------------------ 3D scene
-func _build_scene() -> void:
+## The environment, the sun and fill light, the camera and the rig (the parts go on the rig).
+func _build_base() -> void:
 	_rng.seed = 4141   # the same arcs and shake on every run (screenshots)
 	var sky_col := Color(_p["weather"]["clear"]["sky_bot"])
 	_tint = Color("#7DD3FC").lerp(sky_col, 0.35)
@@ -365,13 +393,18 @@ func _build_scene() -> void:
 	_rig = Node3D.new()
 	_rig.name = "Rig"
 	add_child(_rig)
-	_build_sky()
-	_build_ship()
-	_build_engines()
-	_build_tunnel()
-	_build_planets()
-	_build_charge_fx()
-	_build_jump_fx()
+
+## The scene's parts in build order (the warm-up builds one a step: warm_build_step).
+func _parts_builders() -> Array:
+	return [_build_sky, _build_ship, _build_engines, _build_tunnel, _build_planets, _build_charge_fx, _build_jump_fx, _build_overlay]
+
+func _build_scene() -> void:
+	_build_base()
+	for part in _parts_builders():
+		(part as Callable).call()
+
+## The screen flare layer, and the camera at its start.
+func _build_overlay() -> void:
 	var fx_layer := CanvasLayer.new()
 	fx_layer.layer = 4   # under the UI cards
 	add_child(fx_layer)

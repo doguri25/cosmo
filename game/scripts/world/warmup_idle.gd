@@ -9,8 +9,10 @@ extends Node
 ## surface is out of their reach).
 ##
 ## It waits while the game is busy: a tool is in use, a hostile is engaging, a menu or the terminal is
-## open, the warp is starting, the explorer is down; and after a warm frame it waits in proportion to
-## what that frame cost (so the warm-up takes a bounded share of the frames).
+## open, the warp is starting, the explorer is down; for a second after any key, button or touch; and
+## after a warm frame it waits in proportion to what that frame cost, and at least MIN_GAP_MS (so the
+## warm-up takes a bounded share of the frames). Proxies and the warm lights are on a render layer of
+## their own (Warmup.PROXY_LAYER): no world light reaches a proxy, no warm light a world draw.
 
 const DEPTH := 1.6          # m: a proxy sits this far beyond the ground along its view ray
 const UNDER := 0.9          # m: and at least this far under the ground
@@ -22,6 +24,8 @@ const BUSY := 1.8           # a frame slower than this × the median: the game i
 const DUTY := 1.0           # after a warm frame that overshot the median by x, wait x / median × DUTY frames
 const MAX_WAIT := 240       # frames: the longest wait after one warm frame
 const GRACE := 20           # frames to wait after a pause (a tool released, a threat gone, a menu closed)
+const INPUT_REST_MS := 1000 # ms of rest after a key, button or touch (no stall right after the explorer acts)
+const MIN_GAP_MS := 300     # wall-clock ms at least between two warm frames (a fast screen too: review B, I6)
 
 var world: Node = null
 var queue: Array = []        # [{"e": entry, "state": String}] then {"warp": true} steps
@@ -38,7 +42,12 @@ var _grace := 0
 var _frames := PackedFloat32Array()   # recent frame times (ms) without a warm-up proxy
 var _last_us := 0
 var _warm_frame := false
-var _warp: Array = []        # [viewport, warp, draws, rig, steps left]
+var _warp: Array = []        # [viewport, warp, draws, rig, steps left, ctx, still building]
+var _added: Array = []       # draws the world made since the last frame (_on_node_added)
+var _rest_until := 0
+var _last_warm_ms := -100000
+var last_kind := ""          # the last step (perf probe: frame times per kind): proxy, aside, warp_host,
+var last_step_frame := -1    # warp_build, warp_list, warp_proxy, warp_done; and its process frame
 
 signal finished
 
@@ -85,6 +94,51 @@ func setup(w: Node, entries: Array, from: Vector3, at_hand: Array = [], first: D
 	queue.append_array(rest)
 	started_ms = Time.get_ticks_msec()
 	_grace = 10   # the first frames on the planet are the explorer's (and give a frame-time median)
+	for l in Warmup.lights_under(w):   # the world's lights do not reach the proxies (review B, I2)
+		Warmup.exclude_proxy_layer(l)
+
+func _ready() -> void:
+	get_tree().node_added.connect(_on_node_added)
+
+func _exit_tree() -> void:
+	if get_tree().node_added.is_connected(_on_node_added):
+		get_tree().node_added.disconnect(_on_node_added)
+
+## A draw (or light) the world makes after the landing: its light no proxy; its draws join the queue a
+## frame later (its mesh and material may be set just after it enters the tree) — no look-over of the
+## whole world on a timer (review B, I4: one costs 8-30 ms).
+func _on_node_added(n: Node) -> void:
+	if world == null or not is_instance_valid(world) or n.has_meta("warmup_proxy") or not world.is_ancestor_of(n):
+		return
+	if n is OmniLight3D or n is SpotLight3D:
+		Warmup.exclude_proxy_layer(n)
+	elif n is GeometryInstance3D:
+		_added.append(n)
+
+func _take_added() -> void:
+	var nodes := _added
+	_added = []
+	var queued := {}
+	for item in queue:
+		if item.has("e"):
+			queued[item["e"]["sig"]] = true
+	for n in nodes:
+		if not is_instance_valid(n) or not n.is_inside_tree() or n.get_viewport() != world.get_viewport():
+			continue
+		for e in Warmup.draws(n, world.warm_context()):
+			if queued.has(e["sig"]) or Warmup.is_done(e["sig"]):
+				continue
+			queued[e["sig"]] = true
+			var steps_e: Array = Warmup.steps_left(e["sig"], e["cast"])
+			steps_e.reverse()
+			for st in steps_e:   # (near the explorer, made just now: first)
+				queue.push_front({"e": e, "state": st, "aside": Warmup.shows_through(e)})
+
+## Input (a key, a button, a touch) rests the warm-up a moment: no stall right after the explorer acts.
+func _input(event: InputEvent) -> void:
+	if (event is InputEventKey and event.pressed and not event.echo) or (event is InputEventMouseButton and event.pressed) \
+			or (event is InputEventScreenTouch and event.pressed):
+		_rest_until = Time.get_ticks_msec() + INPUT_REST_MS
 
 func is_done() -> bool:
 	return queue.is_empty() and _proxy == null and _warp.is_empty()
@@ -120,6 +174,7 @@ func _process(_dt: float) -> void:
 		_lights.visible = false
 	if _warm_frame:
 		_warm_frame = false
+		_last_warm_ms = Time.get_ticks_msec()   # the warm frame is drawn (and compiled): the gap starts now
 		var base := _median()
 		if base > 0.0:
 			_cooldown = clampi(int(ceil(maxf(frame_ms - base, 0.0) / base * DUTY)), 1, MAX_WAIT)
@@ -127,14 +182,14 @@ func _process(_dt: float) -> void:
 		_frames.append(frame_ms)
 		if _frames.size() > 30:
 			_frames.remove_at(0)
-	if Time.get_ticks_msec() >= _rescan_at:
-		_rescan()
+	if not _added.is_empty():
+		_take_added()
 	if is_done():
 		if done_ms < 0:
 			done_ms = Time.get_ticks_msec() - started_ms
 			Warmup.stamp("idle_done")
 			finished.emit()
-		return   # (it looks again now and then: the world makes some draws as it runs)
+		return   # (a draw the world makes later joins the queue: _on_node_added)
 	paused_reason = _reason()
 	if paused_reason != "":
 		_grace = GRACE
@@ -149,8 +204,12 @@ func _process(_dt: float) -> void:
 	if _frames.size() < 5 or frame_ms > _median() * BUSY:
 		waits += 1
 		return   # no frame-time median yet, or the game is busy this frame (something else loads or compiles)
+	var now_ms := Time.get_ticks_msec()
+	if now_ms < _rest_until or now_ms - _last_warm_ms < MIN_GAP_MS:
+		return   # the explorer just acted, or a warm frame was a moment ago
 	if _step():
 		_warm_frame = true
+		last_step_frame = Engine.get_process_frames()
 
 ## One warm-up step: the next proxy (or warp proxy) is drawn this frame. False when nothing could be
 ## placed now (the explorer looks at the sky).
@@ -169,11 +228,13 @@ func _step() -> bool:
 			warp_reached_ms = Time.get_ticks_msec() - started_ms
 			Warmup.stamp("idle_warp")
 		_warp_begin(item["warp"])
+		last_kind = "warp_host"
 		return not _warp.is_empty()
 	var e: Dictionary = item["e"]
 	if item.get("aside", false):
 		queue.pop_front()
 		_aside_step(e, item["state"])
+		last_kind = "aside"
 		return true
 	var at = hidden_spot()
 	if at == null:
@@ -190,10 +251,12 @@ func _step() -> bool:
 	if steps == 0:
 		Warmup.stamp("idle_begin")
 	Warmup.mark_drawn(e["sig"], item["state"])
+	Warmup.keep_drawn(e["mat"])
 	Warmup._trace(e, item["state"], "idle")
 	Warmup.idle_proxies += 1
 	steps += 1
 	_proxy = p
+	last_kind = "proxy"
 	return true
 
 ## Where a proxy goes now: under the ground along a view ray toward the lower screen, slanted toward
@@ -269,30 +332,10 @@ func _aside_step(e: Dictionary, state: String) -> void:
 	Warmup.set_lights(cam.get_node("WarmupLights"), state)
 	_aside.render_target_update_mode = SubViewport.UPDATE_ONCE
 	Warmup.mark_drawn(e["sig"], state)
+	Warmup.keep_drawn(e["mat"])
 	Warmup._trace(e, state, "idle-aside")
 	Warmup.idle_proxies += 1
 	steps += 1
-
-## Draws the world made after the landing (a crowd's far figures, a school's fish, a skinned city
-## character's ...) join the queue: the world is looked over again every RESCAN_MS.
-const RESCAN_MS := 15000
-var _rescan_at := Time.get_ticks_msec() + RESCAN_MS
-var rescans := 0
-
-func _rescan() -> void:
-	_rescan_at = Time.get_ticks_msec() + RESCAN_MS
-	if world == null or not is_instance_valid(world) or not world.has_method("warm_context"):
-		return
-	var queued := {}
-	for item in queue:
-		if item.has("e"):
-			queued[item["e"]["sig"]] = true
-	rescans += 1
-	for e in Warmup.draws(world, world.warm_context()):
-		if queued.has(e["sig"]) or Warmup.is_done(e["sig"]):
-			continue
-		for st in Warmup.steps_left(e["sig"], e["cast"]):
-			queue.push_front({"e": e, "state": st, "aside": Warmup.shows_through(e)})
 
 func _median() -> float:
 	if _frames.is_empty():
@@ -302,32 +345,44 @@ func _median() -> float:
 	return s[s.size() / 2]
 
 # ------------------------------------------------------------------ the warp scene
+## The warp scene is built in its hidden viewport a part a step (the ship alone is a heavy frame), then
+## its draws are drawn a proxy a step; each drawn material is kept as it is drawn (a warm-up cut short
+## keeps what it marked drawn — review B, M2).
 func _warp_begin(ctx: String) -> void:
 	var host: Array = load("res://scripts/warp.gd").warm_host(self, ctx)
 	if host.is_empty():
 		return
-	var todo := []
-	for e in host[2]:
-		for st in Warmup.STATES:   # the warp's effects take base-pass light variants at both qualities (T7)
-			if not Warmup.drawn_in(e["sig"], st):
-				todo.append([e, st])
-	_warp = [host[0], host[1], host[2], host[3], todo, ctx]
+	_warp = [host[0], host[1], [], host[3], [], ctx, true]
 
 func _warp_step() -> void:
-	var vp: SubViewport = _warp[0]
+	var w = _warp[1]
 	var rig: Node3D = _warp[3]
-	var todo: Array = _warp[4]
 	for c in rig.get_children():
 		if c.has_meta("warmup_proxy") and not (c is Light3D) and c.name != "WarmupLights":
 			c.queue_free()
+	if _warp[6]:   # still building (a part a step; then its draws are listed: a step of its own)
+		last_kind = "warp_build"
+		if w.warm_build_step():
+			return
+		last_kind = "warp_list"
+		_warp[6] = false
+		_warp[2] = Warmup.draws(w, _warp[5])
+		for e in _warp[2]:
+			for st in Warmup.STATES:   # the warp's effects take base-pass light variants at both qualities (T7)
+				if not Warmup.drawn_in(e["sig"], st):
+					_warp[4].append([e, st])
+		Warmup.retain(w, [])   # its sky and screen effects (drawn from the first step)
+		return
+	var vp: SubViewport = _warp[0]
+	var todo: Array = _warp[4]
 	if todo.is_empty():
-		var w = _warp[1]
 		# phones let the ship's textures go after each warp (v4.1): its materials are not kept
 		Warmup.retain(w, _warp[2], w._ship if GameState.quality == "low" else null)
 		Warmup.mark_drawn(_warp[5])
 		vp.queue_free()
 		_warp = []
 		Warmup.stamp("idle_warp_done")
+		last_kind = "warp_done"
 		return
 	var next: Array = todo.pop_front()
 	var e: Dictionary = next[0]
@@ -338,7 +393,10 @@ func _warp_step() -> void:
 		p.rotation = Warmup.PROXY_TILT
 		rig.add_child(p)
 	Warmup.mark_drawn(e["sig"], next[1])
+	if not (GameState.quality == "low" and w._ship != null and (e["node"] == w._ship or w._ship.is_ancestor_of(e["node"]))):
+		Warmup.keep_drawn(e["mat"])
 	Warmup._trace(e, next[1], "idle-warp")
+	last_kind = "warp_proxy"
 	Warmup.idle_proxies += 1
 	steps += 1
 	vp.render_target_update_mode = SubViewport.UPDATE_ONCE

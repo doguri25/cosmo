@@ -8,12 +8,15 @@ extends Node3D
 ## viewport's own 3D, drawn behind the opaque screen, give the variants the world will ask for; they are
 ## kept for the session (Warmup.retain) and the landing draws none of them again.
 ##
-## One proxy per frame, and after a frame that cost more than usual it waits in proportion (DUTY), so
-## the screen keeps answering and moving. The chosen start planet's draws come first (the ones its first
+## One proxy per frame, and after a frame that cost more than usual it waits in proportion (DUTY) and
+## at least MIN_GAP_MS, and a second after any input (INPUT_REST_MS), so the screen keeps answering and
+## moving (review B, I6). The chosen start planet's draws come first (the ones its first
 ## frame draws first of all), then the warp, then the other planets' draws, most shared first.
 
-const DUTY := 0.5           # after a warm frame that overshot the median by x, wait x / median × DUTY frames
+const DUTY := 1.5           # after a warm frame that overshot the median by x, wait x / median × DUTY frames
 const MAX_WAIT := 120       # frames: the longest wait after one warm frame
+const MIN_GAP_MS := 400     # wall-clock ms at least between two warm frames
+const INPUT_REST_MS := 1000 # ms of rest after a key, a button, a touch or the pointer moving
 
 var planet := ""            # the start planet the queue was built for
 var quality := ""
@@ -27,11 +30,13 @@ var _sky: Node3D = null
 var _cam: Camera3D = null
 var _rig: Node3D = null
 var _proxy: Node = null
-var _warp: Array = []       # [viewport, warp, draws, rig, steps left, ctx]
+var _warp: Array = []       # [viewport, warp, draws, rig, steps left, ctx, still building]
 var _frames := PackedFloat32Array()
 var _last_us := 0
 var _warm_frame := false
 var _cooldown := 0
+var _rest_until := 0
+var _last_warm_ms := -100000
 var _entries := {}          # sig -> rebuilt entry (its material is kept: Warmup.retain)
 
 signal finished
@@ -54,6 +59,12 @@ func _exit_tree() -> void:
 			for p in Warmup._key_props.get((m as Material).get_class(), []):
 				if m.get(p) is Texture2D:
 					m.set(p, Warmup.placeholder_texture())
+
+## Any input (the explorer chooses, reads, points) rests the warm-up a moment.
+func _input(event: InputEvent) -> void:
+	if (event is InputEventKey and event.pressed) or (event is InputEventMouseButton and event.pressed) \
+			or event is InputEventMouseMotion or event is InputEventScreenTouch or event is InputEventScreenDrag:
+		_rest_until = Time.get_ticks_msec() + INPUT_REST_MS
 
 func _chosen() -> String:
 	var p: String = planet_of.call() if planet_of.is_valid() else String(GameState.current_planet)
@@ -150,6 +161,7 @@ func _process(_dt: float) -> void:
 		return
 	if _warm_frame:
 		_warm_frame = false
+		_last_warm_ms = Time.get_ticks_msec()   # the warm frame is drawn (and compiled): the gap starts now
 		var base := _median()
 		_cooldown = clampi(int(ceil(maxf(frame_ms - base, 0.0) / maxf(base, 1.0) * DUTY)), 2, MAX_WAIT)
 	elif frame_ms > 0.0:
@@ -173,6 +185,9 @@ func _process(_dt: float) -> void:
 		return
 	if _frames.size() < 5:
 		return   # the screen's own frame time first: the wait after a warm frame is measured against it
+	var now_ms := Time.get_ticks_msec()
+	if now_ms < _rest_until or now_ms - _last_warm_ms < MIN_GAP_MS:
+		return   # the explorer just acted, or a warm frame was a moment ago
 	if _step():
 		_warm_frame = true
 		get_viewport().disable_3d = _proxy == null   # (a warp step draws in its own viewport)
@@ -186,9 +201,8 @@ func _step() -> bool:
 		if item.has("warp"):
 			if warp_reached_ms < 0:
 				warp_reached_ms = Time.get_ticks_msec() - started_ms
-			_warp_begin(item["warp"])
+			_warp_begin(item["warp"])   # (its host: a step of its own)
 			if not _warp.is_empty():
-				_warp_step()
 				return true
 			continue
 		var r: Dictionary = item["r"]
@@ -209,8 +223,7 @@ func _step() -> bool:
 		_rig.add_child(p)
 		Warmup.set_lights(_rig.get_node("WarmupLights"), item["state"])
 		Warmup.mark_drawn(e["sig"], item["state"])
-		if e["mat"] != null:
-			Warmup._keep(e["mat"])
+		Warmup.keep_drawn(e["mat"])
 		Warmup._trace(e, item["state"], "pre")
 		Warmup.pre_proxies += 1
 		steps += 1
@@ -226,27 +239,36 @@ func _median() -> float:
 	return s[s.size() / 2]
 
 # ------------------------------------------------------------------ the warp scene
+## Built in its hidden viewport a part a step, then a proxy a step; each drawn material kept as it is
+## drawn (a warm-up cut short keeps what it marked drawn).
 func _warp_begin(ctx: String) -> void:
 	var host: Array = load("res://scripts/warp.gd").warm_host(self, ctx)
 	if host.is_empty():
 		return
-	var todo := []
-	for e in host[2]:
-		for st in Warmup.STATES:   # the warp's effects take base-pass light variants at both qualities (T7)
-			if not Warmup.drawn_in(e["sig"], st):
-				todo.append([e, st])
-	_warp = [host[0], host[1], host[2], host[3], todo, ctx]
+	_warp = [host[0], host[1], [], host[3], [], ctx, true]
 
 func _warp_step() -> void:
-	var vp: SubViewport = _warp[0]
+	var w = _warp[1]
 	var rig: Node3D = _warp[3]
-	var todo: Array = _warp[4]
 	for c in rig.get_children():
 		if c.name != "WarmupLights":
 			c.queue_free()
+	if _warp[6]:   # still building (a part a step; then its draws are listed: a step of its own)
+		if w.warm_build_step():
+			return
+		_warp[6] = false
+		_warp[2] = Warmup.draws(w, _warp[5])
+		for e in _warp[2]:
+			for st in Warmup.STATES:   # the warp's effects take base-pass light variants at both qualities (T7)
+				if not Warmup.drawn_in(e["sig"], st):
+					_warp[4].append([e, st])
+		Warmup.retain(w, [])   # its sky and screen effects
+		return
+	var vp: SubViewport = _warp[0]
+	var todo: Array = _warp[4]
+	var low: bool = _warp[5] == "warp:low"
 	if todo.is_empty():
-		var w = _warp[1]
-		Warmup.retain(w, _warp[2], w._ship if _warp[5] == "warp:low" else null)
+		Warmup.retain(w, _warp[2], w._ship if low else null)
 		Warmup.mark_drawn(_warp[5])
 		vp.queue_free()
 		_warp = []
@@ -260,6 +282,8 @@ func _warp_step() -> void:
 		p.rotation = Warmup.PROXY_TILT
 		rig.add_child(p)
 	Warmup.mark_drawn(e["sig"], next[1])
+	if not (low and w._ship != null and (e["node"] == w._ship or w._ship.is_ancestor_of(e["node"]))):
+		Warmup.keep_drawn(e["mat"])   # (phones let the ship's textures go after each warp: not kept)
 	Warmup._trace(e, next[1], "pre-warp")
 	Warmup.pre_proxies += 1
 	steps += 1

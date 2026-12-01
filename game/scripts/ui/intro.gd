@@ -146,7 +146,7 @@ func _next() -> void:
 func _process(dt: float) -> void:
 	if _done or _i >= SHOTS.size():
 		return
-	_t += dt
+	_t += minf(dt, 0.1)   # a long frame (a warm-up frame on a slow renderer) does not eat a still's caption time
 	var s: Dictionary = SHOTS[_i]
 	var f := clampf(_t / SHOT_SEC, 0.0, 1.0)
 	var e := f * f * (3.0 - 2.0 * f)

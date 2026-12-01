@@ -11,7 +11,9 @@ extends SceneTree
 ## First use (PerfDrive: laser | capture | scanner | terminal | warp), in a real render:
 ##   xvfb-run -a tools/godot.sh --path game --rendering-driver opengl3 -s res://tools/perf_probe.gd -- use <planet> <low|high> <action> [out.jsonl]
 ## One "PERF_USE {json}" line: baseline frame median, the frames after the action, spike = peak - baseline.
-## Env PROBE_SIZE=WxH sets the window (default 1280x720).
+## Env PROBE_SIZE=WxH sets the window (default 1280x720). PROBE_TIME=<slot> forces the time of day,
+## PROBE_AWAY=<m> walks the explorer that far ahead before the use (out of the pod's light),
+## PROBE_FLASH=1 turns the flashlight on.
 
 var _frames := PackedFloat32Array()
 var _last_t := 0
@@ -63,11 +65,22 @@ func _initialize() -> void:
 		if OS.get_environment("PROBE_TITLE_MS") != "":   # T7b: through the title screen first
 			pre_info = await _title(planet, quality, int(OS.get_environment("PROBE_TITLE_MS")))
 		var res := await _load(planet, quality, false)
+		var w: Node = current_scene
+		if OS.get_environment("PROBE_AWAY") != "":   # review B: the explorer walks this far from the pod (out of its light)
+			var pl: Node3D = w.player
+			var fwd := Vector3(-sin(pl.yaw), 0, -cos(pl.yaw))
+			var p: Vector3 = pl.global_position + fwd * float(OS.get_environment("PROBE_AWAY"))
+			pl.global_position = Vector3(p.x, w.hf.height_at(p.x, p.z) + 1.2, p.z)
+			res["pod_dist_m"] = snappedf(Vector2(p.x - w._pod_pos.x, p.z - w._pod_pos.z).length(), 0.1)
+		if OS.get_environment("PROBE_FLASH") == "1":   # the flashlight on (with PROBE_TIME=night)
+			w.player.flashlight.visible = true
 		var drive = load("res://scripts/perf_drive.gd").new()   # loaded now: it needs the autoloads
 		root.add_child(drive)   # outside the world: it lives on through a warp's scene change
 		drive.start(current_scene, action)
 		var r: Dictionary = await drive.finished
 		r["load_total_ms"] = res["total_ms"]
+		r["pod_dist_m"] = res.get("pod_dist_m", -1)
+		r["time"] = OS.get_environment("PROBE_TIME")
 		r["title"] = pre_info
 		var idle = _last_idle
 		if idle != null and is_instance_valid(idle):
@@ -112,6 +125,7 @@ func _load(planet: String, quality: String, free_after: bool = true) -> Dictiona
 	gs.reset()
 	gs.quality = quality
 	gs.run_seed = 1234
+	gs.forced_time = OS.get_environment("PROBE_TIME")   # review B: e.g. night (the flashlight's light states)
 	var w = load("res://scripts/world/planet_world.gd").new()
 	w.name = "World"
 	root.add_child(w)
@@ -158,16 +172,30 @@ func _load(planet: String, quality: String, free_after: bool = true) -> Dictiona
 		_frames = PackedFloat32Array()
 		_recording = true
 		var frames := 0
+		var by_kind := {}   # the longest frame after each kind of warm-up step (proxy, warp_build ...), and how many
+		var quiet := 0.0    # the longest frame without a warm-up step
 		while is_instance_valid(idle) and not idle.is_done() and frames < int(OS.get_environment("PROBE_IDLE_FRAMES") if OS.get_environment("PROBE_IDLE_FRAMES") != "" else "3000"):
 			await process_frame
 			frames += 1
+			var ms: float = _frames[_frames.size() - 1] if _frames.size() > 0 else 0.0
+			if is_instance_valid(idle) and idle.get("last_step_frame") == Engine.get_process_frames() - 1:
+				var k: String = idle.last_kind
+				if not by_kind.has(k):
+					by_kind[k] = [0, 0.0]
+				by_kind[k][0] += 1
+				by_kind[k][1] = maxf(by_kind[k][1], snappedf(ms, 0.1))
+			else:
+				quiet = maxf(quiet, ms)
+		if is_instance_valid(idle) and idle.is_done() and idle.done_ms < 0:
+			await process_frame   # (done_ms is set in its next frame)
 		_recording = false
 		_stamp("idle_end")
 		var ft := _frames.duplicate()
 		ft.sort()
 		res["idle"] = {"done_ms": idle.done_ms, "warp_reached_ms": idle.warp_reached_ms, "steps": idle.steps, "waits": idle.waits,
 			"frames": frames, "frame_median_ms": ft[ft.size() / 2] if ft.size() > 0 else 0.0, "frame_peak_ms": _peak(ft),
-			"left": idle.queue.size()}
+			"left": idle.queue.size(), "by_kind": by_kind, "quiet_peak_ms": snappedf(quiet, 0.1),
+			"over_100": Array(ft).filter(func(v): return v > 100.0).size(), "over_250": Array(ft).filter(func(v): return v > 250.0).size()}
 	if free_after:
 		w.queue_free()
 		current_scene = null
