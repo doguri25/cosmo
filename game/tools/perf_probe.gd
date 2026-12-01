@@ -16,6 +16,7 @@ extends SceneTree
 var _frames := PackedFloat32Array()
 var _last_t := 0
 var _recording := false
+var _last_idle: Node = null   # the last landing's background warm-up (WarmupIdle)
 
 func _initialize() -> void:
 	var a := OS.get_cmdline_user_args()
@@ -25,6 +26,8 @@ func _initialize() -> void:
 	process_frame.connect(_on_frame)
 	var gs = root.get_node("GameState")
 	gs.save_path = "user://perf_probe_save.json"
+	if OS.get_environment("WARM_TRACE") == "1":   # each warm-up proxy and phase, stamped (tools/perf/gl_programs.py)
+		load("res://scripts/world/warmup.gd").trace = true
 	if mode == "load":
 		var planets := (a[1] if a.size() > 1 else "aether").split(",")
 		var quality := a[2] if a.size() > 2 else "high"
@@ -35,17 +38,34 @@ func _initialize() -> void:
 				var res := await _load(p, quality)
 				res["repeat"] = r
 				_emit("PERF_LOAD", res, out)
+	elif mode == "title":   # T7b: the title screen for dwell ms (its shader warm-up runs), then the landing
+		var planet := a[1] if a.size() > 1 else "novaterra"
+		var quality := a[2] if a.size() > 2 else "high"
+		var dwell := int(a[3]) if a.size() > 3 else 10000
+		var out := a[4] if a.size() > 4 else ""
+		var pre_info := await _title(planet, quality, dwell)
+		var res := await _load(planet, quality)
+		res["title"] = pre_info
+		_emit("PERF_LOAD", res, out)
 	elif mode == "use":
 		var planet := a[1] if a.size() > 1 else "aether"
 		var quality := a[2] if a.size() > 2 else "high"
 		var action := a[3] if a.size() > 3 else "laser"
 		var out := a[4] if a.size() > 4 else ""
+		var pre_info := {}
+		if OS.get_environment("PROBE_TITLE_MS") != "":   # T7b: through the title screen first
+			pre_info = await _title(planet, quality, int(OS.get_environment("PROBE_TITLE_MS")))
 		var res := await _load(planet, quality, false)
 		var drive = load("res://scripts/perf_drive.gd").new()   # loaded now: it needs the autoloads
 		root.add_child(drive)   # outside the world: it lives on through a warp's scene change
 		drive.start(current_scene, action)
 		var r: Dictionary = await drive.finished
 		r["load_total_ms"] = res["total_ms"]
+		r["title"] = pre_info
+		var idle = _last_idle
+		if idle != null and is_instance_valid(idle):
+			r["idle_steps"] = idle.steps
+			r["idle_left"] = idle.queue.size()
 		_emit("PERF_USE_RESULT", r, out)
 	var wu = load("res://scripts/world/warmup.gd")
 	if wu.has_method("release"):
@@ -97,6 +117,17 @@ func _load(planet: String, quality: String, free_after: bool = true) -> Dictiona
 	await w.load_planet(planet.get_slice(":", 0), planet.get_slice(":", 1) if planet.contains(":") else "main")
 	var total := (Time.get_ticks_usec() - t0) / 1000.0
 	_on_frame()   # closes the last loading frame (the work after the last await)
+	if OS.get_environment("WARM_TRACE") == "1" and w.has_method("warm_context"):
+		# the draws shown now that the loading screen did not warm (what the first frame may compile)
+		var wu = load("res://scripts/world/warmup.gd")
+		var eye: Vector3 = w.player.camera.global_position
+		for e in wu.draws(w, w.warm_context()):
+			if wu.is_drawn(e["sig"]):
+				continue
+			for n in e["nodes"]:
+				if (n as Node3D).is_visible_in_tree() and not (n is CPUParticles3D and not n.emitting):
+					print("UNWARM %s %.0f m %s" % [e["kind"], wu.distance_of(e, eye), str(n.get_path()).substr(0, 90)], " ", e["sig"].substr(0, 70))
+					break
 	_stamp("load_end")
 	var load_frames := _frames.duplicate()
 	_frames = PackedFloat32Array()
@@ -112,11 +143,52 @@ func _load(planet: String, quality: String, free_after: bool = true) -> Dictiona
 		"load_frames": load_frames.size(), "load_frame_peak_ms": _peak(load_frames),
 		"first_frames_ms": Array(first).slice(0, 8), "first_frames_peak_ms": _peak(first), "first_split": split,
 		"nodes": _count(w)}
+	# T7b: PROBE_IDLE=1 waits for the background warm-up (WarmupIdle) and reports when it reached the
+	# warp and when it was done (ms after landing), with the frame times meanwhile
+	var idle = w.get("warm_idle")
+	_last_idle = idle
+	if OS.get_environment("PROBE_IDLE") == "1" and idle != null:
+		_frames = PackedFloat32Array()
+		_recording = true
+		var frames := 0
+		while is_instance_valid(idle) and not idle.is_done() and frames < int(OS.get_environment("PROBE_IDLE_FRAMES") if OS.get_environment("PROBE_IDLE_FRAMES") != "" else "3000"):
+			await process_frame
+			frames += 1
+		_recording = false
+		_stamp("idle_end")
+		var ft := _frames.duplicate()
+		ft.sort()
+		res["idle"] = {"done_ms": idle.done_ms, "warp_reached_ms": idle.warp_reached_ms, "steps": idle.steps, "waits": idle.waits,
+			"frames": frames, "frame_median_ms": ft[ft.size() / 2] if ft.size() > 0 else 0.0, "frame_peak_ms": _peak(ft),
+			"left": idle.queue.size()}
 	if free_after:
 		w.queue_free()
 		current_scene = null
 		await process_frame
 	return res
+
+## T7b: the title screen for `dwell` ms as the current scene (its shader warm-up, WarmupPre, runs);
+## what the warm-up got done.
+func _title(planet: String, quality: String, dwell: int) -> Dictionary:
+	var gs = root.get_node("GameState")
+	gs.reset()
+	gs.quality = quality
+	gs.run_seed = 1234
+	gs.intro_seen = true
+	var t = load("res://scenes/title.tscn").instantiate()
+	t.selected_planet = planet
+	root.add_child(t)
+	current_scene = t
+	_stamp("title_start")
+	var t0 := Time.get_ticks_msec()
+	var title_frames := 0
+	while Time.get_ticks_msec() - t0 < dwell:
+		await process_frame
+		title_frames += 1
+	var pre = t.find_child("WarmupPre", true, false)
+	_stamp("title_end")
+	return {"dwell_ms": dwell, "frames": title_frames, "steps": pre.steps if pre else -1,
+		"done_ms": pre.done_ms if pre else -1, "left": pre.queue.size() if pre else -1}
 
 ## Wall-clock stamp (ms since the epoch) to line the probe up with outside logs (GL call timings).
 static func _stamp(label: String) -> void:

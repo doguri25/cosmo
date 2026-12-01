@@ -208,7 +208,7 @@ func test_world_identical_with_and_without_caches_and_staging() -> void:
 # ------------------------------------------------------------------ warm-up
 func _material_ids(w: Node) -> Dictionary:
 	var out := {}
-	for e in Warmup.draws(w):
+	for e in Warmup.draws(w, w.warm_context()):
 		if e["mat"] != null and not e["node"].has_meta("warmup_proxy"):
 			out[(e["mat"] as Material).get_instance_id()] = e["sig"]
 	for k in Warmup.shared:   # made at the landing, used later (the capture dissolve's sprites)
@@ -217,16 +217,22 @@ func _material_ids(w: Node) -> Dictionary:
 			out[(r as PrimitiveMesh).material.get_instance_id()] = k
 	return out
 
+## The world's draws not warmed yet in every light state (the ones that cannot hide under the ground
+## are the title's and the loading screen's to warm).
+static func _not_done(w: Node) -> Array:
+	return Warmup.draws(w, w.warm_context()).filter(func(e): return not Warmup.is_done(e["sig"]) and not Warmup.shows_through(e)).map(func(e): return str(e["node"].name))
+
 func test_warmup_covers_tools_terminal_and_warp() -> void:
 	expect_error("material_get_instance_shader_parameters")   # dummy renderer noise
 	Warmup.release()
 	var w = await _world("aether", false)
-	assert_true(Warmup.last_proxies >= 0, "warm-up ran")
-	assert_eq(Warmup.pending(Warmup.draws(w)).size(), 0, "every draw of the world was drawn behind the loading screen")
-	var tool_sigs := Warmup.draws(w.tools.fx)
+	assert_true(w.warm_idle != null, "the background warm-up runs after landing")
+	w.warm_idle.drain()   # (everything it would warm over the next idle frames)
+	assert_eq(_not_done(w), [], "every draw of the world warmed in every light state")
+	var tool_sigs := Warmup.draws(w.tools.fx, w.warm_context())
 	assert_true(tool_sigs.size() >= 6, "the hidden tool effects are among them (%d)" % tool_sigs.size())
 	for e in tool_sigs:
-		assert_true(Warmup.is_drawn(e["sig"]), "tool effect %s warm" % e["node"].name)
+		assert_true(Warmup.is_done(e["sig"]), "tool effect %s warm" % e["node"].name)
 	# the terminal: drawn behind the loading screen; the first T shows that page without rebuilding it
 	var term: Node = null
 	for k in w.get_children():
@@ -273,7 +279,7 @@ func test_warmup_covers_tools_terminal_and_warp() -> void:
 		if not before.has(id):
 			created.append(after[id])
 	assert_eq(created, [], "no material created on first use")
-	assert_eq(Warmup.pending(Warmup.draws(w)).size(), 0, "nothing left to compile after the first laser, scan and capture")
+	assert_eq(_not_done(w), [], "nothing left to compile after the first laser, scan and capture")
 	# the warp: warmed once in its own environment, its scene kept for the session
 	assert_true(Warmup.is_drawn("warp:high"), "the warp was warmed")
 	assert_true(Warmup.shared.has("res://scenes/warp.tscn"), "the warp scene is kept loaded")
@@ -285,9 +291,10 @@ func test_warmup_covers_tools_terminal_and_warp() -> void:
 	tree.root.add_child(vp)
 	vp.add_child(ws)
 	await tree.process_frame
-	var left := Warmup.pending(Warmup.draws(ws, "warp:high"))
-	assert_eq(left.map(func(e): return str(e["node"].name)), [], "every material of the warp scene is warm")
+	var left := Warmup.draws(ws, "warp:high").filter(func(e): return not Warmup.is_done(e["sig"]))
+	assert_eq(left.map(func(e): return str(e["node"].name)), [], "every material of the warp scene is warm in every light state")
 	vp.queue_free()
+	tree.remove_meta("warp_target")
 	await tree.process_frame
 	GameState.reset()
 
@@ -303,6 +310,184 @@ func test_shaders_kept_between_landings() -> void:
 	assert_eq(Warmup.landing_proxies, 0, "landing again draws no warm-up proxy (the first drew %d)" % proxies)
 	assert_true(Warmup.kept_count() >= kept, "still kept")
 	await _free(again)
+
+## T7b: behind the loading screen only what the first frame draws; the rest waits for idle frames.
+func test_loading_warms_only_what_the_first_frame_draws() -> void:
+	Warmup.release()
+	var w = await _world("aether", false)
+	var draws := Warmup.draws(w, w.warm_context())
+	var shadow_dist: float = w.sky.sun.directional_shadow_max_distance if w.sky.sun.shadow_enabled else 0.0
+	var seen := Warmup.seen(w.player.camera, draws, shadow_dist, -w.sky.sun.global_transform.basis.z)
+	assert_true(not seen.is_empty(), "the first frame draws something (%d)" % seen.size())
+	var lights := Warmup.lights_under(w)
+	for e in draws:
+		if Warmup.shows_through(e):   # drawn over everything: it cannot hide under the ground later
+			assert_true(Warmup.is_done(e["sig"]), "%s (no depth test) warmed in every light state behind the loading screen" % e["node"].name)
+		elif seen.has(e["sig"]):
+			for st in (Warmup.lit_states(seen[e["sig"]], lights) if not seen[e["sig"]].is_empty() else ["shadow"]):
+				assert_true(Warmup.drawn_in(e["sig"], st), "%s (in view) warmed behind the loading screen in state '%s'" % [e["node"].name, st])
+		else:
+			assert_false(Warmup.is_drawn(e["sig"]), "%s (out of view) left for after the landing" % e["node"].name)
+	assert_true(Warmup.landing_proxies < draws.size() * 4, "fewer proxies than draws × light states (%d)" % Warmup.landing_proxies)
+	for e in Warmup.draws(w.tools.fx, w.warm_context()):
+		if not Warmup.shows_through(e):
+			assert_false(Warmup.is_drawn(e["sig"]), "the hidden tool effect %s waits for the background warm-up" % e["node"].name)
+	var queued := {}
+	for item in w.warm_idle.queue:
+		if item.has("e"):
+			queued[item["e"]["sig"]] = true
+	assert_true(queued.has(Warmup.draws(w.tools.fx, w.warm_context())[0]["sig"]), "...which has them queued")
+	assert_true(w.warm_idle.queue.back().has("warp"), "the warp comes last")
+	var first_item: Dictionary = w.warm_idle.queue[0]
+	assert_true(first_item.has("e") and Warmup.distance_of(first_item["e"], w.player.global_position) < 1.0, "closest (hidden effects at hand) first")
+	await _free(w)
+
+## T7b: light states are warmed where lights reach, not for every draw.
+func test_light_states_only_where_lights_reach() -> void:
+	var root := Node3D.new()
+	tree.root.add_child(root)
+	var near := MeshInstance3D.new()
+	near.mesh = BoxMesh.new()
+	root.add_child(near)
+	var far := MeshInstance3D.new()
+	far.mesh = BoxMesh.new()
+	far.position = Vector3(200, 0, 0)
+	root.add_child(far)
+	var omni := OmniLight3D.new()
+	omni.omni_range = 10.0
+	omni.position = Vector3(3, 0, 0)
+	root.add_child(omni)
+	var spot := SpotLight3D.new()
+	spot.spot_range = 40.0
+	spot.spot_angle = 20.0
+	spot.position = Vector3(0, 0, 20)   # looking down -Z at the near box
+	root.add_child(spot)
+	await tree.process_frame
+	var lights := Warmup.lights_under(root)
+	assert_eq(Warmup.lit_states([near], lights), ["os"], "the near box: omni and spot")
+	assert_eq(Warmup.lit_states([far], lights), [""], "the far box: no light")
+	assert_eq(Warmup.lit_states([near, far], lights), ["", "os"], "both: each in its own state")
+	spot.visible = false
+	assert_eq(Warmup.lit_states([near], Warmup.lights_under(root)), ["o"], "a hidden light lights nothing")
+	root.free()
+	# at the landing: a draw no light reaches is not warmed in a lit state behind the loading screen
+	Warmup.release()
+	var w = await _world("aether", false, "low")
+	var lit := 0
+	for e in Warmup.draws(w, w.warm_context()):
+		if Warmup.drawn_in(e["sig"], "") and not Warmup.shows_through(e):   # (those: every state, on purpose)
+			var states := Warmup.lit_states(e["nodes"].filter(func(n): return (n as Node3D).is_visible_in_tree()), Warmup.lights_under(w))
+			for st in ["o", "s", "os"]:
+				if Warmup.drawn_in(e["sig"], st):
+					lit += 1
+					assert_true(states.has(st), "%s warmed in '%s' only if a light there lights it so" % [e["node"].name, st])
+	assert_true(lit > 0, "what the pod light lights at the landing spot is warmed lit (%d)" % lit)
+	await _free(w)
+	GameState.quality = "high"
+
+## T7b: the background warm-up waits while the game is busy, and its proxies hide under the ground.
+func test_idle_warmup_waits_while_busy_and_hides() -> void:
+	Warmup.release()
+	var w = await _world("aether", false)
+	var idle: WarmupIdle = w.warm_idle
+	assert_eq(idle._reason(), "", "idle frames: it may warm")
+	w.tools.holding = true
+	assert_eq(idle._reason(), "tool", "a tool in use: wait")
+	w.tools.holding = false
+	w.ui_open = true
+	assert_eq(idle._reason(), "menu", "the terminal / pod menu open: wait")
+	w.ui_open = false
+	var hostile: Creature = null
+	for c in w.creatures:
+		if c.brain != null:
+			hostile = c
+			break
+	if hostile != null:
+		hostile.brain.state = "alert"
+		assert_eq(idle._reason(), "threat", "a hostile engaging: wait")
+		hostile.brain.state = "wander"
+	GameState.dead = true
+	assert_eq(idle._reason(), "down", "the explorer down: wait")
+	GameState.dead = false
+	# while a tool is held, frame after frame, nothing is drawn
+	w.tools.holding = true
+	var steps := idle.steps
+	for i in 40:
+		await tree.process_frame
+	assert_eq(idle.steps, steps, "no warm-up proxy while the tool is held")
+	w.tools.holding = false
+	for i in 200:
+		await tree.process_frame
+		if idle.steps > steps:
+			break
+	assert_true(idle.steps > steps, "it goes on once the tool is let go")
+	# a proxy's place: under the ground, in the camera's view
+	w.player.set_look(w.player.yaw, -0.1)
+	var at = idle.hidden_spot()
+	assert_true(at != null, "a place under the ground in view")
+	if at != null:
+		var q: Vector3 = (at as Transform3D).origin
+		assert_true(q.y < w.hf.height_at(q.x, q.z) - WarmupIdle.UNDER + 0.01, "under the ground (%.2f below)" % (w.hf.height_at(q.x, q.z) - q.y))
+		var planes: Array = w.player.camera.get_frustum()
+		var inside := true
+		for pl in planes:
+			inside = inside and not pl.is_point_over(q)
+		assert_true(inside, "inside the camera's view (drawn, hidden by the terrain in front)")
+	w.player.set_look(w.player.yaw, 1.3)   # at the sky: nowhere to hide one
+	assert_true(idle.hidden_spot() == null, "looking at the sky: no proxy")
+	await _free(w)
+
+## T7b: the title screen warms the recorded draws; a landing afterwards has none of them to warm.
+func test_title_prewarm_leaves_the_landing_nothing_it_warmed() -> void:
+	Warmup.release()
+	GameState.reset()
+	GameState.quality = "high"
+	var rec := Warmup.recorded("high")
+	assert_true(rec.size() > 20, "a recorded draw list (%d)" % rec.size())
+	for r in rec:
+		var e := Warmup.entry_of(r)
+		if e.is_empty() or not (e["kind"] in ["mesh", "multi", "particles"]):
+			continue
+		assert_eq("%s|%s|%s|f%d" % [r["sig"].get_slice("|", 0), Warmup.signature(e["mat"]), r["kind"], int(r["fmt"])], r["sig"], "the rebuilt draw has the recorded key")
+	var host := Node.new()
+	tree.root.add_child(host)
+	var pre := WarmupPre.new()
+	pre.planet_of = func(): return "aether"
+	host.add_child(pre)
+	await tree.process_frame
+	assert_true(pre.queue.size() > 0, "the title has work queued")
+	var first: Dictionary = pre.queue[0]
+	assert_true(first.has("r") and first["r"].get("first", {}).has("aether"), "what aether's first frame draws comes first")
+	pre.drain()
+	assert_true(pre.is_done(), "done")
+	assert_true(Warmup.is_drawn("warp:high"), "the warp scene too")
+	host.queue_free()
+	await tree.process_frame
+	var w = await _world("aether", false)
+	assert_eq(Warmup.landing_proxies, 0, "the landing warms nothing the title warmed")
+	var left := Warmup.draws(w, w.warm_context()).filter(func(e): return not Warmup.is_done(e["sig"])).map(func(e): return str(e["node"].name))
+	assert_eq(left, [], "and the background warm-up has nothing left of the recorded draws")
+	await _free(w)
+
+## T7b: the record (data/warm_draws.json) knows every draw of the start planets' worlds; a world that
+## draws something new needs it recorded again, or the title screen cannot warm it.
+func test_warm_record_covers_the_start_planets() -> void:
+	expect_error("material_get_instance_shader_parameters")   # dummy renderer noise
+	expect_error("Parameter \"material\" is null")
+	for q in ["high", "low"]:
+		var known := {}
+		for r in Warmup.recorded(q):
+			known[r["sig"]] = true
+		for id in ["novaterra", "aether"]:
+			Warmup.release()
+			var w = await _world(id, true, q)
+			var missing := []
+			for e in Warmup.draws(w, w.warm_context()):
+				if not Warmup.recipe(e).is_empty() and not known.has(e["sig"]):
+					missing.append("%s %s" % [e["node"].name, e["sig"].substr(0, 80)])
+			assert_eq(missing, [], "%s (%s): every draw recorded — run: xvfb-run -a tools/godot.sh --path game --rendering-driver opengl3 -s res://tools/warm_draws.gd" % [id, q])
+			await _free(w)
+	GameState.quality = "high"
 
 # ------------------------------------------------------------------ low quality
 func test_low_quality_still_skips_what_it_skipped() -> void:

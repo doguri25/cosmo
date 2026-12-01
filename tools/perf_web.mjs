@@ -47,7 +47,9 @@ for (const planet of planetsArg.split(",")) {
   });
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
-  const q = `planet=${planet}&skip_intro=1&seed=1234&quality=${quality}` + (action !== "-" ? `&perf=${action}` : "");
+  // TITLE_DWELL=<ms>: the title screen for that long first (T7b: its shader warm-up runs), then the planet
+  const q = `planet=${planet}&skip_intro=1&seed=1234&quality=${quality}` + (action !== "-" ? `&perf=${action}` : "") +
+    (process.env.TITLE_DWELL ? `&title_dwell=${process.env.TITLE_DWELL}` : "");
   const t0 = Date.now();
   await page.goto(`${BASE}?${q}`);
   await page.waitForFunction(() => window.__exolens && window.__exolens.scene === "world", null, { timeout: 600000, polling: 100 });
@@ -69,7 +71,7 @@ for (const planet of planetsArg.split(",")) {
     return { perf: window.__exolens_perf || null, first_gaps: gaps.slice(0, 10), first_peak: Math.max(0, ...gaps.slice(0, 30)),
       steady_median: tail.length ? tail[Math.floor(tail.length / 2)] : null };
   }, worldAt);
-  const row = { web: true, planet, quality, action, boot_ms: bootMs, load_ms: res.perf ? res.perf.total_ms : null,
+  const row = { web: true, planet, quality, action, title_dwell_ms: Number(process.env.TITLE_DWELL || 0), boot_ms: bootMs, load_ms: res.perf ? res.perf.total_ms : null,
     stages: res.perf ? res.perf.stages : null, first_gaps_ms: res.first_gaps, first_peak_ms: res.first_peak,
     steady_median_ms: res.steady_median, use, errors, load_avg: os.loadavg().map((x) => x.toFixed(2)).join(" ") };
   console.log("PERF_WEB", JSON.stringify(row));
