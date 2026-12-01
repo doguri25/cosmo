@@ -53,10 +53,10 @@ func setup(w: Node, entries: Array, from: Vector3) -> void:
 		dist[e["sig"]] = Warmup.distance_of(e, from)
 	todo.sort_custom(func(a, b): return dist[a["sig"]] < dist[b["sig"]])
 	for e in todo:
-		if Warmup.shows_through(e):
-			continue   # it would show through the ground: warmed on the title / loading screens only
 		for st in Warmup.states_left(e["sig"]):
-			queue.append({"e": e, "state": st})
+			# a draw drawn over everything (no depth test) would show through the ground: it is drawn
+			# in a small hidden viewport of this world instead (far above, out of the explorer's view)
+			queue.append({"e": e, "state": st, "aside": Warmup.shows_through(e)})
 	# what this planet draws only once something happens (a hostile's spit), from the record
 	var have := {}
 	for e in entries:
@@ -144,6 +144,8 @@ func _step() -> bool:
 	if not _warp.is_empty():
 		_warp_step()
 		return true
+	while not queue.is_empty() and queue[0].has("e") and Warmup.drawn_in(queue[0]["e"]["sig"], queue[0]["state"]):
+		queue.pop_front()   # (warmed meanwhile: the title screen, another landing)
 	if queue.is_empty():
 		return false
 	var item: Dictionary = queue[0]
@@ -155,9 +157,10 @@ func _step() -> bool:
 		_warp_begin(item["warp"])
 		return not _warp.is_empty()
 	var e: Dictionary = item["e"]
-	if Warmup.drawn_in(e["sig"], item["state"]):   # (warmed meanwhile: the title screen, another landing)
+	if item.get("aside", false):
 		queue.pop_front()
-		return false
+		_aside_step(e, item["state"])
+		return true
 	var at = hidden_spot()
 	if at == null:
 		return false
@@ -214,6 +217,44 @@ func _light(at: Transform3D, state: String) -> void:
 	Warmup.set_lights(_lights, state)
 	_lights.visible = true
 
+## A draw that shows through everything: drawn once in a small viewport that shares this world (its
+## environment and sun) with the main view's 3D settings, its camera far above (out of the explorer's
+## view and the sun's shadow range there).
+var _aside: SubViewport = null
+
+func _aside_step(e: Dictionary, state: String) -> void:
+	if _aside == null:
+		var main := world.get_viewport()
+		_aside = SubViewport.new()
+		_aside.name = "WarmupAside"
+		_aside.size = Vector2i(64, 64)
+		_aside.msaa_3d = main.msaa_3d
+		_aside.scaling_3d_scale = main.scaling_3d_scale
+		_aside.use_hdr_2d = main.use_hdr_2d
+		_aside.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		add_child(_aside)
+		var cam := Camera3D.new()
+		cam.name = "Cam"
+		cam.near = 0.05
+		cam.far = 6.0
+		_aside.add_child(cam)
+		cam.global_position = world.player.global_position + Vector3(0, Warmup.STAGE_UP, 0)
+		cam.current = true
+		Warmup.lights_for(cam)
+	var cam: Camera3D = _aside.get_node("Cam")
+	var p := Warmup.proxy(e)
+	if p != null:
+		p.position = Vector3(0, 0, -1.2)
+		p.rotation = Warmup.PROXY_TILT
+		cam.add_child(p)
+		_proxy = p
+	Warmup.set_lights(cam.get_node("WarmupLights"), state)
+	_aside.render_target_update_mode = SubViewport.UPDATE_ONCE
+	Warmup.mark_drawn(e["sig"], state)
+	Warmup._trace(e, state, "idle-aside")
+	Warmup.idle_proxies += 1
+	steps += 1
+
 func _median() -> float:
 	if _frames.is_empty():
 		return 0.0
@@ -229,7 +270,8 @@ func _warp_begin(ctx: String) -> void:
 	var todo := []
 	for e in host[2]:
 		for st in Warmup.STATES:   # the warp's effects take base-pass light variants at both qualities (T7)
-			todo.append([e, st])
+			if not Warmup.drawn_in(e["sig"], st):
+				todo.append([e, st])
 	_warp = [host[0], host[1], host[2], host[3], todo, ctx]
 
 func _warp_step() -> void:

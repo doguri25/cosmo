@@ -66,6 +66,7 @@ func _begin() -> void:
 	for c in get_children():
 		c.queue_free()
 	_proxy = null
+	_warp = []   # (a warp warm-up under way goes with its viewport; its steps left come back in the queue)
 	get_viewport().scaling_3d_scale = 0.75 if quality == "low" else 1.0   # as PlanetWorld sets it (v1 §4.11)
 	get_viewport().disable_3d = false
 	_sky = SkyWeather.new()
@@ -213,7 +214,8 @@ func _warp_begin(ctx: String) -> void:
 	var todo := []
 	for e in host[2]:
 		for st in Warmup.STATES:   # the warp's effects take base-pass light variants at both qualities (T7)
-			todo.append([e, st])
+			if not Warmup.drawn_in(e["sig"], st):
+				todo.append([e, st])
 	_warp = [host[0], host[1], host[2], host[3], todo, ctx]
 
 func _warp_step() -> void:

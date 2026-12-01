@@ -217,10 +217,9 @@ func _material_ids(w: Node) -> Dictionary:
 			out[(r as PrimitiveMesh).material.get_instance_id()] = k
 	return out
 
-## The world's draws not warmed yet in every light state (the ones that cannot hide under the ground
-## are the title's and the loading screen's to warm).
+## The world's draws not warmed yet in every light state.
 static func _not_done(w: Node) -> Array:
-	return Warmup.draws(w, w.warm_context()).filter(func(e): return not Warmup.is_done(e["sig"]) and not Warmup.shows_through(e)).map(func(e): return str(e["node"].name))
+	return Warmup.draws(w, w.warm_context()).filter(func(e): return not Warmup.is_done(e["sig"])).map(func(e): return str(e["node"].name))
 
 func test_warmup_covers_tools_terminal_and_warp() -> void:
 	expect_error("material_get_instance_shader_parameters")   # dummy renderer noise
@@ -321,22 +320,23 @@ func test_loading_warms_only_what_the_first_frame_draws() -> void:
 	assert_true(not seen.is_empty(), "the first frame draws something (%d)" % seen.size())
 	var lights := Warmup.lights_under(w)
 	for e in draws:
-		if Warmup.shows_through(e):   # drawn over everything: it cannot hide under the ground later
-			assert_true(Warmup.is_done(e["sig"]), "%s (no depth test) warmed in every light state behind the loading screen" % e["node"].name)
-		elif seen.has(e["sig"]):
+		if seen.has(e["sig"]):
 			for st in (Warmup.lit_states(seen[e["sig"]], lights) if not seen[e["sig"]].is_empty() else ["shadow"]):
 				assert_true(Warmup.drawn_in(e["sig"], st), "%s (in view) warmed behind the loading screen in state '%s'" % [e["node"].name, st])
 		else:
 			assert_false(Warmup.is_drawn(e["sig"]), "%s (out of view) left for after the landing" % e["node"].name)
 	assert_true(Warmup.landing_proxies < draws.size() * 4, "fewer proxies than draws × light states (%d)" % Warmup.landing_proxies)
 	for e in Warmup.draws(w.tools.fx, w.warm_context()):
-		if not Warmup.shows_through(e):
-			assert_false(Warmup.is_drawn(e["sig"]), "the hidden tool effect %s waits for the background warm-up" % e["node"].name)
+		assert_false(Warmup.is_drawn(e["sig"]), "the hidden tool effect %s waits for the background warm-up" % e["node"].name)
 	var queued := {}
+	var aside := {}
 	for item in w.warm_idle.queue:
 		if item.has("e"):
 			queued[item["e"]["sig"]] = true
-	assert_true(queued.has(Warmup.draws(w.tools.fx, w.warm_context())[0]["sig"]), "...which has them queued")
+			aside[item["e"]["sig"]] = item["aside"]
+	for e in Warmup.draws(w.tools.fx, w.warm_context()):
+		assert_true(queued.has(e["sig"]), "...which has %s queued" % e["node"].name)
+		assert_eq(aside[e["sig"]], Warmup.shows_through(e), "%s: drawn aside (hidden viewport) only if it shows through the ground" % e["node"].name)
 	assert_true(w.warm_idle.queue.back().has("warp"), "the warp comes last")
 	var first_item: Dictionary = w.warm_idle.queue[0]
 	assert_true(first_item.has("e") and Warmup.distance_of(first_item["e"], w.player.global_position) < 1.0, "closest (hidden effects at hand) first")
@@ -375,7 +375,7 @@ func test_light_states_only_where_lights_reach() -> void:
 	var w = await _world("aether", false, "low")
 	var lit := 0
 	for e in Warmup.draws(w, w.warm_context()):
-		if Warmup.drawn_in(e["sig"], "") and not Warmup.shows_through(e):   # (those: every state, on purpose)
+		if Warmup.drawn_in(e["sig"], ""):
 			var states := Warmup.lit_states(e["nodes"].filter(func(n): return (n as Node3D).is_visible_in_tree()), Warmup.lights_under(w))
 			for st in ["o", "s", "os"]:
 				if Warmup.drawn_in(e["sig"], st):
