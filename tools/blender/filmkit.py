@@ -1824,7 +1824,7 @@ def synth(G, mats, F, seed=7):
         is_iris = 1.0 - _smooth(th, iris_r * 0.98, iris_r * 1.04)
         col = sclera * (1 - is_iris[:, None]) + irisc * is_iris[:, None]
         col = col * (1 - pupil[:, None]) + np.array([0.015, 0.012, 0.012], np.float32) * pupil[:, None]
-        if lk == "eye" or not Film.animal:
+        if not Film.animal:
             a = col / np.maximum(alb[sel], 0.05) * alb[sel] if lk != "eye" else col
         else:   # T10b: the animal eye is iris all over, with its pupil (a fox's is a vertical slit)
             sl = Film.eye_slit
@@ -1833,7 +1833,7 @@ def synth(G, mats, F, seed=7):
             pr = 0.42 if sl > 0 else 0.5
             pup = 1.0 - _smooth(np.sqrt(px * px + pz * pz), pr * 0.88, pr)
             limb = _smooth(th, 1.05, 1.35)
-            a = alb[sel] * fib[:, None] * (1.0 - 0.55 * limb[:, None])
+            a = (icol if lk == "eye" else alb[sel]) * fib[:, None] * (1.0 - 0.55 * limb[:, None])
             a = a * (1 - pup[:, None]) + np.array([0.012, 0.01, 0.01], np.float32)[None, :] * pup[:, None]
         alb[sel] = a
         rough[sel] = 0.04

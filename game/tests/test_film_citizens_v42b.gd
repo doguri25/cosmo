@@ -159,6 +159,18 @@ func test_every_human_citizen_has_a_face() -> void:
 			assert_eq(mi.get_instance_shader_parameter("tint_cd"), p["cdf"], "skinned person %d wears its face" % i)
 			checked += 1
 	assert_true(checked > 0, "skinned human citizens checked (%d)" % checked)
+	# the market's vendors of the human kinds wear a face too (their film material: market.gd)
+	var market: Market = w.find_child("Market", true, false)
+	var vend := 0
+	for v in market.vendors:
+		var t: String = v["data"][2]
+		if not HUMANS.has(t) or v["node"] == null:
+			continue
+		var mi: MeshInstance3D = (v["node"] as Node).find_children("*", "MeshInstance3D", true, false)[0]
+		var tint: Color = mi.get_instance_shader_parameter("tint_cd")
+		assert_true((Crowd.FACE_SETS[t] as Array).has(int(floor(tint.r * 0.5))), "vendor %s wears a face of its kind" % v["data"][0])
+		vend += 1
+	assert_true(vend > 0, "human vendors checked (%d)" % vend)
 	await _free(w)
 
 func _into_market(w: Node, c: Crowd, at := Vector2(0, 58)) -> void:

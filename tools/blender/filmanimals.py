@@ -433,7 +433,7 @@ def animal_head(mb, F, S_, M, kind):
         ctr = tg(e)
         fwd = Vector((sd * head.eye_fwd[0], head.eye_fwd[1], head.eye_fwd[2])).normalized()
         start = len(mb.v)
-        ell(mb, ctr, (er, er, er), M["iris"], seg=14 if not lod else 8, rings=10 if not lod else 5)
+        ell(mb, ctr, (er, er, er), M["white"] if not lod else M["iris"], seg=14 if not lod else 8, rings=10 if not lod else 5)   # film: iris, pupil painted
         for k in range(start, len(mb.v)):
             d = (mb.v[k] - ctr).normalized()
             t = d.dot(fwd)

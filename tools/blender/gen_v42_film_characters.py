@@ -17,6 +17,13 @@ The outfits are the v4.2 builders of gen_v4_characters.py (T5), run with the fil
 brow cards, hair and fur cards, recorded seams and hems for the stitching, and this script's finish
 (UV atlas, high-res bake, texture synthesis, the three exports). This script replaces the citizen
 group of gen_v4_characters.py: run this one after it, not the other way round.
+
+T10b: the human heads (colonist, trader, porter, Elena, Victor) are portrait-kit heads with a face
+island (filmfaces.py), and `faces` bakes the face tiles (eight citizens, Victor from his portrait's
+spec, Elena) into textures/citizens/faces_albedo.png / faces_normal.png and game/data/city_faces.json;
+the animal-folk's heads are sculpted raccoon / fox (Hana's) / rabbit heads with layered fur cards and
+coat markings (filmanimals.py), without the pale chest blob. A full run takes about 45 min on 4 CPU
+cores (the face tiles most of it).
 """
 import math
 import sys
