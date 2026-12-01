@@ -343,7 +343,7 @@ def thigh(b, F, s, mat, girth=1.0, folds=1.0):
         quad = 0.05 * gauss(t - 0.4, 0.2) * max(0.0, -math.sin(a))
         drag = 0.025 * gauss(t - 0.08, 0.08) * math.sin(a * 3.0 + s)          # pulled from the crotch
         back = 0.55 + 0.45 * max(0.0, math.sin(a))   # deeper behind the knee
-        return quad + folds * (drag + _gathers(t, a, 0.9, 0.06, k=3, gap=0.045, phase=s) * back)
+        return quad + folds * (drag + _gathers(t, a, 0.9, 0.07, k=3, gap=0.045, phase=s) * back)
     _dense_tube(b, [h + Vector((-s * 0.004 * H, 0, 0.035 * H)), h, mid, k + Vector((0, 0, 0.004 * H))],
                 [0.05 * H * g, 0.054 * H * g, 0.043 * H * g, 0.0345 * H * g], mat, [(0.84, 1.0)], n=12, disp=disp)
     return h, k
@@ -366,7 +366,7 @@ def shin(b, F, s, mat, girth=1.0, stop=None, folds=1.0, kneecap=True, n=12, boot
 
     def disp(t, ang):
         c = 0.07 * gauss(t - 0.32, 0.15) * max(0.0, math.sin(ang))
-        knee = _gathers(t, ang, 0.075, 0.055, k=3, gap=0.05, phase=0.4 * s) * (0.55 + 0.45 * max(0.0, math.sin(ang)))
+        knee = _gathers(t, ang, 0.075, 0.068, k=3, gap=0.05, phase=0.4 * s) * (0.55 + 0.45 * max(0.0, math.sin(ang)))
         ankle = _gathers(t, ang, at, 0.075, k=3, gap=0.06, phase=1.1 * s)
         return c + folds * (knee + ankle)
     _dense_tube(b, [k + Vector((0, 0, 0.02 * H)), k, calf, end], [0.0335 * H * g, 0.033 * H * g, 0.035 * H * g, 0.028 * H * g], mat,
@@ -463,7 +463,7 @@ def apron(b, F, M, inflate=0.016):
     for i in range(len(rows) - 1):
         for j in range(m):
             a0, a1 = i * (m + 1) + j, (i + 1) * (m + 1) + j
-            faces.append((a0, a1, a1 + 1, a0 + 1))
+            faces.append((a0, a0 + 1, a1 + 1, a1))   # facing out (front)
     b.add(verts, faces, mat)
     top = rows[-1]
     strap = _mat("Strap", (0.24, 0.15, 0.09), 0.6)

@@ -55,6 +55,7 @@ CUT_Z = -0.18                  # the head's own neck is cut here, inside the col
                                # kit neck's sections on down to the shoulders. The face tiles were baked
                                # with -0.14: only their neck rows differ, and those the shader takes from
                                # the kind's bake (crowd_film: the tile's lower edge)
+CUT_Z_PART = -0.14             # T10c: the neck below this belongs to the body's part (the head part ends here)
 CENTRE = np.array([0.0, 0.010, -0.012])
 RE = np.array([0.077, 0.100, 0.132])    # the ray parametrisation's ellipsoid (directions only)
 ISLAND = 100.0                 # the face island: this many degrees either side of the front

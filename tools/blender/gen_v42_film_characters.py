@@ -152,7 +152,46 @@ def _build_parts(parts, F, tail_root=None):
             for k, li in enumerate(poly.loop_indices):
                 a[li * 2], a[li * 2 + 1] = corners[k]
         lay.data.foreach_set("uv", a)
+    if Film.kind in FF.PK_KINDS and "Head" in parts:
+        objs = _neck_to_body(objs, F)
     return objs
+
+
+def _neck_to_body(objs, F):
+    """T10c: the head's neck runs down into the collar (filmfaces.CUT_Z); the part of it below the T10b
+    cut (2.5 cm under the chin) goes to the body's part, so the head part is the head (its proportions,
+    the middle model's rigid head) and the neck one smooth surface through the join (the same rings)."""
+    import bmesh
+    head = next(o for o in objs if o.name.startswith("Head"))
+    body = next(o for o in objs if o.name.startswith("Body"))
+    kit = FF.PKHead(FF.head_spec(Film.kind))
+    z_cut = FF.Frame(F, kit)(np.array([0.0, 0.0, FF.CUT_Z_PART]))[2]
+    bpy.context.view_layer.update()
+    mw = head.matrix_world
+    bm = bmesh.new()
+    bm.from_mesh(head.data)
+    sel = [f for f in bm.faces if any((mw @ v.co).z < z_cut - 1e-5 for v in f.verts)]   # the head part ends at the cut
+    if not sel:
+        bm.free()
+        return objs
+    for f in bm.faces:
+        f.select_set(f in sel)
+    bm.to_mesh(head.data)
+    bm.free()
+    FK.select([head])
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_mode(type="FACE")
+    bpy.ops.mesh.separate(type="SELECTED")
+    bpy.ops.object.mode_set(mode="OBJECT")
+    neck = next(o for o in bpy.context.selected_objects if o is not head)
+    # the neck's front keeps its FaceUV: unwrap puts it in the face's rectangle with the head's, one island
+    # across the join (no texture seam there); the body's other faces are outside it (-1)
+    if "FaceUV" in neck.data.uv_layers and "FaceUV" not in body.data.uv_layers:
+        lay = body.data.uv_layers.new(name="FaceUV")
+        lay.data.foreach_set("uv", np.full(len(body.data.loops) * 2, -1.0, dtype=np.float32))
+    FK.select([body, neck], active=body)
+    bpy.ops.object.join()
+    return [o for o in objs if o.name in bpy.data.objects]
 
 
 def _head42(mb, F, S, M):

@@ -275,16 +275,8 @@ func test_neck_seam_has_no_step_or_band() -> void:
 				for i in (s["p"] as PackedVector3Array).size():
 					if _in_rect(s["uv"][i]):
 						seam = minf(seam, s["p"][i].y)
-		var cx := Vector2.ZERO
-		var k := 0
-		for s in surfs:
-			if str(s["name"]).begins_with("Skin"):
-				for i in (s["p"] as PackedVector3Array).size():
-					var q: Vector3 = s["p"][i]
-					if _in_rect(s["uv"][i]) and absf(q.y - seam) < 0.002:
-						cx += Vector2(q.x, q.z)
-						k += 1
-		cx /= maxi(k, 1)
+		var hj: Vector3 = _joints(t)["Head"]   # the neck's axis: under the head's joint
+		var cx := Vector2(hj.x, hj.z)
 		var head := []   # [dy, uv] of the head (island) and the body's neck near the seam, the throat's front
 		var body := []
 		for s in surfs:
@@ -293,7 +285,7 @@ func test_neck_seam_has_no_step_or_band() -> void:
 			for i in (s["p"] as PackedVector3Array).size():
 				var q: Vector3 = s["p"][i]
 				var dy := q.y - seam
-				if absf(dy) > 0.018 or q.z - cx.y < 0.005 or absf(q.x - cx.x) > 0.035:
+				if absf(dy) > 0.018 or q.z - cx.y < 0.02 or absf(q.x - cx.x) > 0.035:
 					continue
 				if _in_rect(s["uv"][i]) and dy >= -0.0002:
 					head.append([dy, s["uv"][i], q, s["n"][i]])

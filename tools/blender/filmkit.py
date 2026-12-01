@@ -737,7 +737,7 @@ def film_wrap(mb, F, S, M, c, R, shape):
     ell(mb, kc + out * 0.03 * hh + Vector((0.03 * hh, 0, 0.02 * hh)), (0.06 * hh, 0.05 * hh, 0.055 * hh), knot, seg=7, rings=4)
     for s in (-1, 1):   # the ends hanging from the knot
         pts = [kc + Vector((s * 0.03 * hh, 0.02 * hh, -0.03 * hh)), kc + Vector((s * 0.07 * hh, 0.07 * hh, -0.2 * hh)),
-               kc + Vector((s * 0.09 * hh, 0.08 * hh, -0.42 * hh)), kc + Vector((s * 0.1 * hh, 0.07 * hh, -0.55 * hh + s * 0.05 * hh))]
+               kc + Vector((s * 0.09 * hh, 0.08 * hh, -0.3 * hh)), kc + Vector((s * 0.1 * hh, 0.07 * hh, -0.38 * hh + s * 0.04 * hh))]
         pts = V.smooth(pts, 2)
         nrms = [Vector((s * 0.4, 1.0, 0.0)).normalized()] * len(pts)
         _ribbon(mb, pts, nrms, 0.11 * hh, 0.012 * hh, knot, closed=False)
