@@ -340,3 +340,40 @@ func test_looking_down_and_swimming_forward_dives() -> void:
 	assert_true(t < 12.0, "let go, the suit floats the head back up (%.1f s)" % t)
 	w.queue_free()
 	await tree.process_frame
+
+## T8 (v4.2 integration): the status line follows what the explorer does in the water: how to dive at the
+## surface, "잠수 중" while diving — never "슈트가 떠오르는 중" then — and the suit's float once they let go.
+func test_the_status_line_says_diving_while_diving() -> void:
+	var w = await _world("thalassia")
+	w.use_liquid = true
+	var at := _sea(w.hf, 9.0, 6.0)
+	var pl: Player = w.player
+	pl.set_physics_process(true)
+	pl.global_position = Vector3(at.x, w.hf.water_level - 1.0, at.y)
+	for i in 120:
+		pl._physics_process(1.0 / 60.0)
+	assert_true(pl.swim_status().contains("아래를 보며"), "floating at the surface, the line tells how to dive: %s" % pl.swim_status())
+	pl.set_look(0.0, -0.8)
+	pl.input_move = Vector2(0, 1)
+	for i in 90:
+		pl._physics_process(1.0 / 60.0)
+	assert_true(pl.camera.global_position.y < w.hf.water_level, "the head is under")
+	var s: String = pl.swim_status()
+	assert_true(s.contains("잠수 중"), "diving says so: %s" % s)
+	assert_false(s.contains("떠오르는 중"), "and not that the suit is floating up: %s" % s)
+	pl.input_move = Vector2.ZERO
+	pl.set_look(0.0, 0.0)
+	pl._physics_process(1.0 / 60.0)
+	assert_true(pl.swim_status().contains("떠오르는 중"), "let go under water, the suit floats up: %s" % pl.swim_status())
+	w.queue_free()
+	await tree.process_frame
+
+## T8: the controls screen (H) tells how to dive.
+func test_the_help_screen_tells_how_to_dive() -> void:
+	var help = load("res://scripts/ui/help_panel.gd").new()
+	tree.root.add_child(help)
+	var lines := ""
+	for k in help.KEYS:
+		lines += "%s %s\n" % [k[0], k[1]]
+	assert_true(lines.contains("잠수"), "the key list has diving")
+	help.queue_free()

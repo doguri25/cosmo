@@ -19,6 +19,7 @@ func _initialize() -> void:
 	gs.save_path = "user://test_runner_save.json"
 	gs.run_seed = 1234   # fixed layout and time of day; test_random_layout varies it on purpose
 	TerrainAO.disk_dir = ""   # v4.2 §8: no AO files from (or for) other runs; test_perf_v42 turns it on
+	await process_frame   # the root is in the tree before the first test adds nodes (a test run on its own)
 	var files := DirAccess.get_files_at("res://tests")
 	files.sort()
 	for f in files:

@@ -35,6 +35,7 @@ var liquid_depth := 0.0               # m the feet are below its surface
 var ground_normal := Vector3.UP       # heightfield normal under the boots
 var on_terrain := false               # standing on the heightfield (slope rules apply), not on a prop
 var swimming := false
+var stroke := 0                       # v4.2: -1 diving (looking down), +1 swimming up (looking up), 0 neither
 var sinking := false                  # on the bottom of a liquid lighter than the suit
 var sliding := false                  # on ground too steep to stand on
 var move_factor := 1.0                # speed factor applied last step (surface × slope × liquid), HUD
@@ -163,6 +164,19 @@ func head_under() -> bool:
 func head_under_hint() -> String:
 	return "Space로 떠오르기" if head_under() else ""
 
+## Status-panel line while swimming ("" otherwise): diving, stroking up, the suit's float with the head
+## under, or how to dive from the surface (v4.2).
+func swim_status() -> String:
+	if not swimming:
+		return ""
+	if stroke < 0:
+		return "물속 · 잠수 중 · 시선을 들면 멈춤 · Space로 떠오르기"
+	if head_under():
+		if stroke > 0:
+			return "물속 · 위로 헤엄치는 중"
+		return "물속 · 슈트가 떠오르는 중 · " + head_under_hint()
+	return "수영 · 이동 %d%% · Space 위로 · 아래를 보며 W 잠수" % int(round(Surfaces.SWIM_SPEED * 100.0))
+
 ## Reads the ground and liquid under the feet from the world (planet, cave or test world).
 func _sense() -> void:
 	var w := get_parent()
@@ -269,6 +283,7 @@ func _physics_process(dt: float) -> void:
 		steep_flips += 1
 	velocity.x = vh.x
 	velocity.z = vh.y
+	stroke = 0
 	if sub > 0.0 and dens > 0.0:
 		# buoyancy and liquid damping instead of free fall and air drag
 		velocity.y += (PlayerPhysics.buoyancy(liquid_kind, liquid_depth, g) - g) * dt
@@ -279,6 +294,7 @@ func _physics_process(dt: float) -> void:
 			# v4.2 §6.4: swimming forward while looking down dives (looking up, rises) along the view;
 			# the suit's float bladder waits while the explorer strokes
 			velocity.y = move_toward(velocity.y, sin(pitch) * spd * Surfaces.SWIM_SPEED, (PlayerPhysics.SWIM_ACCEL + g) * dt)
+			stroke = -1 if pitch < 0.0 else 1
 		elif swimming and head_under():
 			# the suit's float bladder: with the helmet under it lifts on its own (Space is faster)
 			velocity.y += PlayerPhysics.SWIM_UP * AUTO_FLOAT * g * dt

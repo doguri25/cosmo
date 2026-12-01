@@ -743,10 +743,8 @@ func surface_text() -> String:
 		return ""
 	if player.liquid_kind in ["lava", "plasma"] and player.liquid_depth > 0.2:
 		return "%s — 즉시 벗어나세요" % planet["liquid"]["name"]   # you float on lava, but it burns
-	if player.swimming and player.head_under_hint() != "":
-		return "물속 · 슈트가 떠오르는 중 · " + player.head_under_hint()
 	if player.swimming:
-		return "수영 · 이동 %d%% · Space 위로" % int(round(Surfaces.SWIM_SPEED * 100.0))
+		return player.swim_status()
 	if player.sinking:
 		return "%s 바닥 · 이동 %d%% · 산소 소모" % [planet["liquid"]["name"], int(round(PlayerPhysics.SEABED_SPEED * 100.0))]
 	if player.sliding:
