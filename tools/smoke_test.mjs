@@ -5,10 +5,16 @@
 // the market street, a night and a dusk sky with a fixed seed, the academy tab (desktop and phone),
 // a phone-sized viewport, and the shell's error card when the
 // engine script cannot load. Fails on console errors.
+// v4.3 (tools/web/pwa_checks.mjs, also with --shell-only): the pack each device downloads, the game
+// on the phone pack inside the safe area, the manifest, the service worker, an offline start, a new
+// release after one reload and one pack in Cache Storage. The server sends max-age=600 like GitHub
+// Pages. SMOKE_PORT picks another port (default 8765).
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import { pwaChecks } from "./web/pwa_checks.mjs";
 
 const require = createRequire(import.meta.url);
 let chromium;
@@ -18,16 +24,21 @@ const outDir = process.argv.slice(2).find((a) => !a.startsWith("--")) || "smoke-
 const SHELL_ONLY = process.argv.includes("--shell-only");
 fs.mkdirSync(outDir, { recursive: true });
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
-const PORT = 8765;
+const PORT = Number(process.env.SMOKE_PORT || 8765);
 const BASE = `http://localhost:${PORT}/index.html`;
+// the planet checks skip the service worker (it would store a 250 MB pack per browser context);
+// the shell check and the v4.3 checks keep it
+const GAME = `${BASE}?sw=0`;
+// files put here are served instead of the build's: the "new release" of the update check
+const overlay = fs.mkdtempSync(path.join(os.tmpdir(), "exolens-overlay-"));
 // refuse to test whatever else might be listening on the port
 // read each probe's body in full: leaving it unread can crash Node's fetch (undici "assert(!this.paused)")
 const probe = () => fetch(BASE).then(async (r) => { await r.arrayBuffer().catch(() => {}); return r.ok; }, () => false);
 const busy = await fetch(BASE).then(async (r) => { await r.arrayBuffer().catch(() => {}); return true; }, () => false);
 if (busy) { console.error(`port ${PORT} is already in use — stop that server first`); process.exit(2); }
-const server = spawn("python3", [path.join(root, "tools/serve_web.py"), String(PORT)], { stdio: ["ignore", "pipe", "inherit"] });
+const server = spawn("python3", [path.join(root, "tools/serve_web.py"), String(PORT), "--overlay", overlay, "--max-age", "600"], { stdio: ["ignore", "pipe", "inherit"] });
 server.on("exit", (code) => { if (code) { console.error(`serve_web.py exited with ${code}`); process.exit(2); } });
-process.on("exit", () => server.kill());   // never leave the server holding the port
+process.on("exit", () => { server.kill(); fs.rmSync(overlay, { recursive: true, force: true }); });   // never leave the server holding the port
 for (let i = 0; i < 50 && !(await probe()); i++) await new Promise((r) => setTimeout(r, 200));
 if (!(await probe())) { console.error("web server did not start"); process.exit(2); }
 const PLANETS = ["novaterra", "aether", "verdant", "solaris", "pyro", "glacies", "architect",
@@ -120,6 +131,7 @@ async function shellChecks(browser) {
 const browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--autoplay-policy=no-user-gesture-required"] });
 try {
   await shellChecks(browser);
+  await pwaChecks(browser, { base: BASE, outDir, failures, overlay, benign: BENIGN, webDir: path.join(root, "build", "web") });
   if (!SHELL_ONLY) await mainChecks(browser);
 } finally {
   await browser.close();
@@ -132,7 +144,7 @@ if (failures.length) {
 console.log("\nSMOKE PASSED");
 
 async function mainChecks(browser) {
-  await run(browser, "01-intro", BASE, "intro", "", { settle: 6000 }, async (page) => {
+  await run(browser, "01-intro", GAME, "intro", "", { settle: 6000 }, async (page) => {
     await page.mouse.click(640, 360);
     await page.keyboard.press("Escape");
     await waitScene(page, "title", "", 60000);
@@ -140,17 +152,17 @@ async function mainChecks(browser) {
     await page.screenshot({ path: path.join(outDir, "02-title.png") });
   });
   for (const p of PLANETS) {
-    await run(browser, `planet-${p}`, `${BASE}?planet=${p}&skip_intro=1`, "world", p);
+    await run(browser, `planet-${p}`, `${GAME}&planet=${p}&skip_intro=1`, "world", p);
   }
-  await run(browser, "cave-glacies", `${BASE}?planet=glacies&cave=1&skip_intro=1`, "cave", "glacies");
-  await run(browser, "market", `${BASE}?planet=novaterra&skip_intro=1&pose=0,40,180,-4`, "world", "novaterra");
-  await run(browser, "night-aether", `${BASE}?planet=aether&skip_intro=1&time=night&seed=7`, "world", "aether");
-  await run(browser, "seeded-mnemosyne", `${BASE}?planet=mnemosyne&skip_intro=1&seed=42&time=dusk`, "world", "mnemosyne");
-  await run(browser, "academy", `${BASE}?planet=novaterra&skip_intro=1&terminal=academy`, "terminal", "academy");
-  await run(browser, "mobile-academy", `${BASE}?planet=novaterra&skip_intro=1&quality=low&terminal=academy`, "terminal", "academy",
+  await run(browser, "cave-glacies", `${GAME}&planet=glacies&cave=1&skip_intro=1`, "cave", "glacies");
+  await run(browser, "market", `${GAME}&planet=novaterra&skip_intro=1&pose=0,40,180,-4`, "world", "novaterra");
+  await run(browser, "night-aether", `${GAME}&planet=aether&skip_intro=1&time=night&seed=7`, "world", "aether");
+  await run(browser, "seeded-mnemosyne", `${GAME}&planet=mnemosyne&skip_intro=1&seed=42&time=dusk`, "world", "mnemosyne");
+  await run(browser, "academy", `${GAME}&planet=novaterra&skip_intro=1&terminal=academy`, "terminal", "academy");
+  await run(browser, "mobile-academy", `${GAME}&planet=novaterra&skip_intro=1&quality=low&terminal=academy`, "terminal", "academy",
     { context: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } });
-  await run(browser, "mobile-aether", `${BASE}?planet=aether&skip_intro=1&quality=low`, "world", "aether",
+  await run(browser, "mobile-aether", `${GAME}&planet=aether&skip_intro=1&quality=low`, "world", "aether",
     { context: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } });
-  await run(browser, "mobile-title", `${BASE}?skip_intro=1`, "title", "",
+  await run(browser, "mobile-title", `${GAME}&skip_intro=1`, "title", "",
     { context: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } });
 }
