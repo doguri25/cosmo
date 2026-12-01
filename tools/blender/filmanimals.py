@@ -116,6 +116,13 @@ class FoxHead(_Head):
         for e in self.eyes():
             rims = np.maximum(rims, sst(self.R_eye_m + 0.004, self.R_eye_m + 0.0018, np.linalg.norm(q - e, axis=1)))
         black = np.maximum(black, rims)
+        # T10c: a red fox's white is the lips' edge, the chin, the throat and the lower cheeks, not the
+        # muzzle's sides up to the eyes: below the lip line, and behind the mouth below a line rising back
+        m = self.f.to_m(q)
+        y, zr = m[:, 1], m[:, 2] - self.f.O[2]
+        lipz = np.interp(y, [-0.16, -0.13, -0.10, -0.072, -0.058], [-0.0285, -0.0305, -0.0320, -0.0300, -0.0255])
+        line = np.where(y < -0.058, lipz + 0.005, -0.0205 + 0.35 * np.clip(y + 0.058, 0.0, 0.06))
+        wh = wh * sst(line + 0.005, line - 0.002, zr)
         return {"white": np.clip(wh - black, 0, 1), "black": black, "dark": dk * (1 - black), "inner": inn}
 
     COLS = {"white": (0.80, 0.77, 0.70), "black": (0.028, 0.022, 0.020), "dark": (0.16, 0.075, 0.035), "inner": (0.72, 0.68, 0.62)}
@@ -556,7 +563,8 @@ def fur(mb, head, tg, M, vs, ts, cols):
                     fix[key] = C.material("FurCardFix" + key.capitalize(), tuple(float(x) ** (1 / 2.2) for x in cols[key]), rough=0.8)
                 return fix[key]
         return M["fur_card"]
-    for layer, count, lk, rise, wk in ((0, Q.n(330, 80), 0.75, 0.10, 0.5), (1, Q.n(230, 60), 1.15, 0.2, 0.42)):
+    # T10c: twice the cards at under half the width (fine strands lying along the coat, not flakes)
+    for layer, count, lk, rise, wk in ((0, Q.n(640, 80), 0.8, 0.07, 0.2), (1, Q.n(440, 60), 1.2, 0.13, 0.17)):
         idx = rng.choice(len(T), size=count, p=w)
         for k in idx:
             a, b = rng.random(), rng.random()

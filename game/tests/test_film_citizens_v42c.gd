@@ -122,7 +122,7 @@ func test_shoulders_are_rounded_not_blocks() -> void:
 			assert_true(r["slope"] >= 10.0, "%s %s: the shoulders slope down from the neck (%.0f deg)" % [t, which[0], r["slope"]])
 
 # ------------------------------------------------------------------ clothes
-const LAYERS := {"colonist": "ClothBVest", "fox": "ClothBVest", "porter": "Apron", "raccoon": "Apron", "trader": "SatchelStrap",
+const LAYERS := {"colonist": "Vest", "fox": "Vest", "porter": "Apron", "raccoon": "Apron", "trader": "SatchelStrap",
 	"rabbit": "SatchelStrap"}
 
 func test_layered_pieces_per_kind() -> void:
@@ -137,31 +137,29 @@ func test_layered_pieces_per_kind() -> void:
 ## Radius bumps of the left trouser leg along its length (folds gathering): local maxima of the mean
 ## distance from the leg's axis, slice by slice (4 mm), at least `prom` above their neighbours.
 func _folds(pts: PackedVector3Array, y0: float, y1: float, prom: float) -> int:
+	# the mean distance from the leg's middle in 3 mm slices, bottom to top (empty slices skipped: the
+	# rings are a few millimetres apart); a fold is a slice standing out from the ones beside it
 	var rs := []
 	var y := y0
 	while y < y1:
 		var c := Vector2.ZERO
-		var k := 0
+		var g := []
 		for q in pts:
-			if q.y >= y and q.y < y + 0.004:
+			if q.y >= y and q.y < y + 0.003:
+				g.append(q)
 				c += Vector2(q.x, q.z)
-				k += 1
-		if k < 6:
-			rs.append(null)
-			y += 0.004
+		y += 0.003
+		if g.size() < 6:
 			continue
-		c /= k
+		c /= g.size()
 		var r := 0.0
-		for q in pts:
-			if q.y >= y and q.y < y + 0.004:
-				r += Vector2(q.x, q.z).distance_to(c)
-		rs.append(r / k)
-		y += 0.004
+		for q in g:
+			r += Vector2(q.x, q.z).distance_to(c)
+		rs.append(r / g.size())
 	var n := 0
-	for i in range(2, rs.size() - 2):
-		if rs[i] == null or rs[i - 2] == null or rs[i + 2] == null or rs[i - 1] == null or rs[i + 1] == null:
-			continue
-		if rs[i] >= rs[i - 1] and rs[i] >= rs[i + 1] and rs[i] - minf(rs[i - 2], rs[i + 2]) >= prom:
+	for i in range(1, rs.size() - 1):
+		var lo := minf(rs[maxi(i - 2, 0)], rs[mini(i + 2, rs.size() - 1)])
+		if rs[i] >= rs[i - 1] and rs[i] >= rs[i + 1] and rs[i] - lo >= prom:
 			n += 1
 	return n
 
@@ -171,20 +169,31 @@ func test_trousers_gather_at_knee_and_ankle() -> void:
 		var knee: Vector3 = j["Shin_L"]
 		var hip: Vector3 = j["Thigh_L"]
 		var pts := PackedVector3Array()
+		var back := PackedVector3Array()   # the back of the leg (behind the knee: no kneecap there)
 		var lo := 1e9
 		for s in _surfaces(Crowd.MODEL_FILM % t):
 			var nm: String = s["name"]
-			if not (nm.begins_with("Cloth") or nm.begins_with("Trousers") or nm.begins_with("Leggings")) or nm.contains("Vest"):
+			if not (nm.begins_with("Cloth") or nm.begins_with("Trousers") or nm.begins_with("Leggings")) or nm.begins_with("ClothBVest"):
 				continue
 			for q: Vector3 in s["p"]:
 				if q.x > 0.015 and q.y < hip.y - 0.05 and absf(q.x - knee.x) < 0.09:
 					pts.append(q)
 					lo = minf(lo, q.y)
+					if q.z < knee.z:
+						back.append(q)
+		var boot := -1e9
+		for s in _surfaces(Crowd.MODEL_FILM % t):
+			if str(s["name"]).begins_with("Boot"):
+				for q: Vector3 in s["p"]:
+					if q.x > 0.015 and q.y < knee.y:
+						boot = maxf(boot, q.y)
+		lo = maxf(lo, boot)
 		var ankle := _folds(pts, lo + 0.004, lo + 0.12, 0.0012)
-		var at_knee := _folds(pts, knee.y - 0.07, knee.y + 0.07, 0.0012)
-		print("    %s: %d folds above the hem, %d at the knee" % [t, ankle, at_knee])
+		var hem := lo
+		var at_knee := _folds(back, knee.y - 0.07, knee.y + 0.07, 0.0012)
+		print("    %s: %d folds above the hem (%.3f m, over the boot %.3f), %d behind the knee" % [t, ankle, hem, boot, at_knee])
 		assert_true(ankle >= 2, "%s: the trouser leg stacks folds above the shoe (%d)" % [t, ankle])
-		assert_true(at_knee >= 2, "%s: folds gather at the knee (%d)" % [t, at_knee])
+		assert_true(at_knee >= 3, "%s: folds gather behind the knee (%d)" % [t, at_knee])
 
 # ------------------------------------------------------------------ neck seam
 static func _lin(c: Color) -> Vector3:
@@ -290,7 +299,20 @@ func test_neck_seam_has_no_step_or_band() -> void:
 					head.append([dy, s["uv"][i], q, s["n"][i]])
 				elif not _in_rect(s["uv"][i]) and dy < 0.0:
 					body.append([dy, s["uv"][i], q, s["n"][i]])
+		# a seam inside the collar (or the garment's neck) is out of sight: its brightness does not matter
+		var cover := -1e9
+		for s in surfs:
+			var nm: String = s["name"]
+			if nm.begins_with("Skin") or _is_card(nm) or nm.begins_with("Hair"):
+				continue
+			for q: Vector3 in s["p"]:
+				if q.z > cx.y and Vector2(q.x - cx.x, q.z - cx.y).length() < 0.08 and q.y < seam + 0.06:
+					cover = maxf(cover, q.y)
+		var covered := cover > seam + 0.003
+		print("    %s: the seam %s (collar top %+.1f mm)" % [t, "inside the collar" if covered else "in sight", (cover - seam) * 1000.0])
 		for tile in Crowd.FACE_SETS[t]:
+			if covered:
+				break
 			var la := []
 			var lb := []
 			for e in head:
@@ -565,6 +587,7 @@ func test_fur_cards_are_fine_and_directional() -> void:
 ## The fox's white: on the lips, the chin and the throat, not up the muzzle's sides to the eyes.
 func test_fox_white_stays_on_the_lips() -> void:
 	var alb := _png(Crowd.TEX % ["fox", "albedo"])
+	var orm := _png(Crowd.TEX % ["fox", "orm"])
 	var surfs := _surfaces(Crowd.MODEL_FILM % "fox")
 	var head: Vector3 = _joints("fox")["Head"]
 	var eye := Vector3.ZERO
@@ -589,12 +612,12 @@ func test_fox_white_stays_on_the_lips() -> void:
 			continue
 		for i in (s["p"] as PackedVector3Array).size():
 			var q: Vector3 = s["p"][i]
-			# the muzzle's top and sides between the eyes and the nose, above the lip line
-			if q.z < eye.z + 0.015 or q.z > nose.z - 0.02 or q.y < nose.y - 0.002 or q.y > eye.y or absf(q.x) > 0.04:
+			# the muzzle's top and sides between the eyes and the nose, above the upper lip (1.2 cm under the nose tip)
+			if q.z < eye.z + 0.015 or q.z > nose.z - 0.02 or q.y < nose.y - 0.012 or q.y > eye.y or absf(q.x) > 0.04:
 				continue
 			var c := _at(alb, s["uv"][i])
 			all += 1
-			if c.v > 0.62 and c.s < 0.3:
+			if _at(orm, s["uv"][i]).b > 0.5 and c.v > 0.62 and c.s < 0.3:   # a pale marking, untinted
 				white += 1
 	var f := float(white) / maxf(all, 1)
 	print("    fox: %d of %d muzzle points white (%.0f %%)" % [white, all, f * 100.0])

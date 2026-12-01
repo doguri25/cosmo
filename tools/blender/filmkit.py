@@ -97,6 +97,11 @@ class FilmFig(K.Fig):
             heads = HEADS.get(Film.kind, 7.5)
         super().__init__(H=H, heads=heads, **kw)
 
+    def torso(self, inflate=0.0, top=None, bottom=None):
+        """T10c: narrower above the chest; the sections know the figure (filmcloth: the shoulders)."""
+        import filmcloth as FC
+        return FC.torso(self, inflate, top, bottom)
+
 
 # ================================================================== human head
 def _spline(pts):
@@ -555,7 +560,190 @@ def beard_cards(F, S, M, surf):
         card(mb, [p0, p0.lerp(p1, 0.5) + nrm * 0.008 * hh, p1], [0.05 * hh, 0.05 * hh, 0.025 * hh], nrm, hair_uv(rnd), M["hair_card"])
 
 
+HAIR_STYLES = ("crop", "swept", "bun", "pony", "buzz")
+
+
 def film_hair(mb, F, S, M, c, R, shape):
+    """T10c: the short styles (crop, swept, bun, pony, buzz) as a thin cap lying flush on the scalp at a
+    broken hairline (a widow's peak, the temples, an uneven edge) with clumps of alpha cards over it,
+    short ones rooted above the edge and reaching over it (the line the eye reads); the head wrap as
+    bands of cloth wound round at crossing tilts with a knot. Other styles: as T10b."""
+    style = S.hair
+    if style in (None, "none"):
+        return
+    if style == "wrap":
+        return film_wrap(mb, F, S, M, c, R, shape)
+    if style not in HAIR_STYLES:
+        return _film_hair_t10b(mb, F, S, M, c, R, shape)
+    import random as _r
+    rnd = _r.Random(31)
+    hm = M[S.hair_mat] if S.hair_mat in M else M["hair"]
+    hh = F.hh
+    thick = {"buzz": 0.012, "crop": 0.03, "bun": 0.026, "pony": 0.026, "swept": 0.04}[style] * hh
+    front_h = {"swept": 0.8, "buzz": 0.84}.get(style, 0.8)
+    seg = 60 if film() else Q.n(40, 24)
+    jag = [rnd.uniform(-1.0, 1.0) for _ in range(seg + 1)]
+
+    def edge_h(a):
+        f = max(0.0, -math.sin(a))
+        b = max(0.0, math.sin(a))
+        h = 0.62 * (1 - f - b) + front_h * f + (0.3 if style != "buzz" else 0.4) * b
+        da = abs((a + math.pi * 1.5) % TAU - math.pi)   # angle from the front's middle
+        h += 0.028 * gauss(da - 0.62, 0.2) * f          # the hair recedes a little above the temples
+        h -= 0.012 * gauss(da, 0.14) * f                # a soft widow's peak
+        u = (a % TAU) / TAU * seg
+        i = int(u)
+        t = u - i
+        h += 0.014 * (jag[i] * (1 - t) + jag[(i + 1) % seg] * t) + 0.006 * math.sin(a * 17.0 + 1.3)
+        return h
+
+    def edge(a):
+        return math.acos(max(-1.0, min(1.0, 1 - 2 * edge_h(a))))
+
+    def scalp(az, h, lift):
+        v = math.acos(max(-1.0, min(1.0, 1 - 2 * h)))
+        p = Vector((math.cos(az) * math.sin(v) * R.x, math.sin(az) * math.sin(v) * R.y, -math.cos(v) * R.z))
+        q = shape(p)
+        return c + q + q.normalized() * lift
+
+    def hshape(p):
+        q = shape(p)
+        h = (p.z + R.z) / (2 * R.z)
+        az = math.atan2(p.y / R.y, p.x / R.x)
+        t = smoothstep(edge_h(az), edge_h(az) + 0.09, h)   # flush with the scalp at the edge
+        lift = thick * 0.5 * (0.35 + 0.65 * smoothstep(0.55, 0.9, h)) * t + 0.0004
+        return q + q.normalized() * lift
+
+    shell(mb, c, R, hm, seg, 5 if film() else 3, shape=hshape, bottom_fn=edge, a0=0.0, cap0=False)
+    if style == "bun":
+        bc = c + Vector((0, R.y * 0.78, R.z * 0.6))
+        ell(mb, bc, (0.15 * hh, 0.14 * hh, 0.14 * hh), hm, seg=10, rings=7)
+    if style == "pony":
+        p0 = c + Vector((0, R.y * 0.92, R.z * 0.35))
+        V.tube(mb, V.smooth([p0, p0 + Vector((0, 0.1 * hh, -0.22 * hh)), p0 + Vector((0, 0.07 * hh, -0.62 * hh)),
+                             p0 + Vector((0, 0.02 * hh, -0.85 * hh))], 2),
+               [0.06 * hh, 0.085 * hh, 0.09 * hh, 0.08 * hh, 0.06 * hh, 0.04 * hh, 0.0], hm, n=Q.n(7, 5))
+        Film.land["pony"] = p0
+    if not film():
+        return
+    card_mats(M)
+    cm = card_mb("Head")
+    k = getattr(Film, "hair_k", 1.0)
+    L = {"buzz": 0.012, "crop": 0.05, "swept": 0.075, "bun": 0.07, "pony": 0.07}[style]
+    part = -0.35 if style in ("swept", "crop") else 0.0
+    # clumps over the cap: from the crown outward and down, the front swept from the part
+    for i in range(int({"buzz": 120, "crop": 140}.get(style, 130) * k)):
+        az = rnd.uniform(-math.pi, math.pi)
+        eh = edge_h(az)
+        h0 = eh + 0.05 + (0.99 - eh - 0.05) * math.sqrt(rnd.random())
+        f = max(0.0, -math.sin(az))
+        Lh = L / (2 * R.z) * rnd.uniform(0.7, 1.25) * 2.0
+        h1 = max(eh + 0.012, h0 - Lh)
+        pts, nrm = [], []
+        for t in (0.0, 0.5, 1.0):
+            a = az + (part * 0.25 * (1 - t) if f > 0.3 else 0.0) + (0.2 * t if style == "swept" and f > 0.3 else 0.0)
+            h = h0 + (h1 - h0) * t
+            lift = thick * (0.55 - 0.3 * t) * (0.9 if style != "buzz" else 0.5) + 0.0015
+            pts.append(scalp(a, h, lift))
+            nrm.append((pts[-1] - c).normalized())
+        w = (0.4 if style == "buzz" else 1.0) * 0.045 * hh * rnd.uniform(0.75, 1.25)
+        card(cm, pts, [w * 0.8, w, w * 0.45], nrm, hair_uv(rnd), M["hair_card"])
+    # the hairline: short clumps rooted above the cap's edge whose tips reach over it onto the skin
+    nl = int((100 if style == "buzz" else 84) * k)
+    for i in range(nl):
+        az = -math.pi + (i + rnd.uniform(0.0, 1.0)) / nl * TAU
+        eh = edge_h(az)
+        h0 = eh + rnd.uniform(0.02, 0.05)
+        h1 = eh - rnd.uniform(0.012, 0.035) * (0.8 if style == "buzz" else 1.0)
+        pts = [scalp(az, h0, thick * 0.3 + 0.001), scalp(az + rnd.uniform(-0.03, 0.03), (h0 + h1) * 0.5, thick * 0.12 + 0.0009),
+               scalp(az + rnd.uniform(-0.05, 0.05), h1, 0.0007)]
+        nrm = [(q - c).normalized() for q in pts]
+        w = (0.6 if style == "buzz" else 1.0) * 0.032 * hh * rnd.uniform(0.7, 1.2)
+        card(cm, pts, [w, w * 0.8, w * 0.3], nrm, hair_uv(rnd), M["hair_card"])
+    if style == "pony" and "pony" in Film.land:
+        p0 = Film.land["pony"]
+        for j in range(10):
+            a = j / 10 * TAU
+            d = Vector((math.cos(a), 0.3, math.sin(a) * 0.4)).normalized()
+            pts = [p0 + d * 0.05 * hh, p0 + Vector((0, 0.1 * hh, -0.22 * hh)) + d * 0.07 * hh,
+                   p0 + Vector((0, 0.07 * hh, -0.62 * hh)) + d * 0.06 * hh, p0 + Vector((0, 0.02 * hh, -0.9 * hh)) + d * 0.02 * hh]
+            card(cm, pts, [0.07 * hh, 0.1 * hh, 0.08 * hh, 0.03 * hh], [d] * 4, hair_uv(rnd), M["hair_card"])
+
+
+def _ribbon(mb, pts, nrms, w, th, mat, closed=True):
+    """A flat band of cloth through pts lying on the surface (normals nrms): width w, thickness th."""
+    m = len(pts)
+    rings = []
+    for i in range(m):
+        t = (pts[(i + 1) % m] - pts[(i - 1) % m]) if closed else (pts[min(i + 1, m - 1)] - pts[max(i - 1, 0)])
+        n = nrms[i]
+        side = t.cross(n).normalized()
+        p = pts[i]
+        # a flat ellipse across the band (smooth normals: broad faces lit evenly, rounded edges)
+        rings.append([p + side * (math.cos(a) * w * 0.5) + n * (math.sin(a) * th * 0.5) for a in (k / 8 * TAU for k in range(8))])
+    if closed:
+        rings.append(rings[0])
+    return V.rings_mesh(mb, rings, mat, cap0=not closed, cap1=not closed)
+
+
+def film_wrap(mb, F, S, M, c, R, shape):
+    """A head wrap: a cloth cap under bands wound round the head at alternating tilts (they cross over
+    the forehead and the back), each lying on the ones under it, and a knot at the back with its ends."""
+    import random as _r
+    rnd = _r.Random(17)
+    hm = M["wrap"]
+    col = hm.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value[:3]
+    band = C.material("ClothBWrap", col, rough=0.85)
+    knot = C.material("ClothBWrapKnot", col, rough=0.85)
+    hh = F.hh
+    thick = 0.06 * hh
+
+    def scalp(az, h, lift):
+        v = math.acos(max(-1.0, min(1.0, 1 - 2 * h)))
+        p = Vector((math.cos(az) * math.sin(v) * R.x, math.sin(az) * math.sin(v) * R.y, -math.cos(v) * R.z))
+        q = shape(p)
+        return c + q + q.normalized() * lift
+
+    def edge_h(a):   # the wrap comes down to the brows in front, over the tops of the ears, low at the nape
+        f = max(0.0, -math.sin(a))
+        b = max(0.0, math.sin(a))
+        return 0.58 * (1 - f - b) + 0.66 * f + 0.4 * b
+
+    def edge(a):
+        return math.acos(max(-1.0, min(1.0, 1 - 2 * edge_h(a))))
+
+    def hshape(p):
+        q = shape(p)
+        return q + q.normalized() * (thick * 0.45 + 0.0015)
+    shell(mb, c, R, hm, Q.n(18, 10), Q.n(5, 3), shape=hshape, bottom_fn=edge, a0=0.0, cap0=False)
+    nb = 3 if Q.lod else 4
+    m = Q.n(26, 12)
+    th = 0.012 * hh
+    for k in range(nb):   # each band lies on the cap and the bands under it (a layer of cloth thicker)
+        h0 = 0.68 + 0.06 * k
+        amp = 0.1 - 0.006 * k
+        ph = (k % 2) * math.pi + 0.35 * k
+        lift = thick * 0.45 + 0.0015 + th * (0.5 + 0.55 * k)
+        pts, nrms = [], []
+        for i in range(m):
+            az = -math.pi / 2 + i / m * TAU
+            h = min(0.95, max(edge_h(az) + 0.035, h0 + amp * math.sin(az - ph) + 0.01 * math.sin(az * 5 + k)))   # on the cap
+            pts.append(scalp(az, h, lift))
+            nrms.append((pts[-1] - c).normalized())
+        _ribbon(mb, pts, nrms, 0.16 * hh * (1.0 - 0.05 * k), th, band)
+    kc = scalp(math.pi / 2 + 0.25, 0.66, thick * 1.25)
+    out = (kc - c).normalized()
+    ell(mb, kc, (0.09 * hh, 0.07 * hh, 0.085 * hh), knot, seg=8, rings=5)
+    ell(mb, kc + out * 0.03 * hh + Vector((0.03 * hh, 0, 0.02 * hh)), (0.06 * hh, 0.05 * hh, 0.055 * hh), knot, seg=7, rings=4)
+    for s in (-1, 1):   # the ends hanging from the knot
+        pts = [kc + Vector((s * 0.03 * hh, 0.02 * hh, -0.03 * hh)), kc + Vector((s * 0.07 * hh, 0.07 * hh, -0.2 * hh)),
+               kc + Vector((s * 0.09 * hh, 0.08 * hh, -0.42 * hh)), kc + Vector((s * 0.1 * hh, 0.07 * hh, -0.55 * hh + s * 0.05 * hh))]
+        pts = V.smooth(pts, 2)
+        nrms = [Vector((s * 0.4, 1.0, 0.0)).normalized()] * len(pts)
+        _ribbon(mb, pts, nrms, 0.11 * hh, 0.012 * hh, knot, closed=False)
+
+
+def _film_hair_t10b(mb, F, S, M, c, R, shape):
     """The hair cap of charkit.hair42 (crop, swept, bun, pony, curly, buzz, wrap); film mode lays
     hair cards over it from the crown and the part line down to the hairline instead of the
     sculpted locks; mid / far keep the cap and the bun or ponytail."""
@@ -1122,6 +1310,8 @@ def sculpt_disp(part, p, n, mat, F):
         d += 0.0012 * _bump(p, F.side(F.knee, s) + Vector((0, -0.03 * H, 0)), 0.022 * H)
         for k in (-1, 1):
             d += 0.0009 * _bump(p, F.side(F.ank, s) + Vector((k * 0.03 * H, 0.004 * H, 0.008 * H)), 0.012 * H)
+    import filmcloth as FC   # T10c: the cloth's folds (armpit, elbow, waist, knee, ankle)
+    d += FC.fold_disp(part, p, n, mat, F)
     return d
 
 
@@ -1411,18 +1601,23 @@ LOOK = {
     "Glove": "leather", "Bag": "canvas", "Strap": "leather", "Metal": "metal", "Trim": "metal", "Reflect": "reflect", "Pack": "plastic",
     "Sole": "rubber", "Pad": "rubber", "Crate": "wood", "Pale": "fur", "Mask": "fur", "EarInner": "skin", "EarFur": "fur", "EarTip": "fur",
     "PawPad": "pad", "Claw": "claw", "PawDark": "fur", "Nose": "nose", "Lens": "glass", "Apron": "leather", "Badge": "metal",
+    "SatchelStrap": "leather", "SatchelBag": "canvas", "Vest": "canvas",
 }
 
 
 # T10b: what the tinted garments are made of, per kind (the builders call them Cloth / ClothB):
 # cotton drill or canvas jackets, denim and twill trousers, knitted scarves and leggings
+# T10c: "layers" are the pieces worn over the garments (filmcloth.LAYERS: vest, apron, satchel);
+# "placket": False for open coats and robes (no placket down the front)
 KIND_LOOK = {
-    "colonist": {"Cloth": "canvas", "ClothDark": "canvas", "ClothB": "denim", "ClothBDark": "denim"},
-    "trader": {"Cloth": "wool", "ClothDark": "wool", "ClothB": "knit"},
-    "porter": {"Cloth": "cloth", "ClothDark": "cloth", "ClothB": "cloth", "ClothBDark": "cloth"},
-    "raccoon": {"Cloth": "canvas", "ClothDark": "canvas", "ClothB": "twill", "ClothBDark": "twill"},
-    "fox": {"Cloth": "wool", "ClothDark": "wool", "ClothB": "knit"},
-    "rabbit": {"Cloth": "canvas", "ClothDark": "canvas", "ClothB": "knit", "ClothBDark": "knit"},
+    "colonist": {"Cloth": "canvas", "ClothDark": "canvas", "ClothB": "denim", "ClothBDark": "denim", "layers": ("vest",)},
+    "trader": {"Cloth": "wool", "ClothDark": "wool", "ClothB": "knit", "ClothBWrap": "cloth", "ClothBWrapKnot": "cloth", "layers": ("satchel",),
+               "placket": False},
+    "porter": {"Cloth": "cloth", "ClothDark": "cloth", "ClothB": "cloth", "ClothBDark": "cloth", "layers": ("apron",)},
+    "raccoon": {"Cloth": "canvas", "ClothDark": "canvas", "ClothB": "twill", "ClothBDark": "twill", "layers": ("apron",)},
+    "fox": {"Cloth": "wool", "ClothDark": "wool", "ClothB": "knit", "Vest": "wool", "layers": ("vest",)},
+    "rabbit": {"Cloth": "canvas", "ClothDark": "canvas", "ClothB": "knit", "ClothBDark": "knit", "layers": ("satchel",)},
+    "alien": {"placket": False},
     "victor": {"ClothB": "cloth", "ClothBDark": "cloth", "Cloth": "twill", "ClothDark": "twill", "Hat": "wool"},
     "elena": {"Cloth": "wool", "ClothDark": "wool", "Trousers": "twill"},
 }
