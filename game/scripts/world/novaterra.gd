@@ -10,7 +10,18 @@ const SHOP_DIR := "res://assets/models/market/"
 const SHOPS := [["mission_board", Vector3(-14, 0, 42.6), PI], ["workshop", Vector3(14.5, 0, 43.0), PI],
 	["specimen_lab", Vector3(0, 0, 32.0), 0.0]]
 
+## T10b: the city's film light (the main region only; the values are the environment's and the plaza
+## lamp's, nothing else). The plaza was lit cyan from every side: the sky gave almost all of the ambient
+## light, so the lawn went cyan-green and faces flat. Now the sky gives a part of it and a neutral grey
+## the rest (the sun keys, the sky fills: about 3 : 1 on a face), the exposure comes down so the white
+## domes keep their detail, and at high quality (the glow pass is already there, so no shader changes)
+## a little more contrast, a little less saturation and a grade that takes the most out of the
+## green-cyans (the lawn reads as grass, skin and clothes keep their colour). The plaza lamp is warm.
+const FILM := {"sky_mix": 0.45, "ambient_day": Color("#ece6da"), "ambient_night": Color("#66739a"), "exposure": 0.95, "white": 6.0,
+	"contrast": 1.06, "saturation": 0.92, "green_sat": 0.62, "toe": 0.035, "lamp_day": 1.0, "lamp_night": 1.6, "lamp": Color("#ffe6c8")}
+
 var world: Node = null
+var plaza: OmniLight3D = null
 
 func setup(w: Node) -> void:
 	world = w
@@ -39,12 +50,54 @@ func setup(w: Node) -> void:
 	var market := Market.new()
 	add_child(market)
 	market.build(w)
-	var plaza := OmniLight3D.new()
-	plaza.light_color = Color("#bae6fd")
+	plaza = OmniLight3D.new()
+	plaza.name = "PlazaLamp"
+	plaza.light_color = FILM["lamp"]
 	plaza.omni_range = 40.0
-	plaza.light_energy = 1.0
+	plaza.light_energy = FILM["lamp_night"] if TimeOfDay.is_night(w.sky.time_slot) else FILM["lamp_day"]
 	plaza.position = Vector3(0, y + 12, 35)
 	add_child(plaza)
+	film_tone(w.sky.env, w.sky.time_slot, GameState.quality)
+
+## The city's film tone on an environment (see FILM). Low quality: only values the scene shaders take
+## as they are (ambient, exposure): adjustments would move the tonemap into a post pass there.
+static func film_tone(env: Environment, slot: String, quality: String) -> void:
+	env.ambient_light_sky_contribution = FILM["sky_mix"]
+	env.ambient_light_color = FILM["ambient_night"] if TimeOfDay.is_night(slot) else FILM["ambient_day"]
+	env.tonemap_exposure = FILM["exposure"]
+	env.tonemap_white = FILM["white"]
+	if quality == "low":
+		return
+	env.adjustment_enabled = true
+	env.adjustment_contrast = FILM["contrast"]
+	env.adjustment_saturation = FILM["saturation"]
+	env.adjustment_color_correction = grade_lut()
+
+## The grade: a 16^3 lookup that keeps every colour but the green-cyans, whose saturation it lowers to
+## green_sat (smoothly over the hue), and lifts the deepest shadows a little (toe: a film stock's).
+static func grade_lut() -> ImageTexture3D:
+	var imgs := grade_images()
+	var t := ImageTexture3D.new()
+	t.create(Image.FORMAT_RGB8, imgs[0].get_width(), imgs[0].get_height(), imgs.size(), false, imgs)
+	return t
+
+## The grade's lookup as its 16 slices (blue), each 16 x 16 (red across, green down).
+static func grade_images() -> Array[Image]:
+	var n := 16
+	var imgs: Array[Image] = []
+	for b in n:
+		var img := Image.create(n, n, false, Image.FORMAT_RGB8)
+		for g in n:
+			for r in n:
+				var c := Color(float(r) / (n - 1), float(g) / (n - 1), float(b) / (n - 1))
+				var h := c.h * 360.0
+				var w := clampf(1.0 - absf(h - 140.0) / 70.0, 0.0, 1.0)   # 70 .. 210 degrees, most at 140
+				w = w * w * (3.0 - 2.0 * w)
+				var s := c.s * lerpf(1.0, FILM["green_sat"], w)
+				var v := c.v + float(FILM["toe"]) * pow(1.0 - c.v, 3.0)   # a film toe: the shadows keep some detail
+				img.set_pixel(r, g, Color.from_hsv(c.h, s, v))
+		imgs.append(img)
+	return imgs
 
 ## The outskirts (외곽 개척지): two settlers' habitats, a rover and a beacon by the pod.
 func _outpost() -> void:

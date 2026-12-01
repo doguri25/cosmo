@@ -190,7 +190,9 @@ func _vendor(i: int, pos: Vector3, side: int) -> void:
 	if ResourceLoader.exists(path):
 		body = ModelLib.instance_tinted(path, Color(d[3]), Color("#7dd3fc"))
 		# v4.2 §7c: the film look (baked textures, the citizens' shader) with the same palette picks as _dress
-		if not Crowd.dress_film(body, d[2], Color(d[3]), (i * 3 + 5) % 8 + 8 * ((i * 3 + 6) % 8) + 64 * ((i * 3 + 4) % 8)):
+		var faces: Array = Crowd.FACE_SETS.get(d[2], [0])
+		if not Crowd.dress_film(body, d[2], Color(d[3]), (i * 3 + 5) % 8 + 8 * ((i * 3 + 6) % 8) + 64 * ((i * 3 + 4) % 8),
+				faces[(i * 5 + 3) % faces.size()]):
 			_dress(body, d[2], i, Color(d[3]))
 			for mi in body.find_children("*", "MeshInstance3D", true, false):   # v4.2: the models' baked shading (vertex colours)
 				for s in mi.mesh.get_surface_count():

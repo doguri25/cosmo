@@ -1,7 +1,7 @@
 """v4.2 film-look city characters (spec v4.2 §7c): the seven citizen kinds and the two city NPCs.
 
 Run: /root/tools/bpyenv/bin/python tools/blender/gen_v42_film_characters.py [what ...] [--fast]
-  what: strands | citizens | citizen:<kind> | npcs | npc:<elena|victor>   (nothing = everything)
+  what: strands | citizens | citizen:<kind> | npcs | npc:<elena|victor> | faces | face:<tile,..>   (nothing = everything)
   --fast  256 px bakes with few samples (a quick look while iterating)
 
 Writes
@@ -17,6 +17,13 @@ The outfits are the v4.2 builders of gen_v4_characters.py (T5), run with the fil
 brow cards, hair and fur cards, recorded seams and hems for the stitching, and this script's finish
 (UV atlas, high-res bake, texture synthesis, the three exports). This script replaces the citizen
 group of gen_v4_characters.py: run this one after it, not the other way round.
+
+T10b: the human heads (colonist, trader, porter, Elena, Victor) are portrait-kit heads with a face
+island (filmfaces.py), and `faces` bakes the face tiles (eight citizens, Victor from his portrait's
+spec, Elena) into textures/citizens/faces_albedo.png / faces_normal.png and game/data/city_faces.json;
+the animal-folk's heads are sculpted raccoon / fox (Hana's) / rabbit heads with layered fur cards and
+coat markings (filmanimals.py), without the pale chest blob. A full run takes about 45 min on 4 CPU
+cores (the face tiles most of it).
 """
 import math
 import sys
@@ -32,6 +39,8 @@ import charkit as K  # noqa: E402
 from charkit import Q, HeadSpec, ell  # noqa: E402
 import filmkit as FK  # noqa: E402
 from filmkit import Film  # noqa: E402
+import filmfaces as FF  # noqa: E402
+import filmanimals as FA  # noqa: E402
 import gen_v4_characters as G4  # noqa: E402
 
 ARGS = [a for a in sys.argv[1:] if not a.startswith("--")]
@@ -72,6 +81,8 @@ def _part_of(mb):
 
 
 def _fluff(mb, c, R, mat, seg=10, rings=6, tufts=0.18, rot=(0, 0, 0)):
+    if Film.animal and _part_of(mb) == "Body" and mat is STATE.get("M", {}).get("pale"):
+        return   # T10b: no pale chest blob; the throat's fur grows down the neck (filmanimals.animal_neck)
     start = len(mb.v)
     _ORIG["fluff"](mb, c, R, mat, seg=seg, rings=rings, tufts=tufts, rot=rot)
     if FK.film() and Film.animal:
@@ -116,16 +127,41 @@ def _fur_tail(mb, pts, radii, mats, band=None, tufts=8, seg=8):
 def _build_parts(parts, F, tail_root=None):
     STATE["F"] = F
     STATE["tail_root"] = tail_root
-    return _ORIG["build_parts"](parts, F, tail_root=tail_root)
+    objs = _ORIG["build_parts"](parts, F, tail_root=tail_root)
+    fuv = getattr(parts.get("Head"), "fuv", None)
+    if fuv and Film.mode != "far":   # the face island's own UVs (filmfaces: the face tiles' space)
+        ob = next(o for o in objs if o.name.startswith("Head"))
+        me = ob.data
+        lay = me.uv_layers.new(name="FaceUV")
+        n = len(me.loops)
+        a = np.full(n * 2, -1.0, dtype=np.float32)
+        for fi, corners in fuv.items():
+            poly = me.polygons[fi]
+            for k, li in enumerate(poly.loop_indices):
+                a[li * 2], a[li * 2 + 1] = corners[k]
+        lay.data.foreach_set("uv", a)
+    return objs
 
 
 def _head42(mb, F, S, M):
     STATE["M"] = M
+    if Film.kind in FF.PK_KINDS:   # T10b: the portrait kit's head (filmfaces)
+        return FF.pk_head(mb, F, S, M, Film.kind)
     return FK.film_head(mb, F, S, M)
+
+
+def _neck42(b, F, skin, r=0.036):
+    if Film.kind in FF.PK_KINDS:
+        return FF.pk_neck(b, F, skin, Film.kind)
+    if Film.kind in FA.HEADS:
+        return FA.animal_neck(b, F, skin, Film.kind, STATE.get("M"))
+    return FK.film_neck(b, F, skin, r=r)
 
 
 def _animal_head42(mb, F, S, M):
     STATE["M"] = M
+    if Film.kind in FA.HEADS:   # T10b: the sculpted heads (filmanimals)
+        return FA.animal_head(mb, F, S, M, Film.kind)
     return FK.film_animal_head(mb, F, S, M)
 
 
@@ -136,7 +172,7 @@ def patch(on=True):
         K.mats_std, K.fluff, K.fur_tail = _mats_std, _fluff, _fur_tail
         K.build_parts, K.new_parts = _build_parts, _new_parts
         G4.Fig = FK.FilmFig
-        G4.neck42 = FK.film_neck
+        G4.neck42 = _neck42
         G4.hem_band = FK.record_hem(_ORIG["hem_band"])
         G4.finish42 = finish
     else:
@@ -154,7 +190,7 @@ def finish(name):
         return
     FK.triangulate(parts)
     cards = FK.build_cards()
-    FK.unwrap(parts)
+    FK.unwrap(parts, face_rect=FF.FACE_RECT if kind in FF.PK_KINDS else None)
     _textures(kind, parts)
     _export_film(name, parts, cards)
     _export_mid(name, parts)
@@ -294,7 +330,7 @@ def npc_finish(name):
     parts = [o for o in FK.mesh_objects() if not o.get("cards")]
     FK.triangulate(parts)
     cards = FK.build_cards()
-    FK.unwrap(parts)
+    FK.unwrap(parts, face_rect=FF.FACE_RECT)
     _textures(Film.kind, parts)
     _export_film(name, parts, cards, out_dir=C.MODELS / "characters", file_name=f"city_{Film.kind}")
 
@@ -354,7 +390,7 @@ def victor():
     for a in (-1.2, 0.9, 1.5):
         p = K.torso_point(bs, H * 0.545, -math.pi / 2 + a) + Vector((math.cos(-math.pi / 2 + a), math.sin(-math.pi / 2 + a), 0)) * 0.02
         G4.pouch(b, p, (0.04 * H, 0.032 * H, 0.05 * H), leather, rot=(0, 0, a), flap=leather)
-    hd = K.head42(P["Head"], F, HeadSpec(hair="crop", hair_mat="hair", jaw=0.82, chin=1.2, nose=1.22, brow=1.35, beard="stubble", width=1.06, lid=0.98), M)
+    hd = K.head42(P["Head"], F, HeadSpec(hair="crop", hair_mat="hair", jaw=0.82, chin=1.2, nose=1.22, brow=1.35, beard="full", width=1.06, lid=0.98), M)
     hh = F.hh   # flat cap with a short brim
     c, R = hd["c"], hd["R"]
     ctop = c.z + R.z - 0.015 * hh   # resting on the hair
@@ -435,7 +471,7 @@ NPCS = {"elena": elena, "victor": victor}
 
 # ================================================================== main
 def main():
-    wanted = ARGS or ["strands", "citizens", "npcs"]
+    wanted = ARGS or ["strands", "citizens", "npcs", "faces"]
     for w in wanted:
         if w == "strands":
             FK.render_strands(FK.TEX / "strands.png")
@@ -445,6 +481,10 @@ def main():
                 build_citizen(kind)
         elif w.startswith("citizen:"):
             build_citizen(w[8:])
+        elif w == "faces":
+            FF.bake_tiles(fast=FAST)
+        elif w.startswith("face:"):
+            FF.bake_tiles(which=[int(x) for x in w[5:].split(",")], fast=FAST)
         elif w == "npcs":
             for k, fn in NPCS.items():
                 _npc_run(k, fn)

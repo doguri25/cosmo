@@ -67,7 +67,10 @@ func setup(npc_id: String, player: Node3D) -> void:
 		card.set_shader_parameter("pal_h", arr2)
 		mi.set_surface_override_material(1, card)
 	var skin: Color = cols["Skin"]
-	mi.set_instance_shader_parameter("tint_cd", Color(skin.r, skin.g, skin.b, 0.0))
+	var tint := Color(skin.r, skin.g, skin.b, 0.0)
+	if not low and Crowd.NPC_FACE.has(npc_id):   # T10b: their own face tile (the portrait kit's head)
+		tint = Crowd.with_face(tint, Crowd.NPC_FACE[npc_id])
+	mi.set_instance_shader_parameter("tint_cd", tint)
 	for b in skel.get_bone_count():
 		_b[skel.get_bone_name(b)] = b
 		_rest[skel.get_bone_name(b)] = skel.get_bone_rest(b).origin

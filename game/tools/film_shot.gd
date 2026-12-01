@@ -4,8 +4,9 @@ extends SceneTree
 ## Loads Nova Terra and freezes one citizen of every kind on the plaza (the rest of the crowd is
 ## moved out of sight), then
 ##   faces   a 4 x 2 sheet: each kind seen from 3 m at eye height (50 deg lens), 1:1 crops
-##   bodies  all kinds side by side, full length, from 10 m
+##   bodies  all kinds side by side, full length, from 10 m (seen from the colony side)
 ##   npcs    Elena and Victor at their stations from 4 m
+##   facesheet  the eight citizen faces (T10b), one person with each, from 1.6 m
 ##   crowd   the market street with the whole crowd running (no freezing)
 ## quality: high (default) or low; time: noon (default), dusk, night.
 
@@ -35,12 +36,16 @@ func _initialize() -> void:
 	w.player.visible = false
 	crowd = w.find_child("Crowd", true, false)
 	crowd.set_process(false)
-	var dbg := OS.get_environment("FILM_DEBUG")   # nonormal | noorm: look at one map's share
+	var dbg := OS.get_environment("FILM_DEBUG")   # nonormal | noorm | nocards: look at one map's share
 	if dbg != "":
 		for t in crowd._film_src:
 			for m in crowd._film_src[t]["mats"]:
 				if dbg == "nonormal":
 					m.set_shader_parameter("normal_tex", null)
+				elif dbg == "nocards" and m.shader == crowd.CARD_SHADER:   # T10b: the cards' share
+					var clear := Image.create(4, 4, false, Image.FORMAT_RGBA8)
+					clear.fill(Color(0, 0, 0, 0))
+					m.set_shader_parameter("strand_tex", ImageTexture.create_from_image(clear))
 				elif dbg == "noorm":
 					var img := Image.create(4, 4, false, Image.FORMAT_RGB8)
 					img.fill(Color(1.0, 0.6, 0.0))
@@ -58,6 +63,8 @@ func _initialize() -> void:
 			await _bodies(cam, out)
 		"npcs":
 			await _npcs(cam, out)
+		"facesheet":   # T10b: the eight citizen faces, one person of each, from 1.6 m
+			await _facesheet(cam, out)
 		"face1":   # one kind, full frame: face1 out quality time kind dist fov yaw_deg
 			await _face1(cam, out, a[4], float(a[5]), float(a[6]), float(a[7]) if a.size() > 7 else 0.0, float(a[8]) if a.size() > 8 else -1.0)
 		_:
@@ -148,6 +155,32 @@ func _faces(cam: Camera3D, out: String) -> void:
 		k += 1
 	_save(sheet, out)
 
+func _facesheet(cam: Camera3D, out: String) -> void:
+	cam.fov = 30.0
+	var sheet := Image.create(1280, 720, false, Image.FORMAT_RGBA8)
+	sheet.fill(Color("#10141c"))
+	for f in 8:
+		var i := -1
+		for j in crowd.people.size():
+			var pj: Dictionary = crowd.people[j]
+			if int(pj.get("ftile", -1)) == f:
+				i = j
+				break
+		if i < 0:
+			continue
+		_hide_all_but([i])
+		var cam_at := SPOT + Vector2(0.35, 1.6)
+		_pose(i, SPOT, SPOT + Vector2(0, 3.0))
+		w.player.global_position = Vector3(cam_at.x, w.hf.height_at(cam_at.x, cam_at.y) + 0.2, cam_at.y)
+		await _settle(4)
+		var xf: Transform3D = crowd.people[i]["xf"]
+		var eye_h: float = _head_height(i) + 0.02
+		var head := Vector3(SPOT.x, xf.origin.y + eye_h, SPOT.y)
+		cam.look_at_from_position(Vector3(cam_at.x, xf.origin.y + eye_h, cam_at.y), head)
+		await _settle(3)
+		_save_tile(sheet, cam, head, Vector2i((f % 4) * 320, (f / 4) * 360), Vector2i(320, 360))
+	_save(sheet, out)
+
 func _face1(cam: Camera3D, out: String, kind: String, dist: float, fov: float, yaw: float, aim: float = -1.0) -> void:
 	cam.fov = fov
 	var i: int = _pick().get(kind, 0)
@@ -182,10 +215,10 @@ func _bodies(cam: Camera3D, out: String) -> void:
 		if pick.has(t):
 			ids.append(pick[t])
 	_hide_all_but(ids)
-	var cam_at := SPOT + Vector2(0, 10.0)
+	var cam_at := SPOT + Vector2(0, -10.0)   # from the colony side: the specimen lab (T2) stands on the other
 	for j in ids.size():
 		var at := SPOT + Vector2((j - (ids.size() - 1) * 0.5) * 1.15, 0.0)
-		_pose(ids[j], at, at + Vector2(0, 5))
+		_pose(ids[j], at, at + Vector2(0, -5))
 	w.player.global_position = Vector3(cam_at.x, w.hf.height_at(cam_at.x, cam_at.y) + 0.2, cam_at.y)
 	await _settle(6)
 	var gy: float = w.hf.height_at(SPOT.x, SPOT.y)

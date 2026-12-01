@@ -6,11 +6,18 @@
 //   albedo  detail x material colour; the tinted classes are near white there (palette x class
 //           colours them), fixed classes (leather, metal, eyes ...) carry their colour
 //   normal  tangent space (high-res sculpt baked onto the game mesh + pores, weave, strands)
-//   orm     baked ambient occlusion, roughness, metallic
+//   orm     baked ambient occlusion, roughness, metallic; for the animal-folk (fur = 1) the blue
+//           channel of their fur is the marking weight instead (T10b): where it is 1 the albedo is
+//           the coat's own colour (a white throat, black ear backs, a raccoon's mask), not tinted
+// T10b faces: the human heads are portrait-kit heads whose face island has a small locked rectangle
+// of the kind's atlas (face_rect, in UV); the face itself comes from a shared atlas of face tiles
+// (face_albedo: the skin as a ratio to its tone, A = ambient occlusion; face_normal), one tile per
+// person picked by the tint: tint.r = skin red + 2 x tile (the skin red is under 2).
 // Lighting (light()): skin wraps the light round the terminator with a red bleed and glows through
 // thin edges against the light (a fake subsurface scattering); cloth gets a soft sheen at grazing
 // angles; everything a GGX highlight from the roughness map (leather and metal shine, eyes are wet
-// and also catch a soft light near the camera). No screen or depth textures (WebGL 2).
+// and also catch a soft light near the camera); a soft rim where the light comes from behind
+// (rim, the city's film lighting). No screen or depth textures (WebGL 2).
 render_mode cull_back;
 
 // the albedo is sRGB data decoded here (not with source_color: some GL / WebGL paths sample the
@@ -18,6 +25,10 @@ render_mode cull_back;
 uniform sampler2D albedo_tex : hint_default_white, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D orm_tex : hint_default_white, filter_linear_mipmap, repeat_disable;
+uniform sampler2D face_albedo : hint_default_white, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2D face_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform vec4 face_rect = vec4(0.0);   // x0, y0, x1, y1 (UV); zero: the kind has no face tiles
+uniform vec2 face_grid = vec2(5.0, 2.0);
 uniform vec3 pal_a[8];
 uniform vec3 pal_b[8];
 uniform vec3 pal_h[8];
@@ -25,6 +36,8 @@ uniform vec3 sss_color = vec3(0.85, 0.42, 0.3);
 uniform float sss_wrap = 0.42;
 uniform float sheen = 0.18;
 uniform float fur = 0.0;          // 1 for the animal-folk: their tinted class is fur (soft fuzz, no skin glow)
+uniform float rim = 0.45;         // back-light rim strength
+uniform vec3 rim_tint = vec3(1.0, 0.96, 0.9);
 
 #ifdef FILM_SKINNED
 instance uniform vec4 tint_cd = vec4(1.0, 1.0, 1.0, 0.0);
@@ -52,6 +65,18 @@ void fragment() {
 	vec3 c = a.rgb;
 	float cls = COLOR.a;
 	int k = int(tint.a + 0.5);
+	float tile = floor(tint.r * 0.5);
+	vec3 tone = vec3(tint.r - 2.0 * tile, tint.g, tint.b);
+	vec3 orm = texture(orm_tex, UV).rgb;
+	vec3 nmap = texture(normal_tex, UV).rgb;
+	float ao = orm.r;
+	float metal = orm.b;
+	// the face tile (sampled outside the branches: derivatives stay defined)
+	vec2 fr = (UV - face_rect.xy) / max(face_rect.zw - face_rect.xy, vec2(1e-5));
+	vec2 fuv = (vec2(mod(tile, face_grid.x), floor(tile / face_grid.x)) + clamp(fr, vec2(0.004), vec2(0.996))) / face_grid;
+	vec4 fa = texture(face_albedo, fuv);
+	vec3 fn = texture(face_normal, fuv).rgb;
+	float inface = step(1e-5, face_rect.z) * step(0.0, fr.x) * step(fr.x, 1.0) * step(0.0, fr.y) * step(fr.y, 1.0);
 	vec3 e = vec3(0.0);
 	float skin = 0.0;
 	float cloth = 0.0;
@@ -62,8 +87,18 @@ void fragment() {
 		c *= pal_h[(k / 64) % 8];
 	} else if (cls < 0.5) {
 		// skin a little less saturated than the palette (sunlit film skin, not paint); fur as it is
-		vec3 t = mix(mix(vec3(dot(tint.rgb, vec3(0.3, 0.59, 0.11))), tint.rgb, 0.8), tint.rgb, fur);
-		c *= t;
+		vec3 t = mix(mix(vec3(dot(tone, vec3(0.3, 0.59, 0.11))), tone, 0.7), tone, fur);
+		if (inface > 0.5) {
+			c = srgb_to_lin(fa.rgb);
+			nmap = fn;
+			ao = fa.a;
+			orm.g = max(orm.g, 0.48);   // skin, not wax: a soft sheen on the T-zone at most
+		} else {
+			c *= mix(0.9, 1.0, fur);    // the neck, ears and hands as deep as the faces' baked shading
+		}
+		// the animal-folk's markings keep the coat's own colour
+		c = mix(c * t, c, metal * fur);
+		metal = 0.0;
 		skin = 1.0;
 	} else if (cls < 0.7) {
 		c *= pal_b[(k / 8) % 8];
@@ -72,14 +107,13 @@ void fragment() {
 		c *= pal_a[k % 8];
 		cloth = 1.0;
 	}
-	vec3 orm = texture(orm_tex, UV).rgb;
 	ALBEDO = c;
-	NORMAL_MAP = texture(normal_tex, UV).rgb;
+	NORMAL_MAP = nmap;
 	NORMAL_MAP_DEPTH = 1.0;
-	AO = orm.r;
+	AO = ao;
 	AO_LIGHT_AFFECT = 0.35;
 	ROUGHNESS = orm.g;
-	METALLIC = orm.b;
+	METALLIC = metal;
 	// wet eyes (and noses): a small soft catch light from a light near the camera
 	float wet = 1.0 - smoothstep(0.03, 0.14, orm.g);
 	vec3 r = reflect(-VIEW, NORMAL);
@@ -119,5 +153,9 @@ void light() {
 	spec += l_cloth * sheen * pow(1.0 - nv, 5.0) * lam * mix(ALBEDO, vec3(1.0), 0.4);
 	// fur: light caught in the fuzz at the silhouette (a fresnel rim tinted by the fur)
 	spec += hairy * 0.3 * pow(1.0 - nv, 3.0) * clamp(ndl + 0.3, 0.0, 1.0) * mix(ALBEDO, vec3(1.0), 0.3);
+	// rim: the edges turned from the camera catch a light from behind (a film key-and-back setup)
+	float behind = smoothstep(-0.25, 0.65, dot(-LIGHT, VIEW));
+	float rw = 0.3 + 0.7 * max(l_skin, l_cloth);   // hair and the fixed parts catch less of it
+	spec += rim * rw * rim_tint * pow(1.0 - nv, 3.0) * behind * clamp(ndl + 0.55, 0.0, 1.0) * mix(ALBEDO, vec3(1.0), 0.5 * rw);
 	SPECULAR_LIGHT += spec * ATTENUATION * LIGHT_COLOR;
 }

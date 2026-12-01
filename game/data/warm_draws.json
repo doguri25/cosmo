@@ -2051,10 +2051,12 @@
 			"tex": {
 				"albedo_tex": "res://assets/textures/citizens/elena_albedo.png",
 				"normal_tex": "res://assets/textures/citizens/elena_normal.png",
-				"orm_tex": "res://assets/textures/citizens/elena_orm.png"
+				"orm_tex": "res://assets/textures/citizens/elena_orm.png",
+				"face_albedo": "res://assets/textures/citizens/faces_albedo.png",
+				"face_normal": "res://assets/textures/citizens/faces_normal.png"
 			},
 			"planets": {
-				"novaterra": 15.0
+				"novaterra": 0.0
 			},
 			"first": {}
 		},
@@ -2068,7 +2070,7 @@
 				"strand_tex": "res://assets/textures/citizens/strands.png"
 			},
 			"planets": {
-				"novaterra": 15.0
+				"novaterra": 0.0
 			},
 			"first": {}
 		},
@@ -2344,10 +2346,12 @@
 			"tex": {
 				"albedo_tex": "res://assets/textures/citizens/trader_albedo.png",
 				"normal_tex": "res://assets/textures/citizens/trader_normal.png",
-				"orm_tex": "res://assets/textures/citizens/trader_orm.png"
+				"orm_tex": "res://assets/textures/citizens/trader_orm.png",
+				"face_albedo": "res://assets/textures/citizens/faces_albedo.png",
+				"face_normal": "res://assets/textures/citizens/faces_normal.png"
 			},
 			"planets": {
-				"novaterra": 20.0
+				"novaterra": 25.0
 			},
 			"first": {}
 		},
@@ -2426,7 +2430,9 @@
 			"tex": {
 				"albedo_tex": "res://assets/textures/citizens/trader_albedo.png",
 				"normal_tex": "res://assets/textures/citizens/trader_normal.png",
-				"orm_tex": "res://assets/textures/citizens/trader_orm.png"
+				"orm_tex": "res://assets/textures/citizens/trader_orm.png",
+				"face_albedo": "res://assets/textures/citizens/faces_albedo.png",
+				"face_normal": "res://assets/textures/citizens/faces_normal.png"
 			},
 			"planets": {
 				"novaterra": 0.0
