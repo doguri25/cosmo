@@ -499,7 +499,8 @@ func test_sound_settings_changed_under_water_stay_after_surfacing() -> void:
 
 # ------------------------------------------------------------------ #10 the gate world's hostiles
 ## The gate world (Architect) hosts every planet's species: a third of its land animals were
-## hostile and nine hostile species lived round the cave mouth. Now about 1/6 hostile and at most two
+## hostile and nine hostile species lived round the cave mouth. Now no more hostile than the other worlds
+## (cap 1/4, about 0.18 in practice; their median is ~0.26) and at most two
 ## hostile species near the cave; the run seed still decides, the same way every time.
 func _gate_census(w) -> Dictionary:
 	var list: Array = CreatureSpawner.spawn(w, "architect", w.hf, w.layout, w.player)

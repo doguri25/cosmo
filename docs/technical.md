@@ -247,7 +247,7 @@ v4.2 최종 검토에서 미룬 것. 테스트는 `test_minors_v43.gd`.
 - **#8 시민 경로**: §4.v42e. 경로 하나에 약 20 µs 더 든다(경로 찾기 자체는 약 380 µs).
 - **#9 웹 물속 음량**: 물속 −7 dB는 `Audio.duck(bus, db)`(`duck_db`)로 설정 음량에 더한다. 물속에서 소리 설정을 바꿔도 물 밖에서 새 설정이 그대로다(옛 음량을 되쓰지 않는다).
 - **#10 관문 행성**(`Species.GATE`, 아키텍트 main): 모든 행성의 종이 산다. 순한 종 전부와 자기 호전 종, 그리고 실행 시드로 고른 다른 호전 종을 둔다. 호전 종은 종 수의 약 `GATE_HOSTILE_SHARE`(1/4), 동굴 구역(`cave`) 종은 `GATE_CAVE_HOSTILES`(2)까지다(`CreatureSpawner.gate_pool`). 호전 동물은 `COUNT`의 1/4까지이고(동굴 밖 호전 종 수 때문에 실제로는 약 0.18, 다른 행성 중앙값 약 0.26), 다른 구역 호전 동물은 동굴 입구 `CAVE_ZONE_R`(90 m) 밖에 둔다.
-  - 시드 1234·77·90210: 육상 96마리 중 호전 13·12·13(0.27에서 0.12~0.14), 동굴 근처 호전 종 2. 같은 시드면 같은 자리에 같은 동물이다.
+  - 시드 1234·77·90210: 육상 96마리 중 호전 17·17·17(0.27에서 0.18), 동굴 근처 호전 종 2. 같은 시드면 같은 자리에 같은 동물이다.
 
 ### 4.0 시장 (v3.2)
 - `market.gd`:
@@ -534,7 +534,7 @@ v4.2 최종 검토에서 미룬 것. 테스트는 `test_minors_v43.gd`.
   - `check_packs.py`가 빌드를 막는 경우: 다른 쪽 형식의 텍스처나 remap, 데스크톱 텍스처가 import 캐시와 바이트 단위로 다름, 휴대폰 텍스처가 캐시 그대로도 정확히 한 단계 작은 것도 아님, 1024 px 넘는 휴대폰 텍스처, 텍스처 밖 파일이 두 pck에서 다름(같은 빌드), 휴대폰 pck 180 MB 초과, 사이트 1 GB 초과.
   - 크기: 데스크톱 251.6 MB, 휴대폰 173.5 MB(v4.2.0은 하나 357.5 MB), Pages 전체 465.8 MB. 측정과 큰 것 목록은 `docs/perf/v4.3-mobile.md`.
 - **셸이 고르는 pck**(`web/src/packs.ts`): 버리는 WebGL2 캔버스의 압축 확장을 본다. `WEBGL_compressed_texture_etc`가 없으면 데스크톱, ETC는 있고 `_s3tc`가 없으면 휴대폰, 둘 다 있으면 굵은 포인터 + 터치 점 2개 이상(또는 `userAgentData.mobile`)일 때 휴대폰. UA만으로는 고르지 않는다(iPadOS 사파리는 Mac UA). 웹의 Godot는 ETC2를 늘 지원한다고 보므로 ETC가 없는 GPU에 휴대폰 pck를 주면 텍스처가 깨지고, S3TC가 없는 기기의 데스크톱 pck는 CPU 해제로 돈다. `mainPack`과 진행 막대 크기는 `<script id="exo-build">`(버전, 두 pck의 파일·크기)에서 온다. `&pack=desktop|mobile`로 강제.
-- **안전 영역**(`viewport.ts`): `canvas_resize_policy=0`이고 셸이 캔버스를 `env(safe-area-inset-*)` 안쪽에 놓아 CSS 크기 × `devicePixelRatio`로 맞춘다(크기·회전이 바뀔 때마다, Godot가 따라감). 노치·상태 표시줄·홈 표시줄 자리는 배경색이고 HUD가 그 밑에 가지 않는다.
+- **안전 영역**(`viewport.ts`): `canvas_resize_policy=0`이고 셸이 캔버스를 `env(safe-area-inset-*)` 안쪽에 놓아 CSS 크기 × `devicePixelRatio`로 맞춘다(크기·회전이 바뀔 때마다, Godot가 따라감). 휴대폰·태블릿(터치 + coarse pointer)은 배율을 `PHONE_MAX_DPR`(2)까지만 쓴다(`canvasScale`): 3배 아이폰은 3D 확대·HUD·합성이 4/9 픽셀이고, 글자는 2배로 선명하다. 노치·상태 표시줄·홈 표시줄 자리는 배경색이고 HUD가 그 밑에 가지 않는다.
 - **서비스 워커**(`web/pwa/sw.js`, Godot의 PWA 옵션은 끔: 두 pck를 다 미리 받음): 캐시 `exolens-<빌드 버전>`(VERSION + 출하 파일 해시, `EXO_BUILD_VERSION`으로 덮어씀).
   - 설치 때 작은 셸 파일(index.html·js·오디오 워클릿·매니페스트·아이콘 2개) 저장. wasm과 쓰는 pck는 처음 받을 때 저장하고, pck를 저장할 때 다른 pck를 지운다(한 기기에 pck 하나).
   - 작은 셸 파일(index.html 포함)은 네트워크 우선(오프라인이거나 5 s 넘으면 저장본)이고 페이지에는 `no-cache`로 넘긴다. 워커의 요청은 모두 `cache: "no-cache"`로 서버에 재검증한다(GitHub Pages max-age=600이라 HTTP 캐시에 옛 릴리스가 남음, 바뀌지 않은 파일은 304).
