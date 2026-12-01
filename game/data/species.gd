@@ -134,12 +134,16 @@ static func by_id(id: String) -> Dictionary:
 static func codex() -> Array:
 	return ALL + load("res://data/regions.gd").variants()
 
+## The gate world: it hosts every planet's species (for_planet). v4.3: CreatureSpawner keeps its
+## share of hostile animals down to the other worlds' level (gate_pool).
+const GATE := "architect"
+
 static func for_planet(planet_id: String) -> Array:
 	var out := []
 	for s in ALL:
 		if s.get("colossal", false):
 			continue   # v4 §5: colossi are spawned by Colossus, never in the ordinary pool or caves
-		if planet_id == "architect" or s["planet"] == planet_id:
+		if planet_id == GATE or s["planet"] == planet_id:
 			out.append(s)
 	return out
 

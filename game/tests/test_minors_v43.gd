@@ -499,8 +499,8 @@ func test_sound_settings_changed_under_water_stay_after_surfacing() -> void:
 
 # ------------------------------------------------------------------ #10 the gate world's hostiles
 ## The gate world (Architect) hosts every planet's species: a third of its land animals were
-## hostile and nine hostile species lived round the cave mouth. Now about 1/6 hostile and at most a
-## couple of hostile species near the cave; the run seed still decides, the same way every time.
+## hostile and nine hostile species lived round the cave mouth. Now about 1/6 hostile and at most two
+## hostile species near the cave; the run seed still decides, the same way every time.
 func _gate_census(w) -> Dictionary:
 	var list: Array = CreatureSpawner.spawn(w, "architect", w.hf, w.layout, w.player)
 	var land := list.filter(func(c): return not (c is Colossus) and c.species["move"] != "swim")
@@ -511,7 +511,7 @@ func _gate_census(w) -> Dictionary:
 	for c in land:
 		sig.append("%s@%d,%d" % [c.species["id"], int(c.home.x), int(c.home.z)])
 	for c in hostile:
-		if Vector2(c.home.x, c.home.z).distance_to(cave) < 100.0:
+		if Vector2(c.home.x, c.home.z).distance_to(cave) < CreatureSpawner.CAVE_ZONE_R:
 			near[c.species["id"]] = true
 	for c in list:
 		c.queue_free()
@@ -527,7 +527,7 @@ func test_the_gate_world_is_no_more_hostile_than_the_others() -> void:
 		var share := float(a["hostile"]) / maxf(1.0, float(a["land"]))
 		print("    seed %d: %d of %d land animals hostile (%.2f), hostile species near the cave %s" % [s, a["hostile"], a["land"], share, a["near"]])
 		assert_true(share <= 0.2 and share >= 0.1, "seed %d: about 1/6 of the land animals hostile (%.2f)" % [s, share])
-		assert_true(a["near"].size() <= 3, "seed %d: few hostile species round the cave mouth (%s)" % [s, a["near"]])
+		assert_true(a["near"].size() <= CreatureSpawner.GATE_CAVE_HOSTILES, "seed %d: at most %d hostile species round the cave mouth (%s)" % [s, CreatureSpawner.GATE_CAVE_HOSTILES, a["near"]])
 		assert_eq(a["sig"], b["sig"], "seed %d: the same animals in the same places every time" % s)
 		await _free(w)
 	GameState.run_seed = seed0
