@@ -129,17 +129,18 @@ for (const planet of planetsArg.split(",")) {
     await sleep(50);
   }
   await touch("touchEnd", []);
+  const end = await page.evaluate(() => performance.now());   // the minute's frames only (not the screenshot's)
   const m1 = await metrics();
   await shot("end");
-  const res = await page.evaluate((from) => {
+  const res = await page.evaluate(([from, to]) => {
     const f = window.__frames;
     const gaps = [];
-    for (let i = 1; i < f.length; i++) if (f[i - 1] >= from) gaps.push(f[i] - f[i - 1]);
+    for (let i = 1; i < f.length; i++) if (f[i - 1] >= from && f[i] <= to) gaps.push(f[i] - f[i - 1]);
     const c = document.querySelector("canvas");
     const mem = (window.__wasmMemories || []).reduce((m, x) => Math.max(m, x.buffer.byteLength), 0) || null;
     return { gaps, canvas: c ? [c.width, c.height] : null, render: window.__exolens_render || null, perf: window.__exolens_perf || null,
       heap: performance.memory ? performance.memory.usedJSHeapSize : null, wasm: mem, dpr: window.devicePixelRatio, ua: navigator.userAgent };
-  }, start);
+  }, [start, end]);
   const st = stats(res.gaps);
   // the page's main thread (JS and wasm: the engine's CPU work, its GL calls) per frame, throttled
   const busy = (k) => (m1[k] - m0[k]) * 1000 / Math.max(1, st.frames);
