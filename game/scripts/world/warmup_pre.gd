@@ -13,7 +13,7 @@ extends Node3D
 ## moving (review B, I6). The chosen start planet's draws come first (the ones its first
 ## frame draws first of all), then the warp, then the other planets' draws, most shared first.
 
-const DUTY := 2.0           # after a warm frame that overshot the median by x, wait x / median × DUTY frames
+const DUTY := 1.5           # after a warm frame that overshot the median by x, wait x / median × DUTY frames
 const MAX_WAIT := 120       # frames: the longest wait after one warm frame
 const MIN_GAP_MS := 400     # wall-clock ms at least between two warm frames
 const INPUT_REST_MS := 1000 # ms of rest after a key, a button, a touch or the pointer moving
