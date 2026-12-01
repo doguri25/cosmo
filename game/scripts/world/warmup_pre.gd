@@ -78,7 +78,7 @@ func _begin() -> void:
 		c.queue_free()
 	_proxy = null
 	_warp = []   # (a warp warm-up under way goes with its viewport; its steps left come back in the queue)
-	get_viewport().scaling_3d_scale = 0.75 if quality == "low" else 1.0   # as PlanetWorld sets it (v1 §4.11)
+	RenderBudget.apply_base(get_viewport(), quality)   # as the world sets it (the variants follow MSAA)
 	get_viewport().disable_3d = false
 	_sky = SkyWeather.new()
 	_sky.name = "Sky"

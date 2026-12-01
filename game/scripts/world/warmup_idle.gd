@@ -27,6 +27,8 @@ const GRACE := 20           # frames to wait after a pause (a tool released, a t
 const INPUT_REST_MS := 1000 # ms of rest after a key, button or touch (no stall right after the explorer acts)
 const MIN_GAP_MS := 300     # wall-clock ms at least between two warm frames (a fast screen too: review B, I6)
 
+static var mobile_override := -1   # tests: 1 a phone, 0 not, -1 ask the device
+
 var world: Node = null
 var queue: Array = []        # [{"e": entry, "state": String}] then {"warp": true} steps
 var started_ms := 0

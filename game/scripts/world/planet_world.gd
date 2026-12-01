@@ -88,7 +88,9 @@ func load_planet(id: String, region: String = "main") -> void:
 	if GameState.dead:
 		GameState.respawn()
 	var quality: String = GameState.quality
-	get_viewport().scaling_3d_scale = 0.75 if quality == "low" else 1.0   # v1 spec §4.11
+	render_budget = RenderBudget.new()   # v4.3: the 3D scale and MSAA for the device (a phone: a pixel budget)
+	add_child(render_budget)
+	render_budget.setup(self)
 	PerfMarks.begin()
 	if not headless_fast:
 		_show_loading()
@@ -914,6 +916,7 @@ func _hold_world(on: bool) -> void:
 ## the world, the hidden tool effects, other light states, the warp — compiles after landing in idle
 ## frames (WarmupIdle), or was warmed on the title screen (WarmupPre). The shaders are kept for the session.
 var warm_idle: WarmupIdle = null
+var render_budget: RenderBudget = null
 
 func warm_context() -> String:
 	return Warmup.world_context(GameState.quality)

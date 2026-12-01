@@ -1,0 +1,153 @@
+extends "res://tests/test_case.gd"
+## v4.3 T2 mobile frame: the 3D pixel budget and its governor on phones, MSAA off on phones and low
+## quality, the background shader warm-up that rests while the explorer moves on a phone.
+
+func _world(id: String, quality: String, fast: bool = true) -> Node:
+	GameState.reset()
+	GameState.quality = quality
+	var w = load("res://scripts/world/planet_world.gd").new()
+	w.headless_fast = fast
+	tree.root.add_child(w)
+	await tree.process_frame
+	await w.load_planet(id)
+	return w
+
+func _free(w: Node) -> void:
+	w.queue_free()
+	await tree.process_frame
+	await tree.process_frame
+
+func after_each(_t) -> void:
+	RenderBudget.mobile_override = -1
+	WarmupIdle.mobile_override = -1
+
+## A phone's canvas is 2532×1170 (CSS × device pixel ratio 3): its 3D is drawn within the budget, the
+## UI at the full size, and without MSAA.
+func test_phone_world_draws_3d_within_the_budget_without_msaa() -> void:
+	RenderBudget.mobile_override = 1
+	var old: Vector2i = tree.root.size
+	tree.root.size = Vector2i(2532, 1170)
+	await tree.process_frame
+	for q in ["low", "high"]:
+		var w = await _world("novaterra", q)
+		var vp: Viewport = w.get_viewport()
+		var px: float = 2532.0 * 1170.0 * vp.scaling_3d_scale * vp.scaling_3d_scale
+		assert_true(px <= RenderBudget.BUDGET_PX * 1.01, "%s: 3D pixels %.2f MP within the budget" % [q, px / 1e6])
+		assert_true(px >= RenderBudget.BUDGET_PX * 0.95, "%s: and not far below it (%.2f MP)" % [q, px / 1e6])
+		assert_eq(vp.msaa_3d, Viewport.MSAA_DISABLED, "%s: no MSAA on a phone" % q)
+		assert_eq(tree.root.size, Vector2i(2532, 1170), "the UI keeps the full canvas")
+		await _free(w)
+	tree.root.size = old
+	GameState.quality = "high"
+
+## A desktop keeps v4.2's 3D scale (high 1.0, low 0.75) and MSAA 2× at high quality; low quality draws
+## without MSAA.
+func test_desktop_keeps_its_scale_and_msaa_only_at_high() -> void:
+	RenderBudget.mobile_override = 0
+	var w = await _world("novaterra", "high")
+	assert_eq(w.get_viewport().scaling_3d_scale, 1.0, "high: full scale")
+	assert_eq(w.get_viewport().msaa_3d, Viewport.MSAA_2X, "high: MSAA 2×")
+	await _free(w)
+	w = await _world("novaterra", "low")
+	assert_eq(w.get_viewport().scaling_3d_scale, 0.75, "low: 0.75 as before")
+	assert_eq(w.get_viewport().msaa_3d, Viewport.MSAA_DISABLED, "low: no MSAA")
+	await _free(w)
+	GameState.quality = "high"
+
+var _old_size := Vector2i.ZERO
+
+## A stand-in world (its ui_open flag) on a phone-sized canvas.
+func _governor(quality := "low") -> Array:
+	RenderBudget.mobile_override = 1
+	GameState.quality = quality
+	_old_size = tree.root.size
+	tree.root.size = Vector2i(2532, 1170)
+	var src := GDScript.new()
+	src.source_code = "extends Node3D\nvar ui_open := false\n"
+	src.reload()
+	var host: Node3D = src.new()
+	tree.root.add_child(host)
+	var g := RenderBudget.new()
+	host.add_child(g)
+	g.setup(host)
+	g.set_process(false)   # frames fed by the test
+	return [host, g]
+
+## `seconds` one-second windows of frames of `ms` each.
+func _feed(g: RenderBudget, ms: float, seconds: float) -> void:
+	for w in int(seconds):
+		for i in int(ceil(RenderBudget.WINDOW_MS / ms)):
+			g.observe(ms)
+
+## Slow frames step the 3D scale down; fast ones, a few seconds in a row, step it back up — never past
+## the budget's scale nor below the floor.
+func test_governor_follows_the_frame_time() -> void:
+	var r := _governor()
+	var g: RenderBudget = r[1]
+	var top := g.scale
+	assert_eq(top, g.base, "it starts at the budget's scale")
+	assert_true(g.floor_scale < g.base - RenderBudget.STEP * 2.0, "room for a few steps (%.3f..%.3f)" % [g.floor_scale, g.base])
+	_feed(g, 100.0, 1.0)
+	assert_true(g.scale < top, "a slow second steps down (%.3f)" % g.scale)
+	var after_one := g.scale
+	_feed(g, 80.0, 1.0)   # faster than before: the step bought something; still slow: down again
+	assert_true(g.scale < after_one, "still slow but better: down again (%.3f)" % g.scale)
+	_feed(g, 64.0, 1.0)
+	_feed(g, 50.0, 1.0)
+	assert_eq(g.scale, g.floor_scale, "down to the floor, not below")
+	var low := g.scale
+	_feed(g, 16.0, 2.0)
+	assert_eq(g.scale, low, "two fast seconds: not yet")
+	_feed(g, 16.0, 1.0)
+	assert_true(g.scale > low, "three fast seconds: up a step (%.3f)" % g.scale)
+	for i in 40:
+		_feed(g, 16.0, 1.0)
+	assert_eq(g.scale, g.base, "back up to the budget's scale, no further")
+	_done(r)
+
+func _done(r: Array) -> void:
+	r[0].free()
+	tree.root.size = _old_size
+	GameState.quality = "high"
+
+## A step down that buys nothing (the frame is not limited by its pixels) is taken back, and the
+## governor waits before trying again — no needless blur, no see-saw.
+func test_governor_takes_back_a_step_that_buys_nothing() -> void:
+	var r := _governor()
+	var g: RenderBudget = r[1]
+	var top := g.scale
+	_feed(g, 100.0, 1.0)
+	assert_true(g.scale < top, "stepped down")
+	_feed(g, 100.0, 1.0)
+	assert_eq(g.scale, top, "no faster: the step is taken back")
+	_feed(g, 100.0, 10.0)
+	assert_eq(g.scale, top, "and it does not try again at once (no see-saw)")
+	_done(r)
+
+## While a menu or the terminal is open, or the game is paused, the scale holds still.
+func test_governor_holds_still_in_menus() -> void:
+	var r := _governor()
+	var g: RenderBudget = r[1]
+	var top := g.scale
+	r[0].set("ui_open", true)
+	_feed(g, 150.0, 5.0)
+	assert_eq(g.scale, top, "a menu open: no change")
+	r[0].set("ui_open", false)
+	tree.paused = true
+	_feed(g, 150.0, 5.0)
+	tree.paused = false
+	assert_eq(g.scale, top, "paused: no change")
+	_done(r)
+
+## A world made after the quality changed starts from that quality's scale, the governor's steps gone.
+func test_governor_restarts_for_another_quality() -> void:
+	var r := _governor("low")
+	var g: RenderBudget = r[1]
+	_feed(g, 100.0, 1.0)
+	_feed(g, 80.0, 1.0)
+	assert_true(g.scale < g.base, "stepped down at low")
+	GameState.quality = "high"
+	g.setup(r[0])
+	assert_eq(g.scale, g.base, "a new setup starts at the budget's scale for high")
+	assert_eq(r[0].get_viewport().msaa_3d, Viewport.MSAA_DISABLED, "a phone: no MSAA at high either")
+	_done(r)
