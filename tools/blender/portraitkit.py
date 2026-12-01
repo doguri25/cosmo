@@ -277,7 +277,14 @@ class Head:
              smile (corners up, 0 .. 1)
       eyes   eye_open, eye_w (fissure width), tilt (canthal tilt, m), lid (upper-lid crease 0 hidden ..
              1 deep), epi (epicanthic fold 0 .. 1), eye_sep
-      other  ear, ear_out (protrusion), neck, fem (0 male .. 1 female), age (0 .. 1)"""
+      other  ear, ear_out (protrusion), neck, fem (0 male .. 1 female), age (0 .. 1)
+      woman  0 .. 1 (T11b, default 0 = off): an adult woman's bone structure and soft tissue beyond
+             fem's cues, by anthropometric norms (Farkas): a rounder, more upright forehead with
+             frontal eminences and no brow ridge; a shorter face (nasion-gnathion ~11.3 cm), a shorter
+             nose and philtrum; wider eye fissures closer to the nose; a higher cheek apex over full
+             cheeks; a soft jaw (gonial width ~9 cm) with no flare and a small round chin; a slimmer neck
+             with soft cords; a defined vermilion border (the white roll) and soft mouth corners.
+             At 0 every one of these is skipped, so the other faces build exactly as before."""
 
     DEFAULTS = dict(W=1.0, D=1.0, H=1.0, crown=1.0, occiput=1.0, forehead=0.5, temple=1.0,
                     brow=1.0, orbit=1.0, cheekbone=1.0, cheek_h=0.0, cheek_fat=0.5, fat=0.5,
@@ -285,13 +292,14 @@ class Head:
                     nose=1.0, nose_w=1.0, bridge=1.0, hump=0.0, nose_tip=1.0, nose_up=0.0, nose_proj=1.0,
                     lips=1.0, lip_up=1.0, lip_lo=1.0, mouth_w=1.0, bow=1.0, smile=0.0,
                     eye_open=1.0, eye_w=1.0, tilt=0.0012, lid=0.6, epi=0.0, eye_sep=1.0, asym=(0.0, 0.0, 0.0, 0.0),
-                    ear=1.0, ear_out=1.0, neck=1.0, fem=0.0, age=0.3)
+                    ear=1.0, ear_out=1.0, neck=1.0, fem=0.0, age=0.3, woman=0.0)
 
     def __init__(self, **kw):
         s = dict(self.DEFAULTS)
         s.update(kw)
         self.s = s
         fem, age = s["fem"], s["age"]
+        wo = self.wo = s["woman"]
         self.R_eye = 0.0118
         self.eye = np.array([0.0315 * s["W"] ** 0.3 * s["eye_sep"], -0.0742 - 0.0035 * (s["orbit"] - 1.0), 0.0])
         ow = 0.0142 * s["eye_w"] * (1.0 + 0.02 * fem)
@@ -299,10 +307,19 @@ class Head:
         hl = 0.0047 + 0.0003 * fem
         self.fissure = dict(inner=(-ow, -0.0010), outer=(ow * 1.02, -0.0004 + s["tilt"]),
                             top=(-0.0016, hu), bottom=(0.0018, -hl))
+        if wo > 0:
+            # the fissure reaches further toward the nose (en-en ~3.2 cm, en-ex ~3.1 cm) and opens a
+            # little more; the upper lid's highest point sits nearer the middle
+            self.fissure = dict(inner=(-ow * (1.0 + 0.10 * wo), -0.0010), outer=(ow * (1.02 + 0.02 * wo), -0.0004 + s["tilt"]),
+                                top=(-0.0016 - 0.0006 * wo, hu * (1.0 + 0.10 * wo)), bottom=(0.0018, -hl * (1.0 + 0.04 * wo)))
         (self.cu, self.ru), (self.cl, self.rl) = self._circle(self.fissure["inner"], self.fissure["top"], self.fissure["outer"]), \
             self._circle(self.fissure["inner"], self.fissure["bottom"], self.fissure["outer"])
         self.mouth_z = -0.0712
         self.lf = s["face_h"] * (1.0 - 0.06 * fem)          # lower-face height (the warp below the nose)
+        if wo > 0:
+            # a shorter lower face and philtrum: the mouth sits higher and the chin comes up
+            self.mouth_z = -0.0712 + 0.0040 * wo
+            self.lf = self.lf * (1.0 - 0.045 * wo)
         self._base_setup()
         # the features sit on the base: measure it where they attach
         self.yb_nas = self._front_y(0.0, 0.0055)
@@ -312,6 +329,8 @@ class Head:
         self.nasion = np.array([0.0, self.yb_nas - 0.0035 * s["bridge"], 0.0055])
         self.tip = np.array([0.0, self.yb_sub - 0.0165 - 0.0040 * (nz - 1) - 0.0060 * (s["nose_proj"] - 1),
                              -0.0370 - 0.0042 * (nz - 1) + 0.0030 * s["nose_up"]])
+        if wo > 0:   # a shorter nose (n-sn ~5.0 cm), a touch less projecting
+            self.tip = self.tip + np.array([0.0, 0.0010 * wo, 0.0028 * wo])
         x_ear = self._surface_x(0.016, -0.016)
         self.ear_c = np.array([x_ear + 0.0050, 0.016, -0.016])
 
@@ -342,12 +361,21 @@ class Head:
         cp, cwi = s["chin_proj"], s["chin_w"]
         self.E4 = (np.array([0.0, -0.072 - 0.004 * (cp - 1), -0.0995 - 0.002 * (s["chin"] - 1)]),
                    np.array([0.0205 * cwi * (1.0 - 0.12 * fem) + 0.004 * m, 0.0290 - 0.0030 * fem, 0.0175 * s["chin"]]))   # chin pad
+        if self.wo > 0:   # a rounder, less tall cranium; a rounder mandible at a woman's width (fem alone leaves it
+            # narrower than the norm, a V); a small round chin pad, set back a little
+            wo = self.wo
+            self.E1 = (self.E1[0] - np.array([0.0, 0.0, 0.0015 * wo]), self.E1[1] * np.array([1.0, 1.0 - 0.02 * wo, 1.0 - 0.025 * wo]))
+            self.E3 = (self.E3[0] + np.array([0.0, 0.0, 0.0020 * wo]), self.E3[1] * np.array([1.0 + 0.12 * wo, 1.0, 1.0 - 0.05 * wo]))
+            self.E4 = (self.E4[0] + np.array([0.0, 0.0015 * wo, 0.0010 * wo]),
+                       self.E4[1] * np.array([1.0 - 0.10 * wo, 1.0 - 0.06 * wo, 1.0 - 0.06 * wo]))
         B = []
 
         def bump(P, sh, sv, amp, rot=0.0, mirror=False):
-            B.append(Bump(c, P, sh, sv, amp, rot))
+            out = [Bump(c, P, sh, sv, amp, rot)]
             if mirror:
-                B.append(Bump(c, (-P[0], P[1], P[2]), sh, sv, amp, -rot))
+                out.append(Bump(c, (-P[0], P[1], P[2]), sh, sv, amp, -rot))
+            B.extend(out)
+            return out
         lean = 1.0 - fat
         # skull
         bump((0.0, -0.090, 0.040 + 0.012 * (1 - s["forehead"])), 0.60, 0.30, 0.0095 + 0.003 * fem - 0.004 * (s["forehead"] - 0.5))
@@ -356,32 +384,59 @@ class Head:
         bump((0.066, -0.040, 0.034), 0.22, 0.22, -(0.0025 + 0.0025 * age + 0.002 * lean) * s["temple"], mirror=True)
         # brow ridge and glabella
         br = s["brow"] * (1.0 - 0.65 * fem)
-        bump((0.030, -0.094, 0.017), 0.20, 0.075, 0.0045 * br + 0.0008, mirror=True)
-        bump((0.0, -0.096, 0.015), 0.14, 0.08, 0.0020 + 0.0045 * br)
+        g = dict(brow=bump((0.030, -0.094, 0.017), 0.20, 0.075, 0.0045 * br + 0.0008, mirror=True))
+        g["glabella"] = bump((0.0, -0.096, 0.015), 0.14, 0.08, 0.0020 + 0.0045 * br)
         # the orbits: the base sinks round the eyeballs so the lids show
         bump((0.032, -0.090, 0.000), 0.10, 0.08, 0.0055 - 0.0025 * s["orbit"], mirror=True)
         # cheekbones: the zygomatic arch (width) and the malar eminence (front)
         ck, ch = s["cheekbone"], s["cheek_h"]
-        bump((0.067, -0.036, -0.006 + ch), 0.20, 0.09, 0.0045 * ck, mirror=True)
+        g["arch"] = bump((0.067, -0.036, -0.006 + ch), 0.20, 0.09, 0.0045 * ck, mirror=True)
         bump((0.044, -0.080, -0.021 + ch), 0.20, 0.15, (0.0080 + 0.0015 * fem) * ck, rot=0.35, mirror=True)
         # cheek fat: the malar fat pad by the nose, the buccal area under the cheekbone (hollow when lean)
         cf = s["cheek_fat"]
         bump((0.031, -0.091, -0.040 - 0.006 * age), 0.11, 0.12, 0.0010 + 0.0035 * cf - 0.0012 * age, mirror=True)
         bump((0.052, -0.066, -0.052), 0.16, 0.13, -0.0035 + 0.0055 * cf + 0.002 * fat - 0.0015 * age, mirror=True)
         # maxilla / upper lip and the chin
-        bump((0.0, -0.102, -0.060), 0.16, 0.10, 0.0050)
-        bump((0.0, -0.096, -0.090), 0.12, 0.045, -0.0016)                                  # mentolabial sulcus
+        g["maxilla"] = bump((0.0, -0.102, -0.060), 0.16, 0.10, 0.0050)
+        g["sulcus"] = bump((0.0, -0.096, -0.090), 0.12, 0.045, -0.0016)                   # mentolabial sulcus
 
         if s["cleft"] > 0:
             bump((0.0, -0.100, -0.104), 0.025, 0.05, -0.0012 * s["cleft"])
         # jaw: the gonial angle, the jaw line, jowls with age
         ja = s["jaw_angle"] * (1.0 - 0.6 * fem)
-        bump((0.056, 0.000, -0.055), 0.18, 0.20, (0.0070 + 0.0015 * fat) * (1.0 - 0.5 * fem), mirror=True)                     # ramus, masseter
-        bump((0.052, -0.004, -0.080), 0.15, 0.11, 0.0045 * ja * s["jaw"], mirror=True)
-        bump((0.040, -0.060, -0.096), 0.16, 0.07, 0.0025 * s["jaw"] * (1 - 0.5 * fem), rot=0.5, mirror=True)
+        g["ramus"] = bump((0.056, 0.000, -0.055), 0.18, 0.20, (0.0070 + 0.0015 * fat) * (1.0 - 0.5 * fem), mirror=True)   # ramus, masseter
+        g["gonial"] = bump((0.052, -0.004, -0.080), 0.15, 0.11, 0.0045 * ja * s["jaw"], mirror=True)
+        g["jawline"] = bump((0.040, -0.060, -0.096), 0.16, 0.07, 0.0025 * s["jaw"] * (1 - 0.5 * fem), rot=0.5, mirror=True)
         bump((0.040, -0.074, -0.098), 0.10, 0.07, 0.0045 * age * (0.4 + fat), mirror=True)
+        if self.wo > 0:
+            self._woman_base(bump, g)
         self.bumps = B
         self.k_e = 0.018
+
+    def _woman_base(self, bump, g):
+        """The woman cues on the base (woman > 0 only): the forehead rounder and more upright with
+        two soft frontal eminences, the brow ridge and glabella smoothed away, the cheek apex higher
+        and fuller with the hollow under the cheekbone filled, the jaw soft (no gonial flare, a small
+        masseter, a little soft fullness over the angle), a small round chin with a softer mentolabial sulcus. g holds the
+        landmark bumps already placed, whose amplitudes are scaled here."""
+        s, wo = self.s, self.wo
+        for k, f in dict(brow=1.0 - 0.75 * wo, glabella=1.0 - 0.55 * wo, arch=1.0 - 0.15 * wo, sulcus=1.0 - 0.30 * wo,
+                         ramus=1.0 - 0.25 * wo, gonial=1.0 - 0.60 * wo, jawline=1.0 - 0.50 * wo, maxilla=1.0 - 0.45 * wo).items():
+            for b in g[k]:
+                b.amp *= f
+        ch = s["cheek_h"] + 0.004 * wo
+        # forehead: upright and round up to the hairline, two frontal eminences
+        bump((0.0, -0.086, 0.058), 0.55, 0.26, 0.0062 * wo)
+        bump((0.024, -0.086, 0.048), 0.17, 0.15, 0.0020 * wo, mirror=True)
+        # the supraorbital rim smoothed into the forehead above the brows
+        bump((0.032, -0.088, 0.026), 0.20, 0.08, 0.0012 * wo, mirror=True)
+        # the cheek apex (malar fat over the eminence), high and full
+        bump((0.040, -0.082, -0.018 + ch), 0.15, 0.13, 0.0030 * wo, mirror=True)
+        # the hollow under the cheekbone filled: one smooth convex curve from the cheek to the jaw
+        bump((0.050, -0.064, -0.050), 0.17, 0.15, 0.0018 * wo, mirror=True)
+        # the jaw angle softened into one curve, the chin small and round
+        bump((0.050, -0.012, -0.072), 0.22, 0.18, 0.0035 * wo, mirror=True)       # soft fullness over the jaw angle (no corner)
+        bump((0.030, -0.080, -0.100), 0.12, 0.07, -0.0010 * wo, mirror=True)
 
     def radial(self, u):
         """The radial union of the cranium and the mid-face ellipsoids (both contain the centre)."""
@@ -453,9 +508,12 @@ class Head:
         # ---- neck
         nk = s["neck"] * (1.0 - 0.12 * fem)
         jd = 0.012 + 0.012 * (1.0 - s["jaw_def"]) + 0.012 * age * s["fat"]
-        sc.add(lambda q: cap(q * np.array([0.92, 1.0, 1.0]), (0, 0.022, -0.070), (0, 0.032, -0.24), 0.0490 * nk, 0.0560 * nk),
-               (0, 0.027, -0.15), 0.17, jd)  # noqa
-        sc.cap((0.056 * s["W"], 0.036, -0.045), (0.014, -0.030, -0.205), 0.0085 * nk, 0.0110 * nk, k=0.016, mirror=True)  # SCM
+        if self.wo > 0:
+            self._woman_neck(sc, nk, jd)
+        else:
+            sc.add(lambda q: cap(q * np.array([0.92, 1.0, 1.0]), (0, 0.022, -0.070), (0, 0.032, -0.24), 0.0490 * nk, 0.0560 * nk),
+                   (0, 0.027, -0.15), 0.17, jd)  # noqa
+            sc.cap((0.056 * s["W"], 0.036, -0.045), (0.014, -0.030, -0.205), 0.0085 * nk, 0.0110 * nk, k=0.016, mirror=True)  # SCM
         if m > 0.3:
             sc.ell((0, -0.034, -0.138), (0.007, 0.008, 0.011), 0.010 * m)                                   # larynx
         self._nose(sc)
@@ -467,14 +525,30 @@ class Head:
             sc.add(self._ear, self.ear_c, 0.038 * s["ear"], 0.003, mirror=True)
         return sc.d
 
+    def _woman_neck(self, sc, nk, jd):
+        """A woman's neck (woman > 0): slimmer (about 9 cm across), with soft sternocleidomastoid
+        cords that show only as gentle planes, no larynx."""
+        s, wo = self.s, self.wo
+        nk = nk * (1.0 - 0.05 * wo)
+        sc.add(lambda q: cap(q * np.array([0.94, 1.0, 1.0]), (0, 0.024, -0.070), (0, 0.034, -0.24), 0.0490 * nk, 0.0560 * nk),
+               (0, 0.027, -0.15), 0.17, jd)  # noqa
+        sc.cap((0.054 * s["W"], 0.036, -0.048), (0.013, -0.028, -0.205), 0.0085 * nk * (1.0 - 0.35 * wo), 0.0110 * nk * (1.0 - 0.35 * wo),
+               k=0.016 + 0.006 * wo, mirror=True)  # SCM
+
     def _nose(self, sc):
         s = self.s
         nw, tb, br = s["nose_w"], s["nose_tip"], s["bridge"]
         tip, N = self.tip, self.nasion
+        if self.wo > 0:   # narrower alae and a smaller, finer tip lobule
+            nw, tb = nw * (1.0 - 0.08 * self.wo), tb * (1.0 - 0.12 * self.wo)
         # dorsum: nasion -> keystone (hump) -> supratip, a narrow ridge on the nasal bones and cartilage
         mid = N + (tip - N) * 0.46 + np.array([0.0, -0.0018 * s["hump"] - 0.0008, 0.0006 * s["hump"]])
         sup = tip + np.array([0.0, 0.0062, 0.0070])
         rr = 0.0047 * nw * (1.15 - 0.15 * br)
+        if self.wo > 0:   # a narrower dorsum, slightly scooped, with a small supratip break
+            mid = mid + np.array([0.0, 0.0006 * self.wo, 0.0])
+            sup = sup + np.array([0.0, 0.0006 * self.wo, 0.0])
+            rr = rr * (1.0 - 0.14 * self.wo)
         sc.chain([N + np.array([0, 0.0025, 0.002]), mid, sup], [rr * 1.05, rr * 0.92, rr * 1.12], k=0.0085, kc=0.004)
         # lower nose and tip lobule with the two domes
         sc.ell((0, tip[1] + 0.0094, tip[2] - 0.0052), (0.0138 * nw, 0.0105, 0.0078), 0.006)
@@ -485,7 +559,10 @@ class Head:
         sc.ell(ac, (0.0058 * nw, 0.0068, 0.0054), 0.0035, mirror=True, R=S.rot_matrix(0, 0, -0.25))
         grove = [ac + np.array([-0.0035, 0.0050, 0.0050]), ac + np.array([0.0030, 0.0040, 0.0035]),
                  ac + np.array([0.0060, 0.0010, -0.0010]), ac + np.array([0.0050, -0.0030, -0.0055])]
-        sc.chain(grove, [0.0005, 0.0007, 0.0007, 0.0005], k=0.0016, mirror=True, cut=True)
+        if self.wo > 0:   # a softer alar crease, no pits at its ends
+            sc.chain(grove, [0.0002, 0.0006, 0.0006, 0.0002], k=0.0022, mirror=True, cut=True)
+        else:
+            sc.chain(grove, [0.0005, 0.0007, 0.0007, 0.0005], k=0.0016, mirror=True, cut=True)
         # columella and the nostrils
         sub = np.array([0.0, tip[1] + 0.0145, tip[2] - 0.0115])
         sc.cap(tip + np.array([0, 0.003, -0.006]), sub, 0.0030 * nw, 0.0034 * nw, k=0.003)
@@ -501,6 +578,8 @@ class Head:
 
     def _mouth(self, sc):
         s = self.s
+        if self.wo > 0:
+            return self._woman_mouth(sc)
         lu, ll = self._lips()
         mw = s["mouth_w"] * 1.06 * (1.0 - 0.05 * s["fem"])
         mz = self.mouth_z
@@ -528,6 +607,43 @@ class Head:
         sc.chain(Y(sl), [0.0006, 0.0006, 0.0006, 0.0005], k=0.0006, mirror=True, cut=True)
         sc.sph((0.0254 * mw, -0.0915 + dy, cz), 0.0011, 0.0016, mirror=True, cut=True)
         sc.sph((0.0300 * mw, -0.0870 + dy, cz - 0.001), 0.0040, 0.008, mirror=True)                              # modiolus
+
+    def _woman_mouth(self, sc):
+        """A woman's mouth (woman > 0): full, smoothly rounded vermilion (no lumps where the lip's
+        segments meet), the upper lip not standing out as a shelf, a defined border with the white
+        roll and a clear cupid's bow, fine philtral columns over a shallow dimple, soft corners that
+        tuck in under a small modiolus."""
+        s, wo = self.s, self.wo
+        lu, ll = self._lips()
+        mw = s["mouth_w"] * 1.06 * (1.0 - 0.05 * s["fem"])
+        mz = self.mouth_z
+        cz = mz + 0.0003 + 0.0024 * s["smile"]
+        bw = s["bow"]
+        dy = self.yb_m + 0.1020 + 0.0016 * wo
+
+        def Y(pts):
+            return [(x, y + dy, z) for (x, y, z) in pts]
+        up = [(0.0, -0.1034, mz + 0.0047 * lu), (0.0050, -0.1030, mz + 0.0051 * lu + 0.0004 * bw), (0.0110 * mw, -0.1013, mz + 0.0045 * lu),
+              (0.0175 * mw, -0.0980, mz + 0.0026 * lu), (0.0236 * mw, -0.0930, cz)]
+        sc.chain(Y(up), [0.0036 * lu, 0.0035 * lu, 0.0032 * lu, 0.0021 * lu, 0.0008], k=0.0030, kc=0.0045, mirror=True)
+        sc.sph((0.0, -0.1058 + dy, mz + 0.0043 * lu), 0.0014 * lu, 0.0020)                                    # tubercle
+        # the white roll along the upper border
+        roll = [(0.0, -0.1046, mz + 0.0080 * lu - 0.0003 * bw), (0.0050, -0.1042, mz + 0.0084 * lu + 0.0004 * bw),
+                (0.0110 * mw, -0.1022, mz + 0.0074 * lu), (0.0175 * mw, -0.0988, mz + 0.0049 * lu), (0.0222 * mw, -0.0942, cz + 0.0012)]
+        sc.chain(Y(roll), [0.00045, 0.0005, 0.0005, 0.0004, 0.00025], k=0.0008, kc=0.002, mirror=True)
+        # the philtrum: fine columns, a shallow dimple between
+        sub = np.array([0.0, self.tip[1] + 0.0145, self.tip[2] - 0.0115])
+        sc.cap((0.0046, -0.1034 + dy, mz + 0.0086 * lu), (0.0032, sub[1] + 0.0008, sub[2] - 0.0010), 0.0009, 0.0007, k=0.0030, mirror=True)
+        sc.cap((0.0, -0.1046 + dy, mz + 0.0098 * lu), (0.0, sub[1] - 0.0002, sub[2] - 0.0022), 0.0008, 0.0006, k=0.0026, cut=True)
+        # the lower lip: full, two soft lobes
+        lo = [(0.0, -0.1002, mz - 0.0058 * ll), (0.0080, -0.0996, mz - 0.0057 * ll), (0.0160 * mw, -0.0964, mz - 0.0033 * ll),
+              (0.0234 * mw, -0.0930, cz - 0.0002)]
+        sc.chain(Y(lo), [0.0046 * ll, 0.0045 * ll, 0.0029 * ll, 0.0009], k=0.0032, kc=0.0045, mirror=True)
+        # the lip line, the corners tucked in, a small soft modiolus
+        sl = [(0.0, -0.1062, mz), (0.006, -0.1056, mz - 0.0001), (0.0125 * mw, -0.1022, mz - 0.0002), (0.0240 * mw, -0.0928, cz)]
+        sc.chain(Y(sl), [0.0005, 0.0005, 0.0005, 0.0004], k=0.0006, mirror=True, cut=True)
+        sc.ell((0.0242 * mw, -0.0922 + dy, cz), (0.0012, 0.0007, 0.0006), 0.0016, mirror=True, cut=True)
+        sc.sph((0.0300 * mw, -0.0872 + dy, cz - 0.001), 0.0022, 0.008, mirror=True)
 
     def _eyes(self, sc):
         s = self.s
@@ -568,6 +684,8 @@ class Head:
 
     def _folds(self, sc):
         s = self.s
+        if self.wo > 0:   # a young woman's cheek meets the lip in a soft roll: no carved fold (no pits at its ends)
+            return
         age, sm = s["age"], s["smile"]
         dep = (0.00035 + 0.0011 * age + 0.0004 * sm) * (1.0 - 0.6 * s["fem"])
         tip = self.tip
@@ -657,6 +775,14 @@ class Head:
         ac = np.array([0.0112, self.tip[1] + 0.0172, self.tip[2] - 0.008])
         fold = gauss(np.abs(vm[:, 0] - (ac[0] + 0.006 + 0.42 * (ac[2] - vm[:, 2]))) / 0.004, 1.0) * sstep(ac[2] + 0.004, ac[2] - 0.004, vm[:, 2]) \
             * sstep(-0.082, -0.075, vm[:, 2]) * sstep(-0.080, -0.088, vm[:, 1])
-        return dict(lip=clamp01(lip), red=clamp01(red), lid=lid, under=under, beard=clamp01(beard), brow=clamp01(brow),
-                    tzone=clamp01(tz), thin=clamp01(thin), vein=clamp01(vein), crow=clamp01(crow), fore=clamp01(fore),
-                    neck=clamp01(neck), fold=clamp01(fold))
+        out = dict(lip=clamp01(lip), red=clamp01(red), lid=lid, under=under, beard=clamp01(beard), brow=clamp01(brow),
+                   tzone=clamp01(tz), thin=clamp01(thin), vein=clamp01(vein), crow=clamp01(crow), fore=clamp01(fore),
+                   neck=clamp01(neck), fold=clamp01(fold))
+        if self.wo > 0:   # flush: the natural colour over the cheek apex, fading toward the ear and the jaw
+            ch = s["cheek_h"] + 0.004 * self.wo
+            out["flush"] = clamp01(blob((0.041, -0.080, -0.020 + ch), (0.017, 0.03, 0.014)) * (1.0 - lip))
+            # the lash line: the dense roots of the upper lashes darken the upper lid margin (no make-up)
+            ap = self.aperture2d(vm)
+            up = sstep(e[2] - 0.0015, e[2] + 0.0010, vm[:, 2]) * sstep(self.R_eye + 0.0060, self.R_eye + 0.0035, de)
+            out["lashline"] = clamp01(sstep(0.0016, 0.0002, np.abs(ap)) * up)
+        return out

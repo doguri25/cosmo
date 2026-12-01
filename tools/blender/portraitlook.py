@@ -168,11 +168,14 @@ def lerp3(a, b, t):
 
 # ================================================================== skin
 def skin_material(name, tone, lip=None, stubble=0.0, stubble_col=(0.035, 0.03, 0.028), age=0.3, freckles=0.0, seed=0,
-                  blush=1.0, fem=0.0, moles=0.4, oily=0.5, fuzz=0.25, grease=None, sss=1.0, pore=1.0, displace=True):
+                  blush=1.0, fem=0.0, moles=0.4, oily=0.5, fuzz=0.25, grease=None, sss=1.0, pore=1.0, displace=True, flush=0.0,
+                  lashline=0.0):
     """Skin. The base colour follows the per-vertex masks of Head.regions with mottling, freckles,
     moles and faint veins; the scattering radius is deeper and redder where the skin is thin (ears,
     alae, lids); pores and age lines are displacement (and bump); the T-zone is shinier; peach fuzz is
-    a soft sheen. grease = (strength, centre, radius) for a smudge."""
+    a soft sheen. grease = (strength, centre, radius) for a smudge. flush > 0 (T11b, the women) adds a
+    gentle natural rosiness over the cheek apex from the head's "flush" mask (no make-up); lashline > 0
+    darkens the upper lid margin where the lashes root (the head's "lashline" mask)."""
     m = bpy.data.materials.new(name)
     t = NT(m)
     tone = tuple(tone)
@@ -201,7 +204,12 @@ def skin_material(name, tone, lip=None, stubble=0.0, stubble_col=(0.035, 0.03, 0
         bl = t.math("MULTIPLY", t.sstep(0.10, 0.04, bv), t.sstep(0.68, 0.74, t.noise(obj, 22.0, 1.0, 0.5, w=seed + 11)))
         base = t.mix(t.math("MULTIPLY", bl, 0.35), base, (tone[0] * 0.95, tone[1] * 0.60, tone[2] * 0.58))
     base = t.mix(t.math("MULTIPLY", t.attr("red"), 0.85 * blush), base, (tone[0] * 1.0, tone[1] * 0.60, tone[2] * 0.58))
+    if flush > 0:
+        fl = t.math("MULTIPLY", t.attr("flush"), t.math("MULTIPLY_ADD", t.noise(obj, 60.0, 2.0, 0.5, w=seed + 41), 0.5, 0.75))
+        base = t.mix(t.math("MINIMUM", t.math("MULTIPLY", fl, flush), 0.8), base, (tone[0] * 1.0, tone[1] * 0.66, tone[2] * 0.64))
     base = t.mix(t.math("MULTIPLY", t.attr("under"), 0.40), base, (tone[0] * 0.74, tone[1] * 0.60, tone[2] * 0.66))
+    if lashline > 0:
+        base = t.mix(t.math("MULTIPLY", t.attr("lashline"), lashline), base, (0.035, 0.025, 0.022))
     base = t.mix(t.math("MULTIPLY", t.attr("lid"), 0.30), base, (tone[0] * 0.86, tone[1] * 0.66, tone[2] * 0.66))
     # faint veins: temples, lids
     vn = t.math("ABSOLUTE", t.math("SUBTRACT", t.noise(obj, 160.0, 3.0, 0.5, w=seed + 21, dist=0.6), 0.5))

@@ -3,6 +3,8 @@ extends "res://tests/test_case.gd"
 ## with portraitkit / portraitlook / portraithair / sdfkit). Every person has a head of their own
 ## (skull, jaw, chin, nose, brow, orbits, cheeks, lips, ears, age), the renders replace T2's, the
 ## exposure is a photographer's (no clipped skin), and the import settings stay as they were.
+## T11b: the three women (and Hana's ears and eyes) are redone with per-character woman cues that are
+## off by default, so the other six portraits stay T11's renders byte for byte.
 
 const Characters = preload("res://data/characters.gd")
 const HEROES := ["explorer", "researcher", "engineer", "commercial", "archaeologist", "mercenary"]
@@ -60,6 +62,23 @@ detect_3d/compress_to=1"""
 ## The silhouettes of the heads (hair, skull, ears, jaw, neck: rows 40..330) of any two protagonists
 ## overlap less than this (intersection over union). T2's shared base head reached 0.92.
 const MAX_HEAD_IOU := 0.88
+## T11b re-renders only the three women and Hana: the other six keep T11's renders byte for byte.
+const T11_KEPT_MD5 := {
+	"archaeologist": "b90b10813d523faa27cb0f9b7670dd48",
+	"commercial": "0255880b826b1c9c63f85d372ba1b6ab",
+	"engineer": "dca0e00c4004b2b666904e7a9f36674d",
+	"explorer": "8fc482f4ab26c0c61174ef7e815fd1c3",
+	"npc_archivist": "6b7f6128fa51d8233c71c31d66a54d18",
+	"npc_victor": "3c87bafa5630ad97514a3b503b60e903",
+}
+## T11's renders of the four that T11b redoes (the three women's faces, Hana's ears and eyes).
+const T11_REDONE_MD5 := {
+	"mercenary": "a858042e82c008137e9feddf00bb0ddf",
+	"npc_hana": "cdcbc06d78f78f9ed48bf7c7e48e24eb",
+	"npc_lyra_analyst": "f8d0944195f61bb50b3ce27215ca241f",
+	"researcher": "07b98d92301a986d49bd8c1075dbdde6",
+}
+const WOMEN := ["researcher", "mercenary", "npc_lyra_analyst"]
 
 static func _image(id: String) -> Image:
 	var img: Image = (load(Characters.portrait(id)) as Texture2D).get_image()
@@ -151,6 +170,61 @@ func test_exposure_is_photographic() -> void:
 		assert_true(mean > 0.12 and mean < 0.6, "%s: mean brightness of the bust %.2f" % [id, mean])
 		if id != "npc_archivist":   # the archive construct's glyphs and core glow: they are lights
 			assert_true(clipped < n * 0.004, "%s: clipped highlights %d of %d" % [id, clipped, n])
+
+func test_t11b_keeps_the_other_six_renders() -> void:
+	# T11b changes shared kit code, gated per character: the six men, the boy and the construct keep
+	# T11's portraits exactly
+	for id in T11_KEPT_MD5:
+		assert_eq(FileAccess.get_md5(Characters.portrait(id)), T11_KEPT_MD5[id], id + ": T11's render, byte for byte")
+
+func test_t11b_redoes_the_women_and_hana() -> void:
+	for id in T11_REDONE_MD5:
+		var md5 := FileAccess.get_md5(Characters.portrait(id))
+		assert_true(md5 != "" and md5 != String(T11_REDONE_MD5[id]), "%s was re-rendered for T11b (md5 %s)" % [id, md5])
+
+static func _cast_entry(src: String, id: String) -> String:
+	## The text of one character's entry in the generator's CAST table.
+	var cast := src.get_slice("\nCAST = {", 1).get_slice("\n}\n", 0)
+	var at := cast.find('\n    "%s": dict(' % id)
+	if at < 0:
+		return ""
+	var next := cast.find('\n    "', at + 6)
+	return cast.substr(at, (next if next > 0 else cast.length()) - at)
+
+static func _builder(src: String, fn: String) -> String:
+	## The source of one character's build function.
+	var at := src.find("\ndef %s(C):" % fn)
+	if at < 0:
+		return ""
+	var end := src.length()
+	for stop in ["\ndef ", "\nclass ", "\nCAST = {", "\n# "]:   # the next top-level statement
+		var next := src.find(stop, at + 5)
+		if next > 0:
+			end = mini(end, next)
+	return src.substr(at, end - at)
+
+func test_t11b_woman_cues_are_gated_per_character() -> void:
+	# the woman cues are off by default in the kit and switched on only for the three women
+	var dir := ProjectSettings.globalize_path("res://").path_join("../tools/blender")
+	var kit := FileAccess.get_file_as_string(dir.path_join("portraitkit.py"))
+	assert_true(kit.contains("fem=0.0, age=0.3, woman=0.0)"), "Head's woman cues default to off")
+	assert_true(kit.contains("if self.wo > 0:"), "Head applies them only when asked")
+	var look := FileAccess.get_file_as_string(dir.path_join("portraitlook.py"))
+	assert_true(look.contains("flush=0.0,") and look.contains("lashline=0.0):"), "the skin's flush and lash line default to off")
+	var gen := FileAccess.get_file_as_string(dir.path_join("gen_v42_portraits.py"))
+	assert_true(gen.contains("arms_out=0.0, woman=0.0):"), "Body's woman shoulders default to off")
+	for id in Characters.all_ids():
+		var entry := _cast_entry(gen, id)
+		assert_true(entry != "", id + ": has a CAST entry")
+		var body := _builder(gen, id)
+		var cued := entry.contains("woman=1.0") and body.contains("woman=1.0")
+		var any := entry.contains("woman=") or body.contains("woman=") or entry.contains("flush=") or entry.contains("lashline=") \
+			or entry.contains("locks=") or entry.contains("fall=")
+		if id in WOMEN:
+			assert_true(cued, id + ": the woman cues are on (head and shoulders)")
+			assert_true(entry.contains("flush="), id + ": a natural flush")
+		else:
+			assert_false(any, id + ": no woman cue reaches this portrait")
 
 func test_generator_is_seeded() -> void:
 	# the same images on every run: every random choice in the pipeline comes from a fixed seed
