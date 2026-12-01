@@ -12,6 +12,13 @@ photographic busts rendered with Cycles. The same people, clothes and colours as
   - a studio like a portrait photographer's: an 85 mm lens at f/2.8, a large softbox key, a bounce
     fill, a hair light and accent rims, AgX; rendered at 1024 px and finished to 512 px (Lanczos,
     a faint chromatic aberration and grain on the colour only).
+T11b (the three women and Hana only; every cue is a per-character parameter that is off by default,
+so the other six portraits build exactly as before): a woman's bone structure and soft tissue
+(portraitkit.Head woman=1: an upright, rounded forehead, no brow ridge, a shorter nose and philtrum,
+a soft narrow jaw, a small round chin, full cheeks, a slim neck, a defined vermilion border), a
+woman's shoulders (Body woman=1), a natural flush and lash line (skin flush / lashline), higher, finer
+brows, longer lashes, hair that frames the face (portraithair locks, baby hairs, loft, drape; the
+undercut's long top falling to one side); Hana's eyes seated under a brow and her ear tufts standing.
 
 Run: /root/tools/bpyenv/bin/python tools/blender/gen_v42_portraits.py [id ...] [options]
   (no ids = all ten)
@@ -73,11 +80,14 @@ def saturate(c, k):
 class Body:
     """Shoulders, chest and upper arms under the clothes (z from the neck base down to the frame)."""
 
-    def __init__(self, sw=1.0, chest=1.0, fem=0.0, bulk=1.0, arms_out=0.0):
+    def __init__(self, sw=1.0, chest=1.0, fem=0.0, bulk=1.0, arms_out=0.0, woman=0.0):
         self.sw, self.chest, self.fem, self.bulk, self.arms_out = sw, chest, fem, bulk, arms_out
+        self.woman = woman
 
     def sculpt(self, p):
         sw, b, fem = self.sw * (1 - 0.1 * self.fem), self.bulk, self.fem
+        if self.woman > 0:
+            return self._woman(p, sw, b)
         sc = S.Sculpt(p)
         sc.ell((0, 0.018, -0.325), (0.150 * sw * self.chest, 0.096 * b, 0.15), 0.0)                     # rib cage
         sc.ell((0, 0.055, -0.28), (0.140 * sw, 0.065 * b, 0.13), 0.04)                                   # back
@@ -90,6 +100,21 @@ class Body:
         else:
             sc.ell((0.065, -0.048, -0.282), (0.075, 0.045, 0.055), 0.05, mirror=True)                    # pectorals
         sc.cap((0, 0.028, -0.14), (0, 0.028, -0.25), 0.060 * b, 0.072 * b, k=0.05)                      # base of the neck
+        return sc
+
+    def _woman(self, p, sw, b):
+        """A woman's shoulders (T11b, woman > 0): a slimmer base of the neck, a low, thin trapezius
+        sloping from the neck, narrower, rounder shoulders and slimmer upper arms, the bust."""
+        wo = self.woman
+        sc = S.Sculpt(p)
+        sc.ell((0, 0.018, -0.325), (0.150 * sw * self.chest * (1.0 - 0.04 * wo), 0.092 * b, 0.15), 0.0)  # rib cage
+        sc.ell((0, 0.055, -0.28), (0.136 * sw, 0.062 * b, 0.13), 0.04)                                   # back
+        sc.cap((0.03, 0.037, -0.152 - 0.004 * wo), (0.147 * sw, 0.030, -0.218), 0.033 * b, 0.038 * b, k=0.05, mirror=True)  # trapezius
+        sc.sph((0.166 * sw, 0.022, -0.242), 0.046 * b, 0.045, mirror=True)                               # deltoid
+        ax = 0.195 * sw + self.arms_out
+        sc.cap((0.172 * sw, 0.024, -0.250), (ax, 0.036, -0.54), 0.043 * b, 0.039 * b, k=0.035, mirror=True)  # upper arm
+        sc.ell((0.056, -0.052, -0.338), (0.062, 0.056, 0.060), 0.05, mirror=True)                         # bust, low and round
+        sc.cap((0, 0.028, -0.14), (0, 0.028, -0.25), 0.058 * b, 0.071 * b, k=0.05)                       # base of the neck
         return sc
 
     def sdf(self, p):
@@ -316,9 +341,10 @@ def dress_hair(ctx, C):
         HR.scalp(h, fn, verts, hc["style"], mat, rng, n=hc.get("n", 50000), n_guides=900, **kw)
     fem = C["head"].get("fem", 0.0)
     HR.eyebrows(h, fn, verts, bmat, rng, n=C.get("brow_n", int(1300 - 450 * fem)), thick=C.get("brow_thick", 1.0),
-                arch=C.get("brow_arch", 1.0 + 0.8 * fem), length=C.get("brow_len", 0.0085))
+                arch=C.get("brow_arch", 1.0 + 0.8 * fem), length=C.get("brow_len", 0.0085), lift=C.get("brow_lift", 0.0))
     HR.eyelashes(h, L.hair_material("LashMat", melanin=0.95, redness=0.1, rough=0.4, tip_light=0.0, root_dark=0.0), rng,
-                 n_up=int(95 + 75 * fem), n_lo=int(40 + 15 * fem), length=C.get("lash", 0.0088 + 0.0025 * fem), clump=0.35 + 0.4 * fem)
+                 n_up=C.get("lash_n", int(95 + 75 * fem)), n_lo=int(40 + 15 * fem), length=C.get("lash", 0.0088 + 0.0025 * fem),
+                 clump=0.35 + 0.4 * fem, **C.get("lash_kw", {}))
     if C.get("beard"):
         b = C["beard"]
         HR.beard(h, fn, verts, mat if b.get("same", True) else bmat, rng, kind=b.get("kind", "full"), n=b.get("n", 14000),
@@ -487,7 +513,7 @@ def researcher(C):
     """서윤하: a pale field coat with lapels over a teal field suit with a stand collar, a satchel strap
     across the chest, a clipped scanner; hair up in a bun; thin metal glasses."""
     ctx = build_human(C)
-    body = Body(sw=0.92, fem=1.0)
+    body = Body(sw=0.92, fem=1.0, woman=1.0)
     coat = L.fabric("Coat", L.srgb((0.86, 0.9, 0.88)), rough=0.8, sheen=0.4, weave=7000, kind="twill")
     suit = L.fabric("Suit", L.srgb((0.12, 0.42, 0.40)), rough=0.7, sheen=0.35, weave=7800)
     leather = L.pbr("Leather", L.srgb((0.42, 0.28, 0.16)), rough=0.5, bump=0.3, scale=500)
@@ -695,7 +721,7 @@ def mercenary(C):
     """카야 렌: a dark bodysuit under an armoured vest with plates, a shoulder guard with a red accent,
     a visor headset with a glowing red lens over the right eye; red hair, shaved sides."""
     ctx = build_human(C)
-    body = Body(sw=1.0, fem=1.0, bulk=1.0)
+    body = Body(sw=1.0, fem=1.0, bulk=1.0, woman=1.0)
     suit = L.fabric("Suit", L.srgb((0.14, 0.15, 0.18)), rough=0.55, sheen=0.3, weave=10000)
     armor = L.pbr("Armor", L.srgb((0.27, 0.30, 0.34)), rough=0.4, metal=0.4, scratches=0.7, bump=0.2)
     accent = L.pbr("Accent", L.srgb((0.85, 0.22, 0.25)), rough=0.35, metal=0.2, scratches=0.3)
@@ -846,7 +872,7 @@ def npc_lyra_analyst(C):
     """라이라: a tidy navy observatory uniform with silver piping and a stand collar, epaulettes, a
     signal-analysis visor across the eyes and a headset with an antenna; a ponytail."""
     ctx = build_human(C)
-    body = Body(sw=0.92, fem=1.0)
+    body = Body(sw=0.92, fem=1.0, woman=1.0)
     uni = L.fabric("Uniform", L.srgb((0.12, 0.15, 0.30)), rough=0.7, sheen=0.6, weave=7800, kind="twill")
     silver = L.pbr("Silver", L.srgb((0.80, 0.82, 0.86)), rough=0.22, metal=1.0, scratches=0.2)
     metal = L.pbr("Metal", L.srgb((0.6, 0.62, 0.68)), rough=0.3, metal=1.0, scratches=0.4)
@@ -896,8 +922,9 @@ class FoxHead:
         self.s = dict(W=1.0, fem=0.6, age=0.2)
         # the model frame (*_m): the fox head as modelled; the world frame: scaled by K about P
         self.R_eye_m = 0.0095
-        self.eye_m = np.array([0.0250, -0.0505, 0.0120]) + self.O
-        self.fis_m = dict(inner=(-0.0094, -0.0032), outer=(0.0101, 0.0032), top=(-0.0009, 0.0060), bottom=(0.0017, -0.0053))
+        # T11b: the eyes sit back in their sockets under a soft brow, the lids drawn to a fox's almond
+        self.eye_m = np.array([0.0250, -0.0488, 0.0118]) + self.O
+        self.fis_m = dict(inner=(-0.0096, -0.0036), outer=(0.0100, 0.0036), top=(-0.0010, 0.0047), bottom=(0.0016, -0.0041))
         self.tip_m = np.array([0.0, -0.1585, -0.0175]) + self.O
         self.ear_c_m = np.array([0.0335, 0.0080, 0.0760]) + self.O
         self.ear_R = S.rot_matrix(-0.20, 0.0, 0.0) @ S.rot_matrix(0.0, 0.38, 0.0)   # leans back, then out
@@ -954,6 +981,8 @@ class FoxHead:
         sc.ell((0, -0.022, 0.024), (0.034, 0.036, 0.030), 0.020)                                    # forehead
         sc.ell((0.040, -0.016, 0.002), (0.013, 0.030, 0.015), 0.020, mirror=True)                  # cheek arches
         sc.ell((0.030, -0.040, -0.006), (0.016, 0.026, 0.018), 0.016, mirror=True)                 # under the eyes
+        sc.ell((0.0255, -0.047, 0.0235), (0.0120, 0.0105, 0.0055), 0.007, mirror=True)              # the brow over the eye
+        sc.ell((0.0270, -0.049, -0.0005), (0.0120, 0.0105, 0.0050), 0.006, mirror=True)             # the cheek under it
         # muzzle: tapered, narrow and tall-ish; the nose bridge runs straight to the rhinarium
         sc.add(lambda q: cap(q * np.array([1.18, 1.0, 1.0]), (0, -0.045, -0.003), (0, -0.148, -0.0150), 0.0235, 0.0090),
                (0, -0.095, -0.01), 0.08, 0.016)
@@ -972,7 +1001,7 @@ class FoxHead:
               (0.0255, -0.058, -0.0255)]
         sc.chain(ml, [0.0010, 0.0011, 0.0011, 0.0010, 0.0008], k=0.0012, mirror=True, cut=True)
         # eyes: lids round the eyeball, the almond opening
-        sc.sph(e, R + 0.0016, 0.0045, mirror=True)
+        sc.sph(e, R + 0.0019, 0.0040, mirror=True)
 
         def cutf(q):
             return np.maximum(np.maximum(self.aperture2d_m(q + O), q[:, 1] - (e[1] - 0.002)), np.linalg.norm(q - e, axis=1) - (R + 0.0045))
@@ -1082,6 +1111,8 @@ def npc_hana(C):
     lipm = PK.sstep(0.0035, 0.0015, np.abs(vmm[:, 2] - head.O[2] - np.interp(vmm[:, 1], [-0.16, -0.13, -0.10, -0.072, -0.058],
                                                                               [-0.0285, -0.0305, -0.0320, -0.0300, -0.0255]))) * (vmm[:, 1] < -0.05)
     fc = fc * (1 - lipm[:, None]) + black_c * lipm[:, None]
+    inn_v = head.markings(verts)[3]                        # the skin inside the ears: dark, under the tufts
+    fc = fc * (1 - inn_v[:, None]) + np.array(L.srgb((0.17, 0.12, 0.11)))[None, :] * inn_v[:, None]
     a = ob.data.attributes.new("fcol", "FLOAT_COLOR", "POINT")
     a.data.foreach_set("color", np.concatenate([fc, np.ones((len(fc), 1))], axis=1).astype(np.float32).ravel())
     # the wet nose: black leather with a cobblestone grain and a moist coat
@@ -1126,7 +1157,7 @@ def npc_hana(C):
     vm = verts
     keep = np.linalg.norm(vm - head.tip, axis=1) > 0.0115
     for s in (1, -1):
-        keep &= np.linalg.norm(vm - head.eye * np.array([s, 1, 1]), axis=1) > head.R_eye + 0.0042
+        keep &= np.linalg.norm(vm - head.eye * np.array([s, 1, 1]), axis=1) > head.R_eye + 0.0034
     keep &= vm[:, 2] > -0.128
     keep &= lipm < 0.5
     wh, bl, dk, inn = head.markings(vm)
@@ -1136,7 +1167,7 @@ def npc_hana(C):
         x, y, z = p[:, 0], p[:, 1], p[:, 2] - head.O[2]
         ax = np.abs(x)
         eyes = np.minimum(np.linalg.norm(p - head.eye_m, axis=1), np.linalg.norm(p - head.eye_m * np.array([-1, 1, 1]), axis=1))
-        near_eye = np.clip((eyes - head.R_eye_m - 0.004) / 0.010, 0.25, 1.0)
+        near_eye = np.clip((eyes - head.R_eye_m - 0.003) / 0.008, 0.45, 1.0)       # fur right up to the lids
         L0 = 0.0060 + 0.0030 * PK.sstep(0.0, 0.06, y)                                    # forehead -> crown
         L0 = L0 - 0.0028 * PK.sstep(-0.07, -0.11, y)                                     # short on the muzzle
         ruff = PK.sstep(0.026, 0.045, ax) * PK.sstep(0.012, -0.010, z) * PK.sstep(-0.075, -0.045, y)
@@ -1145,7 +1176,7 @@ def npc_hana(C):
         _, _, _, inner = head.markings(pw)
         l = head.ear_local_m(np.column_stack([ax, y, z]) + head.O)
         ear = (l[:, 2] > 0.004) & (np.abs(l[:, 0]) < 0.034)
-        L0 = np.where(ear, 0.0032 + 0.0110 * inner, L0)
+        L0 = np.where(ear, 0.0032 + 0.0012 * inner, L0)
         return L0 * near_eye * head.K
 
     def ffield(pw, t):
@@ -1187,7 +1218,7 @@ def npc_hana(C):
 
     guard = L.hair_material("Fur", attr_color="color", rough=0.30, tip_light=-0.18, root_dark=0.12, random_color=0.0)
     soft = L.hair_material("Undercoat", attr_color="color", rough=0.45, tip_light=0.05, root_dark=0.15, random_color=0.0)
-    w = keep.astype(float)
+    w = keep.astype(float) * (1.0 - 0.8 * inn)               # the inside of the ears is left to the tufts
     groots, gnr = HR.sample_surface(head.sdf, verts, w, 2600, rng)
     gl = flen(groots) * rng.uniform(0.85, 1.15, len(groots))
     G = HR.grow(head.sdf, groots, gnr, gl, 7, ffield, lift=0.30, stiff=0.55, gravity=0.08, offset=(0.0004, 0.0022), noise=0.06, rng=rng)
@@ -1199,6 +1230,7 @@ def npc_hana(C):
     U = HR.grow(head.sdf, uroots, unr, flen(uroots) * 0.55 * rng.uniform(0.7, 1.1, len(uroots)), 4, ffield, lift=0.55, stiff=0.35,
                 offset=(0.0003, 0.0012), noise=0.25, rng=rng)
     HR.curves("FurUnder", U, 0.000030, 0.000014, soft, color=colour(uroots, under=True))
+    ear_tufts(head, verts, rng)
     HR.eyelashes(head, L.hair_material("LashMat", melanin=0.95, tip_light=0.0, root_dark=0.0), rng, n_up=34, n_lo=0, length=0.0045,
                  clump=0.2)
     # whiskers: mystacial on the muzzle sides, a pair over each eye, a few on the cheeks
@@ -1215,6 +1247,53 @@ def npc_hana(C):
             Wk.append(np.stack([r0 + d * 0.020 * u + np.array([s * 0.006, 0.004, 0]) * u * u for u in np.linspace(0, 1, 8)]))
     HR.curves("Whiskers", np.array(Wk), 0.00012, 0.00002, L.hair_material("Whisk", melanin=0.98, rough=0.25, tip_light=-0.0, root_dark=0.0))
     return ctx
+
+
+def ear_tufts(head, verts, rng, n=9000):
+    """The white tufts inside a red fox's ears (T11b): long, fine guard hairs from the inner edges and
+    the lower half of the ear opening, standing out of the opening in clumps that fan up and in
+    toward the ear's midline, over the dark inner skin (so they read as fur, not a pale lining)."""
+    pm = head.to_m(verts)
+    ax = np.abs(pm[:, 0])
+    l = head.ear_local_m(np.column_stack([ax, pm[:, 1], pm[:, 2]]))
+    inn = head.markings(verts)[3]
+    H = 0.088
+    h = np.clip(l[:, 2] / H, 0, 1)
+    w_ = 0.0265 * (1.0 - h) ** 0.85 + 0.0030
+    edge = np.clip(np.abs(l[:, 0]) / w_, 0, 1)
+    wt = inn * (0.30 + 0.70 * PK.sstep(0.35, 0.85, edge)) * PK.sstep(0.60, 0.15, h)
+    roots, nr = HR.sample_surface(head.sdf, verts, wt + 1e-9 * (wt > 0), n, rng)
+    rm = head.to_m(roots)
+    sx = np.sign(rm[:, 0])
+    lr = head.ear_local_m(np.column_stack([np.abs(rm[:, 0]), rm[:, 1], rm[:, 2]]))
+    hr = np.clip(lr[:, 2] / H, 0, 1)
+    side_in = -np.sign(lr[:, 0])                                 # toward the ear's midline
+    E = head.ear_R
+    ex, ef, eu = E @ np.array([1.0, 0, 0]), E @ np.array([0, -1.0, 0]), E @ np.array([0, 0, 1.0])
+
+    def mir(v):
+        out = np.tile(v, (len(sx), 1))
+        out[:, 0] *= sx
+        return out
+    EX, EF, EU = mir(ex), mir(ef), mir(eu)
+    k = rng.uniform(0.6, 1.4, n)
+
+    def field(p, t):
+        m = len(p)
+        return nrm(EF[:m] * (1.15 - 0.30 * t) + EU[:m] * (0.25 + 0.90 * t) * k[:m, None] + EX[:m] * (side_in[:m, None] * 0.45 * t))
+    L_ = (0.010 + 0.011 * (1.0 - hr)) * head.K * rng.uniform(0.65, 1.15, n)
+    P = HR.grow(head.sdf, roots, nr, L_, 7, field, lift=0.75, stiff=0.5, gravity=0.04, offset=(0.0002, 0.0018), noise=0.08, rng=rng)
+    # clumps: the tips of neighbouring hairs drawn together
+    cid = HR.nearest(roots, roots[rng.choice(n, 150, replace=False)])
+    tt = np.linspace(0, 1, P.shape[1])[None, :, None]
+    for c in np.unique(cid):
+        sel = cid == c
+        cen = P[sel].mean(axis=0, keepdims=True)
+        P[sel] = P[sel] + (cen - P[sel]) * 0.7 * tt ** 1.2
+    P[:, 0] = roots
+    col = np.array(L.srgb((0.93, 0.90, 0.84)))[None, :] * rng.uniform(0.85, 1.08, (n, 1))
+    mat = L.hair_material("EarTuft", attr_color="color", rough=0.35, tip_light=0.05, root_dark=0.10, random_color=0.0)
+    return HR.curves("FurTuft", P, 0.000065, 0.000012, mat, color=col)
 
 
 def scarf_knit(ctx, mat):
@@ -1334,19 +1413,28 @@ def npc_archivist(C):
 # ================================================================== the cast
 CAST = {
     # 서윤하, 29: an East Asian woman's oval face, a low nasal bridge, a soft single-to-low lid crease
-    # with a slight epicanthic fold, straight brows, full cheeks, a small soft chin; black hair up in a bun.
-    "researcher": dict(build=researcher, pose=(4.0, 2.0, 3.0), accent="#34d399", yaw=-20, seed=11, exposure=-0.45,
-                       tone=(0.93, 0.78, 0.68), lip=(0.80, 0.50, 0.50),
+    # with a slight epicanthic fold, straight brows, full cheeks, a small soft chin; black hair up in a bun
+    # with face-framing locks. T11b: a woman's bone structure (the woman cues), warmer skin with a natural flush.
+    "researcher": dict(build=researcher, pose=(4.0, 2.0, 3.0), accent="#34d399", yaw=-20, seed=11, exposure=-0.34, rim=0.55, fill=1.35,
+                       hair_light=0.45,
+                       tone=(0.91, 0.73, 0.60), lip=(0.80, 0.44, 0.45),
                        iris=(0.24, 0.14, 0.08),
-                       head=dict(fem=1.0, age=0.15, W=0.97, D=0.95, H=0.98, forehead=0.2, brow=0.5, orbit=0.85, cheekbone=1.05,
-                                 cheek_h=0.002, cheek_fat=0.9, fat=0.55, jaw=0.97, jaw_angle=0.7, chin=0.92, chin_w=0.85, chin_proj=0.9,
-                                 nose=0.9, nose_w=0.98, bridge=0.6, nose_tip=0.95, nose_up=0.2, nose_proj=0.85, lips=1.0, lip_up=0.95,
-                                 lip_lo=1.1, mouth_w=0.95, bow=1.2, eye_open=0.9, eye_w=0.97, tilt=0.0018, lid=0.25, epi=0.6,
-                                 ear=0.95, neck=0.95),
-                       skin=dict(freckles=0.05, moles=0.5, oily=0.4, fuzz=0.3),
-                       hair=dict(style="bun", mat=dict(melanin=0.99, redness=0.2, tip_light=0.015, root_dark=0.0), n=46000, front=0.071, soft=0.010,
-                                 tie=(0.0, 0.058, 0.112), frizz=1.2, tendrils=260),
-                       brow_thick=0.75, brow_arch=0.55, brow_mat=dict(melanin=0.97, redness=0.2, tip_light=0.0, root_dark=0.0)),
+                       head=dict(fem=1.0, woman=1.0, age=0.15, W=0.97, D=0.95, H=0.98, forehead=0.2, brow=0.5, orbit=0.85, cheekbone=1.05,
+                                 cheek_h=0.002, cheek_fat=0.95, fat=0.55, jaw=0.95, jaw_angle=0.7, chin=0.9, chin_w=0.85, chin_proj=0.9,
+                                 nose=0.9, nose_w=0.96, bridge=0.6, nose_tip=0.92, nose_up=0.25, nose_proj=0.8, lips=1.08, lip_up=1.0,
+                                 lip_lo=1.15, mouth_w=1.0, bow=1.3, eye_open=1.0, eye_w=0.98, tilt=0.0018, lid=0.25, epi=0.6,
+                                 ear=0.93, neck=0.95),
+                       skin=dict(freckles=0.05, moles=0.5, oily=0.4, fuzz=0.3, flush=0.55, lashline=0.6),
+                       hair=dict(style="bun", mat=dict(melanin=0.99, redness=0.2, tip_light=0.015, root_dark=0.0, rough=0.42), n=50000, front=0.063,
+                                 temple=0.046, soft=0.010, tie=(0.0, 0.074, 0.090), bun_r=0.034, frizz=1.2, tendrils=90,
+                                 loft=(0.0040, 0.0110, 0.0050), drape=0.8,
+                                 locks=[dict(n=2, per=230, length=(0.105, 0.115), phi=(0.12, 0.42), sweep=0.9, drop=0.004, spread=0.022,
+                                             clump=0.1, stand=0.007, lift=0.3, hug=0.005, root_off=0.0018, var=(0.45, 1.05),
+                                             r=0.000038),
+                                        dict(n=2, per=200, length=(0.105, 0.12), phi=(0.85, 1.15), spread=0.016, clump=0.2, drop=0.020)],
+                                 baby=dict(n=650, front=0.063, temple=0.046)),
+                       brow_thick=0.62, brow_arch=0.75, brow_lift=0.0025, lash_n=190, lash_kw=dict(r_up=0.000055),
+                       brow_mat=dict(melanin=0.97, redness=0.2, tip_light=0.0, root_dark=0.0)),
     # 바레크 오, 41: a broad, warm face with strong cheekbones, a big nose with a hump, deep-set eyes
     # under heavy brows, laugh lines, a trimmed full beard and swept-back hair.
     "commercial": dict(build=commercial, pose=(5.0, -3.0, -2.0), accent="#fbbf24", yaw=-22, seed=12, tone=(0.62, 0.43, 0.31), iris=(0.16, 0.10, 0.06),
@@ -1381,18 +1469,21 @@ CAST = {
                      hair=dict(style="crop", length=0.017, mat=dict(melanin=0.995, redness=0.1, tip_light=0.004, root_dark=0.0), n=64000, frizz=1.6),
                      stubble=0.5, stubble_hair=26000, brow_thick=1.1, brow_arch=0.6,
                      brow_mat=dict(melanin=0.99, redness=0.1, tip_light=0.0, root_dark=0.0)),
-    # 카야 렌, 32: a lean, athletic woman's face: high cheekbones, a defined but small jaw, a straight
-    # nose, upswept almond eyes, freckles; red hair cropped short at the sides.
-    "mercenary": dict(build=mercenary, pose=(6.0, 3.0, 0.0), accent="#f43f5e", yaw=-24, seed=15, tone=(0.76, 0.56, 0.42), lip=(0.66, 0.40, 0.38),
-                      iris=(0.20, 0.32, 0.22),
-                      head=dict(fem=1.0, age=0.25, W=0.97, D=1.0, forehead=0.3, brow=0.5, orbit=1.0, cheekbone=1.35, cheek_h=0.003,
-                                cheek_fat=0.4, fat=0.3, jaw=0.9, jaw_angle=0.6, jaw_def=1.3, chin=0.92, chin_w=0.8, nose=0.92,
-                                nose_w=0.86, bridge=1.0, nose_tip=0.88, nose_up=0.08, lips=1.1, lip_up=0.98, lip_lo=1.12, bow=1.3,
-                                eye_open=0.96, eye_w=1.02, tilt=0.0028, lid=0.6, ear=0.95),
-                      skin=dict(freckles=0.4, moles=0.3, oily=0.4, fuzz=0.3),
-                      hair=dict(style="undercut", length=0.06, mat=dict(melanin=0.68, redness=1.0, tip_light=0.10), n=40000, part=-0.018,
-                                temple=0.062, front=0.07, frizz=1.2),
-                      brow_thick=0.75, brow_arch=1.2, brow_mat=dict(melanin=0.70, redness=0.95, tip_light=0.0, root_dark=0.0)),
+    # 카야 렌, 32: a lean, athletic woman's face: high cheekbones, a small, firm jaw, a straight nose,
+    # upswept almond eyes, freckles; dark copper hair in an undercut, the long top falling to her left.
+    # T11b: a woman's bone structure (the woman cues), softer jaw-to-neck line, a natural flush.
+    "mercenary": dict(build=mercenary, pose=(6.0, 3.0, 0.0), accent="#f43f5e", yaw=-24, seed=15, tone=(0.76, 0.56, 0.42), lip=(0.70, 0.40, 0.39),
+                      iris=(0.20, 0.32, 0.22), fill=1.35, rim=0.8,
+                      head=dict(fem=1.0, woman=1.0, age=0.25, W=0.97, D=1.0, forehead=0.3, brow=0.5, orbit=1.0, cheekbone=1.2, cheek_h=0.003,
+                                cheek_fat=0.7, fat=0.45, jaw=0.9, jaw_angle=0.6, jaw_def=1.0, chin=0.9, chin_w=0.8, nose=0.88,
+                                nose_w=0.86, bridge=1.0, nose_tip=0.86, nose_up=0.15, nose_proj=0.92, lips=1.12, lip_up=1.0, lip_lo=1.15,
+                                bow=1.3, eye_open=1.0, eye_w=1.02, tilt=0.0028, lid=0.6, ear=0.92),
+                      skin=dict(freckles=0.4, moles=0.3, oily=0.4, fuzz=0.3, flush=0.45, lashline=0.55),
+                      hair=dict(style="undercut", length=0.06, mat=dict(melanin=0.68, redness=1.0, tip_light=0.10), n=46000, part=-0.018,
+                                temple=0.062, front=0.068, frizz=1.2,
+                                fall=dict(side=1.0, length=0.150, back=0.065, top_w=0.054)),
+                      brow_thick=0.62, brow_arch=1.2, brow_lift=0.002, lash_n=185, lash_kw=dict(r_up=0.000052),
+                      brow_mat=dict(melanin=0.70, redness=0.95, tip_light=0.0, root_dark=0.0)),
     # 이오 바스, 58: a long, lean scholar's face: a high forehead with lines, a large aquiline nose,
     # deep-set eyes with crow's feet and bags, hollow temples and cheeks, a grey moustache, big ears.
     "archaeologist": dict(build=archaeologist, pose=(3.0, -2.0, 3.0), accent="#a78bfa", yaw=-18, seed=16,
@@ -1422,19 +1513,27 @@ CAST = {
                      dist=1.24),
     "npc_archivist": dict(build=npc_archivist, accent="#22d3ee", yaw=-14, seed=19, target=(0.0, -0.01, -0.06), dist=1.28),
     # 라이라, 20s: a delicate heart-shaped face: large eyes, a small upturned nose, full lips, high
-    # cheekbones, a narrow pointed chin; violet hair in a ponytail.
-    "npc_lyra_analyst": dict(build=npc_lyra_analyst, pose=(4.0, 2.0, 5.0), accent="#818cf8", yaw=-20, seed=20,
-                             tone=(0.90, 0.73, 0.62), lip=(0.76, 0.44, 0.46),
+    # cheekbones, a narrow pointed chin; violet hair in a ponytail with soft face-framing locks.
+    # T11b: a woman's bone structure (the woman cues), a natural flush.
+    "npc_lyra_analyst": dict(build=npc_lyra_analyst, pose=(4.0, 2.0, 5.0), accent="#818cf8", yaw=-20, seed=20, fill=1.3,
+                             tone=(0.90, 0.73, 0.62), lip=(0.78, 0.44, 0.47),
                              iris=(0.30, 0.20, 0.45),
-                             head=dict(fem=1.0, age=0.05, W=0.95, D=0.97, H=0.98, forehead=0.2, brow=0.45, orbit=0.95, cheekbone=1.2,
-                                       cheek_h=0.003, cheek_fat=0.65, fat=0.4, jaw=0.84, jaw_angle=0.6, chin=0.88, chin_w=0.78,
-                                       chin_proj=0.95, nose=0.86, nose_w=0.85, bridge=0.95, nose_tip=0.85, nose_up=0.35, nose_proj=0.92,
-                                       lips=1.05, lip_up=1.05, lip_lo=1.1, mouth_w=0.93, bow=1.3, eye_open=1.05, eye_w=1.05, tilt=0.0022,
-                                       lid=0.7, ear=0.92, neck=0.95),
-                             skin=dict(freckles=0.03, moles=0.3, oily=0.35, fuzz=0.35),
-                             hair=dict(style="pony", mat=dict(direct=L.srgb((0.20, 0.12, 0.32))), n=44000,
-                                       tie=(0.0, 0.1, 0.04), frizz=1.0, tendrils=320, tendril_len=0.085),
-                             brow_mat=dict(direct=L.srgb((0.14, 0.09, 0.2))), brow_thick=0.7, brow_arch=1.3),
+                             head=dict(fem=1.0, woman=1.0, age=0.05, W=0.95, D=0.97, H=0.98, forehead=0.2, brow=0.45, orbit=0.95, cheekbone=1.2,
+                                       cheek_h=0.003, cheek_fat=0.7, fat=0.45, jaw=0.9, jaw_angle=0.6, chin=0.88, chin_w=0.8,
+                                       chin_proj=0.95, nose=0.84, nose_w=0.85, bridge=0.95, nose_tip=0.84, nose_up=0.4, nose_proj=0.88,
+                                       lips=1.1, lip_up=1.05, lip_lo=1.15, mouth_w=0.95, bow=1.35, eye_open=1.05, eye_w=1.05, tilt=0.0022,
+                                       lid=0.7, ear=0.9, neck=0.95),
+                             skin=dict(freckles=0.03, moles=0.3, oily=0.35, fuzz=0.35, flush=0.5, lashline=0.6),
+                             hair=dict(style="pony", mat=dict(direct=L.srgb((0.20, 0.12, 0.32))), n=48000, front=0.064, temple=0.048,
+                                       tie=(0.0, 0.1, 0.04), frizz=1.0, tendrils=150, tendril_len=0.085, loft=(0.0030, 0.0090, 0.0040),
+                                       drape=0.6, locks=[dict(n=2, per=230, length=(0.10, 0.11), phi=(0.12, 0.42), sweep=0.9, drop=0.004,
+                                                              spread=0.022, clump=0.1, stand=0.007, lift=0.3, hug=0.005, root_off=0.0018,
+                                                              var=(0.45, 1.05), r=0.000038),
+                                                         dict(n=2, per=180, length=(0.10, 0.12), phi=(0.80, 1.10), spread=0.016, clump=0.15,
+                                                              drop=0.020)],
+                                       baby=dict(n=600, front=0.064, temple=0.048)),
+                             brow_mat=dict(direct=L.srgb((0.14, 0.09, 0.2))), brow_thick=0.6, brow_arch=1.3, brow_lift=0.002, lash_n=190,
+                             lash_kw=dict(r_up=0.000055)),
 }
 
 
