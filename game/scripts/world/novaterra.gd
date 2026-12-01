@@ -18,7 +18,8 @@ const SHOPS := [["mission_board", Vector3(-14, 0, 42.6), PI], ["workshop", Vecto
 ## a little more contrast, a little less saturation and a grade that takes the most out of the
 ## green-cyans (the lawn reads as grass, skin and clothes keep their colour). The plaza lamp is warm.
 const FILM := {"sky_mix": 0.45, "ambient_day": Color("#ece6da"), "ambient_night": Color("#66739a"), "exposure": 0.95, "white": 6.0,
-	"contrast": 1.06, "saturation": 0.92, "green_sat": 0.62, "toe": 0.035, "lamp_day": 1.0, "lamp_night": 1.6, "lamp": Color("#ffe6c8")}
+	"contrast": 1.06, "saturation": 0.92, "green_sat": 0.62, "toe": 0.035, "lamp_day": 1.0, "lamp_night": 1.6, "lamp": Color("#ffe6c8"),
+	"fill_day": 0.1, "fill_night": 0.2}
 
 var world: Node = null
 var plaza: OmniLight3D = null
@@ -40,6 +41,8 @@ func setup(w: Node) -> void:
 			["rover_long", Vector3(31, 0, 70), -0.6], ["beacon", Vector3(-25, 0, 96), 0.0], ["beacon", Vector3(25, 0, 104), 0.0]]:
 		var p: Vector3 = spec[1]
 		_place(spec[0], Vector3(p.x, hf.height_at(p.x, p.z), p.z), spec[2], 1.0)
+	# T10c: the characters' fill (the film materials read it when they are made, just below)
+	Crowd.film_fill = FILM["fill_night"] if TimeOfDay.is_night(w.sky.time_slot) else FILM["fill_day"]
 	_npc("city:elena", Vector3(-14, 0, 40), "엘레나 국장 · 임무", "mission", 1.0)   # v4.2 §7c: film-look city NPCs
 	_npc("city:victor", Vector3(14, 0, 40), "빅터 정비장 · 정비소", "shop", 1.0)
 	_npc("quadcopter", Vector3(0, 0, 32), "표본 분석소", "shop", 1.6, 2.5)

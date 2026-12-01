@@ -52,6 +52,9 @@ const FACE_NORMAL := "res://assets/textures/citizens/faces_normal.png"
 const FACE_KINDS := ["colonist", "trader", "porter", "elena", "victor"]
 const FACE_RECT := Vector4(0.0, 0.83, 0.17, 1.0)
 const FACE_GRID := Vector2(5, 2)
+## T10c: the character fill of the film materials made from now on (the city sets it at landing,
+## by day or night: Novaterra.FILM fill_day / fill_night; only the city has film materials)
+static var film_fill := 0.0
 ## The faces a kind's people may have (filmfaces.FACE_SETS): the porters mostly men; Victor and Elena their own tile.
 const FACE_SETS := {"colonist": [0, 1, 2, 3, 4, 5, 6, 7], "trader": [0, 1, 2, 3, 4, 5, 6, 7], "porter": [0, 1, 2, 3, 5, 7]}
 const NPC_FACE := {"victor": 8, "elena": 9}
@@ -413,6 +416,7 @@ static func film_material(t: String, shader: Shader) -> ShaderMaterial:
 	m.set_shader_parameter("normal_tex", load(TEX % [t, "normal"]))
 	m.set_shader_parameter("orm_tex", load(TEX % [t, "orm"]))
 	m.set_shader_parameter("fur", 1.0 if FUR.has(t) else 0.0)
+	m.set_shader_parameter("fill", film_fill)
 	if FACE_KINDS.has(t) and ResourceLoader.exists(FACE_ALBEDO):
 		m.set_shader_parameter("face_albedo", load(FACE_ALBEDO))
 		m.set_shader_parameter("face_normal", load(FACE_NORMAL))

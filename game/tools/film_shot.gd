@@ -7,6 +7,8 @@ extends SceneTree
 ##   bodies  all kinds side by side, full length, from 10 m (seen from the colony side)
 ##   npcs    Elena and Victor at their stations from 4 m
 ##   facesheet  the eight citizen faces (T10b), one person with each, from 1.6 m
+##   torsos  T10c: a 4 x 2 sheet of the upper bodies (shoulders, jacket, hair) at a 3/4 view from 1.9 m;
+##           torsos_back: the same from behind
 ##   crowd   the market street with the whole crowd running (no freezing)
 ## quality: high (default) or low; time: noon (default), dusk, night.
 
@@ -65,6 +67,10 @@ func _initialize() -> void:
 			await _npcs(cam, out)
 		"facesheet":   # T10b: the eight citizen faces, one person of each, from 1.6 m
 			await _facesheet(cam, out)
+		"torsos":   # T10c: upper bodies at a 3/4 view
+			await _torsos(cam, out, 35.0)
+		"torsos_back":
+			await _torsos(cam, out, 150.0)
 		"face1":   # one kind, full frame: face1 out quality time kind dist fov yaw_deg
 			await _face1(cam, out, a[4], float(a[5]), float(a[6]), float(a[7]) if a.size() > 7 else 0.0, float(a[8]) if a.size() > 8 else -1.0)
 		_:
@@ -198,6 +204,30 @@ func _face1(cam: Camera3D, out: String, kind: String, dist: float, fov: float, y
 	var pp: Dictionary = crowd.people[i]
 	print("face1: person %d %s skinned=%s lod=%d mi=%d cam=%.1f film=%s src=%s" % [i, kind, pp["skin"], pp["lod"], pp["mi"], pp.get("cam", -1.0), crowd._film, crowd._film_src.keys()])
 	_save(root.get_texture().get_image(), out)
+
+func _torsos(cam: Camera3D, out: String, yaw: float) -> void:
+	cam.fov = 50.0
+	var pick := _pick()
+	var sheet := Image.create(1280, 720, false, Image.FORMAT_RGBA8)
+	sheet.fill(Color("#10141c"))
+	var k := 0
+	for t in crowd.TYPES:
+		if not pick.has(t):
+			continue
+		var i: int = pick[t]
+		_hide_all_but([i])
+		var dir := Vector2(sin(deg_to_rad(yaw)), cos(deg_to_rad(yaw)))
+		var cam_at := SPOT + dir * 1.9
+		_pose(i, SPOT, SPOT + Vector2(0, 3.0))
+		w.player.global_position = Vector3(cam_at.x, w.hf.height_at(cam_at.x, cam_at.y) + 0.2, cam_at.y)
+		await _settle(4)
+		var xf: Transform3D = crowd.people[i]["xf"]
+		var chest := Vector3(SPOT.x, xf.origin.y + _head_height(i) - 0.3, SPOT.y)
+		cam.look_at_from_position(Vector3(cam_at.x, chest.y + 0.12, cam_at.y), chest)
+		await _settle(3)
+		_save_tile(sheet, cam, chest + Vector3(0, 0.2, 0), Vector2i((k % 4) * 320, (k / 4) * 360), Vector2i(320, 360))
+		k += 1
+	_save(sheet, out)
 
 ## Height of the head pivot plus a little (eye level) above the person's root.
 func _head_height(i: int) -> float:
