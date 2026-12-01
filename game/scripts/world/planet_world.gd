@@ -920,6 +920,8 @@ func warm_context() -> String:
 
 func _warm_up(term: Node) -> void:
 	get_viewport().disable_3d = false
+	for l in Warmup.lights_under(self):   # the world's lights never reach a warm-up proxy (Warmup.PROXY_LAYER)
+		Warmup.exclude_proxy_layer(l)
 	for c in creatures:   # a capture's dissolve sprite, per species colour, made now (none on first use)
 		if not (c is Colossus):
 			ToolFX.dissolve_quad(Color(c.species["color"]))

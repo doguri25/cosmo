@@ -459,8 +459,57 @@ func test_idle_warmup_waits_while_busy_and_hides() -> void:
 		assert_true(inside, "inside the camera's view (drawn, hidden by the terrain in front)")
 	w.player.set_look(w.player.yaw, 1.3)   # at the sky: nowhere to hide one
 	assert_true(idle.hidden_spot() == null, "looking at the sky: no proxy")
-	# a draw the world makes as it runs joins the queue at the next look-over
+	await _free(w)
+
+# ------------------------------------------------------------------ review B fixes (T7b)
+## I1, I2: a warm-up proxy sits on a render layer of its own; the warm-up lights reach only that
+## layer and the world's positional lights (made at the landing or later) never reach it — so a proxy
+## compiles exactly the light state it records, and no world draw takes a variant from a warm light.
+func test_proxy_lights_reach_only_proxies() -> void:
+	Warmup.release()
+	var w = await _world("aether", false)
+	var e: Dictionary = Warmup.draws(w, w.warm_context())[0]
+	var p := Warmup.proxy(e)
+	assert_eq((p as VisualInstance3D).layers, Warmup.PROXY_LAYER, "a proxy is on the warm-up layer only")
+	assert_eq((p as GeometryInstance3D).extra_cull_margin, 0.0, "no widened bounds")
+	var rig := Node3D.new()
+	Warmup._light_rig(rig)
+	for l in rig.get_children():
+		assert_eq((l as Light3D).light_cull_mask, Warmup.PROXY_LAYER, "%s lights the warm-up layer only" % l.name)
+	rig.free()
+	for l in Warmup.lights_under(w):
+		assert_eq((l as Light3D).light_cull_mask & Warmup.PROXY_LAYER, 0, "the world's %s does not reach the warm-up layer" % l.name)
+	var later := OmniLight3D.new()
+	w.add_child(later)
+	await tree.process_frame
+	assert_eq(later.light_cull_mask & Warmup.PROXY_LAYER, 0, "nor does a light made after the landing")
+	# next to the pod light: a proxy there is unlit, as recorded
+	var pod_light: Light3D = null
+	for l in Warmup.lights_under(w):
+		if l is OmniLight3D and (l as OmniLight3D).omni_range >= 20.0:
+			pod_light = l
+	w.add_child(p)
+	p.global_position = pod_light.global_position + Vector3(0, -1, 0)
+	assert_eq(Warmup.lit_state([p], Warmup.lights_under(w)), "", "a proxy beside the pod light is lit by no world light")
+	var near_world := MeshInstance3D.new()
+	near_world.mesh = BoxMesh.new()
+	w.add_child(near_world)
+	var warm := Node3D.new()
+	Warmup._light_rig(warm, 4.0)
+	w.add_child(warm)
+	warm.global_position = near_world.global_position
+	assert_eq(Warmup.lit_state([near_world], Warmup.lights_under(warm)), "", "a world draw beside the warm lights is not lit by them")
+	await _free(w)
+
+## I4: draws the world makes later join the queue when they enter the tree — no look-over of the
+## whole world on a timer (one costs 8-30 ms), none while the game is busy, none after it is done.
+func test_idle_queues_new_draws_without_rescanning() -> void:
+	Warmup.release()
+	var w = await _world("aether", false)
+	var idle: WarmupIdle = w.warm_idle
 	idle.drain()
+	var scans := Warmup.world_scans
+	w.ui_open = true   # busy
 	var late := MeshInstance3D.new()
 	late.mesh = SphereMesh.new()
 	var m := StandardMaterial3D.new()
@@ -468,11 +517,133 @@ func test_idle_warmup_waits_while_busy_and_hides() -> void:
 	m.rim_enabled = true
 	late.material_override = m
 	w.add_child(late)
-	idle._rescan()
+	var steps := idle.steps
+	for i in 5:
+		await tree.process_frame
+	assert_eq(idle.steps, steps, "nothing drawn while a menu is open")
 	assert_true(idle.queue.any(func(it): return it.has("e") and it["e"]["node"] == late), "a draw made after the landing is queued")
+	w.ui_open = false
 	idle.drain()
 	assert_true(idle.is_done(), "and warmed")
+	for i in 30:
+		await tree.process_frame
+	assert_eq(Warmup.world_scans, scans, "the whole world is never looked over again")
 	await _free(w)
+
+## I5: what is kept for the session is the material that was drawn (its shader lives on), not
+## another material of the same shader key that only sat in the list first.
+func test_kept_material_is_the_drawn_one() -> void:
+	Warmup.release()
+	var root := Node3D.new()
+	tree.root.add_child(root)
+	var a := StandardMaterial3D.new()
+	a.rim_enabled = true
+	a.clearcoat_enabled = true
+	var b := a.duplicate()
+	var na := MeshInstance3D.new()   # first in the tree, never drawn
+	na.mesh = SphereMesh.new()
+	na.material_override = a
+	root.add_child(na)
+	var nb := MeshInstance3D.new()   # another vertex layout: an entry of its own
+	nb.mesh = Warmup.mesh_of(Mesh.ARRAY_FORMAT_VERTEX | Mesh.ARRAY_FORMAT_NORMAL | Mesh.ARRAY_FORMAT_INDEX)
+	nb.material_override = b
+	root.add_child(nb)
+	await tree.process_frame
+	var entries := Warmup.draws(root, "world:high")
+	Warmup.retain(root, entries)
+	var sig := Warmup.signature(a)
+	var eb: Dictionary = entries.filter(func(e): return e["mat"] == b)[0]
+	var st := Warmup.stage(root, Vector3.ZERO)
+	Warmup.stage_draw(st, [eb], "")
+	assert_true(Warmup._kept[sig] == b, "the drawn material is kept, not the first one met")
+	root.free()
+	Warmup.release()
+
+## I3: the warp's warm-up host builds its scene a part a step and its camera sees only the proxies
+## (the scene's environment and lights pick the variants; its geometry is not drawn every step).
+func test_warp_warm_host_sees_only_proxies() -> void:
+	Warmup.release()
+	GameState.reset()
+	var host := Node.new()
+	tree.root.add_child(host)
+	var h: Array = load("res://scripts/warp.gd").warm_host(host, "warp:high")
+	var w = h[1]
+	assert_eq(w._cam.cull_mask, Warmup.PROXY_LAYER, "the warm-up camera sees the warm-up layer only")
+	assert_true(w._ship == null, "the ship is not built in the frame the host is made")
+	var builds := 0
+	while w.warm_build_step():
+		builds += 1
+	assert_true(builds >= 5 and w._ship != null, "built a part a step (%d steps)" % builds)
+	for l in w.find_children("*", "Light3D", true, false):
+		if l is OmniLight3D or l is SpotLight3D:
+			assert_eq((l as Light3D).light_cull_mask & Warmup.PROXY_LAYER, (Warmup.PROXY_LAYER if l.has_meta("warmup_proxy") else 0), "%s: only the warm lights reach the proxies" % l.name)
+	host.queue_free()
+	await tree.process_frame
+	Warmup.release()
+
+## M2: a warp warm-up cut short (a warp, a quality change) keeps every material it marked drawn.
+func test_interrupted_warp_warm_up_keeps_what_it_recorded() -> void:
+	Warmup.release()
+	GameState.reset()
+	GameState.quality = "high"
+	var w = await _world("aether", false)
+	var idle: WarmupIdle = w.warm_idle
+	idle._warp_begin("warp:high")
+	for i in 40:
+		idle._warp_step()
+	var drawn := 0
+	for e in idle._warp[2]:
+		if Warmup.is_drawn(e["sig"]) and e["mat"] != null:
+			drawn += 1
+			assert_true(Warmup._kept.has(Warmup.signature(e["mat"])), "%s is kept" % e["node"].name)
+	assert_true(drawn > 0, "the cut-short warm-up drew some (%d)" % drawn)
+	await _free(w)
+
+## I6: the title warm-up rests a second after any input and leaves at least MIN_GAP_MS between
+## two warm frames.
+func test_warm_pacing_rests_after_input_and_keeps_a_gap() -> void:
+	Warmup.release()
+	GameState.reset()
+	GameState.quality = "high"
+	var host := Node.new()
+	tree.root.add_child(host)
+	var pre := WarmupPre.new()
+	pre.planet_of = func(): return "aether"
+	host.add_child(pre)
+	var times := []
+	var last := 0
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 2500:
+		await tree.process_frame
+		if pre.steps > last:
+			times.append(Time.get_ticks_msec())
+			last = pre.steps
+	assert_true(times.size() >= 2, "it warms (%d)" % times.size())
+	for i in times.size() - 1:
+		assert_true(times[i + 1] - times[i] >= WarmupPre.MIN_GAP_MS - 20, "warm frames %d ms apart" % (times[i + 1] - times[i]))
+	var key := InputEventMouseButton.new()
+	key.pressed = true
+	pre._input(key)
+	var steps := pre.steps
+	t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 800:
+		await tree.process_frame
+	assert_eq(pre.steps, steps, "no warm-up for a while after input")
+	host.queue_free()
+	await tree.process_frame
+	Warmup.release()
+
+## M8: a long frame (a warm frame on a slow renderer) does not eat an intro still's caption time.
+func test_intro_time_is_capped_per_frame() -> void:
+	var intro = load("res://scenes/intro.tscn").instantiate()
+	intro.standalone = true
+	tree.root.add_child(intro)
+	await tree.process_frame
+	var t0: float = intro._t
+	intro._process(2.0)
+	assert_true(intro._t - t0 <= 0.11, "a 2 s frame advances the still by %.2f s" % (intro._t - t0))
+	intro.queue_free()
+	await tree.process_frame
 
 ## T7b: the title screen warms the recorded draws; a landing afterwards has none of them to warm.
 func test_title_prewarm_leaves_the_landing_nothing_it_warmed() -> void:
