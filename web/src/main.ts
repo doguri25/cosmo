@@ -10,7 +10,7 @@ import { startNebula } from "./nebula";
 import { choosePack, deviceHints, probeTextures } from "./packs";
 import { readBuildInfo, startServiceWorker } from "./pwa";
 import { startStars } from "./stars";
-import { storeWhileLoading, type Source } from "./store";
+import { startLoader, type Source } from "./store";
 import { keepCanvasFitted } from "./viewport";
 
 declare const Engine: any;
@@ -72,6 +72,16 @@ function setStatus(text: string) {
     statusEl.textContent = text;
     lastStatus = text;
   }
+}
+
+// the loader worker reports per file; the ring shows both together
+const loadedBy: Record<string, number> = {};
+const totals: Record<string, number> = {};
+function onFileProgress(name: string, loaded: number, total: number) {
+  loadedBy[name] = loaded;
+  if (total > 0) totals[name] = total;
+  const sum = (o: Record<string, number>) => Object.values(o).reduce((a, b) => a + b, 0);
+  setProgress(sum(loadedBy), sum(totals));
 }
 
 function setProgress(current: number, total: number) {
@@ -155,23 +165,50 @@ async function boot() {
     }
     return;
   }
+  const onExit = (status: number) => {
+    // a crash after start would otherwise leave a frozen canvas
+    if (status !== 0) fail(new Error(`게임이 예기치 않게 종료되었습니다 (코드 ${status}). 다시 시도해 주세요.`));
+  };
+  setStatus("엔진을 내려받는 중…");
+  const packFile = meta.packFile || "index.pck";
+  const loader = build ? startLoader(build.version, [build.packs.desktop.file, build.packs.mobile.file], onFileProgress) : null;
   if (build) {
-    // the engine and the chosen pack: from this build's cache, or one download stored on the way
-    const sources: Record<string, Source> = {};
-    meta.sources = sources;
-    const packs = [build.packs.desktop.file, build.packs.mobile.file];
-    storeWhileLoading(build.version, [`${cfg["executable"] || "index"}.wasm`, meta.packFile || "index.pck"], packs, sources);
-    // the worker only serves the small shell files; nothing waits for it
+    // the service worker only serves the small shell files; nothing waits for it
     startServiceWorker(build.version).then((s) => { meta.worker = s; publish(); });
   }
-  setStatus("엔진을 내려받는 중…");
-  engine.startGame({
-    onProgress: setProgress,
-    // a crash after start would otherwise leave a frozen canvas
-    onExit: (status: number) => {
-      if (status !== 0) fail(new Error(`게임이 예기치 않게 종료되었습니다 (코드 ${status}). 다시 시도해 주세요.`));
-    },
-  }).then(finish, fail);
+  if (!build || !loader) {
+    engine.startGame({ onProgress: setProgress, onExit }).then(finish, fail);
+    return;
+  }
+  // the engine and the chosen pack: one download each, stored on the way, or this build's cache
+  const sizes = (cfg.fileSizes || {}) as Record<string, number>;
+  const exe = String(cfg["executable"] || "index");
+  const wasmFile = `${exe}.wasm`;
+  totals[wasmFile] = sizes[wasmFile] || 0;
+  totals[packFile] = sizes[packFile] || 0;
+  const wasm = loader.get(wasmFile, totals[wasmFile]);
+  const pck = loader.get(packFile, totals[packFile]);
+  const sources: Record<string, Source> = {};
+  meta.sources = sources;
+  wasm.then((l) => { sources[wasmFile] = l.source; publish(); }, () => {});
+  pck.then((l) => { sources[packFile] = l.source; publish(); }, () => {});
+  // Godot's loader fetches the wasm itself: answer that one request with the worker's buffer
+  const plain = window.fetch.bind(window);
+  window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+    const raw = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const url = new URL(raw, window.location.href);
+    if (url.origin === window.location.origin && !url.search && url.pathname.endsWith(`/${wasmFile}`)) {
+      return wasm.then((l) => new Response(l.buffer, { headers: { "Content-Type": "application/wasm" } }));
+    }
+    return plain(input, init);
+  };
+  // what startGame does (init, the pack as a file, --main-pack), with the pack from the worker
+  // (the wasm promise too: Godot's init never settles if its download fails)
+  const [, packData] = await Promise.all([engine.init(exe), pck, wasm]);
+  engine.preloadFile(packData.buffer, packFile);
+  const args = Array.isArray(cfg["args"]) ? (cfg["args"] as string[]) : [];
+  await engine.start({ args: ["--main-pack", packFile, ...args], onExit });
+  finish();
 }
 
 // anything thrown while starting (a broken engine script, a bad config) ends on the error card

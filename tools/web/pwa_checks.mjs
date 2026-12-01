@@ -38,7 +38,12 @@ export async function pwaChecks(browser, { base, outDir, failures, overlay, beni
     page.on("console", (m) => { if (m.type() === "error" && !benign.some((r) => r.test(m.text()))) errors.push(m.text()); });
     page.on("pageerror", (e) => errors.push(String(e)));
   };
-  const packsRequested = (page) => page.evaluate(() => performance.getEntriesByType("resource").map((e) => new URL(e.name).pathname.split("/").pop()).filter((n) => n.endsWith(".pck")));
+  // the packs a page downloads (the shell's loader worker fetches them; Playwright reports its requests)
+  const trackPacks = (page) => {
+    const got = [];
+    page.on("response", (r) => { const n = new URL(r.url()).pathname.split("/").pop(); if (n.endsWith(".pck")) got.push(n); });
+    return got;
+  };
   const shellState = (page) => page.evaluate(() => window.__shell);
   const waitReady = (page, timeout = 180000) => page.waitForFunction(() => window.__shell && window.__shell.state === "ready", null, { timeout, polling: 250 });
   const waitScene = (page, scene, timeout = 180000) => page.waitForFunction((s) => window.__exolens && window.__exolens.scene === s, scene, { timeout, polling: 500 });
@@ -81,6 +86,7 @@ export async function pwaChecks(browser, { base, outDir, failures, overlay, beni
     const page = await ctx.newPage();
     const errors = [];
     watch(page, errors);
+    const packs = trackPacks(page);
     const inset = { top: 47, bottom: 34, left: 0, right: 0 };
     const cdp = await ctx.newCDPSession(page);
     await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top: inset.top, topMax: inset.top, left: 0, leftMax: 0, bottom: inset.bottom, bottomMax: inset.bottom, right: 0, rightMax: 0 } });
@@ -90,7 +96,6 @@ export async function pwaChecks(browser, { base, outDir, failures, overlay, beni
       await page.waitForTimeout(4000);
       await page.screenshot({ path: path.join(outDir, "pwa-mobile-pack-aether.png") });
       const sh = await shellState(page);
-      const packs = await packsRequested(page);
       if (sh.packFile !== "index.mobile.pck" || packs.join() !== "index.mobile.pck") throw new Error(`loaded ${packs.join(", ")}`);
       const c = await page.evaluate(() => { const el = document.getElementById("canvas"); const r = el.getBoundingClientRect(); return { top: r.top, left: r.left, w: r.width, h: r.height, bw: el.width, bh: el.height, dpr: devicePixelRatio, iw: innerWidth, ih: innerHeight }; });
       const wantH = c.ih - inset.top - inset.bottom;
