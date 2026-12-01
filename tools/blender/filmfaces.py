@@ -571,14 +571,13 @@ def pk_neck(b, F, skin, kind):
     zs = [F.neck_base - 0.035 * H, F.neck_base - 0.012 * H, F.neck_base + 0.012 * H]
     zs = [z for z in zs if z < to_game(np.array([0.0, 0.0, CUT_Z]))[2] - 0.012]
     ax = np.array([0.0, 0.026, 0.0])
-    for zp, shrink in ((CUT_Z - 0.04, 0.0), (CUT_Z - 0.02, 0.0), (CUT_Z - 0.002, -0.003), (CUT_Z + 0.003, 0.009)):
+    for zp, shrink in ((CUT_Z - 0.04, 0.0), (CUT_Z - 0.02, 0.0), (CUT_Z - 0.002, -0.0006), (CUT_Z + 0.003, 0.009)):
         hw = _extent(head, ax + np.array([0, 0, zp]), (1, 0, 0))
         fr = _extent(head, ax + np.array([0, 0, zp]), (0, -1, 0))
         bk = _extent(head, ax + np.array([0, 0, zp]), (0, 1, 0))
         g = to_game(ax + np.array([0.0, (bk - fr) * 0.5, zp]))
-        # the kit's neck below the cut, a little proud of the head's stub at the cut (its ring, where the
-        # rays change from the stub's side to the cut, is ragged), then straight in: the two meet on the
-        # stub's upright wall in a clean line (a shallow crossing under the jaw left a ragged one)
+        # the kit's neck below the cut, flush with the head's clean ring at the cut, then straight in: the
+        # two meet on the stub's upright wall in a clean line (a shallow crossing left a ragged one)
         secs.append((0.0, g.y, g.z, hw - shrink, (fr + bk) * 0.5 - shrink))
     lowest = secs[0]
     base = []
