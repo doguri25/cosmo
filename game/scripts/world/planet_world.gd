@@ -925,6 +925,8 @@ func _warm_up(term: Node) -> void:
 	for c in creatures:   # a capture's dissolve sprite, per species colour, made now (none on first use)
 		if not (c is Colossus):
 			ToolFX.dissolve_quad(Color(c.species["color"]))
+	if ground_cover != null:   # its grass, pebbles and shards placed around the landing spot (the first frame draws them)
+		ground_cover.update(player.global_position, 0.0)
 	var draws := Warmup.draws(self, warm_context())
 	Warmup.begin_landing()
 	if term != null and term.has_method("warm_up"):
@@ -932,8 +934,7 @@ func _warm_up(term: Node) -> void:
 	Warmup.stamp("warm_world")
 	var screen_fx := Warmup.canvas_rig(self, _loading.layer if _loading else 50)   # hidden screen effects (under water ...)
 	var first := {}   # what the first frame draws (the idle warm-up does their other light states early)
-	var shadow_dist: float = sky.sun.directional_shadow_max_distance if sky.sun.shadow_enabled else 0.0
-	for sig in Warmup.seen(player.camera, draws, shadow_dist, -sky.sun.global_transform.basis.z):
+	for sig in Warmup.seen(player.camera, draws, sky.sun):
 		first[sig] = true
 	var groups := first_frame_draws(draws)
 	var total := 0
@@ -976,9 +977,8 @@ func _warm_up(term: Node) -> void:
 ## light state this session, by light state ("", "o", "s", "os"; "shadow": only casting a shadow into
 ## the view), each list closest first.
 func first_frame_draws(draws: Array) -> Dictionary:
-	var shadow_dist: float = sky.sun.directional_shadow_max_distance if sky.sun.shadow_enabled else 0.0
-	var seen := Warmup.seen(player.camera, draws, shadow_dist, -sky.sun.global_transform.basis.z)
-	var lights := Warmup.lights_under(self)
+	var seen := Warmup.seen(player.camera, draws, sky.sun)
+	var lights := Warmup.lights_in_view(player.camera, Warmup.lights_under(self))
 	var eye := player.camera.global_position
 	var groups := {}
 	var dist := {}

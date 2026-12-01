@@ -315,8 +315,7 @@ func test_loading_warms_only_what_the_first_frame_draws() -> void:
 	Warmup.release()
 	var w = await _world("aether", false)
 	var draws := Warmup.draws(w, w.warm_context())
-	var shadow_dist: float = w.sky.sun.directional_shadow_max_distance if w.sky.sun.shadow_enabled else 0.0
-	var seen := Warmup.seen(w.player.camera, draws, shadow_dist, -w.sky.sun.global_transform.basis.z)
+	var seen := Warmup.seen(w.player.camera, draws, w.sky.sun)
 	assert_true(not seen.is_empty(), "the first frame draws something (%d)" % seen.size())
 	var lights := Warmup.lights_under(w)
 	for e in draws:
@@ -408,6 +407,111 @@ func test_light_states_only_where_lights_reach() -> void:
 	assert_true(lit > 0, "what the pod light lights at the landing spot is warmed lit (%d)" % lit)
 	await _free(w)
 	GameState.quality = "high"
+
+## First visible frame (T10c check): a StandardMaterial3D's signature holds every flag of its shader
+## key, whatever material was signed first (an unshaded one hides the lighting flags from its own
+## property list: emission, normal map, rim ... then shaded materials that differ only there shared a
+## signature, one was warmed and the others compiled when first drawn).
+func test_signature_keeps_every_shader_key_flag() -> void:
+	Warmup._key_props.clear()
+	var unshaded := StandardMaterial3D.new()
+	unshaded.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	Warmup.signature(unshaded)   # signed first
+	var plain := StandardMaterial3D.new()
+	var glow := StandardMaterial3D.new()
+	glow.emission_enabled = true
+	var bumpy := StandardMaterial3D.new()
+	bumpy.normal_enabled = true
+	bumpy.normal_texture = Warmup.placeholder_texture()
+	assert_true(Warmup.signature(plain) != Warmup.signature(glow), "emission is part of the key")
+	assert_true(Warmup.signature(plain) != Warmup.signature(bumpy), "a normal map is part of the key")
+	assert_eq(Warmup.signature(plain), Warmup.signature(StandardMaterial3D.new()), "the same key, the same signature")
+	Warmup._key_props.clear()
+
+## First visible frame (T10c check): a light reaches a draw as the engine pairs them — its bounds (a
+## cube for an omni light, the cone's box for a spot light) overlap the draw's — and only lights whose
+## bounds meet the view light anything in that frame.
+func test_first_frame_light_states_follow_the_engine_pairing() -> void:
+	var root := Node3D.new()
+	tree.root.add_child(root)
+	var corner := MeshInstance3D.new()   # outside the omni light's sphere, inside its cube
+	corner.mesh = BoxMesh.new()
+	corner.position = Vector3(8, 8, 0)
+	root.add_child(corner)
+	var omni := OmniLight3D.new()
+	omni.omni_range = 10.0
+	root.add_child(omni)
+	var beside := MeshInstance3D.new()   # outside the spot light's cone, inside its box
+	beside.mesh = BoxMesh.new()
+	beside.position = Vector3(3.4, 3.4, -25.0)
+	root.add_child(beside)
+	var spot := SpotLight3D.new()
+	spot.spot_range = 10.0
+	spot.spot_angle = 20.0
+	spot.position = Vector3(0, 0, -20)   # looking down -Z
+	root.add_child(spot)
+	await tree.process_frame
+	assert_eq(Warmup.lit_state([corner], [omni]), "o", "the omni light's cube reaches the box (the engine pairs them)")
+	assert_eq(Warmup.lit_state([beside], [spot]), "s", "the spot light's box reaches the box")
+	var cam := Camera3D.new()
+	cam.position = Vector3(0, 0, 300)
+	cam.rotation_degrees = Vector3(0, 180, 0)   # looking +Z, away from both lights
+	root.add_child(cam)
+	await tree.process_frame
+	assert_eq(Warmup.lights_in_view(cam, [omni, spot]), [], "lights out of the view light nothing in it")
+	cam.rotation_degrees = Vector3.ZERO
+	await tree.process_frame
+	assert_eq(Warmup.lights_in_view(cam, [omni, spot]).size(), 2, "lights in the view do")
+	root.free()
+
+## First visible frame: the sun renders the shadows of casters inside each split's box in light space
+## (open toward the sun), even beside the view where the shadow does not fall into it.
+func test_first_frame_counts_the_casters_the_sun_renders() -> void:
+	var root := Node3D.new()
+	tree.root.add_child(root)
+	var cam := Camera3D.new()
+	cam.near = 0.05
+	cam.far = 1000.0
+	root.add_child(cam)
+	cam.current = true
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-90, 0, 0)   # straight down
+	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 120.0
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	root.add_child(sun)
+	var beside := MeshInstance3D.new()   # out of the view, its shadow straight down, also out of it
+	beside.mesh = BoxMesh.new()
+	beside.material_override = StandardMaterial3D.new()
+	beside.position = Vector3(6, 0, -1.5)
+	root.add_child(beside)
+	var away := MeshInstance3D.new()   # far beside: outside every split's box
+	away.mesh = BoxMesh.new()
+	var m := StandardMaterial3D.new()
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	away.material_override = m
+	away.position = Vector3(500, 0, -1.5)
+	root.add_child(away)
+	await tree.process_frame
+	var seen := Warmup.seen(cam, Warmup.draws(root, "world:high"), sun)
+	assert_true(seen.has(Warmup.draws(beside, "world:high")[0]["sig"]), "a caster beside the view the sun renders: its shadow pass is warmed")
+	if seen.has(Warmup.draws(beside, "world:high")[0]["sig"]):
+		assert_eq(seen[Warmup.draws(beside, "world:high")[0]["sig"]], [], "(shadow only)")
+	assert_false(seen.has(Warmup.draws(away, "world:high")[0]["sig"]), "one outside the split boxes: not")
+	sun.shadow_enabled = false
+	assert_true(Warmup.seen(cam, Warmup.draws(root, "world:high"), sun).is_empty(), "no shadows: no casters")
+	root.free()
+
+## First visible frame: the ground cover's grass, pebbles and shards are placed before the loading
+## screen picks what the first frame draws (they fill in around the explorer).
+func test_loading_warms_the_ground_cover() -> void:
+	Warmup.release()
+	var w = await _world("aether", false)
+	assert_true(w.ground_cover != null and not w.ground_cover.kinds.is_empty(), "ground cover at high quality")
+	for k in w.ground_cover.kinds:
+		var e: Dictionary = Warmup.draws(k["node"], w.warm_context())[0]
+		assert_true(Warmup.is_drawn(e["sig"]), "%s warmed behind the loading screen" % k["node"].name)
+	await _free(w)
 
 ## T7b: the background warm-up waits while the game is busy, and its proxies hide under the ground.
 func test_idle_warmup_waits_while_busy_and_hides() -> void:

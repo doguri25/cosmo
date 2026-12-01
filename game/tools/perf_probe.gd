@@ -13,7 +13,9 @@ extends SceneTree
 ## One "PERF_USE {json}" line: baseline frame median, the frames after the action, spike = peak - baseline.
 ## Env PROBE_SIZE=WxH sets the window (default 1280x720). PROBE_TIME=<slot> forces the time of day,
 ## PROBE_AWAY=<m> walks the explorer that far ahead before the use (out of the pod's light),
-## PROBE_FLASH=1 turns the flashlight on.
+## PROBE_FLASH=1 turns the flashlight on. PROBE_FIRSTSET=1 prints, for the first three frames after the
+## loading screen, what the engine draws there that the loading screen did not warm (its own frustum
+## cull, its light pairing, the sun's shadow casters) — "FIRSTSET" lines.
 
 var _frames := PackedFloat32Array()
 var _last_t := 0
@@ -150,6 +152,70 @@ func _load(planet: String, quality: String, free_after: bool = true) -> Dictiona
 					print("UNWARM %s %.0f m %s" % [e["kind"], wu.distance_of(e, eye), str(n.get_path()).substr(0, 90)], " ", e["sig"].substr(0, 70))
 					break
 	_stamp("load_end")
+	if OS.get_environment("PROBE_FIRSTSET") == "1" and w.has_method("first_frame_draws"):
+		# what the first frames draw that is not warmed in that light state (the loading screen's set, again)
+		var wu = load("res://scripts/world/warmup.gd")
+		for f in 3:
+			var draws: Array = wu.draws(w, w.warm_context())
+			var cam: Camera3D = w.player.camera
+			print("FIRSTSET frame %d cam %s yaw %.3f pitch %.3f" % [f, str(cam.global_position.snappedf(0.01)), w.player.yaw, cam.rotation.x])
+			# the engine's own frustum cull (AABB) against the warm-up's: draws in view not warmed in any state
+			var by_node := {}
+			for e in draws:
+				for n in e["nodes"]:
+					by_node[n] = e
+			var shadow_dist: float = w.sky.sun.directional_shadow_max_distance if w.sky.sun.shadow_enabled else 0.0
+			var mine: Dictionary = wu.seen(cam, draws, w.sky.sun)
+			for id in RenderingServer.instances_cull_convex(cam.get_frustum(), w.get_world_3d().scenario):
+				var n = instance_from_id(id)
+				if n != null and not by_node.has(n) and (n as Node3D).is_visible_in_tree() and not n.has_meta("warmup_proxy"):
+					print("FIRSTSET frame %d engine-in-view NOT-LISTED %s %s" % [f, n.get_class(), str(n.get_path()).substr(0, 90)])
+				if n == null or not by_node.has(n) or not (n as Node3D).is_visible_in_tree():
+					continue
+				var e: Dictionary = by_node[n]
+				if not mine.has(e["sig"]) or not wu.is_drawn(e["sig"]):
+					var g := n as GeometryInstance3D
+					var box: AABB = wu._world_aabb(n)
+					print("FIRSTSET frame %d engine-in-view %s seen=%s drawn=%s %.0f m %s  %s | far %.0f range %.0f-%.0f vparent %s in_range %s frustum %s" % [f, e["kind"], mine.has(e["sig"]), wu.is_drawn(e["sig"]), wu.distance_of(e, cam.global_position), str(n.get_path()).substr(0, 70), e["sig"].substr(0, 40), cam.far, g.visibility_range_begin, g.visibility_range_end, str(g.visibility_parent), wu._in_range(n, box, cam.global_position), wu._in_frustum(box, cam.get_frustum())])
+			# light states: the warm-up's (sphere / cone reach) against the engine's light pairing (AABB overlap)
+			var lights: Array = wu.lights_under(w)
+			var paired := {}   # light -> {instance id: true}
+			for l in lights:
+				var ids := {}
+				for id in RenderingServer.instances_cull_aabb(wu.light_box(l), w.get_world_3d().scenario):
+					ids[id] = true
+				paired[l] = ids
+			for sig in mine:
+				for n in mine[sig]:
+					var o := false
+					var sp := false
+					for l in lights:
+						if not (l as Node3D).is_visible_in_tree() or (l as Light3D).light_cull_mask & (n as VisualInstance3D).layers == 0:
+							continue
+						if paired[l].has(n.get_instance_id()):
+							o = o or l is OmniLight3D
+							sp = sp or l is SpotLight3D
+					var eng := ("o" if o else "") + ("s" if sp else "")
+					var me: String = wu.lit_state([n], lights)
+					if eng != me:
+						print("FIRSTSET frame %d LIGHT mine=[%s] engine-aabb=[%s] drawn_in_engine_state=%s %s %s" % [f, me, eng, wu.drawn_in(sig, eng), str(n.get_path()).substr(0, 70), sig.substr(0, 50)])
+			# shadow casters near the eye the warm-up did not count (shadow only, or outside the view)
+			for e in draws:
+				if mine.has(e["sig"]) or wu.is_drawn(e["sig"]):
+					continue
+				for n in e["nodes"]:
+					var g := n as GeometryInstance3D
+					if g.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF or not g.is_visible_in_tree():
+						continue
+					var dd: float = wu._distance_to(wu._world_aabb(n), cam.global_position)
+					if dd < shadow_dist:
+						print("FIRSTSET frame %d CASTER %s cast=%d %.0f m %s  %s" % [f, e["kind"], g.cast_shadow, dd, str(n.get_path()).substr(0, 70), e["sig"].substr(0, 50)])
+						break
+			var groups: Dictionary = w.first_frame_draws(draws)
+			for st in groups:
+				for e in groups[st]:
+					print("FIRSTSET frame %d [%s] %s %.0f m %s  %s" % [f, st, e["kind"], wu.distance_of(e, cam.global_position), str(e["node"].get_path()).substr(0, 80), e["sig"].substr(0, 60)])
+			await process_frame
 	var load_frames := _frames.duplicate()
 	_frames = PackedFloat32Array()
 	var split := []   # [process ms, physics ms] of the first frames (Performance monitors)
