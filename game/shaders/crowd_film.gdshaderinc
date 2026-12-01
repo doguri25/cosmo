@@ -87,12 +87,14 @@ void fragment() {
 		c *= pal_h[(k / 64) % 8];
 	} else if (cls < 0.5) {
 		// skin a little less saturated than the palette (sunlit film skin, not paint); fur as it is
-		vec3 t = mix(mix(vec3(dot(tone, vec3(0.3, 0.59, 0.11))), tone, 0.8), tone, fur);
+		vec3 t = mix(mix(vec3(dot(tone, vec3(0.3, 0.59, 0.11))), tone, 0.7), tone, fur);
 		if (inface > 0.5) {
 			c = srgb_to_lin(fa.rgb);
 			nmap = fn;
 			ao = fa.a;
 			orm.g = max(orm.g, 0.48);   // skin, not wax: a soft sheen on the T-zone at most
+		} else {
+			c *= mix(0.9, 1.0, fur);    // the neck, ears and hands as deep as the faces' baked shading
 		}
 		// the animal-folk's markings keep the coat's own colour
 		c = mix(c * t, c, metal * fur);
@@ -153,6 +155,7 @@ void light() {
 	spec += hairy * 0.3 * pow(1.0 - nv, 3.0) * clamp(ndl + 0.3, 0.0, 1.0) * mix(ALBEDO, vec3(1.0), 0.3);
 	// rim: the edges turned from the camera catch a light from behind (a film key-and-back setup)
 	float behind = smoothstep(-0.25, 0.65, dot(-LIGHT, VIEW));
-	spec += rim * rim_tint * pow(1.0 - nv, 3.0) * behind * clamp(ndl + 0.55, 0.0, 1.0) * mix(ALBEDO, vec3(1.0), 0.5);
+	float rw = 0.3 + 0.7 * max(l_skin, l_cloth);   // hair and the fixed parts catch less of it
+	spec += rim * rw * rim_tint * pow(1.0 - nv, 3.0) * behind * clamp(ndl + 0.55, 0.0, 1.0) * mix(ALBEDO, vec3(1.0), 0.5 * rw);
 	SPECULAR_LIGHT += spec * ATTENUATION * LIGHT_COLOR;
 }

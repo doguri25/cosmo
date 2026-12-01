@@ -133,18 +133,20 @@ func test_every_human_citizen_has_a_face() -> void:
 		var t: String = p["type"]
 		if HUMANS.has(t):
 			humans += 1
-			assert_true((Crowd.FACE_SETS[t] as Array).has(int(p["face"])), "%s: a face of its set (%d)" % [t, p["face"]])
-			seen[int(p["face"])] = true
-			assert_near((p["cdf"] as Color).r, (p["cd"] as Color).r + 2.0 * int(p["face"]), 1e-4, "the face tile rides on the tint's red")
+			assert_true((Crowd.FACE_SETS[t] as Array).has(int(p["ftile"])), "%s: a face of its set (%d)" % [t, p["ftile"]])
+			seen[int(p["ftile"])] = true
+			assert_near((p["cdf"] as Color).r, (p["cd"] as Color).r + 2.0 * int(p["ftile"]), 1e-4, "the face tile rides on the tint's red")
 		else:
-			assert_eq(int(p["face"]), -1, "%s: no face tile" % t)
+			assert_eq(int(p["ftile"]), -1, "%s: no face tile" % t)
 			assert_eq(p["cdf"], p["cd"], "%s: its tint as it was" % t)
+	for p in c.people:   # the face tile has its own key: the errands' facing target stays a Vector2
+		assert_true(p["face"] is Vector2, "the errand's facing target is untouched (%s)" % [p["face"]])
 	print("    %d human citizens, %d different faces" % [humans, seen.size()])
 	assert_true(seen.size() >= 6, "the crowd shows at least six different faces (%d)" % seen.size())
 	# the same run seed, the same faces; the face pick leaves the rest of the crowd alone
 	var faces := []
 	for p in c.people:
-		faces.append(p["face"])
+		faces.append(p["ftile"])
 	for i in c.people.size():
 		assert_eq(Crowd.face_for(c.people[i]["type"], i, GameState.seed_for("novaterra:crowd")), faces[i], "face %d repeats" % i)
 	# skinned people wear their face; the far set does not carry it (the light shader)

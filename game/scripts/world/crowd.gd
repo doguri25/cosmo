@@ -319,8 +319,8 @@ func setup(loops: Array, n: int, field, pl: Node3D, stops: Array = [], seed_valu
 			"blink": float(posmod(i * 7919 + seed_value * 31, 997)) / 997.0 * 5.0, "gz": Vector2.ZERO}
 		var c: Color = (p["color"] as Color).srgb_to_linear()
 		p["cd"] = Color(c.r, c.g, c.b, float(p["dress"]))
-		p["face"] = face_for(t, i, seed_value)
-		p["cdf"] = with_face(p["cd"], p["face"])
+		p["ftile"] = face_for(t, i, seed_value)   # (not "face": the errands' facing target has that key)
+		p["cdf"] = with_face(p["cd"], p["ftile"])
 		if _sched:
 			var r := RandomNumberGenerator.new()
 			r.seed = seed_value * 7919 + i * 104729 + 13

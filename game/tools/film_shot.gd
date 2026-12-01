@@ -162,7 +162,8 @@ func _facesheet(cam: Camera3D, out: String) -> void:
 	for f in 8:
 		var i := -1
 		for j in crowd.people.size():
-			if int(crowd.people[j].get("face", -1)) == f:
+			var pj: Dictionary = crowd.people[j]
+			if int(pj.get("ftile", -1)) == f:
 				i = j
 				break
 		if i < 0:

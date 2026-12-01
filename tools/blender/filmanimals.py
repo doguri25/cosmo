@@ -648,5 +648,5 @@ def _extent(head, o, d):
     r = np.linspace(0.0, 0.1, 401)
     p = np.asarray(o)[None, :] + r[:, None] * d[None, :]
     dd = head.sdf_m(p)
-    inside = np.nonzero(dd < 0)[0]
-    return float(r[inside.max()]) if len(inside) else 0.04
+    out = np.nonzero(dd >= 0)[0]   # the first way out from the axis (not the farthest inside point: the jaw is ahead)
+    return float(r[max(out[0] - 1, 0)]) if len(out) else float(r[-1])

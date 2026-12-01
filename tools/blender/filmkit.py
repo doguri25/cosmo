@@ -1759,7 +1759,7 @@ def synth(G, mats, F, seed=7):
         a = a * (0.92 + 0.1 * clump)[:, None]
         a = a * (1.0 - 0.35 * (1.0 - ao[sel]))[:, None]
         alb[sel] = a
-        rough[sel] = 0.42 if lk == "hair" else 0.78
+        rough[sel] = 0.62 if lk == "hair" else 0.78   # T10b: a matte cap under the strands (0.42 shone like a helmet)
 
         # T10b: the coat's markings on the tinted fur (the shader keeps them untinted: ORM blue)
         if lk == "fur" and Film.marks is not None:
