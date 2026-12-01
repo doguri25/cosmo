@@ -38,6 +38,7 @@ from mathutils import Vector
 
 import common as C
 import gen_v3_assets as V
+import filmface_clean as CLEAN  # noqa: E402
 import portraitkit as PK
 import sdfkit as S
 from charkit import Q, ell, smoothstep
@@ -147,10 +148,33 @@ def write_heads_json():
     HEADS_JSON.write_text(json.dumps({"head_grid": head_grid()}, indent=1, sort_keys=True) + "\n")
 
 
+def mouth_corners_fuv(spec):
+    """FaceUV (u, v) of the mouth's corners of a face spec: the kit's modiolus, where the bake leaves a
+    small knob that the key light turns into a white spot (v4.3 #22: filmface_clean smooths it)."""
+    s = dict(spec["head"])
+    h = PK.Head(**dict(s, ear=0))
+    mw = s.get("mouth_w", 1.0) * 1.06 * (1.0 - 0.05 * s.get("fem", 0.0))
+    R = rows(False)
+    v0, v1 = R[1], R[-2]
+    out = []
+    for side in (1, -1):
+        q = (np.array([side * 0.0285 * mw, -0.089, h.mouth_z - 0.001]) - CENTRE) / RE
+        az = math.atan2(q[1], q[0])
+        v = (1.0 + q[2] / np.linalg.norm(q)) * 0.5
+        out.append([round(c, 5) for c in _fuv(az, v, v0, v1)])
+    return out
+
+
+def tile_specs():
+    """(tile, the face's spec) of every tile in the atlas."""
+    return [(k, f) for k, f in enumerate(FACES)] + [(NPC_TILE[n], npc_spec(n)) for n in NPC_TILE]
+
+
 def write_spec_json():
     """game/data/city_faces.json: what the game and its tests read about the faces (tiles, sets, the
     face rectangle, the specs the heads were built from, the head grid the tiles were baked against)."""
     data = {"tile": TILE, "grid": list(GRID), "rect": list(FACE_RECT), "npc_tile": NPC_TILE, "sets": FACE_SETS, "head_grid": head_grid(),
+            "mouth_corners": {str(k): mouth_corners_fuv(f) for k, f in tile_specs()},
             "faces": [{"name": f["name"], "head": f["head"]} for f in FACES], "neutral": NEUTRAL,
             "npcs": {k: {"head": npc_spec(k)["head"]} for k in NPC_TILE}}
     SPEC_JSON.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n")
@@ -740,6 +764,8 @@ def bake_tiles(which=None, fast=False):
         if res != TILE:
             a = _resize(a, TILE)
             n = _resize(n, TILE)
+        # v4.3 #22: the knobs at the mouth's corners and the lines under the jaw out of the tile
+        a, n = CLEAN.clean_tile(a, n, [(c[1] * TILE, c[0] * TILE) for c in mouth_corners_fuv(spec)])
         tx, ty = k % cols_, k // cols_
         r0 = (rows_ - 1 - ty) * TILE          # Blender rows: 0 = bottom; tile row 0 is the top of the image
         alb[r0:r0 + TILE, tx * TILE:(tx + 1) * TILE] = a
