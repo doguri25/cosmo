@@ -141,8 +141,7 @@ func _process(_dt: float) -> void:
 	if _warm_frame:
 		_warm_frame = false
 		var base := _median()
-		if base > 0.0:
-			_cooldown = clampi(int(ceil(maxf(frame_ms - base, 0.0) / base * DUTY)), 0, MAX_WAIT)
+		_cooldown = clampi(int(ceil(maxf(frame_ms - base, 0.0) / maxf(base, 1.0) * DUTY)), 2, MAX_WAIT)
 	elif frame_ms > 0.0:
 		_frames.append(frame_ms)
 		if _frames.size() > 30:
@@ -162,6 +161,8 @@ func _process(_dt: float) -> void:
 	if _cooldown > 0:
 		_cooldown -= 1
 		return
+	if _frames.size() < 5:
+		return   # the screen's own frame time first: the wait after a warm frame is measured against it
 	if _step():
 		_warm_frame = true
 		get_viewport().disable_3d = _proxy == null   # (a warp step draws in its own viewport)

@@ -469,6 +469,33 @@ func test_title_prewarm_leaves_the_landing_nothing_it_warmed() -> void:
 	assert_eq(left, [], "and the background warm-up has nothing left of the recorded draws")
 	await _free(w)
 
+## T7b: the title keeps answering — after a frame that warmed something it waits (never two warm frames
+## in a row), and it measures its own frames before the first (the wait is measured against them).
+func test_title_prewarm_leaves_frames_to_the_screen() -> void:
+	Warmup.release()
+	GameState.reset()
+	GameState.quality = "high"
+	var host := Node.new()
+	tree.root.add_child(host)
+	var pre := WarmupPre.new()
+	pre.planet_of = func(): return "aether"
+	host.add_child(pre)
+	var warmed := []
+	var last := 0
+	for i in 60:
+		await tree.process_frame
+		warmed.append(pre.steps > last)
+		last = pre.steps
+	assert_false(warmed.slice(0, 5).has(true), "the first frames are the screen's (%s)" % str(warmed.slice(0, 6)))
+	assert_true(pre.steps > 0, "it warms (%d steps in 60 frames)" % pre.steps)
+	for i in warmed.size() - 1:
+		if warmed[i] and warmed[i + 1]:
+			failures.append("two warm frames in a row at %d" % i)
+			break
+	host.queue_free()
+	await tree.process_frame
+	Warmup.release()
+
 ## T7b: the record (data/warm_draws.json) knows every draw of the start planets' worlds; a world that
 ## draws something new needs it recorded again, or the title screen cannot warm it.
 func test_warm_record_covers_the_start_planets() -> void:
