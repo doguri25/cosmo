@@ -17,7 +17,7 @@ const SHOPS := [["mission_board", Vector3(-14, 0, 42.6), PI], ["workshop", Vecto
 ## domes keep their detail, and at high quality (the glow pass is already there, so no shader changes)
 ## a little more contrast, a little less saturation and a grade that takes the most out of the
 ## green-cyans (the lawn reads as grass, skin and clothes keep their colour). The plaza lamp is warm.
-const FILM := {"sky_mix": 0.45, "ambient_day": Color("#ece6da"), "ambient_night": Color("#4a5470"), "exposure": 0.95, "white": 6.0,
+const FILM := {"sky_mix": 0.45, "ambient_day": Color("#ece6da"), "ambient_night": Color("#66739a"), "exposure": 0.95, "white": 6.0,
 	"contrast": 1.06, "saturation": 0.92, "green_sat": 0.62, "toe": 0.035, "lamp_day": 1.0, "lamp_night": 1.6, "lamp": Color("#ffdcb0")}
 
 var world: Node = null
