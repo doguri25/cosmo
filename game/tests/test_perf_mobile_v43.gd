@@ -229,3 +229,18 @@ func test_phone_pulse_and_water_check_at_a_lower_rate() -> void:
 			assert_eq(uw.checks - u0, 120, "a desktop every frame, as before")
 		await _free(w)
 	GameState.quality = "high"
+
+## The HUD's full-screen flash is hidden while it shows nothing: a fully transparent full-screen quad
+## still costs a blend of every screen pixel each frame (3 MP on a phone).
+func test_hud_flash_hidden_when_clear() -> void:
+	var w = await _world("aether", "low", false)
+	var hud = w.hud
+	assert_false(hud.flash.visible, "no flash: hidden")
+	hud._on_flash(Color.WHITE, 0.6)
+	assert_true(hud.flash.visible, "a flash shows")
+	for i in 120:
+		hud._process(1.0 / 60.0)
+	assert_eq(hud.flash.color.a, 0.0, "it fades out")
+	assert_false(hud.flash.visible, "and hides again")
+	await _free(w)
+	GameState.quality = "high"
