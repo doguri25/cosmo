@@ -47,7 +47,9 @@ const stats = (gaps) => {
   const s = [...gaps].sort((a, b) => a - b);
   const at = (q) => (s.length ? +s[Math.min(s.length - 1, Math.floor(s.length * q))].toFixed(1) : null);
   return { frames: s.length, median_ms: at(0.5), p95_ms: at(0.95), p99_ms: at(0.99), max_ms: s.length ? +s[s.length - 1].toFixed(1) : null,
-    over_50: s.filter((v) => v > 50).length, over_100: s.filter((v) => v > 100).length, over_250: s.filter((v) => v > 250).length };
+    over_50: s.filter((v) => v > 50).length, over_100: s.filter((v) => v > 100).length, over_250: s.filter((v) => v > 250).length,
+    // stutters: a frame twice as long as the median or longer (what an explorer sees as a hitch, whatever the pace)
+    over_2x_median: s.length ? s.filter((v) => v >= 2 * s[Math.floor(s.length / 2)]).length : 0 };
 };
 
 for (const planet of planetsArg.split(",")) {
@@ -91,7 +93,12 @@ for (const planet of planetsArg.split(",")) {
   await touch("touchEnd", []);
   await sleep(300);
   const start = await page.evaluate(() => performance.now());
-  const render0 = await page.evaluate(() => window.__exolens_render || null);
+  // the background warm-up's count at the start: the next report after it (one a second)
+  const render0 = await page.evaluate(async () => {
+    const was = window.__exolens_render;
+    for (let i = 0; i < 30 && window.__exolens_render === was; i++) await new Promise((r) => setTimeout(r, 100));
+    return window.__exolens_render || null;
+  });
   await cdp.send("Performance.enable");
   const metrics = async () => Object.fromEntries((await cdp.send("Performance.getMetrics")).metrics.map((m) => [m.name, m.value]));
   const m0 = await metrics();
@@ -144,7 +151,8 @@ for (const planet of planetsArg.split(",")) {
     ...st, canvas: res.canvas, render: res.render, px3d, px3d_estimated: !(res.render && res.render.px),
     warm_steps_in_play: res.render && render0 && res.render.warm != null ? res.render.warm - render0.warm : null,
     js_heap_mb: res.heap ? +(res.heap / 1048576).toFixed(1) : null, wasm_mb: res.wasm ? +(res.wasm / 1048576).toFixed(1) : null,
-    downloaded_mb: +(downloaded / 1048576).toFixed(1), errors, load_avg: os.loadavg().map((x) => x.toFixed(2)).join(" ") };
+    downloaded_mb: +(downloaded / 1048576).toFixed(1), errors, load_avg: os.loadavg().map((x) => x.toFixed(2)).join(" "),
+    gaps_ms: res.gaps.map((v) => Math.round(v)) };
   console.log("PERF_MOBILE", JSON.stringify(row));
   fs.appendFileSync(out, JSON.stringify(row) + "\n");
   await ctx.close();

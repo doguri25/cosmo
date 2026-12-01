@@ -11,7 +11,7 @@ extends Node
 ## phones and low quality draw without MSAA.
 
 const BUDGET_PX := 900000.0   # 3D pixels on a phone (design goal: at most 1 MP)
-const FLOOR_PX := 330000.0    # the lowest the governor goes: about one pixel per CSS pixel on a phone
+const FLOOR_PX := 200000.0    # the lowest the governor goes (a phone: 0.26 of its 2532×1170 canvas, below one pixel per CSS pixel)
 const STEP := 0.08            # scale per governor step
 const WINDOW_MS := 1000.0     # frame time is judged over windows this long
 const SLOW_MS := 45.0         # a window's median frame above this: step down (about 22 fps)
