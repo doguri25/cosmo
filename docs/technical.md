@@ -193,11 +193,13 @@ boot.tscn ─ boot.gd (저장 불러오기 · URL 파라미터 · 휴대폰 UI �
   - 배회 → 경계(영역 `territory` 안: 웅크림·울음·발광) → `ALERT_SEC`(1.5초) 뒤 추격 → 물러남(6초) → 8초 동안 무시.
   - 공격 `bite`·`charge`·`spit`(날짐승 기본 `dive`): 예고 0.7~0.9초(최소 `MIN_TELEGRAPH` 0.6초) → 타격 → 회복. 피해는 타격 때만 난다(물기 8, 돌진 12, 침 6, 급강하 8). 침(`creature_spit.gd`)은 발사 순간의 플레이어 자리로 날아가므로 비키면 피한다.
   - 물러남: 체력 35% 미만, 레이저(맞거나 3 m 안을 스침), 탐사정 10 m·동굴 입구 9 m 안, 영역 반지름 2.2배 밖. 동굴 안에서는 위협만 한다. 체력이 절반을 넘으면 포획에 저항한다.
+  - 메뉴가 열린 동안(`world.ui_open`)은 공격하지 않고 자세만 잡는다(`Creature._check_safety`). 날아오던 침도 그때 닿으면 피해 없이 터진다.
 - **수중 생물**(`"move": "swim"`; `swim`·`depth`·`temper`·`school`): 수면 아래 1~30 m에서만 움직인다. 헤엄치는 플레이어에게 curious는 다가오고, shy는 달아나고, hostile은 경고 후 문다.
   - `CreatureSpawner._spawn_swimmers`가 육상 생물 뒤에 자기 시드로 바다·호수에 둔다(지도당 최대 4종, 해저 정원은 한 자리에 3~5마리).
-  - `SwimSchool`(`creatures/swim_school.gd`): 떼 하나를 MultiMesh로 그리고 분리·정렬·응집 규칙을 12 Hz(먼 떼 4 Hz)로 돌린다. 포획기는 한 마리씩 잡는다. 레이저는 물을 `LASER_WATER_REACH`(10 m)까지만 지난다.
+  - `SwimSchool`(`creatures/swim_school.gd`): 떼 하나를 MultiMesh로 그리고 분리·정렬·응집 규칙을 12 Hz(먼 떼 4 Hz)로 돌린다. 포획기는 한 마리씩, 떼마다 `SPECIMENS`(2)마리까지만 잡는다(그 뒤 "이 떼에서는 표본을 충분히 얻었습니다"). 레이저는 물을 `LASER_WATER_REACH`(10 m)까지만 지난다.
 - **물속 화면**(`fx/underwater.gd` + `shaders/underwater.gdshader`, `planet_world.gd`의 `HOOKS`에 추가): 머리가 바다·호수·강 가장자리 아래이면 액체 색 안개·색조(깊을수록 짙음), 빛줄기·물결 반짝임 덮개, 떠다니는 입자(높음 140·낮음 50), SFX·Ambience 650 Hz 저역 통과(웹은 버스 효과가 없어 −7 dB만).
 - **잠수**: 헤엄치며 앞으로 가면서 `Player.DIVE_PITCH`(20°)보다 아래를 보면 시선 쪽으로 내려간다(위를 보면 오른다). 상태 줄은 `Player.swim_status()`가 쓴다: 잠수 중("시선을 들면 멈춤 · Space로 떠오르기"), 위로 헤엄치는 중, 슈트가 떠오르는 중, 수면에서 헤엄(속도와 잠수 방법). 도움말(F1)의 키 목록에 "아래를 보며 W"가 있다.
+  - 숨: `Player.breath_seconds()`(산소 ÷ 물속 소모)가 수면까지 오르는 시간(`head_depth`÷`rise_speed`)×`BREATH_MARGIN`(1.5)+`BREATH_SPARE`(3초)보다 짧으면(`breath_short()`) 슈트가 더 내려가지 않고 띄운다. 상태 줄은 "숨이 모자라 더 내려갈 수 없음"과 남은 숨 초를 보여 준다. Space는 적어도 헤엄 속도로 올린다.
 
 ### 4.v42e 시민의 할 일 (v4.2)
 - **할 일**(`crowd.gd`): 시민은 고리 길을 돌지 않는다. 할 일 자리로 걸어가 그쪽을 보고 멈춰, 몇 초에서 약 40초 동안 일을 보고(`ACT_TIME`: 구경 8~26초, 흥정 10~36초, 앉기 18~42초 등) 다른 자리로 간다.
