@@ -1,15 +1,29 @@
-"""v4.2 portraits (spec v4.2 §2): the six protagonists and four supporting characters as realistic,
+"""v4.2 portraits (spec v4.2 §2, T11): the six protagonists and four supporting characters as
 photographic busts rendered with Cycles. The same people, clothes and colours as the v4 models
-(gen_v4_characters.py), now as render-only high-detail models: an anatomical head sculpted from
-signed-distance primitives (sdfkit / portraitkit), skin with subsurface scattering, pores and
-roughness variation, eyes with a refracting cornea and catch-lights, strand hair (hair curves),
-cloth with folds, PBR gear, a 3-point studio with a soft environment and shallow depth of field.
+(gen_v4_characters.py), as render-only high-detail models:
+  - a head of its own for every character (portraitkit.Head: skull, brow, orbits, cheekbones and
+    cheek fat, jaw, chin, nose, lips, ears, age folds, the sex-dimorphic cues), meshed with surface
+    nets and diced by Cycles' adaptive subdivision for the pore displacement;
+  - skin with regional subsurface scattering, pores, peach fuzz, an oily T-zone, mottling, freckles,
+    moles, veins and age lines; eyes with a limbal ring, a wet sclera, a tear line and a caruncle;
+  - strand hair with a soft hairline, flyaways, frizz and root-to-tip colour; brows, lashes, beards,
+    stubble; a red fox's groomed coat (guard hair over an undercoat) for Hana;
+  - woven and knitted cloth (a real knitted scarf for Hana, a tied scarf knot for the trader), PBR gear;
+  - a studio like a portrait photographer's: an 85 mm lens at f/2.8, a large softbox key, a bounce
+    fill, a hair light and accent rims, AgX; rendered at 1024 px and finished to 512 px (Lanczos,
+    a faint chromatic aberration and grain on the colour only).
 
-Run: /root/tools/bpyenv/bin/python tools/blender/gen_v42_portraits.py [id ...] [--fast]
-  (no ids = all ten)   --fast: 256 px, few samples (layout checks)
-Output: game/assets/portraits/<id>.png, 512 x 512 RGBA, transparent background (the title's role
-card and the dialogue / ending frames draw their own backdrop). Fixed seeds: the same images on every
-run. All designs are original.
+Run: /root/tools/bpyenv/bin/python tools/blender/gen_v42_portraits.py [id ...] [options]
+  (no ids = all ten)
+  --fast           384 px render, few samples, coarse meshes (layout checks)
+  --out=DIR        write the portraits to DIR instead of game/assets/portraits
+  --res=N          render size (default 1024; the finish filters it down to --size)
+  --size=N         output size (default 512)
+  --samples=N      Cycles samples (default 96, adaptive, denoised)
+  --threads=N      render threads (default 3)
+Output: <id>.png, 512 x 512 RGBA, transparent background (the title's role card and the dialogue /
+ending frames draw their own backdrop). Fixed seeds: the same images on every run. All designs are
+original.
 """
 import math
 import pathlib
@@ -28,13 +42,15 @@ import sdfkit as S  # noqa: E402
 from sdfkit import cap, ell, smax, smin, sph  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-OUT = ROOT / "game" / "assets" / "portraits"
 ARGS = [a for a in sys.argv[1:] if not a.startswith("--")]
+OPT = dict(a[2:].split("=", 1) for a in sys.argv[1:] if a.startswith("--") and "=" in a)
 FAST = "--fast" in sys.argv
-RES = 256 if FAST else 512
-SAMPLES = 24 if FAST else 112
-VOX = 0.0016 if FAST else 0.00105
-THREADS = int(next((a.split("=")[1] for a in sys.argv if a.startswith("--threads=")), "3"))
+OUT = pathlib.Path(OPT["out"]) if "out" in OPT else ROOT / "game" / "assets" / "portraits"
+RES = int(OPT.get("res", 384 if FAST else 1024))
+SIZE = int(OPT.get("size", RES // 2 if FAST else 512))
+SAMPLES = int(OPT.get("samples", 20 if FAST else 96))
+VOX = 0.0015 if FAST else 0.00105
+THREADS = int(OPT.get("threads", 3))
 
 
 def hexcol(h):
@@ -44,6 +60,13 @@ def hexcol(h):
 
 def nrm(v):
     return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-12)
+
+
+def saturate(c, k):
+    """An sRGB colour with its saturation scaled by k about its luminance."""
+    c = np.asarray(c, dtype=float)
+    y = c @ np.array([0.2126, 0.7152, 0.0722])
+    return tuple(np.clip(y + (c - y) * k, 0.0, 1.0))
 
 
 # ================================================================== body and garments
@@ -74,14 +97,23 @@ class Body:
 
 
 def folds(p, amp=0.0016, seed=0, freq=1.0):
-    """Cloth folds: crossed sine ridges warped by noise, strongest from the shoulders to the armpits."""
+    """Cloth folds: soft, uneven drape folds falling from the shoulders toward the chest, a few creases
+    round the upper arms and from the neck toward the armpits, over broad low swells; every family is
+    warped and faded in and out by slow noise so nothing repeats."""
     nz = NOISE[seed % len(NOISE)]
-    w = nz.fbm(p, 18.0 * freq, 3)
-    a = np.sin((p[:, 0] * 0.55 + p[:, 2] * 0.85) * 140.0 * freq + w * 4.0)
-    b = np.sin((-p[:, 0] * 0.7 + p[:, 2] * 0.7) * 170.0 * freq + w * 3.0 + 1.3)
-    c = np.sin(p[:, 2] * 210.0 * freq + w * 5.0) * np.clip(np.abs(p[:, 0]) * 6.0 - 0.8, 0, 1)   # bunching on the arms
-    mod = np.clip(nz(p * 1.0, 30.0 * freq) * 1.6 + 0.4, 0.0, 1.0)
-    return amp * (0.5 * a * mod + 0.35 * b * (1 - mod) + 0.45 * c)
+    w = nz.fbm(p, 7.0 * freq, 3)
+    mod = np.clip(nz(p * 1.0, 11.0 * freq) * 1.8 + 0.5, 0.0, 1.0)
+    ax = np.abs(p[:, 0])
+    z = p[:, 2]
+    sx = np.sign(p[:, 0])
+    ph1 = (p[:, 0] + sx * (z + 0.2) * 0.35) * 150.0 * freq + w * 5.0
+    r1 = (1.0 - np.abs(np.sin(ph1))) ** 2.5 * PK.sstep(-0.22, -0.32, z)
+    ph2 = z * 210.0 * freq + w * 6.0 + ax * 60.0
+    r2 = (1.0 - np.abs(np.sin(ph2))) ** 3 * PK.sstep(0.17, 0.21, ax)
+    ph3 = (ax * 0.7 - z * 0.7) * 120.0 * freq + w * 4.0
+    r3 = (1.0 - np.abs(np.sin(ph3))) ** 3 * PK.sstep(-0.17, -0.23, z) * PK.sstep(0.04, 0.09, ax)
+    swell = nz.fbm(p + 3.0, 16.0 * freq, 3)
+    return amp * (0.55 * r1 * mod + 0.4 * r2 * mod + 0.6 * r3 * (1.0 - mod) + 0.9 * swell - 0.25)
 
 
 NOISE = [S.Noise(s) for s in range(4)]
@@ -118,76 +150,22 @@ def garment(body, t=0.006, neck_r=0.066, v_depth=0.0, v_width=0.0, seed=0, amp=0
     return f
 
 
-def mesh(name, fn, mat, lo, hi, h, subdiv=1):
+def mesh(name, fn, mat, lo, hi, h, subdiv=1, adaptive=False):
+    """An SDF meshed at spacing h. Coarse cloth meshes (h >= 2.4 mm) are not subdivided at render time
+    (the machine is shared and memory is tight); the head and fine parts are; adaptive=True dices
+    the mesh to about 1.5 px for the displacement."""
+    if h >= 0.0024 and not adaptive:
+        subdiv = 0
     ob, v, q = PK.sdf_object(name, fn, lo, hi, h, mat, smooth_iters=2, subdiv=subdiv)
+    if adaptive and not FAST:
+        m = ob.modifiers["sub"]
+        m.use_adaptive_subdivision = True
+        m.adaptive_pixel_size = 1.5
     return ob, v
 
 
-def tube(name, pts, radius, mat, n=12, closed=False, profile=None, twist_up=(0, 0, 1)):
-    """A tube mesh along pts (list of 3-vectors) with radius (float or per point); profile scales the
-    cross-section (sx, sy) for straps."""
-    pts = np.asarray(pts, dtype=float)
-    m = len(pts)
-    rad = np.full(m, radius) if np.ndim(radius) == 0 else np.asarray(radius, dtype=float)
-    sx, sy = profile or (1.0, 1.0)
-    verts, faces = [], []
-    up = np.array(twist_up, dtype=float)
-    for i in range(m):
-        if closed:
-            tg = pts[(i + 1) % m] - pts[i - 1]
-        else:
-            tg = pts[min(i + 1, m - 1)] - pts[max(i - 1, 0)]
-        tg = tg / max(np.linalg.norm(tg), 1e-9)
-        u = np.cross(tg, up)
-        if np.linalg.norm(u) < 1e-6:
-            u = np.cross(tg, np.array([1.0, 0, 0]))
-        u /= np.linalg.norm(u)
-        v = np.cross(u, tg)
-        for j in range(n):
-            a = 2 * math.pi * j / n
-            verts.append(pts[i] + (u * math.cos(a) * sx + v * math.sin(a) * sy) * rad[i])
-    rings = m if closed else m - 1
-    for i in range(rings):
-        i2 = (i + 1) % m
-        for j in range(n):
-            j2 = (j + 1) % n
-            faces.append((i * n + j, i * n + j2, i2 * n + j2, i2 * n + j))
-    ob = PK.make_mesh(name, np.array(verts), np.array(faces), mat)
-    if not closed:
-        # caps
-        me = ob.data
-        import bmesh
-        bm = bmesh.new()
-        bm.from_mesh(me)
-        bmesh.ops.holes_fill(bm, edges=bm.edges, sides=n)
-        bm.to_mesh(me)
-        bm.free()
-    m_ = ob.modifiers.new("sub", "SUBSURF")
-    m_.levels = 0
-    m_.render_levels = 1
-    return ob
-
-
-def lathe(name, prof, mat, n=48, center=(0, 0, 0), rot=None, scale=(1, 1, 1)):
-    """Surface of revolution of prof [(r, z), ...] round the local Z axis."""
-    verts, faces = [], []
-    for (r, z) in prof:
-        for j in range(n):
-            a = 2 * math.pi * j / n
-            verts.append((r * math.cos(a) * scale[0], r * math.sin(a) * scale[1], z * scale[2]))
-    for i in range(len(prof) - 1):
-        for j in range(n):
-            j2 = (j + 1) % n
-            faces.append((i * n + j, i * n + j2, (i + 1) * n + j2, (i + 1) * n + j))
-    v = np.array(verts)
-    if rot is not None:
-        v = v @ np.asarray(rot).T
-    v += np.asarray(center)
-    ob = PK.make_mesh(name, v, np.array(faces), mat)
-    m_ = ob.modifiers.new("sub", "SUBSURF")
-    m_.levels = 0
-    m_.render_levels = 1
-    return ob
+tube = PK.tube
+lathe = PK.lathe
 
 
 def head_ring(fn, z, off, c=(0, 0.012), n=64, tilt=0.0):
@@ -296,32 +274,36 @@ class Ctx:
 
 
 def build_human(C):
-    """Head, eyes, brows, lashes, hair, facial hair for a human character spec C."""
+    """Head (with its shading masks) for a human character spec C."""
     ctx = Ctx()
     ctx.rng = np.random.default_rng(C.get("seed", 1))
     head = PK.Head(**C["head"])
     ctx.head = head
     fn = head.sdf
     ctx.fn = fn
-    tone = L.srgb(C["tone"])
+    tone = L.srgb(saturate(C["tone"], C.get("tone_sat", 1.0)))
+    sk = C.get("skin", {})
     skin = L.skin_material("Skin", tone, lip=L.srgb(C["lip"]) if C.get("lip") else None, stubble=C.get("stubble", 0.0),
-                           age=C["head"].get("age", 0.3), freckles=C.get("freckles", 0.0), seed=C.get("seed", 1))
+                           age=C["head"].get("age", 0.3), fem=C["head"].get("fem", 0.0), seed=C.get("seed", 1), **sk)
     ctx.skin = skin
     ctx.tone = tone
-    ob, verts = mesh("Head", fn, skin, (-0.1, -0.135, -0.235), (0.1, 0.118, 0.135), VOX)
+    ob, verts = mesh("Head", fn, skin, (-0.1, -0.14, -0.235), (0.1, 0.12, 0.135), VOX, adaptive=True)
     reg = head.regions(verts)
     for k, v in reg.items():
         PK.add_vcol(ob, k, v)
     ctx.verts = verts
+    ctx.head_ob = ob
     return ctx
 
 
 def dress_eyes(ctx, C, cam_pos):
     h = ctx.head
+    look = Vector(C.get("look", tuple(cam_pos)))
     for s in (1, -1):
         c = Vector((s * h.eye[0], h.eye[1], h.eye[2]))
-        L.make_eye(f"Eye{'L' if s > 0 else 'R'}", c, cam_pos, h.R_eye, L.srgb(C["iris"]), seed=C.get("seed", 1) + s,
-                   glow_iris=C.get("glow_iris"))
+        L.make_eye(f"Eye{'L' if s > 0 else 'R'}", c, look, h.R_eye, L.srgb(C["iris"]), seed=C.get("seed", 1) + s,
+                   glow_iris=C.get("glow_iris"), pupil=C.get("pupil", 0.34))
+        L.eye_wet(h, s, ctx.tone)
 
 
 def dress_hair(ctx, C):
@@ -331,30 +313,78 @@ def dress_hair(ctx, C):
     bmat = L.hair_material("BrowMat", **C.get("brow_mat", hc.get("mat", {})))
     if hc.get("style"):
         kw = {k: v for k, v in hc.items() if k not in ("style", "mat", "n")}
-        HR.scalp(h, fn, verts, hc["style"], mat, rng, n=hc.get("n", 50000), n_guides=700, **kw)
+        HR.scalp(h, fn, verts, hc["style"], mat, rng, n=hc.get("n", 50000), n_guides=900, **kw)
     fem = C["head"].get("fem", 0.0)
-    HR.eyebrows(h, fn, verts, bmat, rng, n=C.get("brow_n", int(900 - 380 * fem)), thick=C.get("brow_thick", 1.0),
-                arch=C.get("brow_arch", 1.0 + 0.8 * fem))
-    HR.eyelashes(h, L.hair_material("LashMat", melanin=0.95, redness=0.1, rough=0.4), rng, n_up=int(70 + 30 * fem),
-                 length=C.get("lash", 0.0085))
+    HR.eyebrows(h, fn, verts, bmat, rng, n=C.get("brow_n", int(1300 - 450 * fem)), thick=C.get("brow_thick", 1.0),
+                arch=C.get("brow_arch", 1.0 + 0.8 * fem), length=C.get("brow_len", 0.0085))
+    HR.eyelashes(h, L.hair_material("LashMat", melanin=0.95, redness=0.1, rough=0.4, tip_light=0.0, root_dark=0.0), rng,
+                 n_up=int(95 + 75 * fem), n_lo=int(40 + 15 * fem), length=C.get("lash", 0.0088 + 0.0025 * fem), clump=0.35 + 0.4 * fem)
     if C.get("beard"):
         b = C["beard"]
         HR.beard(h, fn, verts, mat if b.get("same", True) else bmat, rng, kind=b.get("kind", "full"), n=b.get("n", 14000),
                  length=b.get("length", 0.012))
+    if C.get("stubble_hair"):
+        HR.beard(h, fn, verts, L.hair_material("StubbleMat", **C.get("stubble_mat", hc.get("mat", {}))), rng, kind="stubble",
+                 n=C["stubble_hair"], length=0.0012)
+    if C.get("fuzz_hair", 1):
+        HR.peach_fuzz(h, fn, verts, L.hair_material("FuzzMat", melanin=0.25, redness=0.3, rough=0.4, tip_light=0.0, root_dark=0.0),
+                      rng, n=int(C.get("fuzz_n", 14000)))
 
 
-def frame_and_render(C, out, extra_focus=None):
+def frame_and_render(C, out, extra_focus=None, seed=0):
     accent = hexcol(C["accent"])
     yaw = C.get("yaw", -16.0)
     target = Vector(C.get("target", (0.0, -0.02, -0.068)))
-    cam = L.studio(target, accent, dist=C.get("dist", 1.12), res=RES, samples=SAMPLES, yaw=yaw, cam_height=C.get("cam_h", 0.02),
-                   key=C.get("key", 26.0), rim=C.get("rim", 22.0), fstop=C.get("fstop", 3.5), threads=THREADS)
+    cam = L.studio(target, accent, dist=C.get("dist", 1.18), res=RES, samples=SAMPLES, yaw=yaw, cam_height=C.get("cam_h", 0.03),
+                   key=C.get("key", 1.0), rim=C.get("rim", 1.0), fstop=C.get("fstop", 2.8), threads=THREADS,
+                   exposure=C.get("exposure", -0.25), hair_light=C.get("hair_light", 1.0), fill=C.get("fill", 1.0))
     L.focus_on(cam, extra_focus or Vector((0.03, -0.09, 0.0)))
     sc = bpy.context.scene
-    sc.render.filepath = str(out)
+    import gc
+    gc.collect()
+    raw = out.with_name(out.stem + ".raw.png")
+    sc.render.filepath = str(raw)
     t = time.time()
     bpy.ops.render.render(write_still=True)
-    print(f"  rendered {out.name} in {time.time() - t:.0f} s")
+    print(f"  rendered {raw.name} ({RES} px, {SAMPLES} spp) in {time.time() - t:.0f} s")
+    L.finish(raw, out, size=SIZE, seed=seed)
+    if "--keep-raw" not in sys.argv:
+        raw.unlink()
+    print(f"  finished {out.name} ({SIZE} px)")
+
+
+HEAD_PARTS = ("Head", "Eye", "Tear", "Caruncle", "Hair", "Bun", "Ponytail", "Flyaways", "Brows", "Lashes", "Beard", "Stubble",
+              "PeachFuzz", "Glass", "Goggle", "EarCup", "EarPad", "Mic", "Antenna", "Visor", "Hat", "Monocle", "Cap", "Pencil",
+              "NosePad", "Fur", "Whiskers")
+
+
+def pose_head(C, cam_pos):
+    """Turns the head on the neck a little (pose = (turn, nod, tilt) degrees: toward the camera, chin
+    down, toward the character's left shoulder) so the sitter is not squared up like a mannequin, and
+    re-aims the eyes at the lens."""
+    turn, nod, tilt = C.get("pose", (0.0, 0.0, 0.0))
+    if not (turn or nod or tilt):
+        return
+    from mathutils import Euler, Matrix
+    piv = bpy.data.objects.new("HeadPivot", None)
+    bpy.context.scene.collection.objects.link(piv)
+    piv.location = C.get("pivot", (0.0, 0.025, -0.135))
+    parts = [o for o in bpy.context.scene.objects if o.parent is None and o is not piv and o.name.startswith(HEAD_PARTS)]
+    bpy.context.view_layer.update()
+    for o in parts:
+        mw = o.matrix_world.copy()
+        o.parent = piv
+        o.matrix_parent_inverse = piv.matrix_world.inverted()
+        o.matrix_world = mw
+    piv.rotation_mode = "XYZ"
+    piv.rotation_euler = Euler((math.radians(nod), math.radians(tilt), math.radians(turn)), "XYZ")
+    bpy.context.view_layer.update()
+    for o in parts:
+        if o.name.startswith("Eye") and not o.name.endswith("Cornea") and o.type == "MESH" and len(o.data.vertices) > 2000:
+            loc = o.matrix_world.to_translation()
+            d = (Vector(cam_pos) - loc).normalized()
+            o.matrix_world = Matrix.LocRotScale(loc, (-d).to_track_quat("Y", "Z"), Vector((1, 1, 1)))
+    bpy.context.view_layer.update()
 
 
 def cam_position(C):
@@ -458,8 +488,8 @@ def researcher(C):
     across the chest, a clipped scanner; hair up in a bun; thin metal glasses."""
     ctx = build_human(C)
     body = Body(sw=0.92, fem=1.0)
-    coat = L.fabric("Coat", L.srgb((0.86, 0.9, 0.88)), rough=0.8, sheen=0.4, weave=1100)
-    suit = L.fabric("Suit", L.srgb((0.12, 0.42, 0.40)), rough=0.7, sheen=0.35, weave=1400)
+    coat = L.fabric("Coat", L.srgb((0.86, 0.9, 0.88)), rough=0.8, sheen=0.4, weave=7000, kind="twill")
+    suit = L.fabric("Suit", L.srgb((0.12, 0.42, 0.40)), rough=0.7, sheen=0.35, weave=7800)
     leather = L.pbr("Leather", L.srgb((0.42, 0.28, 0.16)), rough=0.5, bump=0.3, scale=500)
     metal = L.pbr("Metal", L.srgb((0.72, 0.74, 0.77)), rough=0.25, metal=1.0, scratches=0.4)
     lo, hi = (-0.3, -0.16, -0.62), (0.3, 0.17, -0.14)
@@ -484,7 +514,7 @@ def researcher(C):
          sc_ - 0.05, sc_ + 0.05, 0.0007)
     dress_eyes(ctx, C, cam_position(C))
     dress_hair(ctx, C)
-    glasses(ctx, metal, L.glass("Lens", (0.95, 0.97, 1.0), 0.0, 1.5))
+    glasses(ctx, metal, L.coated_lens("Lens", (0.97, 0.98, 1.0)))
     return ctx
 
 
@@ -493,9 +523,8 @@ def commercial(C):
     toggles, a warm scarf; a trimmed full beard and swept hair."""
     ctx = build_human(C)
     body = Body(sw=1.06, bulk=1.1, chest=1.05)
-    coat = L.fabric("Coat", L.srgb((0.42, 0.08, 0.13)), rough=0.65, sheen=0.7, weave=1300)
+    coat = L.fabric("Coat", L.srgb((0.42, 0.08, 0.13)), rough=0.65, sheen=0.7, weave=6300, kind="twill")
     gold = L.pbr("Gold", L.srgb((0.92, 0.70, 0.30)), rough=0.28, metal=1.0, scratches=0.3)
-    scarf = L.fabric("Scarf", L.srgb((0.85, 0.62, 0.22)), rough=0.9, sheen=0.6, weave=600, fuzz=0.6)
     lo, hi = (-0.32, -0.17, -0.62), (0.32, 0.18, -0.14)
     mesh("Coat", garment(body, t=0.010, neck_r=0.07, seed=3, amp=0.0018), coat, lo, hi, 0.0028)
 
@@ -515,13 +544,8 @@ def commercial(C):
                                              np.abs(p[:, 2] + 0.147) - 0.0025, 0.001),
                                         -np.maximum(np.abs(p[:, 0]) - 0.03, p[:, 1] + 0.02), 0.002), gold,
          (-0.11, -0.09, -0.16), (0.11, 0.13, -0.13), 0.0009)
-    def scarf_fn(p):
-        q = p - np.array([0, 0.03, -0.205])
-        r = np.sqrt(q[:, 0] ** 2 + q[:, 1] ** 2)
-        d = np.sqrt((r - 0.072) ** 2 + (q[:, 2] * 1.3) ** 2) - 0.013 - 0.003 * NOISE[2](p, 120)
-        knot = ell(p, (0.0, -0.086, -0.222), (0.024, 0.017, 0.021))
-        return smin(d, knot, 0.008)
-    mesh("Scarf", scarf_fn, scarf, (-0.1, -0.12, -0.36), (0.1, 0.12, -0.17), 0.0015)
+    scarf_knot(L.knit("Scarf", L.srgb((0.85, 0.62, 0.22)), stitch=0.0030, sheen=0.6, rib=True),
+               over=lambda p: np.minimum(mantle(p), body.sdf(p) - 0.013))
     coat_f = garment(body, t=0.010, neck_r=0.07, seed=3, amp=0.0018)
     mesh("CoatTrim", lambda p: np.maximum(np.maximum(np.abs(p[:, 0] - 0.012) - 0.006, np.abs(coat_f(p) + 0.0005) - 0.0016),
                                           np.maximum(-0.62 - p[:, 2], p[:, 2] + 0.3)), gold, lo, hi, 0.0016)
@@ -533,14 +557,62 @@ def commercial(C):
     return ctx
 
 
+def scarf_knot(mat, over=None):
+    """The trader's scarf: a loop round the neck inside the high collar, tied at the throat in a
+    simple knot (one turn of the scarf wrapped round both ends) with the two tails hanging out over
+    the coat, splayed and softly pleated. Knitted, as real displacement."""
+    nz = NOISE[3]
+
+    def pleats(amp, freq):
+        def f(s, v):
+            return amp * np.sin(v * freq + s * 7.0 + 1.5 * nz(np.column_stack([s * 2, v * 4, s]), 5.0)) * np.clip(s * 30, 0, 1)
+        return f
+    # the loop round the neck, above the coat's edge and under the beard
+    loop = []
+    for t in np.linspace(0, 1, 70):
+        th = math.radians(30 + 300 * t)
+        loop.append((math.sin(th) * 0.062, 0.026 - math.cos(th) * 0.066, -0.142 - 0.010 * math.cos(th)))
+    PK.band("ScarfLoop", np.array(loop), 0.034, 0.010, mat, n_w=18, folds=pleats(0.0018, 220.0))
+    kc = np.array([0.0, -0.090, -0.168])
+    # the two ends coming down from the loop into the knot
+    for sgn in (1, -1):
+        p0 = np.array(loop[0 if sgn > 0 else -1])
+        P = [p0 + (kc + np.array([sgn * 0.006, 0.002, 0.008]) - p0) * u + np.array([0, -0.006, 0]) * math.sin(u * math.pi)
+             for u in np.linspace(0, 1, 16)]
+        PK.band(f"ScarfEnd{sgn}", np.array(P), np.linspace(0.032, 0.026, 16), 0.008, mat,
+                up=np.tile([0.0, 0.0, 1.0], (16, 1)) * 0.3 + np.tile([sgn * 1.0, 0.0, 0.0], (16, 1)), n_w=16, folds=pleats(0.0012, 260.0))
+    # the knot: one turn wrapped round both ends, a little tilted
+    K = []
+    for t in np.linspace(0, 1, 40):
+        th = 2 * math.pi * 1.08 * t
+        K.append(kc + np.array([math.sin(th) * 0.0215, -math.cos(th) * 0.0125 + 0.002, -0.008 * t + 0.002 * math.sin(th)]))
+    PK.band("ScarfKnot", np.array(K), 0.034, 0.010, mat, n_w=20, folds=pleats(0.0026, 220.0))
+    # the tails, out of the knot's bottom over the coat
+    for sgn, (dx, L_) in ((1, (0.026, 0.150)), (-1, (-0.030, 0.175))):
+        P, U = [], []
+        for u in np.linspace(0, 1, 30):
+            P.append(kc + np.array([sgn * 0.004 + dx * u ** 1.3, -0.008 - 0.018 * math.sin(u * 2.0) + 0.002 * u, -0.012 - L_ * u]))
+            tw = 0.25 * sgn * math.sin(u * 2.0)
+            U.append((math.cos(tw), math.sin(tw) * 0.4, 0.0))
+        P = np.array(P)
+        if over is not None:   # lie on the coat, never in it
+            for _ in range(60):
+                inside = over(P) < 0.0075
+                if not inside.any():
+                    break
+                P[inside, 1] -= 0.001
+        PK.band(f"ScarfTail{sgn}", P, np.linspace(0.036, 0.066, 30), 0.0085, mat, up=np.array(U), n_w=28,
+                folds=pleats(0.0022, 140.0), adaptive=True)
+
+
 def explorer(C):
     """미르 안: a sand-orange windbreaker with a rolled hood and a high zip, a blue scarf, goggles pushed
     up on the forehead, pack straps and the lost expedition's compass on a cord."""
     ctx = build_human(C)
     body = Body(sw=0.96, bulk=0.95)
-    jack = L.fabric("Jacket", L.srgb((0.82, 0.45, 0.16)), rough=0.55, sheen=0.25, weave=1600, fuzz=0.1)
-    seam = L.fabric("JacketDark", L.srgb((0.55, 0.28, 0.10)), rough=0.6, sheen=0.2, weave=1600)
-    scarf = L.fabric("Scarf", L.srgb((0.2, 0.42, 0.55)), rough=0.9, sheen=0.6, weave=700, fuzz=0.6)
+    jack = L.fabric("Jacket", L.srgb((0.82, 0.45, 0.16)), rough=0.5, sheen=0.25, weave=10000, fuzz=0.1, kind="ripstop")
+    seam = L.fabric("JacketDark", L.srgb((0.55, 0.28, 0.10)), rough=0.6, sheen=0.2, weave=10000)
+    scarf = L.knit("Scarf", L.srgb((0.2, 0.42, 0.55)), stitch=0.0050, rib=True)
     leather = L.pbr("Leather", L.srgb((0.35, 0.22, 0.12)), rough=0.5, bump=0.3, scale=500)
     brass = L.pbr("Brass", L.srgb((0.78, 0.62, 0.35)), rough=0.3, metal=1.0, scratches=0.5)
     lo, hi = (-0.3, -0.16, -0.62), (0.3, 0.17, -0.14)
@@ -554,16 +626,15 @@ def explorer(C):
         - 0.022 - 0.003 * NOISE[1](p, 90)  # noqa: E731
     mesh("Hood", lambda p: smax(hood(p), -(p[:, 1] - 0.0), 0.02), jack, (-0.14, -0.04, -0.26), (0.14, 0.16, -0.13), 0.0018)
 
-    def scarf_fn(p):
-        # a loose wrapped snood: two rolled turns round the neck with soft vertical folds
-        q = p - np.array([0, 0.026, -0.172])
-        r = np.sqrt(q[:, 0] ** 2 + (q[:, 1] * 1.04) ** 2)
-        ang = np.arctan2(q[:, 0], -q[:, 1])
-        fold = 0.0035 * np.sin(ang * 11.0 + 2.0 * NOISE[3](p, 40)) + 0.003 * NOISE[1](p, 90)
-        t1 = np.sqrt((r - 0.082 - fold) ** 2 + ((q[:, 2] + 0.002) * 1.0) ** 2) - 0.018
-        t2 = np.sqrt((r - 0.092 - fold) ** 2 + ((q[:, 2] + 0.028) * 1.1) ** 2) - 0.02
-        return smin(t1, t2, 0.008)
-    mesh("Scarf", scarf_fn, scarf, (-0.13, -0.14, -0.25), (0.13, 0.14, -0.13), 0.0014)
+    # a loose knitted snood: two bunched turns round the neck, the ends tucked in at the back
+    P = []
+    for t in np.linspace(0, 1, 120):
+        th = math.radians(150 + 720 * t)
+        r = 0.080 + 0.012 * t + 0.003 * math.sin(th * 2.5)
+        P.append((math.sin(th) * r, 0.026 - math.cos(th) * r * 1.04, -0.176 + 0.024 * t + 0.004 * math.sin(th * 1.5)))
+    nzs = NOISE[3]
+    PK.band("Scarf", np.array(P), 0.044, 0.016, scarf, n_w=30, adaptive=True,
+            folds=lambda s_, v: 0.0045 * np.sin(v * 150.0 + s_ * 11.0 + 2.0 * nzs(np.column_stack([s_ * 3, v * 3, s_]), 5.0)))
     for s in (1, -1):   # pack straps over the shoulders
         st = [(s * 0.1, 0.1, -0.2), (s * 0.115, 0.0, -0.2), (s * 0.11, -0.1, -0.27), (s * 0.105, -0.12, -0.38), (s * 0.11, -0.11, -0.6)]
         strap(f"PackStrap{s}", jf, st, 0.034, leather, off=0.0035)
@@ -588,8 +659,8 @@ def engineer(C):
     goggles pushed up, cropped hair, a grease smudge."""
     ctx = build_human(C)
     body = Body(sw=1.06, bulk=1.05)
-    tank = L.fabric("Vest", L.srgb((0.80, 0.78, 0.72)), rough=0.85, sheen=0.4, weave=1500)
-    cover = L.fabric("Coverall", L.srgb((0.30, 0.38, 0.48)), rough=0.8, sheen=0.3, weave=1200)
+    tank = L.fabric("Vest", L.srgb((0.80, 0.78, 0.72)), rough=0.85, sheen=0.4, weave=5200, kind="canvas")
+    cover = L.fabric("Coverall", L.srgb((0.30, 0.38, 0.48)), rough=0.8, sheen=0.3, weave=4500, kind="canvas")
     leather = L.pbr("Leather", L.srgb((0.22, 0.15, 0.10)), rough=0.5, bump=0.3, scale=500)
     metal = L.pbr("Metal", L.srgb((0.62, 0.64, 0.68)), rough=0.3, metal=1.0, scratches=0.6)
     lo, hi = (-0.32, -0.16, -0.62), (0.32, 0.17, -0.14)
@@ -625,7 +696,7 @@ def mercenary(C):
     a visor headset with a glowing red lens over the right eye; red hair, shaved sides."""
     ctx = build_human(C)
     body = Body(sw=1.0, fem=1.0, bulk=1.0)
-    suit = L.fabric("Suit", L.srgb((0.14, 0.15, 0.18)), rough=0.55, sheen=0.3, weave=1800)
+    suit = L.fabric("Suit", L.srgb((0.14, 0.15, 0.18)), rough=0.55, sheen=0.3, weave=10000)
     armor = L.pbr("Armor", L.srgb((0.27, 0.30, 0.34)), rough=0.4, metal=0.4, scratches=0.7, bump=0.2)
     accent = L.pbr("Accent", L.srgb((0.85, 0.22, 0.25)), rough=0.35, metal=0.2, scratches=0.3)
     metal = L.pbr("Metal", L.srgb((0.55, 0.57, 0.6)), rough=0.3, metal=1.0, scratches=0.5)
@@ -657,7 +728,7 @@ def mercenary(C):
     dress_eyes(ctx, C, cam_position(C))
     dress_hair(ctx, C)
     headset(ctx, metal, L.pbr("Rubber", L.srgb((0.06, 0.06, 0.07)), rough=0.7), side=-1, mic=False)
-    vis = L.glass("VisorGlass", L.srgb((1.0, 0.72, 0.74)), 0.02, 1.45)
+    vis = L.coated_lens("VisorGlass", L.srgb((1.0, 0.72, 0.74)), 0.5)
     visor(ctx, vis, metal, cover=(-0.92, -0.2), z=0.003, height=0.0095)
     return ctx
 
@@ -667,13 +738,13 @@ def archaeologist(C):
     magnifier on the right eye; grey hair and moustache."""
     ctx = build_human(C)
     body = Body(sw=0.98)
-    poncho = L.fabric("Poncho", L.srgb((0.55, 0.38, 0.22)), rough=0.9, sheen=0.5, weave=500, fuzz=0.6,
+    poncho = L.fabric("Poncho", L.srgb((0.55, 0.38, 0.22)), rough=0.9, sheen=0.5, weave=2850, fuzz=0.8, kind="canvas",
                       pattern=(L.srgb((0.3, 0.42, 0.55)), 22.0, "Z"))
-    cream = L.fabric("Band", L.srgb((0.88, 0.8, 0.62)), rough=0.9, sheen=0.5, weave=500, fuzz=0.6,
+    cream = L.fabric("Band", L.srgb((0.88, 0.8, 0.62)), rough=0.9, sheen=0.5, weave=2850, fuzz=0.8, kind="canvas",
                      pattern=(L.srgb((0.62, 0.22, 0.16)), 140.0, "X"))
-    shirt = L.fabric("Shirt", L.srgb((0.3, 0.27, 0.22)), rough=0.85, weave=1200)
-    hat = L.fabric("Hat", L.srgb((0.38, 0.28, 0.18)), rough=0.85, sheen=0.2, weave=400, fuzz=0.8)
-    band = L.fabric("HatBand", L.srgb((0.3, 0.42, 0.55)), rough=0.8, weave=900)
+    shirt = L.fabric("Shirt", L.srgb((0.3, 0.27, 0.22)), rough=0.85, weave=6300)
+    hat = L.fabric("Hat", L.srgb((0.38, 0.28, 0.18)), rough=0.85, sheen=0.25, weave=2500, fuzz=0.8, kind="felt")
+    band = L.fabric("HatBand", L.srgb((0.3, 0.42, 0.55)), rough=0.8, weave=6300, kind="twill")
     leather = L.pbr("Leather", L.srgb((0.30, 0.20, 0.12)), rough=0.55, bump=0.3, scale=500)
     brass = L.pbr("Brass", L.srgb((0.78, 0.66, 0.38)), rough=0.3, metal=1.0, scratches=0.4)
     lo, hi = (-0.34, -0.17, -0.62), (0.34, 0.17, -0.14)
@@ -685,14 +756,24 @@ def archaeologist(C):
         rr = np.sqrt(q[:, 0] ** 2 + (q[:, 1] * 1.35) ** 2)
         cone = rr - (0.075 + np.clip(-q[:, 2], 0, None) * 1.45)
         d = smin(cone, body.sdf(p) - 0.016, 0.03)
-        d = d + folds(p, 0.003, 2, 0.6)
+        # the wool falls from the shoulders in broad vertical folds that deepen toward the hem
+        ang = np.arctan2(q[:, 0], -q[:, 1])
+        drape = np.sin(ang * 13.0 + 2.5 * NOISE[2](p, 12.0)) * np.clip(-(q[:, 2] + 0.06) * 6.0, 0.0, 1.0)
+        d = d + 0.0045 * drape + folds(p, 0.002, 2, 0.6)
         d = smax(d, -neck_hole(p, 0.071), 0.006)
         d = smax(d, p[:, 2] + 0.163, 0.006)                  # the rolled neck edge of the poncho
         return np.maximum(d, -0.62 - p[:, 2])
     mesh("Poncho", pon, poncho, lo, hi, 0.0028)
     mesh("PonchoBand", lambda p: smax(pon(p) - 0.0015, np.abs(p[:, 2] + 0.47) - 0.022, 0.002), cream, lo, hi, 0.0022)
+    # the rolled neck of the poncho: a soft wool roll round the opening
+    roll = []
+    for i in range(72):
+        a = 2 * math.pi * i / 72
+        r = 0.079 + 0.0025 * math.sin(a * 5 + 1.0)
+        roll.append((math.sin(a) * r, 0.02 - math.cos(a) * r / 1.35, -0.166 + 0.002 * math.sin(a * 3)))
+    tube("PonchoRoll", roll, 0.0105, poncho, n=14, closed=True, profile=(1.0, 0.8))
     st = [(-0.14, 0.0, -0.21), (-0.09, -0.13, -0.29), (0.04, -0.16, -0.4), (0.16, -0.13, -0.6)]
-    strap("Strap", pon, st, 0.028, leather, off=0.003)
+    strap("Strap", pon, st, 0.028, leather, off=0.007)
     # hat: crown and wide brim, a band
     h = ctx.head
     top = 0.128
@@ -708,7 +789,7 @@ def archaeologist(C):
     e = h.eye * np.array([-1, 1, 1]) + np.array([0, -0.019, 0.0])
     R2 = np.array(Vector((0.15, -1, 0.05)).to_track_quat("Z", "Y").to_matrix())
     lathe("Monocle", [(0.0155, -0.002), (0.0175, -0.002), (0.0178, 0.003), (0.0155, 0.003), (0.0155, -0.002)], brass, n=48, center=e, rot=R2)
-    lathe("MonocleLens", [(0.0, 0.0012), (0.0158, 0.0005), (0.0, -0.0004)], L.glass("MonoGlass", (0.98, 0.96, 0.9), 0.0, 1.5), n=40,
+    lathe("MonocleLens", [(0.0, 0.0012), (0.0158, 0.0005), (0.0, -0.0004)], L.coated_lens("MonoGlass", (0.98, 0.96, 0.9), 0.5), n=40,
           center=e, rot=R2)
     tube("MonocleChain", [e + np.array([-0.016, 0.002, -0.006]), e + np.array([-0.03, 0.02, -0.06]), (-0.06, -0.05, -0.2)], 0.0009, brass, n=6)
     return ctx
@@ -719,10 +800,10 @@ def npc_victor(C):
     a flat cap, a screwdriver in the apron pocket."""
     ctx = build_human(C)
     body = Body(sw=1.12, bulk=1.22, chest=1.1)
-    shirt = L.fabric("Shirt", L.srgb((0.36, 0.42, 0.5)), rough=0.85, sheen=0.35, weave=1100)
-    apron = L.pbr("Apron", L.srgb((0.38, 0.24, 0.14)), rough=0.55, bump=0.5, scale=260, scratches=0.5)
+    shirt = L.fabric("Shirt", L.srgb((0.36, 0.42, 0.5)), rough=0.85, sheen=0.35, weave=7000, kind="twill")
+    apron = L.pbr("Apron", L.srgb((0.38, 0.24, 0.14)), rough=0.55, bump=0.5, scale=260, scratches=0.5, grain=0.6)
     metal = L.pbr("Metal", L.srgb((0.55, 0.57, 0.6)), rough=0.3, metal=1.0, scratches=0.5)
-    cap_m = L.fabric("Cap", L.srgb((0.25, 0.27, 0.30)), rough=0.85, sheen=0.3, weave=500, fuzz=0.8)
+    cap_m = L.fabric("Cap", L.srgb((0.25, 0.27, 0.30)), rough=0.85, sheen=0.3, weave=4200, fuzz=0.8, kind="canvas")
     lo, hi = (-0.36, -0.18, -0.62), (0.36, 0.18, -0.14)
     mesh("Shirt", garment(body, t=0.006, neck_r=0.07, v_depth=0.05, v_width=0.03, seed=8, amp=0.0018), shirt, lo, hi, 0.0028)
     for s in (1, -1):   # shirt collar points
@@ -731,16 +812,17 @@ def npc_victor(C):
              shirt, (s * 0.04 - 0.06, -0.12, -0.27), (s * 0.04 + 0.06, 0.0, -0.17), 0.0011)
 
     def bib(p):
-        d = body.sdf(p) - 0.012
+        b_ = body.sdf(p)
+        d = np.maximum(b_ - 0.0165, 0.0115 - b_)          # a 5 mm leather shell over the shirt
         ax = np.abs(p[:, 0])
-        return np.maximum(np.maximum(d, -(body.sdf(p) - 0.0165)), np.maximum(ax - (0.075 + 0.08 * np.clip(-0.26 - p[:, 2], 0, 1)),
-                                                                                    np.maximum(p[:, 2] + 0.245, p[:, 1] + 0.02)))
+        return np.maximum(d, np.maximum(ax - (0.072 + 0.08 * np.clip(-0.24 - p[:, 2], 0, 1)),
+                                                                                    np.maximum(p[:, 2] + 0.222, p[:, 1] + 0.02)))
     mesh("Apron", bib, apron, lo, hi, 0.002)
     shf = lambda p: body.sdf(p) - 0.008  # noqa: E731
     for s in (1, -1):
-        strap(f"ApronStrap{s}", shf, [(s * 0.066, -0.15, -0.25), (s * 0.066, -0.12, -0.225), (s * 0.062, -0.03, -0.19), (s * 0.056, 0.08, -0.18)],
-              0.02, apron, off=0.003)
-        rv = snap(shf, [(s * 0.066, -0.15, -0.252)], 0.009)[0]
+        strap(f"ApronStrap{s}", shf, [(s * 0.062, -0.15, -0.226), (s * 0.068, -0.12, -0.205), (s * 0.082, -0.04, -0.186), (s * 0.088, 0.07, -0.19)],
+              0.026, apron, off=0.004)
+        rv = snap(shf, [(s * 0.064, -0.15, -0.230)], 0.009)[0]
         tube(f"Rivet{s}", [rv, rv + np.array([0, -0.004, 0])], 0.0042, metal, n=8)
     tube("Screwdriver", [(0.04, -0.125, -0.36), (0.043, -0.13, -0.29)], 0.0035, L.pbr("Handle", L.srgb((0.85, 0.3, 0.1)), rough=0.4), n=8)
     tube("ScrewShaft", [(0.043, -0.13, -0.29), (0.044, -0.131, -0.265)], 0.0014, metal, n=6)
@@ -748,13 +830,13 @@ def npc_victor(C):
     Wh = ctx.head.s["W"]
 
     def cap_fn(p):
-        q = p - np.array([0, 0.012, 0.035])
+        q = p - np.array([0, 0.012, 0.023])
         crown = ell(q, (0, -0.004, 0.012), (0.085 * Wh, 0.106, 0.098))
-        crown = smax(crown, -(p[:, 2] - (0.072 + 0.22 * np.clip(p[:, 1] + 0.02, 0, 1) * 0.1)), 0.004)   # cut below the band line
+        crown = smax(crown, -(p[:, 2] - (0.060 + 0.22 * np.clip(p[:, 1] + 0.02, 0, 1) * 0.1)), 0.004)   # cut below the band line
         crown = smax(crown, -ell(q, (0, -0.004, 0.0), (0.0765 * Wh, 0.097, 0.0905)), 0.002)             # hollow
-        peak = smax(ell(p, (0, -0.088, 0.078), (0.066, 0.04, 0.0055)), p[:, 1] + 0.07, 0.004)
+        peak = smax(ell(p, (0, -0.090, 0.066), (0.066, 0.04, 0.0055)), p[:, 1] + 0.07, 0.004)
         return smin(crown, peak, 0.006)
-    mesh("Cap", cap_fn, cap_m, (-0.11, -0.14, 0.06), (0.11, 0.13, 0.16), 0.0013)
+    mesh("Cap", cap_fn, cap_m, (-0.11, -0.14, 0.048), (0.11, 0.13, 0.15), 0.0013)
     dress_eyes(ctx, C, cam_position(C))
     dress_hair(ctx, C)
     return ctx
@@ -765,7 +847,7 @@ def npc_lyra_analyst(C):
     signal-analysis visor across the eyes and a headset with an antenna; a ponytail."""
     ctx = build_human(C)
     body = Body(sw=0.92, fem=1.0)
-    uni = L.fabric("Uniform", L.srgb((0.10, 0.13, 0.26)), rough=0.6, sheen=0.5, weave=1500)
+    uni = L.fabric("Uniform", L.srgb((0.12, 0.15, 0.30)), rough=0.7, sheen=0.6, weave=7800, kind="twill")
     silver = L.pbr("Silver", L.srgb((0.80, 0.82, 0.86)), rough=0.22, metal=1.0, scratches=0.2)
     metal = L.pbr("Metal", L.srgb((0.6, 0.62, 0.68)), rough=0.3, metal=1.0, scratches=0.4)
     lo, hi = (-0.3, -0.16, -0.62), (0.3, 0.17, -0.14)
@@ -790,7 +872,7 @@ def npc_lyra_analyst(C):
          badge, (-0.09, -0.14, -0.31), (-0.03, -0.06, -0.27), 0.0008)
     dress_eyes(ctx, C, cam_position(C))
     dress_hair(ctx, C)
-    vis = L.glass("VisorGlass", L.srgb((0.86, 0.84, 1.0)), 0.02, 1.3)
+    vis = L.coated_lens("VisorGlass", L.srgb((0.86, 0.84, 1.0)), 0.5)
     visor(ctx, vis, metal, cover=(-1.6, 1.6), z=0.004, height=0.0088)
     headset(ctx, metal, L.pbr("Rubber", L.srgb((0.06, 0.06, 0.07)), rough=0.7), side=1, antenna=True,
             glow_mat=L.glow("AntennaGlow", L.srgb((0.6, 0.6, 1.0)), 6.0), mic=False)
@@ -799,153 +881,377 @@ def npc_lyra_analyst(C):
 
 
 # ------------------------------------------------------------------ the fox-folk merchant
-class FoxHead(PK.Head):
-    """A fox-folk head: a fox skull and muzzle, tall ears, amber eyes with lids, a black nose pad."""
+class FoxHead:
+    """A red fox's head on a person's shoulders (Hana): a narrow skull with wide cheek arches, a long
+    slender muzzle with a slight stop, a lower jaw tucked under it, a black rhinarium with comma
+    nostrils, black lips, large triangular ears cupped forward, almond eyes set obliquely under a
+    soft brow, a thick neck. Frame and API as portraitkit.Head (eye, fissure, tip, ear_c, sdf,
+    regions)."""
 
-    def __init__(self, **kw):
-        super().__init__(**kw)
-        self.eye = np.array([0.031, -0.068, 0.006])
-        self.R_eye = 0.0122
-        self.fissure = dict(inner=(-0.0125, -0.0036), outer=(0.0138, 0.0046), top=(-0.0005, 0.0078), bottom=(0.0025, -0.0062))
-        (self.cu, self.ru), (self.cl, self.rl) = self._circle(self.fissure["inner"], self.fissure["top"], self.fissure["outer"]), \
-            self._circle(self.fissure["inner"], self.fissure["bottom"], self.fissure["outer"])
-        self.tip = np.array([0.0, -0.172, -0.036])
-        self.ear_c = np.array([0.046, 0.022, 0.088])
+    O = np.array([0.0, 0.0, -0.040])    # the head sits this much lower than a person's: a short neck under the jaw
+    K = 1.14                             # and a little larger than a real fox's, to sit on a person's shoulders
+    P = np.array([0.0, 0.026, -0.170])   # (scaled about the base of the neck)
+
+    def __init__(self):
+        self.s = dict(W=1.0, fem=0.6, age=0.2)
+        # the model frame (*_m): the fox head as modelled; the world frame: scaled by K about P
+        self.R_eye_m = 0.0095
+        self.eye_m = np.array([0.0250, -0.0505, 0.0120]) + self.O
+        self.fis_m = dict(inner=(-0.0094, -0.0032), outer=(0.0101, 0.0032), top=(-0.0009, 0.0060), bottom=(0.0017, -0.0053))
+        self.tip_m = np.array([0.0, -0.1585, -0.0175]) + self.O
+        self.ear_c_m = np.array([0.0335, 0.0080, 0.0760]) + self.O
+        self.ear_R = S.rot_matrix(-0.20, 0.0, 0.0) @ S.rot_matrix(0.0, 0.38, 0.0)   # leans back, then out
+        K = self.K
+        self.R_eye = self.R_eye_m * K
+        self.eye, self.tip, self.ear_c = self.to_w(self.eye_m), self.to_w(self.tip_m), self.to_w(self.ear_c_m)
+        self.mouth_z = self.to_w(np.array([0.0, 0.0, -0.040 + self.O[2]]))[2]
+        self.fissure = {k: (v[0] * K, v[1] * K) for k, v in self.fis_m.items()}
+        (self.cu, self.ru), (self.cl, self.rl) = PK.Head._circle(self.fissure["inner"], self.fissure["top"], self.fissure["outer"]), \
+            PK.Head._circle(self.fissure["inner"], self.fissure["bottom"], self.fissure["outer"])
+        f = self.fis_m
+        (self.cu_m, self.ru_m), (self.cl_m, self.rl_m) = PK.Head._circle(f["inner"], f["top"], f["outer"]), \
+            PK.Head._circle(f["inner"], f["bottom"], f["outer"])
+
+    def to_m(self, p):
+        return self.P + (np.asarray(p, dtype=float) - self.P) / self.K
+
+    def to_w(self, p):
+        return self.P + (np.asarray(p, dtype=float) - self.P) * self.K
+
+    def aperture2d_m(self, pm):
+        q = np.stack([pm[:, 0] - self.eye_m[0], pm[:, 2] - self.eye_m[2]], axis=1)
+        return np.maximum(np.linalg.norm(q - self.cu_m, axis=1) - self.ru_m, np.linalg.norm(q - self.cl_m, axis=1) - self.rl_m)
+
+    def ear_local_m(self, pm):
+        """Model points (mirrored to +X) in the left ear's frame: x across, y through (front -y), z up its height."""
+        return S.local(pm, self.ear_c_m, self.ear_R)
+
+    def ear_local(self, p):
+        return self.ear_local_m(self.to_m(p))
+
+    def _ear(self, pm):
+        l = self.ear_local_m(pm)
+        H = 0.088
+        h = np.clip(l[:, 2] / H, 0.0, 1.0)
+        w = 0.0265 * (1.0 - h) ** 0.85 + 0.0030
+        xw = np.clip(np.abs(l[:, 0]) / w, 0.0, 1.0)
+        ys = 0.0085 * (1.0 - xw ** 2) * (1.0 - 0.6 * h) - 0.0030       # cupped: the middle sits back, the rims come forward
+        th = 0.0034 * (1.0 - 0.5 * h) + 0.0012
+        d = np.maximum(np.maximum(np.abs(l[:, 1] - ys) - th, np.abs(l[:, 0]) - w), np.maximum(-l[:, 2] - 0.012, l[:, 2] - H))
+        # a soft inner hollow behind the front rims
+        return d * 0.8
 
     def sdf(self, p):
-        e, R = self.eye, self.R_eye
+        return self.K * self._sdf(self.to_m(p) - self.O)
+
+    def _sdf(self, p):
+        """The head in its own frame (the model frame before the offset O)."""
+        O = self.O
+        e, R = self.eye_m - O, self.R_eye_m
+        tip = self.tip_m - O
         sc = S.Sculpt(p)
-        sc.ell((0, 0.015, 0.03), (0.068, 0.085, 0.075), 0.0)                                   # skull
-        sc.ell((0, -0.045, 0.012), (0.056, 0.05, 0.05), 0.02)                                  # brow / forehead
-        sc.ell((0.045, -0.02, -0.03), (0.03, 0.045, 0.04), 0.025, mirror=True)                # cheeks
-        sc.cap((0, -0.065, -0.018), (0, -0.162, -0.034), 0.032, 0.0095, k=0.024)               # muzzle top
-        sc.cap((0, -0.06, -0.048), (0, -0.148, -0.050), 0.025, 0.0075, k=0.02)                 # muzzle bottom / jaw
-        sc.ell((0.05, -0.035, -0.04), (0.03, 0.04, 0.035), 0.02, mirror=True)                  # cheek ruff
-        sc.ell((0, -0.03, -0.07), (0.045, 0.05, 0.03), 0.025)                                  # jaw
-        sc.ell(self.tip, (0.0105, 0.009, 0.0085), 0.005)                                       # nose pad
-        sc.ell((0.0045, self.tip[1] + 0.001, self.tip[2] - 0.004), (0.0026, 0.004, 0.0022), 0.001, mirror=True, cut=True)  # nostrils
-        sc.cap((0, -0.168, -0.046), (0, -0.12, -0.058), 0.0012, k=0.0015, cut=True)            # mouth line
-        sc.sph(e, R + 0.0018, 0.005, mirror=True)
+        sc.ell((0, 0.020, 0.032), (0.045, 0.062, 0.046), 0.0)                                       # cranium
+        sc.ell((0, -0.022, 0.024), (0.034, 0.036, 0.030), 0.020)                                    # forehead
+        sc.ell((0.040, -0.016, 0.002), (0.013, 0.030, 0.015), 0.020, mirror=True)                  # cheek arches
+        sc.ell((0.030, -0.040, -0.006), (0.016, 0.026, 0.018), 0.016, mirror=True)                 # under the eyes
+        # muzzle: tapered, narrow and tall-ish; the nose bridge runs straight to the rhinarium
+        sc.add(lambda q: cap(q * np.array([1.18, 1.0, 1.0]), (0, -0.045, -0.003), (0, -0.148, -0.0150), 0.0235, 0.0090),
+               (0, -0.095, -0.01), 0.08, 0.016)
+        sc.cap((0, -0.050, 0.010), (0, -0.140, -0.0085), 0.0085, 0.0050, k=0.012)                   # nasal bridge
+        sc.add(lambda q: cap(q * np.array([1.25, 1.0, 1.0]), (0, -0.040, -0.026), (0, -0.128, -0.0305), 0.0190, 0.0072),
+               (0, -0.085, -0.028), 0.07, 0.010)                                                    # lower jaw
+        sc.ell((0, -0.118, -0.0335), (0.0085, 0.012, 0.0065), 0.006)                                # chin
+        sc.ell((0.032, -0.010, -0.030), (0.020, 0.030, 0.024), 0.020, mirror=True)                 # jowl / ruff base
+        # rhinarium (nose pad) with a philtrum groove and comma nostrils
+        sc.ell(tip, (0.0094, 0.0078, 0.0070), 0.004)
+        sc.cap(tip + np.array([0, -0.0076, -0.0010]), tip + np.array([0, -0.004, -0.0090]), 0.0007, k=0.0008, cut=True)
+        sc.ell((0.0050, tip[1] - 0.0045, tip[2] - 0.0005), (0.0022, 0.0030, 0.0016), 0.0008, mirror=True,
+               R=S.rot_matrix(0, 0.5, 0.35), cut=True)
+        # mouth line: from under the nose back to the corner, curving up
+        ml = [(0.0, tip[1] + 0.008, -0.0285), (0.009, -0.132, -0.0305), (0.019, -0.100, -0.0320), (0.024, -0.072, -0.0300),
+              (0.0255, -0.058, -0.0255)]
+        sc.chain(ml, [0.0010, 0.0011, 0.0011, 0.0010, 0.0008], k=0.0012, mirror=True, cut=True)
+        # eyes: lids round the eyeball, the almond opening
+        sc.sph(e, R + 0.0016, 0.0045, mirror=True)
 
         def cutf(q):
-            return np.maximum(np.maximum(self.aperture2d(q), q[:, 1] - (e[1] - 0.002)), np.linalg.norm(q - e, axis=1) - (R + 0.006))
-        sc.cut(cutf, e, R + 0.006, 0.0008, mirror=True)
-        sc.sph(e, R + 0.00035, 0.0003, mirror=True, cut=True)
-        # tall ears: flattened cones, hollow on the front
-        def ear(q):
-            Rm = S.rot_matrix(-0.25, 0.0, 0.0) @ S.rot_matrix(0.0, -0.32, 0.0)
-            l = S.local(q, self.ear_c, Rm)
-            hh = np.clip(l[:, 2] / 0.085, 0, 1)
-            w = 0.038 * (1 - hh) + 0.004
-            d = np.maximum(np.sqrt(l[:, 0] ** 2 + (l[:, 1] * 3.0) ** 2) - w, np.maximum(-l[:, 2] - 0.01, l[:, 2] - 0.085))
-            hollow = np.sqrt(l[:, 0] ** 2 + ((l[:, 1] + 0.006) * 3.0) ** 2) - (w - 0.004)
-            hollow = np.maximum(hollow, np.maximum(-l[:, 2], l[:, 2] - 0.075))
-            hollow = np.maximum(hollow, l[:, 1] + 0.004)
-            return smax(d * 0.8, -hollow * 0.8, 0.002)
-        sc.add(ear, self.ear_c + np.array([0, 0, 0.04]), 0.07, 0.012, mirror=True)
-        sc.add(lambda q: cap(q * np.array([0.95, 1, 1]), (0, 0.02, -0.04), (0, 0.03, -0.22), 0.05, 0.056), (0, 0.025, -0.13), 0.15, 0.03)
+            return np.maximum(np.maximum(self.aperture2d_m(q + O), q[:, 1] - (e[1] - 0.002)), np.linalg.norm(q - e, axis=1) - (R + 0.0045))
+        sc.cut(cutf, e, R + 0.0045, 0.0007, mirror=True)
+        sc.sph(e, R + 0.0003, 0.0003, mirror=True, cut=True)
+        # ears
+        sc.add(lambda q: self._ear(q + O), self.ear_c_m - O + np.array([0.01, 0.0, 0.045]), 0.07, 0.010, mirror=True)
+        # neck
+        sc.add(lambda q: cap(q * np.array([0.95, 1, 1]), (0, 0.022, -0.020), (0, 0.030, -0.20), 0.040, 0.052), (0, 0.026, -0.11), 0.16, 0.030)
         return sc.d
 
+    def nostrils(self, p):
+        tip = self.tip_m
+        q = p.copy()
+        q[:, 0] = np.abs(q[:, 0])
+        return ell(q, (0.0050, tip[1] - 0.0045, tip[2] - 0.0005), (0.0022, 0.0030, 0.0016), R=S.rot_matrix(0, 0.5, 0.35))
+
+    def nose_pad(self, p):
+        """The rhinarium as its own surface just over the head's nose: the nostrils and the groove cut in."""
+        return self.K * self.nose_pad_m(self.to_m(p))
+
+    def nose_pad_m(self, p):
+        tip = self.tip_m
+        d = ell(p, tip, (0.0097, 0.0081, 0.0073))
+        d = smax(d, -self.nostrils(p), 0.0008)
+        d = smax(d, -cap(p, tip + np.array([0, -0.0080, -0.0010]), tip + np.array([0, -0.004, -0.0092]), 0.0007), 0.0008)
+        return smax(d, -(p[:, 1] - (tip[1] + 0.004)), 0.002)
+
     def regions(self, v):
-        n = len(v)
-        z = np.zeros(n)
+        z = np.zeros(len(v))
         return dict(lip=z, red=z, lid=z, under=z, beard=z, brow=z)
+
+    # -------------------------------------------------- the coat's markings
+    def markings(self, p):
+        """(white, black, dark) masks of a red fox's coat at points p: the white of the upper lip,
+        cheeks, chin and throat; the black of the ear backs and tips, the lips, the eye rims; dark
+        tear lines from the inner eye corners and a darker muzzle top by the nose."""
+        p = self.to_m(p) - self.O
+        x, y, z = p[:, 0], p[:, 1], p[:, 2]
+        ax = np.abs(x)
+        # the white: below a line from the nose's underside back under the eye to the cheek ruff
+        zl = np.interp(y, [-0.17, -0.13, -0.09, -0.06, -0.03, 0.0, 0.04], [-0.022, -0.020, -0.013, -0.006, -0.008, -0.020, -0.050])
+        zl = zl + 0.004 * NOISE[1](p, 140.0)
+        white = PK.sstep(zl + 0.002, zl - 0.004, z) * PK.sstep(0.06, 0.04, y)
+        white = np.maximum(white, PK.sstep(-0.060, -0.075, z) * PK.sstep(0.05, 0.03, y))        # chin, throat
+        l = self.ear_local_m(np.column_stack([ax, y, z]) + self.O)
+        on_ear = (l[:, 2] > 0.004) & (np.abs(l[:, 0]) < 0.034)
+        H = 0.088
+        h = np.clip(l[:, 2] / H, 0, 1)
+        w = 0.0265 * (1.0 - h) ** 0.85 + 0.0030
+        xw = np.clip(np.abs(l[:, 0]) / w, 0.0, 1.0)
+        ys = 0.0085 * (1.0 - xw ** 2) * (1.0 - 0.6 * h) - 0.0030
+        back = on_ear & (l[:, 1] > ys)
+        black = np.where(back, PK.sstep(0.008, 0.022, l[:, 2]), 0.0)
+        black = np.maximum(black, on_ear * PK.sstep(0.058, 0.068, l[:, 2]))                        # tips
+        inner = on_ear & (l[:, 1] <= ys) & (l[:, 2] < 0.062)
+        # tear lines and a darker muzzle top
+        a = np.array([0.0165, -0.060, 0.0060])
+        b = np.array([0.0150, -0.092, -0.0115])
+        q = np.column_stack([ax, y, z])
+        t = np.clip(((q - a) @ (b - a)) / ((b - a) @ (b - a)), 0, 1)
+        dl = np.linalg.norm(q - (a + t[:, None] * (b - a)), axis=1)
+        dark = PK.sstep(0.0035, 0.0012, dl) * (1 - 0.6 * t)
+        dark = np.maximum(dark, 0.45 * PK.sstep(-0.130, -0.150, y) * PK.sstep(-0.024, -0.014, z) * PK.sstep(0.012, 0.004, ax))
+        return white, black, dark, inner.astype(float)
 
 
 def npc_hana(C):
-    """하나: a fox-folk spice merchant: a teal long coat with a high collar, an amber scarf, a glowing
-    brooch; orange fur with a pale muzzle and cheeks, dark ear tips, amber eyes."""
+    """하나: a red-fox merchant: a teal long coat with a high collar, a chunky amber knitted scarf
+    wound twice round the neck with one end hanging, a glowing brooch; a groomed red coat (guard hair
+    over a soft undercoat) with a white chin, cheeks and throat, black ear backs, black lips, a wet
+    black nose, amber eyes with vertical slit pupils, whiskers."""
     ctx = Ctx()
     ctx.rng = rng = np.random.default_rng(C.get("seed", 31))
     head = FoxHead()
     ctx.head, ctx.fn = head, head.sdf
-    under = L.pbr("FurSkin", L.srgb((0.55, 0.32, 0.16)), rough=0.8)
-    ob, verts = mesh("Head", head.sdf, under, (-0.1, -0.175, -0.235), (0.1, 0.11, 0.21), VOX * 1.1)
+    russet, russet_d = np.array(L.srgb((0.80, 0.37, 0.12))), np.array(L.srgb((0.60, 0.25, 0.08)))
+    white_c, cream = np.array(L.srgb((0.95, 0.93, 0.89))), np.array(L.srgb((0.92, 0.84, 0.72)))
+    black_c, brown = np.array(L.srgb((0.055, 0.042, 0.038))), np.array(L.srgb((0.20, 0.10, 0.05)))
+
+    def colour(p, under=False):
+        wh, bl, dk, inn = head.markings(p)
+        base = russet + (russet_d - russet) * PK.sstep(-0.02, 0.06, p[:, 1])[:, None] * PK.sstep(0.0, 0.06, p[:, 2])[:, None]
+        c = base * (1 - wh[:, None]) + white_c * wh[:, None]
+        c = c * (1 - inn[:, None]) + cream * inn[:, None]
+        c = c * (1 - dk[:, None]) + brown * dk[:, None]
+        c = c * (1 - bl[:, None]) + black_c * bl[:, None]
+        if under:   # the undercoat: greyer and paler under the russet
+            g = np.array(L.srgb((0.55, 0.47, 0.40)))
+            c = c * 0.55 + g * 0.45 * (1 - wh[:, None]) + c * 0.45 * wh[:, None]
+        return c * np.random.default_rng(2 + under).uniform(0.86, 1.1, (len(p), 1))
+
+    # the skin under the fur: dark where the fur is dark, a darker version of the coat elsewhere
+    skin = bpy.data.materials.new("FurSkin")
+    t = L.NT(skin)
+    sb = t.bsdf(Base_Color=t.attr("fcol", "Color"), Roughness=0.55)
+    sb.inputs["Subsurface Weight"].default_value = 0.2
+    sb.inputs["Subsurface Scale"].default_value = 0.002
+    t.output(sb)
+    ob, verts = mesh("Head", head.sdf, skin, (-0.1, -0.175, -0.235), (0.1, 0.11, 0.15), VOX)
     ctx.verts = verts
-    pad = L.pbr("NosePad", L.srgb((0.05, 0.04, 0.04)), rough=0.25, bump=0.6, scale=900, coat=0.6)
-    mesh("NosePadSkin", lambda p: ell(p, head.tip, (0.0108, 0.0093, 0.0088)), pad, head.tip - 0.02, head.tip + 0.02, 0.0007)
+    fc = colour(verts) * 0.55
+    rim = np.minimum(np.linalg.norm(verts - head.eye, axis=1), np.linalg.norm(verts - head.eye * np.array([-1, 1, 1]), axis=1))
+    lid = PK.sstep(head.R_eye + 0.0045, head.R_eye + 0.0020, rim)
+    fc = fc * (1 - lid[:, None]) + black_c * lid[:, None]
+    vmm = head.to_m(verts)
+    lipm = PK.sstep(0.0035, 0.0015, np.abs(vmm[:, 2] - head.O[2] - np.interp(vmm[:, 1], [-0.16, -0.13, -0.10, -0.072, -0.058],
+                                                                              [-0.0285, -0.0305, -0.0320, -0.0300, -0.0255]))) * (vmm[:, 1] < -0.05)
+    fc = fc * (1 - lipm[:, None]) + black_c * lipm[:, None]
+    a = ob.data.attributes.new("fcol", "FLOAT_COLOR", "POINT")
+    a.data.foreach_set("color", np.concatenate([fc, np.ones((len(fc), 1))], axis=1).astype(np.float32).ravel())
+    # the wet nose: black leather with a cobblestone grain and a moist coat
+    pad = bpy.data.materials.new("NosePad")
+    t = L.NT(pad)
+    obj = t.coords("Object")
+    cell = t.voronoi(obj, 2200.0, 1.0, feature="DISTANCE_TO_EDGE")
+    hgt = t.sstep(0.0, 0.12, cell)
+    bp = t.node("ShaderNodeBump", Strength=0.7, Distance=0.0004)
+    t.set(bp, "Height", hgt)
+    nb = t.bsdf(Base_Color=t.mix(t.math("MULTIPLY", hgt, 0.5), (0.012, 0.010, 0.010), (0.035, 0.028, 0.027)), Roughness=0.22,
+                Normal=bp.outputs["Normal"])
+    nb.inputs["Coat Weight"].default_value = 1.0
+    nb.inputs["Coat Roughness"].default_value = 0.06
+    t.output(nb)
+    mesh("NosePadSkin", head.nose_pad, pad, head.tip - 0.02, head.tip + 0.02, 0.0005)
+    # ---- the coat, the collar, the knitted scarf, the brooch
     body = Body(sw=0.92, fem=0.6)
-    coat = L.fabric("Coat", L.srgb((0.15, 0.36, 0.42)), rough=0.7, sheen=0.5, weave=1300)
-    scarf = L.fabric("Scarf", L.srgb((0.96, 0.70, 0.22)), rough=0.9, sheen=0.6, weave=700, fuzz=0.6)
+    coat = L.fabric("Coat", L.srgb((0.15, 0.36, 0.42)), rough=0.7, sheen=0.5, weave=6300, kind="twill")
     lo, hi = (-0.3, -0.16, -0.62), (0.3, 0.17, -0.14)
-    hf = garment(body, t=0.01, neck_r=0.068, seed=10, amp=0.0018)
+    hf = garment(body, t=0.01, neck_r=0.068, seed=10, amp=0.0016)
     mesh("Coat", hf, coat, lo, hi, 0.0028)
     neckline("CoatHem", hf, 0.068, coat)
     col = lambda p: smax(S.shell(np.sqrt(p[:, 0] ** 2 + ((p[:, 1] - 0.028) * 1.02) ** 2) - 0.072, 0.003),  # noqa: E731
                          np.abs(p[:, 2] + 0.19) - 0.026, 0.002)
     mesh("Collar", lambda p: smax(col(p), -np.maximum(np.abs(p[:, 0]) - 0.02, p[:, 1] + 0.03), 0.003), coat,
          (-0.09, -0.07, -0.23), (0.09, 0.11, -0.15), 0.0013)
-
-    def scarf_fn(p):
-        q = p - np.array([0, 0.028, -0.168])
-        r = np.sqrt(q[:, 0] ** 2 + (q[:, 1] * 1.04) ** 2)
-        ang = np.arctan2(q[:, 0], -q[:, 1])
-        fold = 0.0035 * np.sin(ang * 10.0 + 2.0 * NOISE[0](p, 40)) + 0.003 * NOISE[2](p, 90)
-        t1 = np.sqrt((r - 0.08 - fold) ** 2 + (q[:, 2] + 0.004) ** 2) - 0.018
-        t2 = np.sqrt((r - 0.09 - fold) ** 2 + ((q[:, 2] + 0.03) * 1.1) ** 2) - 0.02
-        return smin(t1, t2, 0.008)
-    mesh("Scarf", scarf_fn, scarf, (-0.13, -0.14, -0.24), (0.13, 0.14, -0.12), 0.0014)
-    bro = np.array([-0.045, -0.118, -0.28])
+    scarf_knit(ctx, L.knit("Scarf", L.srgb((0.96, 0.68, 0.20)), stitch=0.0058, rib=True))
+    bro = np.array([0.050, -0.122, -0.300])
     mesh("Brooch", lambda p: ell(p, bro, (0.013, 0.006, 0.013)), L.pbr("BroochGold", L.srgb((0.9, 0.7, 0.3)), rough=0.25, metal=1.0),
          bro - 0.03, bro + 0.03, 0.0007)
     mesh("BroochGem", lambda p: ell(p, bro + np.array([0, -0.004, 0]), (0.008, 0.005, 0.008)), L.glow("Gem", L.srgb((1.0, 0.6, 0.2)), 4.0),
          bro - 0.03, bro + 0.03, 0.0006)
-    # eyes
+    # ---- eyes: amber with vertical slits, looking a little past the camera
     cp = cam_position(C)
     for s in (1, -1):
         c = Vector((s * head.eye[0], head.eye[1], head.eye[2]))
-        L.make_eye(f"Eye{s}", c, cp, head.R_eye, L.srgb(C["iris"]), seed=5 + s)
-    # fur: orange body colour, pale muzzle / cheeks / chin, dark ear backs and tips
-    def colour(p):
-        muzzle = (p[:, 2] < -0.036 + 0.12 * (-p[:, 1] - 0.07)) & (p[:, 1] < -0.03)
-        cheek = np.exp(-(((np.abs(p[:, 0]) - 0.05) / 0.025) ** 2 + ((p[:, 2] + 0.05) / 0.03) ** 2 + ((p[:, 1] + 0.035) / 0.05) ** 2))
-        cheek = np.maximum(cheek, (p[:, 2] < -0.075).astype(float))      # chin and throat
-        inner_ear = (p[:, 2] > 0.09) & (p[:, 1] < 0.02)
-        ear_tip = p[:, 2] > 0.155
-        base = np.array(L.srgb((0.92, 0.48, 0.16)))
-        pale_c = np.array(L.srgb((0.97, 0.93, 0.86)))
-        dark = np.array(L.srgb((0.08, 0.05, 0.04)))
-        c = np.repeat(base[None, :], len(p), axis=0)
-        w = np.clip(muzzle * 1.0 + cheek * 1.2, 0, 1)[:, None]
-        c = c * (1 - w) + pale_c * w
-        c[inner_ear] = pale_c * 0.9
-        c[ear_tip] = dark
-        return c * np.random.default_rng(2).uniform(0.85, 1.1, (len(p), 1))
+        L.make_eye(f"Eye{s}", c, cp, head.R_eye, L.srgb(C["iris"]), seed=5 + s, slit=0.78, pupil=0.42, iris_r=0.0072 * head.K,
+                   iris_size=0.0070 * head.K)
+        L.eye_wet(head, s, (0.2, 0.08, 0.07))
+    # ---- fur: a groomed guard coat over a soft undercoat
+    vm = verts
+    keep = np.linalg.norm(vm - head.tip, axis=1) > 0.0115
+    for s in (1, -1):
+        keep &= np.linalg.norm(vm - head.eye * np.array([s, 1, 1]), axis=1) > head.R_eye + 0.0042
+    keep &= vm[:, 2] > -0.128
+    keep &= lipm < 0.5
+    wh, bl, dk, inn = head.markings(vm)
 
-    def ffield(p, t):
-        back = np.column_stack([np.sign(p[:, 0]) * 0.3, np.full(len(p), 1.0), np.full(len(p), -0.3)])
-        on_muzzle = (p[:, 1] < -0.08)[:, None]
-        cheek = (np.abs(p[:, 0]) > 0.045)[:, None] & (p[:, 2] < -0.01)[:, None]
-        side = np.column_stack([np.sign(p[:, 0]) * 1.0, np.full(len(p), 0.4), np.full(len(p), -0.6)])
-        ear = (p[:, 2] > 0.09)[:, None]
-        up = np.column_stack([np.zeros(len(p)), np.full(len(p), 0.2), np.ones(len(p))])
-        f = np.where(cheek, side, back)
-        f = np.where(ear, up, f)
-        f = np.where(on_muzzle, np.column_stack([np.zeros(len(p)), np.full(len(p), 1.0), np.zeros(len(p))]), f)
+    def flen(pw):
+        p = head.to_m(pw)
+        x, y, z = p[:, 0], p[:, 1], p[:, 2] - head.O[2]
+        ax = np.abs(x)
+        eyes = np.minimum(np.linalg.norm(p - head.eye_m, axis=1), np.linalg.norm(p - head.eye_m * np.array([-1, 1, 1]), axis=1))
+        near_eye = np.clip((eyes - head.R_eye_m - 0.004) / 0.010, 0.25, 1.0)
+        L0 = 0.0060 + 0.0030 * PK.sstep(0.0, 0.06, y)                                    # forehead -> crown
+        L0 = L0 - 0.0028 * PK.sstep(-0.07, -0.11, y)                                     # short on the muzzle
+        ruff = PK.sstep(0.026, 0.045, ax) * PK.sstep(0.012, -0.010, z) * PK.sstep(-0.075, -0.045, y)
+        L0 = L0 + 0.0150 * ruff                                                           # the cheek ruff
+        L0 = L0 + 0.0070 * PK.sstep(-0.045, -0.075, z)                                    # throat
+        _, _, _, inner = head.markings(pw)
+        l = head.ear_local_m(np.column_stack([ax, y, z]) + head.O)
+        ear = (l[:, 2] > 0.004) & (np.abs(l[:, 0]) < 0.034)
+        L0 = np.where(ear, 0.0032 + 0.0110 * inner, L0)
+        return L0 * near_eye * head.K
+
+    def ffield(pw, t):
+        p = head.to_m(pw)
+        x, y, z = p[:, 0], p[:, 1], p[:, 2] - head.O[2]
+        n = len(p)
+        sx = np.sign(x)
+        ax = np.abs(x)
+        back = nrm(np.column_stack([sx * 0.15, np.ones(n), np.full(n, 0.25)]))
+        side = nrm(np.column_stack([sx * 0.35, np.ones(n), np.full(n, -0.25)]))
+        ruff = nrm(np.column_stack([sx * 1.0, np.full(n, 0.45), np.full(n, -0.7)]))
+        down = nrm(np.column_stack([sx * 0.1, np.full(n, 0.35), -np.ones(n)]))
+        nape = nrm(np.column_stack([sx * 0.2, np.full(n, 0.7), np.full(n, -0.7)]))
+        up = nrm(np.column_stack([np.zeros(n), np.full(n, 0.25), np.ones(n)]))
+        wside = PK.sstep(0.008, 0.020, ax)[:, None]
+        wruff = (PK.sstep(0.022, 0.040, ax) * PK.sstep(0.010, -0.008, z) * PK.sstep(-0.080, -0.055, y))[:, None]
+        wdown = PK.sstep(-0.028, -0.045, z)[:, None] * PK.sstep(0.03, 0.015, ax)[:, None]
+        wnape = PK.sstep(0.02, 0.05, y)[:, None]
+        l = head.ear_local_m(np.column_stack([ax, y, z]) + head.O)
+        wear = ((l[:, 2] > 0.0) & (np.abs(l[:, 0]) < 0.036)).astype(float)[:, None]
+        f = back * (1 - wside) + side * wside
+        f = f * (1 - wruff) + ruff * wruff
+        f = f * (1 - wdown) + down * wdown
+        f = f * (1 - wnape) + nape * wnape
+        ear_up = (head.ear_R @ np.array([0.0, 0.0, 1.0]))
+        eu = np.tile(ear_up, (n, 1))
+        eu[:, 0] *= sx
+        f = f * (1 - wear) + nrm(eu + up * 0.2) * wear
+        # the white tufts inside the ear stand out of the opening, forward and up
+        h = np.clip(l[:, 2] / 0.088, 0, 1)
+        w_ = 0.0265 * (1.0 - h) ** 0.85 + 0.0030
+        ys = 0.0085 * (1.0 - np.clip(np.abs(l[:, 0]) / w_, 0, 1) ** 2) * (1.0 - 0.6 * h) - 0.0030
+        win = (wear[:, 0] > 0) & (l[:, 1] <= ys) & (l[:, 2] < 0.064)
+        tuft = np.tile(head.ear_R @ nrm(np.array([0.0, -0.9, 0.55])), (n, 1))
+        tuft[:, 0] *= sx
+        tuft = nrm(tuft - np.column_stack([sx * 0.35, np.zeros(n), np.zeros(n)]))
+        f = np.where(win[:, None], tuft, f)
         return nrm(f)
 
-    vm = verts
-    keep = (np.linalg.norm(vm - head.tip, axis=1) > 0.012)
+    guard = L.hair_material("Fur", attr_color="color", rough=0.30, tip_light=-0.18, root_dark=0.12, random_color=0.0)
+    soft = L.hair_material("Undercoat", attr_color="color", rough=0.45, tip_light=0.05, root_dark=0.15, random_color=0.0)
+    w = keep.astype(float)
+    groots, gnr = HR.sample_surface(head.sdf, verts, w, 2600, rng)
+    gl = flen(groots) * rng.uniform(0.85, 1.15, len(groots))
+    G = HR.grow(head.sdf, groots, gnr, gl, 7, ffield, lift=0.30, stiff=0.55, gravity=0.08, offset=(0.0004, 0.0022), noise=0.06, rng=rng)
+    roots, nr = HR.sample_surface(head.sdf, verts, w, 64000, rng)
+    Cg = HR.children(head.sdf, G, groots, roots, clump=0.55, frizz=0.00012, length_var=0.25, rng=rng, offset=0.0006)
+    Cg = HR.shorten(Cg, roots, np.clip(flen(roots) / np.maximum(gl[HR.nearest(roots, groots)], 1e-6), 0.3, 1.0))
+    HR.curves("FurGuard", Cg, 0.000040, 0.000010, guard, color=colour(roots))
+    uroots, unr = HR.sample_surface(head.sdf, verts, w, 70000, rng)
+    U = HR.grow(head.sdf, uroots, unr, flen(uroots) * 0.55 * rng.uniform(0.7, 1.1, len(uroots)), 4, ffield, lift=0.55, stiff=0.35,
+                offset=(0.0003, 0.0012), noise=0.25, rng=rng)
+    HR.curves("FurUnder", U, 0.000030, 0.000014, soft, color=colour(uroots, under=True))
+    HR.eyelashes(head, L.hair_material("LashMat", melanin=0.95, tip_light=0.0, root_dark=0.0), rng, n_up=34, n_lo=0, length=0.0045,
+                 clump=0.2)
+    # whiskers: mystacial on the muzzle sides, a pair over each eye, a few on the cheeks
+    Wk = []
     for s in (1, -1):
-        keep &= np.linalg.norm(vm - head.eye * np.array([s, 1, 1]), axis=1) > head.R_eye + 0.0075
-    keep &= vm[:, 2] > -0.2
-    def fl(p):
-        eyes = np.minimum(np.linalg.norm(p - head.eye, axis=1), np.linalg.norm(p - head.eye * np.array([-1, 1, 1]), axis=1))
-        near_eye = np.clip((eyes - head.R_eye - 0.006) / 0.01, 0.25, 1.0)
-        return (0.006 + 0.010 * np.clip((np.abs(p[:, 0]) - 0.04) / 0.03, 0, 1) * (p[:, 2] < 0.0)
-                + 0.004 * (p[:, 2] > 0.09) - 0.003 * (p[:, 1] < -0.09)) * near_eye
-    furmat = L.hair_material("Fur", attr_color="color", rough=0.38)
-    HR.fur(head.sdf, verts, keep.astype(float), furmat, rng, n=70000, length=fl, field=ffield, color=colour, npts=5,
-           offset=(0.0004, 0.0025), r=0.00005)
-    HR.eyelashes(head, L.hair_material("LashMat", melanin=0.95), rng, n_up=40, n_lo=0, length=0.006)
-    # whiskers
-    W = []
-    for s in (1, -1):
-        for i in range(5):
-            r0 = np.array([s * (0.012 + 0.002 * i), -0.14 + 0.004 * i, -0.044 - 0.003 * i])
-            W.append(np.stack([r0 + np.array([s * 0.05 * t, 0.02 * t, -0.01 * t + 0.008 * t * t]) for t in np.linspace(0, 1, 6)]))
-    HR.curves("Whiskers", np.array(W), 0.00025, 0.00005, L.hair_material("Whisk", melanin=0.05, rough=0.3))
+        for i in range(7):
+            r0 = head.to_w(np.array([s * (0.0105 + 0.0022 * (i % 4)), -0.138 + 0.0055 * i, -0.0230 - 0.0018 * (i // 2)]) + head.O)
+            d = nrm(np.array([s * 1.0, 0.35 + 0.05 * i, -0.06 + 0.03 * (i % 3)]))
+            L_ = (0.040 + 0.012 * rng.uniform()) * head.K
+            Wk.append(np.stack([r0 + d * L_ * u + np.array([0, 0.004, -0.010]) * u * u for u in np.linspace(0, 1, 8)]))
+        for i in range(2):
+            r0 = head.eye * np.array([s, 1, 1]) + np.array([s * (-0.002 + 0.004 * i), -0.004, 0.0105])
+            d = nrm(np.array([s * 0.5, -0.2, 1.0]))
+            Wk.append(np.stack([r0 + d * 0.020 * u + np.array([s * 0.006, 0.004, 0]) * u * u for u in np.linspace(0, 1, 8)]))
+    HR.curves("Whiskers", np.array(Wk), 0.00012, 0.00002, L.hair_material("Whisk", melanin=0.98, rough=0.25, tip_light=-0.0, root_dark=0.0))
     return ctx
+
+
+def scarf_knit(ctx, mat):
+    """Hana's chunky knitted scarf: wound twice round the neck (bunched into deep folds there), one
+    end hanging down the front and the other tucked under it; the knit is real displacement."""
+    pts, ups, wid = [], [], []
+
+    def add(p, u, w):
+        pts.append(p)
+        ups.append(u)
+        wid.append(w)
+    # the hanging end, from its fringe up to the neck (front, the character's left)
+    for t in np.linspace(0, 1, 24):
+        z = -0.42 + 0.27 * t
+        add((0.040 - 0.030 * t + 0.005 * math.sin(t * 5), -0.122 + 0.030 * t * t - 0.008 * math.sin(t * math.pi), z),
+            (1.0, 0.30 * t, 0.15 * t), 0.090 - 0.030 * t)
+    # two turns round the neck above the collar, rising, the second looser and fuller
+    for t in np.linspace(0, 1, 100)[1:]:
+        th = math.radians(8 + 700 * t)
+        r = 0.064 + 0.013 * t + 0.003 * math.sin(th * 3)
+        z = -0.152 + 0.030 * t - 0.007 * math.cos(th)
+        add((math.sin(th) * r, 0.026 - math.cos(th) * r * 1.04, z), (0.0, 0.0, 1.0), 0.054 - 0.006 * math.sin(th * 2))
+    # the other end, tucked down under the hanging one
+    last = np.array(pts[-1])
+    for t in np.linspace(0, 1, 16)[1:]:
+        add(last + np.array([-0.012 * t, -0.012 * t - 0.006 * math.sin(t * math.pi), -0.13 * t]), (1.0, 0.0, 0.3 * (1 - t)),
+            0.052 + 0.026 * t)
+    P = np.array(pts)
+    s_len = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))])
+    nz = NOISE[2]
+
+    def folds(s, v):
+        wrap = (s > 0.20) & (s < s_len[-1] - 0.10)
+        a = np.where(wrap, 0.0045, 0.0018)
+        return a * np.sin(v * 160.0 + s * 9.0 + 2.0 * nz(np.column_stack([s * 3, v * 3, s]), 6.0)) \
+            + 0.0015 * np.sin(s * 60.0 + v * 20.0)
+    PK.band("Scarf", P, np.array(wid), 0.014, mat, up=np.array(ups), n_w=36, folds=folds, adaptive=True)
 
 
 def npc_archivist(C):
@@ -1027,56 +1333,108 @@ def npc_archivist(C):
 
 # ================================================================== the cast
 CAST = {
-    "researcher": dict(build=researcher, accent="#34d399", yaw=-20, seed=11, tone=(0.93, 0.78, 0.68), lip=(0.80, 0.50, 0.50),
-                       iris=(0.30, 0.18, 0.10),
-                       head=dict(fem=1.0, jaw=0.82, chin=0.85, nose=0.82, nose_w=0.85, lips=1.15, brow=0.6, cheek=1.2, age=0.1,
-                                 lid=0.35, tilt=0.0018, W=0.96, eye_open=1.08),
-                       hair=dict(style="bun", mat=dict(melanin=0.9, redness=0.3), n=42000, front=0.071, tie=(0.0, 0.058, 0.112)),
-                       brow_thick=0.7, lash=0.0098),
-    "commercial": dict(build=commercial, accent="#fbbf24", yaw=-22, seed=12, tone=(0.62, 0.43, 0.31), iris=(0.16, 0.10, 0.06),
-                       head=dict(jaw=1.08, chin=1.15, nose=1.12, nose_w=1.15, lips=1.05, brow=1.2, W=1.04, age=0.45, lid=0.55),
-                       hair=dict(style="swept", length=0.06, mat=dict(melanin=0.95, redness=0.15), n=48000, front=0.074,
-                                 part=-0.02),
-                       beard=dict(kind="full", length=0.011, n=16000), stubble=0.4, brow_thick=1.2),
-    "explorer": dict(build=explorer, accent="#38bdf8", yaw=-16, seed=13, tone=(0.86, 0.68, 0.53), iris=(0.14, 0.09, 0.06),
-                     head=dict(fem=0.3, jaw=0.86, chin=0.92, nose=0.86, nose_w=0.92, lips=1.0, brow=0.75, cheek=1.12, age=0.0,
-                               lid=0.3, W=0.97, eye_open=1.08),
-                     hair=dict(style="swept", length=0.07, mat=dict(melanin=0.97, redness=0.1), n=52000, part=0.025),
-                     stubble=0.0),
-    "engineer": dict(build=engineer, accent="#fb923c", yaw=-20, seed=14, tone=(0.84, 0.64, 0.49), iris=(0.13, 0.09, 0.06),
-                     head=dict(jaw=1.02, chin=1.05, nose=1.0, lips=0.95, brow=1.1, W=1.02, age=0.35, lid=0.35),
-                     hair=dict(style="crop", length=0.014, mat=dict(melanin=0.95, redness=0.15), n=60000),
-                     stubble=0.55, brow_thick=1.1),
-    "mercenary": dict(build=mercenary, accent="#f43f5e", yaw=-24, seed=15, tone=(0.76, 0.56, 0.42), lip=(0.66, 0.40, 0.38),
+    # 서윤하, 29: an East Asian woman's oval face, a low nasal bridge, a soft single-to-low lid crease
+    # with a slight epicanthic fold, straight brows, full cheeks, a small soft chin; black hair up in a bun.
+    "researcher": dict(build=researcher, pose=(4.0, 2.0, 3.0), accent="#34d399", yaw=-20, seed=11, exposure=-0.45,
+                       tone=(0.93, 0.78, 0.68), lip=(0.80, 0.50, 0.50),
+                       iris=(0.24, 0.14, 0.08),
+                       head=dict(fem=1.0, age=0.15, W=0.97, D=0.95, H=0.98, forehead=0.2, brow=0.5, orbit=0.85, cheekbone=1.05,
+                                 cheek_h=0.002, cheek_fat=0.9, fat=0.55, jaw=0.97, jaw_angle=0.7, chin=0.92, chin_w=0.85, chin_proj=0.9,
+                                 nose=0.9, nose_w=0.98, bridge=0.6, nose_tip=0.95, nose_up=0.2, nose_proj=0.85, lips=1.0, lip_up=0.95,
+                                 lip_lo=1.1, mouth_w=0.95, bow=1.2, eye_open=0.9, eye_w=0.97, tilt=0.0018, lid=0.25, epi=0.6,
+                                 ear=0.95, neck=0.95),
+                       skin=dict(freckles=0.05, moles=0.5, oily=0.4, fuzz=0.3),
+                       hair=dict(style="bun", mat=dict(melanin=0.99, redness=0.2, tip_light=0.015, root_dark=0.0), n=46000, front=0.071, soft=0.010,
+                                 tie=(0.0, 0.058, 0.112), frizz=1.2, tendrils=260),
+                       brow_thick=0.75, brow_arch=0.55, brow_mat=dict(melanin=0.97, redness=0.2, tip_light=0.0, root_dark=0.0)),
+    # 바레크 오, 41: a broad, warm face with strong cheekbones, a big nose with a hump, deep-set eyes
+    # under heavy brows, laugh lines, a trimmed full beard and swept-back hair.
+    "commercial": dict(build=commercial, pose=(5.0, -3.0, -2.0), accent="#fbbf24", yaw=-22, seed=12, tone=(0.62, 0.43, 0.31), iris=(0.16, 0.10, 0.06),
+                       head=dict(age=0.45, W=1.04, D=1.02, forehead=0.6, brow=1.15, orbit=1.1, cheekbone=1.15, cheek_fat=0.5, fat=0.6,
+                                 jaw=1.06, jaw_angle=1.1, chin=1.05, chin_w=1.15, chin_proj=1.05, nose=1.1, nose_w=1.15, bridge=1.15,
+                                 hump=0.5, nose_tip=1.1, nose_up=-0.15, nose_proj=1.05, lips=1.05, lip_lo=1.1, mouth_w=1.05, smile=0.35,
+                                 eye_open=0.95, lid=0.55, tilt=0.0005, ear=1.05),
+                       skin=dict(moles=0.5, oily=0.6, fuzz=0.15),
+                       hair=dict(style="swept", length=0.06, mat=dict(melanin=0.95, redness=0.15, tip_light=0.08), n=52000, front=0.074,
+                                 part=-0.02, recede=0.004, frizz=1.2),
+                       beard=dict(kind="full", length=0.011, n=22000), stubble=0.35, brow_thick=1.2, brow_arch=0.8),
+    # 미르 안, 17: a teenager's face, neither boyish nor girlish: round young cheeks, a small nose with
+    # a low bridge, large clear eyes, smooth skin with a few sun freckles; messy black hair.
+    "explorer": dict(build=explorer, pose=(3.0, 0.0, 4.0), accent="#38bdf8", yaw=-16, seed=13, tone=(0.86, 0.68, 0.53), iris=(0.14, 0.09, 0.06),
+                     head=dict(fem=0.3, age=0.0, W=0.98, D=0.98, H=0.99, forehead=0.35, brow=0.7, orbit=0.9, cheekbone=1.0,
+                               cheek_fat=0.85, fat=0.55, jaw=0.92, jaw_angle=0.8, chin=0.95, chin_w=0.9, nose=0.9, nose_w=0.98,
+                               bridge=0.75, nose_tip=1.0, nose_up=0.25, lips=1.0, lip_lo=1.05, mouth_w=0.96, eye_open=1.05,
+                               eye_w=1.0, tilt=0.0016, lid=0.45, epi=0.3, ear=1.0),
+                     skin=dict(freckles=0.15, moles=0.3, oily=0.5, fuzz=0.35),
+                     hair=dict(style="swept", length=0.07, mat=dict(melanin=0.97, redness=0.1, tip_light=0.06), n=56000, part=0.025, frizz=1.6,
+                               fly=0.03),
+                     brow_thick=0.85, brow_arch=0.8),
+    # 도하 킴, 35: an East Asian man's angular face: wide cheekbones, a square jaw, a flat broad nose
+    # bridge, hooded single lids, thin lips, stubble, cropped hair, a grease smudge on the cheek.
+    "engineer": dict(build=engineer, pose=(2.0, 1.0, -1.5), accent="#fb923c", yaw=-20, seed=14, rim=0.35, hair_light=0.7,
+                     tone=(0.84, 0.64, 0.49), iris=(0.13, 0.09, 0.06),
+                     head=dict(age=0.35, W=1.03, D=0.97, H=0.98, forehead=0.45, brow=0.95, orbit=0.9, cheekbone=1.25, cheek_h=0.001,
+                               cheek_fat=0.35, fat=0.4, jaw=1.08, jaw_angle=1.2, jaw_def=1.2, chin=1.0, chin_w=1.1, chin_proj=0.95,
+                               nose=0.95, nose_w=1.08, bridge=0.7, nose_tip=1.05, nose_proj=0.9, lips=0.9, lip_up=0.85, mouth_w=1.0,
+                               eye_open=0.85, eye_w=1.0, tilt=0.0015, lid=0.2, epi=0.35, ear=1.0),
+                     skin=dict(moles=0.4, oily=0.7, fuzz=0.1, grease=(0.55, (-0.046, -0.074, -0.046), 0.011)),
+                     hair=dict(style="crop", length=0.017, mat=dict(melanin=0.995, redness=0.1, tip_light=0.004, root_dark=0.0), n=64000, frizz=1.6),
+                     stubble=0.5, stubble_hair=26000, brow_thick=1.1, brow_arch=0.6,
+                     brow_mat=dict(melanin=0.99, redness=0.1, tip_light=0.0, root_dark=0.0)),
+    # 카야 렌, 32: a lean, athletic woman's face: high cheekbones, a defined but small jaw, a straight
+    # nose, upswept almond eyes, freckles; red hair cropped short at the sides.
+    "mercenary": dict(build=mercenary, pose=(6.0, 3.0, 0.0), accent="#f43f5e", yaw=-24, seed=15, tone=(0.76, 0.56, 0.42), lip=(0.66, 0.40, 0.38),
                       iris=(0.20, 0.32, 0.22),
-                      head=dict(fem=1.0, jaw=0.82, chin=0.9, nose=0.84, nose_w=0.86, lips=1.15, brow=0.55, cheek=1.25, age=0.15, lid=0.6,
-                                W=0.96, eye_open=1.06),
-                      brow_thick=0.75, lash=0.0098,
-                      hair=dict(style="swept", length=0.055, mat=dict(melanin=0.55, redness=0.95), n=40000, part=-0.018,
-                                temple=0.062, front=0.07),
-                      brow_mat=dict(melanin=0.6, redness=0.9)),
-    "archaeologist": dict(build=archaeologist, accent="#a78bfa", yaw=-18, seed=16, tone=(0.70, 0.51, 0.39), iris=(0.20, 0.32, 0.40),
-                          head=dict(jaw=1.0, chin=1.1, nose=1.18, nose_w=1.05, lips=0.9, brow=1.25, age=0.85, lid=0.2, W=1.0),
-                          hair=dict(style="crop", length=0.012, mat=dict(melanin=0.25, redness=0.1, grey=0.6), n=22000,
-                                    front=0.075, mask=lambda v: (v[:, 2] < 0.068).astype(float)),
-                          beard=dict(kind="moustache", length=0.012, n=5000), stubble=0.3, brow_thick=1.3,
+                      head=dict(fem=1.0, age=0.25, W=0.97, D=1.0, forehead=0.3, brow=0.5, orbit=1.0, cheekbone=1.35, cheek_h=0.003,
+                                cheek_fat=0.4, fat=0.3, jaw=0.9, jaw_angle=0.6, jaw_def=1.3, chin=0.92, chin_w=0.8, nose=0.92,
+                                nose_w=0.86, bridge=1.0, nose_tip=0.88, nose_up=0.08, lips=1.1, lip_up=0.98, lip_lo=1.12, bow=1.3,
+                                eye_open=0.96, eye_w=1.02, tilt=0.0028, lid=0.6, ear=0.95),
+                      skin=dict(freckles=0.4, moles=0.3, oily=0.4, fuzz=0.3),
+                      hair=dict(style="undercut", length=0.06, mat=dict(melanin=0.68, redness=1.0, tip_light=0.10), n=40000, part=-0.018,
+                                temple=0.062, front=0.07, frizz=1.2),
+                      brow_thick=0.75, brow_arch=1.2, brow_mat=dict(melanin=0.70, redness=0.95, tip_light=0.0, root_dark=0.0)),
+    # 이오 바스, 58: a long, lean scholar's face: a high forehead with lines, a large aquiline nose,
+    # deep-set eyes with crow's feet and bags, hollow temples and cheeks, a grey moustache, big ears.
+    "archaeologist": dict(build=archaeologist, pose=(3.0, -2.0, 3.0), accent="#a78bfa", yaw=-18, seed=16,
+                          tone=(0.70, 0.51, 0.39), iris=(0.20, 0.32, 0.40),
+                          head=dict(age=0.85, W=0.98, D=1.04, H=1.02, forehead=0.7, brow=1.25, orbit=1.15, temple=1.4, cheekbone=1.1,
+                                    cheek_fat=0.3, fat=0.35, jaw=0.98, jaw_angle=0.9, chin=1.1, chin_proj=1.0, face_h=1.04,
+                                    nose=1.18, nose_w=1.05, bridge=1.2, hump=0.7, nose_tip=1.1, nose_up=-0.4, nose_proj=1.1, lips=0.85,
+                                    lip_up=0.7, mouth_w=1.02, smile=0.15, eye_open=0.85, lid=0.15, tilt=-0.0005, ear=1.12, ear_out=1.1),
+                          skin=dict(moles=0.8, oily=0.35, fuzz=0.15),
+                          hair=dict(style="crop", length=0.012, mat=dict(melanin=0.25, redness=0.1, grey=0.6), n=24000,
+                                    front=0.075, recede=0.01, mask=lambda v: (v[:, 2] < 0.068).astype(float)),
+                          beard=dict(kind="moustache", length=0.012, n=6000), stubble=0.3, brow_thick=1.3, brow_arch=0.7,
                           brow_mat=dict(melanin=0.2, grey=0.5)),
-    "npc_victor": dict(build=npc_victor, accent="#f59e0b", yaw=-20, seed=17, tone=(0.80, 0.60, 0.48), iris=(0.18, 0.24, 0.32),
-                       head=dict(jaw=1.12, chin=1.15, nose=1.22, nose_w=1.15, lips=0.95, brow=1.4, W=1.07, age=1.0, lid=0.15, neck=1.12),
-                       hair=dict(style="crop", length=0.011, mat=dict(melanin=0.15, grey=0.7), n=20000,
+    # 빅터, 60s: the big grey-bearded veteran mechanic (T10's NPC model matches this): a broad heavy
+    # head, a bulbous nose, deep-set blue eyes under a heavy brow, a weathered face, a flat cap.
+    "npc_victor": dict(build=npc_victor, pose=(4.0, 0.0, -2.0), accent="#f59e0b", yaw=-20, seed=17, tone=(0.80, 0.60, 0.48), iris=(0.18, 0.24, 0.32),
+                       head=dict(age=0.95, W=1.07, D=1.03, H=0.98, forehead=0.65, brow=1.4, orbit=1.15, cheekbone=1.1, cheek_fat=0.6,
+                                 fat=0.85, jaw=1.12, jaw_def=0.6, chin=1.1, chin_w=1.2, nose=1.2, nose_w=1.22, bridge=1.05, hump=0.3,
+                                 nose_tip=1.3, nose_up=-0.2, nose_proj=1.05, lips=0.95, mouth_w=1.05, eye_open=0.82, lid=0.1,
+                                 tilt=-0.0008, ear=1.12, neck=1.12),
+                       skin=dict(moles=0.7, oily=0.45, fuzz=0.15),
+                       hair=dict(style="crop", length=0.011, mat=dict(melanin=0.15, grey=0.7), n=22000,
                                  mask=lambda v: (v[:, 2] < 0.066).astype(float)),
-                       beard=dict(kind="full", length=0.02, n=20000), stubble=0.3, brow_thick=1.4,
-                       brow_mat=dict(melanin=0.12, grey=0.6), key=24.0),
-    "npc_hana": dict(build=npc_hana, accent="#fb923c", yaw=-24, seed=18, iris=(0.88, 0.58, 0.12), target=(0.0, -0.03, -0.055),
-                     dist=1.2),
-    "npc_archivist": dict(build=npc_archivist, accent="#22d3ee", yaw=-14, seed=19, target=(0.0, -0.01, -0.06), dist=1.25, key=20.0),
-    "npc_lyra_analyst": dict(build=npc_lyra_analyst, accent="#818cf8", yaw=-20, seed=20, tone=(0.90, 0.73, 0.62), lip=(0.76, 0.44, 0.46),
+                       beard=dict(kind="full", length=0.02, n=26000), stubble=0.3, brow_thick=1.4,
+                       brow_mat=dict(melanin=0.12, grey=0.6)),
+    "npc_hana": dict(build=npc_hana, pose=(4.0, 0.0, 6.0), accent="#fb923c", yaw=-24, seed=18, iris=(0.88, 0.58, 0.12), target=(0.0, -0.03, -0.055),
+                     dist=1.24),
+    "npc_archivist": dict(build=npc_archivist, accent="#22d3ee", yaw=-14, seed=19, target=(0.0, -0.01, -0.06), dist=1.28),
+    # 라이라, 20s: a delicate heart-shaped face: large eyes, a small upturned nose, full lips, high
+    # cheekbones, a narrow pointed chin; violet hair in a ponytail.
+    "npc_lyra_analyst": dict(build=npc_lyra_analyst, pose=(4.0, 2.0, 5.0), accent="#818cf8", yaw=-20, seed=20,
+                             tone=(0.90, 0.73, 0.62), lip=(0.76, 0.44, 0.46),
                              iris=(0.30, 0.20, 0.45),
-                             head=dict(fem=1.0, jaw=0.82, chin=0.85, nose=0.82, nose_w=0.84, lips=1.15, brow=0.6, cheek=1.2,
-                                       age=0.05, lid=0.5, W=0.95, eye_open=1.1),
-                             hair=dict(style="pony", mat=dict(direct=L.srgb((0.20, 0.12, 0.32))), n=40000,
-                                       tie=(0.0, 0.1, 0.04)),
-                             brow_mat=dict(direct=L.srgb((0.14, 0.09, 0.2))), brow_thick=0.7, lash=0.0098),
+                             head=dict(fem=1.0, age=0.05, W=0.95, D=0.97, H=0.98, forehead=0.2, brow=0.45, orbit=0.95, cheekbone=1.2,
+                                       cheek_h=0.003, cheek_fat=0.65, fat=0.4, jaw=0.84, jaw_angle=0.6, chin=0.88, chin_w=0.78,
+                                       chin_proj=0.95, nose=0.86, nose_w=0.85, bridge=0.95, nose_tip=0.85, nose_up=0.35, nose_proj=0.92,
+                                       lips=1.05, lip_up=1.05, lip_lo=1.1, mouth_w=0.93, bow=1.3, eye_open=1.05, eye_w=1.05, tilt=0.0022,
+                                       lid=0.7, ear=0.92, neck=0.95),
+                             skin=dict(freckles=0.03, moles=0.3, oily=0.35, fuzz=0.35),
+                             hair=dict(style="pony", mat=dict(direct=L.srgb((0.20, 0.12, 0.32))), n=44000,
+                                       tie=(0.0, 0.1, 0.04), frizz=1.0, tendrils=320, tendril_len=0.085),
+                             brow_mat=dict(direct=L.srgb((0.14, 0.09, 0.2))), brow_thick=0.7, brow_arch=1.3),
 }
 
 
@@ -1085,7 +1443,10 @@ def render(id_):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     t = time.time()
     C["build"](C)
+    pose_head(C, cam_position(C))
     print(f"[{id_}] built in {time.time() - t:.0f} s")
+    if "--build-only" in sys.argv:
+        return
     focus = None
     if id_ in ("npc_hana",):
         focus = Vector((0.03, -0.095, 0.004))
@@ -1093,7 +1454,7 @@ def render(id_):
         focus = Vector((0.04, -0.09, 0.01))
     out = OUT / f"{id_}.png"
     OUT.mkdir(parents=True, exist_ok=True)
-    frame_and_render(C, out, focus)
+    frame_and_render(C, out, focus, seed=C.get("seed", 0))
 
 
 if __name__ == "__main__":

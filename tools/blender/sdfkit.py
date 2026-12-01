@@ -187,7 +187,7 @@ class Noise:
 
 
 # ------------------------------------------------------------------ meshing
-def evaluate(fn, lo, hi, h, chunk=1_500_000):
+def evaluate(fn, lo, hi, h, chunk=600_000):
     """Sample fn on a regular grid from lo to hi with spacing h. Returns (values, origin, shape)."""
     lo, hi = v3(lo), v3(hi)
     shape = tuple(int(math.ceil((hi[i] - lo[i]) / h)) + 1 for i in range(3))
@@ -233,7 +233,7 @@ def evaluate_band(fn, lo, hi, h, coarse=4, band=None):
     OX, OY, OZ = np.meshgrid(o, o, o, indexing="ij")
     offs = np.stack([OX.ravel(), OY.ravel(), OZ.ravel()], axis=1)   # (m,3)
     per = len(offs)
-    bstep = max(1, 1_200_000 // per)
+    bstep = max(1, 500_000 // per)
     for b0 in range(0, len(blocks), bstep):
         bl = blocks[b0:b0 + bstep]
         gi = (bl[:, None, :] * coarse + offs[None, :, :]).reshape(-1, 3)

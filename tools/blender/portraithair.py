@@ -27,15 +27,20 @@ def tangent(v, n):
 
 
 # ------------------------------------------------------------------ roots
-def hairline(head, p, front=0.069, temple=0.056, side=0.0, nape=-0.07, sideburn=-0.012):
+def hairline(head, p, front=0.069, temple=0.056, side=0.0, nape=-0.07, sideburn=-0.012, soft=0.009, peak=0.0, recede=0.0,
+             seed=0):
     """Scalp density in [0, 1]: above a hairline that runs round the head by azimuth (front, temples,
-    sideburns in front of the ear, over the ear, down to the nape)."""
+    sideburns in front of the ear, over the ear, down to the nape). The edge is soft (density ramps
+    up over soft metres) and irregular (seeded noise), with an optional widow's peak and receding
+    temples."""
     phi = np.abs(np.arctan2(p[:, 0], -(p[:, 1] - 0.012)))     # 0 front, pi/2 sides, pi back
     xs = [0.0, 0.35, 0.55, 0.8, 1.0, 1.12, 1.25, 1.36, 1.45, 1.95, 2.15, 2.5, math.pi]
-    zs = [front, front - 0.005, temple, temple - 0.012, 0.028 + side, 0.0 + side, sideburn, sideburn + 0.004, 0.021, 0.022,
-          -0.035, nape + 0.01, nape]
-    h = np.interp(phi, xs, zs)
-    return sstep(h - 0.002, h + 0.004, p[:, 2])
+    zs = [front, front - 0.005 + 0.5 * recede, temple + recede, temple - 0.012 + 0.6 * recede, 0.028 + side, 0.0 + side, sideburn,
+          sideburn + 0.004, 0.021, 0.022, -0.035, nape + 0.01, nape]
+    h = np.interp(phi, xs, zs) - peak * np.exp(-(phi / 0.12) ** 2)
+    nz = S.Noise(seed + 101)
+    h = h + 0.0035 * nz(p, 90.0) + 0.0015 * nz(p + 3.1, 300.0)
+    return sstep(h - 0.002, h + soft, p[:, 2])
 
 
 def sample_surface(fn, verts, weight, n, rng, h=0.0011):
@@ -78,6 +83,15 @@ def grow(fn, roots, normals, lengths, npts, field, lift=0.35, stiff=0.55, gravit
     return P
 
 
+def nearest(roots, groots):
+    """For each root, the index of the nearest guide root."""
+    out = np.empty(len(roots), dtype=np.int64)
+    for a in range(0, len(roots), 4000):
+        dd = ((roots[a:a + 4000, None, :] - groots[None, :, :]) ** 2).sum(axis=2)
+        out[a:a + 4000] = dd.argmin(axis=1)
+    return out
+
+
 def children(fn, guides, groots, roots, npts_out=None, clump=0.6, frizz=0.0004, length_var=0.15, rng=None, offset=0.0008,
              collide=True):
     """Child strands following their nearest guide: the root offset fades by clump along the strand;
@@ -114,14 +128,18 @@ def children(fn, guides, groots, roots, npts_out=None, clump=0.6, frizz=0.0004, 
     return C
 
 
-def curves(name, P, r_root, r_tip, mat, color=None):
-    """A hair-curves object from strands P (N, n, 3); radius tapers root -> tip; optional per-curve
-    colour attribute "color" (N, 3)."""
+def curves(name, P, r_root, r_tip, mat, color=None, r_scale=None):
+    """A hair-curves object from strands P (N, n, 3); radius tapers root -> tip (times r_scale per
+    curve); optional per-curve colour attribute "color" (N, 3)."""
     N, n, _ = P.shape
+    if N == 0:
+        return None
     c = bpy.data.hair_curves.new(name)
     c.add_curves([n] * N)
     c.attributes["position"].data.foreach_set("vector", P.astype(np.float32).ravel())
     rad = np.repeat((r_root + (r_tip - r_root) * np.linspace(0, 1, n) ** 1.5)[None, :], N, axis=0)
+    if r_scale is not None:
+        rad = rad * np.asarray(r_scale)[:, None]
     a = c.attributes.get("radius") or c.attributes.new("radius", "FLOAT", "POINT")
     a.data.foreach_set("value", rad.astype(np.float32).ravel())
     if color is not None:
@@ -136,17 +154,32 @@ def curves(name, P, r_root, r_tip, mat, color=None):
 
 # ------------------------------------------------------------------ styles
 def scalp(head, fn, verts, style, mat, rng, n=40000, n_guides=700, **kw):
-    """Scalp hair in a style: crop | swept | bun | pony | long | buzz. Returns the curves object(s)."""
+    """Scalp hair in a style: crop | buzz | swept | bun | pony | long | undercut. A soft, irregular
+    hairline (shorter, finer hairs at the edge), frizz toward the tips and a few flyaway strands.
+    Returns the curves object(s)."""
+    if style == "undercut":   # longer swept hair on top, clipped short at the sides and the back
+        def top(v):
+            return sstep(0.047, 0.040, np.abs(v[:, 0])) * sstep(0.02, 0.05, v[:, 2])
+        kt = dict(kw, mask=top)
+        ks = dict(kw, mask=lambda v: 1.0 - top(v), length=kw.get("side_len", 0.0035))
+        return scalp(head, fn, verts, "swept", mat, rng, n=int(n * 0.55), n_guides=n_guides, **kt) + \
+            scalp(head, fn, verts, "buzz", mat, rng, n=int(n * 0.9), n_guides=n_guides, **ks)
     hl = dict(front=kw.get("front", 0.069), temple=kw.get("temple", 0.056), nape=kw.get("nape", -0.07),
-              sideburn=kw.get("sideburn", -0.012))
+              sideburn=kw.get("sideburn", -0.012), soft=kw.get("soft", 0.009), peak=kw.get("peak", 0.0),
+              recede=kw.get("recede", 0.0), seed=kw.get("hl_seed", 0))
     dens = hairline(head, verts, **hl)
     if "mask" in kw:
         dens = dens * kw["mask"](verts)
     roots, nrms = sample_surface(fn, verts, dens, n, rng)
+    edge = 1.0 - hairline(head, roots, **hl)          # 1 at the hairline, 0 well inside
+    if "mask" in kw:
+        edge = np.maximum(edge, 1.0 - kw["mask"](roots))
     gi = rng.choice(n, n_guides, replace=False)
     groots, gn = roots[gi], nrms[gi]
     part = kw.get("part", 0.022)
     objs = []
+    rs = (1.0 - 0.45 * edge) * rng.uniform(0.75, 1.2, n)         # finer at the edge, varied
+    frz = kw.get("frizz", 1.0)
 
     if style in ("crop", "buzz"):
         L0 = kw.get("length", 0.016 if style == "crop" else 0.006)
@@ -162,8 +195,9 @@ def scalp(head, fn, verts, style, mat, rng, n=40000, n_guides=700, **kw):
         lens = L0 * (0.7 + 0.5 * sstep(-0.02, 0.09, roots[:, 2])) * rng.uniform(0.8, 1.15, n)
         gl = lens[gi]
         G = grow(fn, groots, gn, gl, 7, field, lift=0.45, stiff=0.5, offset=(0.0006, 0.0028), noise=0.05, rng=rng)
-        C = children(fn, G, groots, roots, clump=0.45, frizz=0.00025, rng=rng, offset=0.0012)
-        objs.append(curves("Hair", C, kw.get("r", 0.00005), 0.00002, mat))
+        C = children(fn, G, groots, roots, clump=0.45, frizz=0.00025 * frz, rng=rng, offset=0.0012)
+        C = shorten(C, roots, 1.0 - 0.55 * edge)
+        objs.append(curves("Hair", C, kw.get("r", 0.00005), 0.00002, mat, r_scale=rs))
     elif style == "swept":
         Lt = kw.get("length", 0.075)
 
@@ -177,8 +211,10 @@ def scalp(head, fn, verts, style, mat, rng, n=40000, n_guides=700, **kw):
         lens = (0.028 + (Lt - 0.028) * topw) * rng.uniform(0.85, 1.12, n)
         gl = lens[gi]
         G = grow(fn, groots, gn, gl, 14, field, lift=0.55, stiff=0.62, gravity=0.35, offset=(0.002, 0.012), noise=0.04, rng=rng)
-        C = children(fn, G, groots, roots, clump=0.7, frizz=0.0005, rng=rng, offset=0.004)
-        objs.append(curves("Hair", C, kw.get("r", 0.000045), 0.000018, mat))
+        C = children(fn, G, groots, roots, clump=0.62, frizz=0.0007 * frz, rng=rng, offset=0.004)
+        C = shorten(C, roots, 1.0 - 0.6 * edge)
+        objs.append(curves("Hair", C, kw.get("r", 0.000045), 0.000016, mat, r_scale=rs))
+        objs.append(flyaways(fn, C, rng, mat, frac=kw.get("fly", 0.02)))
     elif style in ("bun", "pony"):
         B = np.array(kw.get("tie", (0.0, 0.082, 0.072) if style == "bun" else (0.0, 0.098, 0.035)))
 
@@ -193,8 +229,12 @@ def scalp(head, fn, verts, style, mat, rng, n=40000, n_guides=700, **kw):
         dB = np.linalg.norm(G - B, axis=2)
         w = sstep(0.025, 0.006, dB)[:, :, None]
         G = G * (1 - w) + B * w
-        C = children(fn, G, groots, roots, clump=0.25, frizz=0.0002, rng=rng, offset=0.0015)
-        objs.append(curves("Hair", C, kw.get("r", 0.000045), 0.00003, mat))
+        C = children(fn, G, groots, roots, clump=0.25, frizz=0.00025 * frz, rng=rng, offset=0.0015)
+        C = shorten(C, roots, 1.0 - 0.5 * edge)
+        objs.append(curves("Hair", C, kw.get("r", 0.000045), 0.00003, mat, r_scale=rs))
+        objs.append(flyaways(fn, C, rng, mat, frac=kw.get("fly", 0.015), lift=0.006))
+        if kw.get("tendrils"):
+            objs.append(tendrils(head, fn, verts, mat, rng, n=kw["tendrils"], length=kw.get("tendril_len", 0.075)))
         if style == "bun":
             objs.append(bun(B, kw.get("bun_r", 0.026), mat, rng, head_c=np.array([0, 0.012, 0.035])))
         else:
@@ -208,9 +248,78 @@ def scalp(head, fn, verts, style, mat, rng, n=40000, n_guides=700, **kw):
             return d0
         lens = Lt * rng.uniform(0.85, 1.1, n)
         G = grow(fn, groots, gn, lens[gi], 18, field, lift=0.4, stiff=0.6, gravity=0.8, offset=(0.002, 0.012), noise=0.03, rng=rng)
-        C = children(fn, G, groots, roots, clump=0.65, frizz=0.0006, rng=rng, offset=0.004)
-        objs.append(curves("Hair", C, kw.get("r", 0.000045), 0.000018, mat))
+        C = children(fn, G, groots, roots, clump=0.65, frizz=0.0006 * frz, rng=rng, offset=0.004)
+        objs.append(curves("Hair", C, kw.get("r", 0.000045), 0.000018, mat, r_scale=rs))
+        objs.append(flyaways(fn, C, rng, mat, frac=kw.get("fly", 0.02)))
     return objs
+
+
+def shorten(C, roots, f):
+    """Cuts each strand (N, n, 3) to the fraction f (N,) of its length (resampled), keeping the root."""
+    N, n, _ = C.shape
+    f = np.clip(np.asarray(f, dtype=F), 0.05, 1.0)
+    t = np.linspace(0, 1, n)[None, :] * f[:, None] * (n - 1)
+    i0 = np.clip(np.floor(t).astype(int), 0, n - 2)
+    w = (t - i0)[:, :, None]
+    rows = np.arange(N)[:, None]
+    out = C[rows, i0] * (1 - w) + C[rows, i0 + 1] * w
+    out[:, 0] = roots
+    return out
+
+
+def tendrils(head, fn, verts, mat, rng, n=400, length=0.075):
+    """Loose strands slipping out of tied-back hair at the temples and in front of the ears, falling
+    along the sides of the face in soft waves."""
+    vm = verts.copy()
+    ax = np.abs(vm[:, 0])
+    w = np.exp(-((ax - 0.058) / 0.008) ** 2) * np.exp(-((vm[:, 2] - 0.030) / 0.018) ** 2) * sstep(-0.02, -0.045, vm[:, 1]) \
+        * sstep(-0.075, -0.06, vm[:, 1])
+    roots, nr = sample_surface(fn, verts, w + 1e-9, n, rng)
+    k = rng.uniform(0, 2 * np.pi, n)
+
+    def field(p, t):
+        sx = np.sign(p[:, 0])
+        wave = np.sin(t * 9.0 + k[:len(p)]) * 0.35
+        return nrm(np.column_stack([sx * (0.15 + wave * 0.5), np.full(len(p), -0.15 + wave), -np.ones(len(p))]))
+    L = length * rng.uniform(0.6, 1.15, n)
+    P = grow(fn, roots, nr, L, 16, field, lift=0.3, stiff=0.5, gravity=0.6, offset=(0.001, 0.003), noise=0.06, rng=rng)
+    return curves("HairTendrils", P, 0.000040, 0.000014, mat)
+
+
+def flyaways(fn, C, rng, mat, frac=0.02, lift=0.004):
+    """Stray hairs: a fraction of the strands, copied, lengthened a little and bent off the mass with a
+    slow random wander that grows toward the tip (the tips stand out against the light)."""
+    N, n, _ = C.shape
+    k = max(8, int(N * frac))
+    idx = rng.choice(N, k, replace=False)
+    P = C[idx].copy()
+    t = np.linspace(0, 1, n)[None, :, None]
+    seg = np.diff(P, axis=1)
+    tip_dir = nrm(seg[:, -1])
+    g = nrm(S.gradient(fn, P[:, 0], 2e-4))
+    wander = np.cumsum(rng.normal(0, 1, (k, n, 3)), axis=1) / n ** 0.5
+    P = P + (wander * 0.0035 + g[:, None, :] * lift * rng.uniform(0.3, 1.5, (k, 1, 1))) * t ** 1.6
+    P = P + tip_dir[:, None, :] * 0.008 * rng.uniform(0, 1, (k, 1, 1)) * t ** 2
+    return curves("Flyaways", P, 0.000032, 0.000010, mat)
+
+
+def peach_fuzz(head, fn, verts, mat, rng, n=14000):
+    """Vellus hair: very fine, short, pale hairs over the cheeks, jaw, upper lip and forehead (seen as a
+    soft halo where the skin turns from the light)."""
+    vm = verts.copy()
+    vm[:, 0] = np.abs(vm[:, 0])
+    face = (vm[:, 1] < -0.03) & (vm[:, 2] > -0.12) & (vm[:, 2] < 0.07)
+    e = head.eye
+    away = np.linalg.norm(vm - e, axis=1) > head.R_eye + 0.008
+    lipz = np.abs(vm[:, 2] - head.mouth_z) > 0.010
+    w = (face & away & lipz).astype(float)
+    roots, nr = sample_surface(fn, verts, w, n, rng)
+
+    def field(p, t):
+        return nrm(np.column_stack([np.sign(p[:, 0]) * 0.6, np.full(len(p), 0.2), np.full(len(p), -1.0)]))
+    L = 0.0016 * rng.uniform(0.5, 1.2, n)
+    P = grow(fn, roots, nr, L, 3, field, lift=0.6, stiff=0.4, offset=(0.00005, 0.0002), noise=0.2, rng=rng)
+    return curves("PeachFuzz", P, 0.0000045, 0.0000015, mat)
 
 
 def bun(B, R, mat, rng, head_c, n=5000, npts=18):
@@ -261,59 +370,81 @@ def ponytail(fn, T, L, mat, rng, n=9000, npts=20):
     return curves("Ponytail", flat.reshape(n, npts, 3), 0.00005, 0.00002, mat)
 
 
-def eyebrows(head, fn, verts, mat, rng, n=900, thick=1.0, length=0.0085, arch=1.0):
-    """Eyebrow hairs on the brow band, lying flat, pointing outward (up at the inner end)."""
+def eyebrows(head, fn, verts, mat, rng, n=900, thick=1.0, length=0.0085, arch=1.0, lift=0.0):
+    """Eyebrow hairs on the brow band, lying flat, pointing outward (up at the inner end): a fuller
+    head by the nose, the arch two thirds out, a thinning tail."""
     e = head.eye
     vm = np.abs(verts[:, 0])
     # brow band: an arc over each eye
     x = vm - e[0]
-    zc = e[2] + 0.0150 + 0.0030 * arch * (1 - (x / 0.022) ** 2) - 0.001 * (x > 0.01)
-    w = np.exp(-((verts[:, 2] - zc) / (0.0028 * thick)) ** 2) * (np.abs(x + 0.002) < 0.022) * (verts[:, 1] < -0.06)
-    w = w * sstep(0.023, 0.016, np.abs(x + 0.002))
+    zc = e[2] + 0.0148 + lift + 0.0032 * arch * (1 - ((x - 0.004) / 0.021) ** 2) - 0.0012 * (x > 0.012) * (x - 0.012) / 0.01
+    th = 0.0030 * thick * (1.15 - 0.55 * sstep(-0.012, 0.022, x))
+    w = np.exp(-((verts[:, 2] - zc) / th) ** 2) * (np.abs(x + 0.002) < 0.024) * (verts[:, 1] < -0.06)
+    w = w * sstep(0.024, 0.017, np.abs(x + 0.002)) * (0.6 + 0.4 * sstep(0.02, -0.012, x))
     roots, nr = sample_surface(fn, verts, w, n, rng)
+
+    jit = rng.normal(0.0, 0.22, n)
 
     def field(p, t):
         s = np.sign(p[:, 0])
         xx = np.abs(p[:, 0]) - e[0]
-        inner = sstep(-0.004, -0.016, xx)[:, None]
-        out = np.column_stack([s, np.zeros(len(p)), np.full(len(p), 0.15)])
-        up = np.column_stack([s * 0.3, np.zeros(len(p)), np.ones(len(p))])
-        return nrm(out * (1 - inner) + up * inner)
-    L = length * rng.uniform(0.7, 1.15, n)
-    P = grow(fn, roots, nr, L, 5, field, lift=0.2, stiff=0.3, offset=(0.0002, 0.0007), noise=0.08, rng=rng)
-    return curves("Brows", P, 0.00006, 0.00002, mat)
+        inner = sstep(-0.006, -0.017, xx)[:, None]
+        tail = sstep(0.008, 0.020, xx)[:, None]
+        out = np.column_stack([s, np.zeros(len(p)), np.full(len(p), 0.30)])
+        up = np.column_stack([s * 0.45, np.zeros(len(p)), np.ones(len(p))])
+        dn = np.column_stack([s, np.zeros(len(p)), np.full(len(p), -0.35)])
+        f = out * (1 - inner) + up * inner
+        f = f * (1 - tail) + dn * tail
+        return nrm(f + np.column_stack([np.zeros(len(p)), np.zeros(len(p)), jit[:len(p)]]) * 0.6)
+    L = length * rng.uniform(0.55, 1.0, n) * (0.75 + 0.25 * sstep(0.02, -0.01, np.abs(roots[:, 0]) - e[0]))
+    P = grow(fn, roots, nr, L, 5, field, lift=0.06, stiff=0.55, offset=(0.00012, 0.00035), noise=0.05, rng=rng)
+    return curves("Brows", P, 0.000042, 0.000012, mat, r_scale=rng.uniform(0.7, 1.2, n))
 
 
-def eyelashes(head, mat, rng, n_up=70, n_lo=30, length=0.0085, look=None):
-    """Lashes along the upper and lower lid margins, curling away from the eye."""
+def eyelashes(head, mat, rng, n_up=70, n_lo=30, length=0.0085, look=None, clump=0.3):
+    """Lashes along the upper and lower lid margins in two or three loose rows: they leave the lid
+    forward and curl up (the upper) or down (the lower), longest a little outside the middle; their
+    tips drawn together in small clumps. The lower lashes are short, sparse and fine."""
     e, R = head.eye, head.R_eye
     out = []
     for side in (1, -1):
         for upper, cnt in ((True, n_up), (False, n_lo)):
+            if cnt <= 0:
+                continue
             c, r = (head.cu, head.ru) if upper else (head.cl, head.rl)
             f = head.fissure
             x0, x1 = f["inner"][0], f["outer"][0]
-            xs = np.sort(rng.uniform(x0 * 0.85, x1 * 0.97, cnt))
+            xs = np.sort(rng.uniform(x0 * (0.78 if upper else 0.55), x1 * 0.97, cnt))
             zs = c[1] + (np.sqrt(np.maximum(r * r - (xs - c[0]) ** 2, 0)) * (1 if upper else -1))
+            row = rng.integers(0, 3 if upper else 2, cnt)
             px = e[0] + xs
-            pz = e[2] + zs
-            dy2 = (R + 0.0020) ** 2 - xs ** 2 - zs ** 2
+            pz = e[2] + zs + (0.00025 * row if upper else -0.0002 * row)
+            dy2 = (R + 0.0019 + 0.0003 * row) ** 2 - xs ** 2 - (zs) ** 2
             py = e[1] - np.sqrt(np.maximum(dy2, 1e-8))
             roots = np.column_stack([px * side, py, pz])
-            tlen = length * (1.0 if upper else 0.55) * (0.55 + 0.6 * np.sin(np.clip((xs - x0) / (x1 - x0), 0, 1) * np.pi * 0.9 + 0.2))
-            tlen *= rng.uniform(0.85, 1.1, cnt)
-            npts = 6
+            u = np.clip((xs - x0) / (x1 - x0), 0, 1)
+            prof = 0.45 + 0.65 * np.sin(np.clip(u * 0.95 + 0.08, 0, 1) * np.pi) ** 0.8
+            tlen = length * (1.0 if upper else 0.45) * prof * rng.uniform(0.75, 1.12, cnt)
+            npts = 7
             P = np.zeros((cnt, npts, 3))
             up = 1.0 if upper else -1.0
-            outdir = np.column_stack([side * 0.25 * (xs - x0) / (x1 - x0), np.full(cnt, -1.0), np.full(cnt, 0.35 * up)])
-            outdir = nrm(outdir)
-            for i in range(npts):
+            d0 = nrm(np.column_stack([side * (0.10 + 0.45 * u ** 2), np.full(cnt, -1.0), np.full(cnt, 0.10 * up)]))
+            curl = (1.7 if upper else 1.0) * rng.uniform(0.75, 1.2, cnt)
+            for i in range(1, npts):
                 t = i / (npts - 1)
-                curl = np.array([0, 0.25, up * 1.0]) * t * t
-                P[:, i] = roots + (outdir * t + curl[None, :] * 0.8) * tlen[:, None]
-            out.append(P)
-    P = np.concatenate(out, axis=0)
-    return curves("Lashes", P, 0.00006, 0.00002, mat)
+                d = nrm(d0 + np.array([0.0, 0.25, up])[None, :] * (curl * t)[:, None])
+                P[:, i] = P[:, i - 1] + d * (tlen / (npts - 1))[:, None]
+            P += roots[:, None, :]
+            if clump > 0 and cnt > 8:
+                grp = np.arange(cnt) // 4
+                for gidx in np.unique(grp):
+                    sel = grp == gidx
+                    tipc = P[sel, -1].mean(axis=0)
+                    for i in range(npts):
+                        t = i / (npts - 1)
+                        P[sel, i] += (tipc - P[sel, -1]) * clump * t ** 2
+            out.append(curves(f"Lashes{'U' if upper else 'L'}{side}", P, 0.000042 if upper else 0.000026, 0.000008, mat))
+    return out
 
 
 def beard(head, fn, verts, mat, rng, kind="full", n=14000, length=0.014):
@@ -322,6 +453,14 @@ def beard(head, fn, verts, mat, rng, kind="full", n=14000, length=0.014):
     vm = verts.copy()
     vm[:, 0] = np.abs(vm[:, 0])
     w = reg["beard"]
+    if kind == "stubble":   # a day or two of growth: dense, very short, the edge fading out
+        rs, nr_ = sample_surface(fn, verts, w * (1.0 - reg["lip"]), n, rng)
+
+        def sfield(p, t):
+            return nrm(np.column_stack([np.sign(p[:, 0]) * 0.2, np.full(len(p), -0.1), np.full(len(p), -1.0)]))
+        L = length * rng.uniform(0.4, 1.2, n)
+        P = grow(fn, rs, nr_, L, 3, sfield, lift=0.7, stiff=0.5, offset=(0.00005, 0.0002), noise=0.25, rng=rng)
+        return curves("Stubble", P, 0.000035, 0.000015, mat)
     if kind == "moustache":
         w = np.exp(-(((vm[:, 0]) / 0.026) ** 2 + ((vm[:, 2] + 0.0605) / 0.0062) ** 2)) * (verts[:, 1] < -0.09)
     w = w * (1.0 - reg["lip"]) * (verts[:, 1] < 0.03)
