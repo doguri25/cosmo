@@ -123,13 +123,14 @@ func _process(_dt: float) -> void:
 		_frames.append(frame_ms)
 		if _frames.size() > 30:
 			_frames.remove_at(0)
+	if Time.get_ticks_msec() >= _rescan_at:
+		_rescan()
 	if is_done():
 		if done_ms < 0:
 			done_ms = Time.get_ticks_msec() - started_ms
 			Warmup.stamp("idle_done")
 			finished.emit()
-		set_process(false)
-		return
+		return   # (it looks again now and then: the world makes some draws as it runs)
 	paused_reason = _reason()
 	if paused_reason != "":
 		_grace = GRACE
@@ -267,6 +268,27 @@ func _aside_step(e: Dictionary, state: String) -> void:
 	Warmup._trace(e, state, "idle-aside")
 	Warmup.idle_proxies += 1
 	steps += 1
+
+## Draws the world made after the landing (a crowd's far figures, a school's fish, a skinned city
+## character's ...) join the queue: the world is looked over again every RESCAN_MS.
+const RESCAN_MS := 15000
+var _rescan_at := Time.get_ticks_msec() + RESCAN_MS
+var rescans := 0
+
+func _rescan() -> void:
+	_rescan_at = Time.get_ticks_msec() + RESCAN_MS
+	if world == null or not is_instance_valid(world) or not world.has_method("warm_context"):
+		return
+	var queued := {}
+	for item in queue:
+		if item.has("e"):
+			queued[item["e"]["sig"]] = true
+	rescans += 1
+	for e in Warmup.draws(world, world.warm_context()):
+		if queued.has(e["sig"]) or Warmup.is_done(e["sig"]):
+			continue
+		for st in Warmup.steps_left(e["sig"], e["cast"]):
+			queue.push_front({"e": e, "state": st, "aside": Warmup.shows_through(e)})
 
 func _median() -> float:
 	if _frames.is_empty():

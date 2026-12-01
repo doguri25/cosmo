@@ -435,6 +435,19 @@ func test_idle_warmup_waits_while_busy_and_hides() -> void:
 		assert_true(inside, "inside the camera's view (drawn, hidden by the terrain in front)")
 	w.player.set_look(w.player.yaw, 1.3)   # at the sky: nowhere to hide one
 	assert_true(idle.hidden_spot() == null, "looking at the sky: no proxy")
+	# a draw the world makes as it runs joins the queue at the next look-over
+	idle.drain()
+	var late := MeshInstance3D.new()
+	late.mesh = SphereMesh.new()
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX
+	m.rim_enabled = true
+	late.material_override = m
+	w.add_child(late)
+	idle._rescan()
+	assert_true(idle.queue.any(func(it): return it.has("e") and it["e"]["node"] == late), "a draw made after the landing is queued")
+	idle.drain()
+	assert_true(idle.is_done(), "and warmed")
 	await _free(w)
 
 ## T7b: the title screen warms the recorded draws; a landing afterwards has none of them to warm.
