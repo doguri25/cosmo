@@ -27,6 +27,15 @@ const GRACE := 20           # frames to wait after a pause (a tool released, a t
 const INPUT_REST_MS := 1000 # ms of rest after a key, button or touch (no stall right after the explorer acts)
 const MIN_GAP_MS := 300     # wall-clock ms at least between two warm frames (a fast screen too: review B, I6)
 
+static var mobile_override := -1   # tests: 1 a phone, 0 not, -1 ask the device
+const STILL_MS := 1500      # a phone: warm only once the explorer has stood still this long (no walk, no look)
+const MOBILE_GAP_MS := 1000 # a phone: wall-clock ms at least between two warm frames
+
+static func is_mobile() -> bool:
+	if mobile_override >= 0:
+		return mobile_override == 1
+	return InputMode.is_mobile_device()
+
 var world: Node = null
 var queue: Array = []        # [{"e": entry, "state": String}] then {"warp": true} steps
 var started_ms := 0
@@ -94,6 +103,8 @@ func setup(w: Node, entries: Array, from: Vector3, at_hand: Array = [], first: D
 	queue.append_array(rest)
 	started_ms = Time.get_ticks_msec()
 	_grace = 10   # the first frames on the planet are the explorer's (and give a frame-time median)
+	_mobile = is_mobile()
+	_moved_ms = Time.get_ticks_msec()
 	for l in Warmup.lights_under(w):   # the world's lights do not reach the proxies (review B, I2)
 		Warmup.exclude_proxy_layer(l)
 
@@ -153,6 +164,8 @@ func _reason() -> String:
 		return "leaving"
 	if world.get("ui_open"):
 		return "menu"   # the terminal, the pod menu (where the warp is chosen), the map
+	if _mobile and Time.get_ticks_msec() - _moved_ms < STILL_MS:
+		return "moving"   # a phone: a warm frame (hundreds of ms there) would show as a stall in play
 	if GameState.dead:
 		return "down"
 	var t = world.get("tools")
@@ -163,7 +176,27 @@ func _reason() -> String:
 			return "threat"
 	return ""
 
+var _mobile := false
+var _moved_ms := 0            # when the explorer last walked or looked around (phones)
+var _pose := Vector4.INF
+
+## Phones: notes when the explorer walks (the move pad, or moving at all) or looks around (a drag).
+func _watch_motion() -> void:
+	var p = world.get("player") if world != null and is_instance_valid(world) else null
+	if p == null or not is_instance_valid(p):
+		return
+	var pose := Vector4(p.global_position.x, p.global_position.z, p.yaw, p.pitch)
+	var moved: bool = p.input_move != Vector2.ZERO
+	if _pose != Vector4.INF:   # walked (on the ground plane: not the landing's settling) or turned
+		moved = moved or Vector2(pose.x - _pose.x, pose.y - _pose.y).length() > 0.02 \
+			or absf(pose.z - _pose.z) > 0.001 or absf(pose.w - _pose.w) > 0.001
+	if moved:
+		_moved_ms = Time.get_ticks_msec()
+	_pose = pose
+
 func _process(_dt: float) -> void:
+	if _mobile:
+		_watch_motion()
 	var now := Time.get_ticks_usec()
 	var frame_ms := (now - _last_us) / 1000.0 if _last_us > 0 else 0.0
 	_last_us = now
@@ -205,7 +238,7 @@ func _process(_dt: float) -> void:
 		waits += 1
 		return   # no frame-time median yet, or the game is busy this frame (something else loads or compiles)
 	var now_ms := Time.get_ticks_msec()
-	if now_ms < _rest_until or now_ms - _last_warm_ms < MIN_GAP_MS:
+	if now_ms < _rest_until or now_ms - _last_warm_ms < (MOBILE_GAP_MS if _mobile else MIN_GAP_MS):
 		return   # the explorer just acted, or a warm frame was a moment ago
 	if _step():
 		_warm_frame = true
@@ -366,7 +399,7 @@ func _warp_step() -> void:
 			return
 		last_kind = "warp_list"
 		_warp[6] = false
-		_warp[2] = Warmup.draws(w, _warp[5])
+		_warp[2] = Warmup.warp_draws(w, Warmup.draws(w, _warp[5]), GameState.quality == "low")
 		for e in _warp[2]:
 			for st in Warmup.STATES:   # the warp's effects take base-pass light variants at both qualities (T7)
 				if not Warmup.drawn_in(e["sig"], st):
@@ -377,7 +410,7 @@ func _warp_step() -> void:
 	var todo: Array = _warp[4]
 	if todo.is_empty():
 		# phones let the ship's textures go after each warp (v4.1): its materials are not kept
-		Warmup.retain(w, _warp[2], w._ship if GameState.quality == "low" else null)
+		Warmup.retain(w, _warp[2])
 		Warmup.mark_drawn(_warp[5])
 		vp.queue_free()
 		_warp = []
@@ -393,8 +426,7 @@ func _warp_step() -> void:
 		p.rotation = Warmup.PROXY_TILT
 		rig.add_child(p)
 	Warmup.mark_drawn(e["sig"], next[1])
-	if not (GameState.quality == "low" and w._ship != null and (e["node"] == w._ship or w._ship.is_ancestor_of(e["node"]))):
-		Warmup.keep_drawn(e["mat"])
+	Warmup.keep_drawn(e["mat"])   # (the ship model's textured draws are not in the list on a phone)
 	Warmup._trace(e, next[1], "idle-warp")
 	last_kind = "warp_proxy"
 	Warmup.idle_proxies += 1

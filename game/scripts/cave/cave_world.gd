@@ -50,7 +50,9 @@ func build(id: String) -> void:
 	planet_id = id
 	planet = Planets.get_planet(id)
 	GameState.current_planet = id
-	get_viewport().scaling_3d_scale = 0.75 if GameState.quality == "low" else 1.0
+	var budget := RenderBudget.new()   # v4.3: the 3D scale and MSAA for the device
+	add_child(budget)
+	budget.setup(self)
 	if GameState.dead:
 		GameState.respawn()
 	layout = CaveGenerator.generate(int(Layout.get_planet(id).get("seed", 1)) * 31 + 7, id)

@@ -366,6 +366,7 @@ func _build() -> void:
 	flash.set_anchors_preset(Control.PRESET_FULL_RECT)
 	flash.color = Color(1, 1, 1, 0)
 	flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	flash.visible = false   # v4.3: shown only while it flashes (clear, it still blended every pixel)
 	root.add_child(flash)
 	edge_tint = EdgeTint.new()
 	edge_tint.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -762,6 +763,7 @@ func _process(dt: float) -> void:
 			warn_band.visible = false
 	if flash.color.a > 0.0:
 		flash.color.a = maxf(0.0, flash.color.a - dt * 1.6)
+		flash.visible = flash.color.a > 0.0
 	var cur: String = world.current_tool() if world != null and world.has_method("current_tool") else ""
 	if cur != _active_tool:
 		_active_tool = cur
@@ -1118,6 +1120,7 @@ func close_note_by_interact() -> bool:
 
 func _on_flash(col: Color, strength: float) -> void:
 	flash.color = Color(col.r, col.g, col.b, clampf(strength, 0.0, 0.8))
+	flash.visible = flash.color.a > 0.0
 
 func _on_died(cause: String) -> void:
 	death_cause.text = "원인: %s\n산소 또는 슈트가 바닥났습니다. 재해 경보가 울리면 대피하고, 탐사정에서 보급하세요." % (cause if cause != "" else "알 수 없음")

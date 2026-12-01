@@ -356,6 +356,26 @@ static func lit_state(nodes: Array, lights: Array) -> String:
 				spot = spot or l is SpotLight3D
 	return ("o" if omni else "") + ("s" if spot else "")
 
+## The warp's draws its warm-up draws: on a phone (low quality) not the ship model's textured ones — the
+## ship's textures are let go after each warp, so their shaders would not stay compiled anyway (#11).
+static func warp_draws(w: Node, entries: Array, low: bool) -> Array:
+	if not low or w.get("_ship") == null:
+		return entries
+	var ship: Node = w.get("_ship")
+	return entries.filter(func(e): return not ((e["node"] == ship or ship.is_ancestor_of(e["node"])) and holds_texture(e["mat"])))
+
+## Whether a material holds a texture (a phone lets the warp ship's go after each warp).
+static func holds_texture(m: Material) -> bool:
+	if m is BaseMaterial3D:
+		for p in _key_props_of(m):
+			if m.get(p) is Texture:
+				return true
+	elif m is ShaderMaterial and (m as ShaderMaterial).shader != null:
+		for u in (m as ShaderMaterial).shader.get_shader_uniform_list():
+			if (m as ShaderMaterial).get_shader_parameter(u["name"]) is Texture:
+				return true
+	return false
+
 ## A positional light's bounds as the engine pairs it with draws: a cube around an omni light, the box
 ## around a spot light's cone (wider than the light's reach: the engine lights what overlaps them).
 static func light_box(l: Light3D) -> AABB:
@@ -567,7 +587,7 @@ static func _proxy(e: Dictionary) -> Node3D:
 		"mesh":
 			var mi := MeshInstance3D.new()
 			mi.mesh = e["mesh"]
-			mi.material_override = e["mat"]
+			mi.material_override = _draw_material(e["mat"])
 			var s := _scale_for(e["mesh"])
 			mi.scale = Vector3.ONE * s
 			mi.custom_aabb = (e["mesh"] as Mesh).get_aabb()
@@ -589,11 +609,35 @@ static func _proxy(e: Dictionary) -> Node3D:
 				mm.set_instance_custom_data(0, Color(0, 0, 0, 0))
 			var mmi := MultiMeshInstance3D.new()
 			mmi.multimesh = mm
-			mmi.material_override = e["mat"]
+			mmi.material_override = _draw_material(e["mat"])
 			mmi.custom_aabb = AABB(-Vector3.ONE * PROXY_SIZE, Vector3.ONE * PROXY_SIZE * 2.0)   # its one instance
 			mmi.cast_shadow = e["cast"]
 			return mmi
 	return null
+
+## The material a proxy draws with: the draw's own, except that a far-LOD model's (rock, tree: lod_mode
+## 2 collapses its vertices near the camera) has its LOD switch off — the same shader and program, but
+## the proxy beside the camera then draws pixels, and a software renderer builds its pixel code (#13).
+static func _draw_material(m: Material) -> Material:
+	if not (m is ShaderMaterial) or (m as ShaderMaterial).shader == null or not _has_uniform((m as ShaderMaterial).shader, "lod_mode"):
+		return m
+	var lod = (m as ShaderMaterial).get_shader_parameter("lod_mode")   # (null: the shader's default, 0)
+	if lod != null and int(lod) != 0:
+		var d := (m as ShaderMaterial).duplicate() as ShaderMaterial
+		d.set_shader_parameter("lod_mode", 0)
+		return d
+	return m
+
+static var _uniforms := {}   # shader instance id -> {uniform name: true}
+
+static func _has_uniform(sh: Shader, u: String) -> bool:
+	var id := sh.get_instance_id()
+	if not _uniforms.has(id):
+		var names := {}
+		for d in sh.get_shader_uniform_list():
+			names[d["name"]] = true
+		_uniforms[id] = names
+	return _uniforms[id].has(u)
 
 static func _scale_for(mesh: Mesh) -> float:
 	return PROXY_SIZE / maxf(mesh.get_aabb().get_longest_axis_size(), 0.001)

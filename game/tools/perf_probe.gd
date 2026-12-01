@@ -58,6 +58,15 @@ func _initialize() -> void:
 		var res := await _load(planet, quality, false)   # (PROBE_IDLE=1: after the background warm-up is done)
 		res["tour"] = await _tour(current_scene)
 		_emit("PERF_TOUR", res, out)
+	elif mode == "systems":   # v4.3 T2: each system's CPU per frame (process + physics), by switching it off
+		var planet := a[1] if a.size() > 1 else "novaterra"
+		var quality := a[2] if a.size() > 2 else "low"
+		var out := a[3] if a.size() > 3 else ""
+		await _load(planet, quality, false)
+		var res := await _systems(current_scene)
+		res["planet"] = planet
+		res["quality"] = quality
+		_emit("PERF_SYSTEMS", res, out)
 	elif mode == "use":
 		var planet := a[1] if a.size() > 1 else "aether"
 		var quality := a[2] if a.size() > 2 else "high"
@@ -368,6 +377,88 @@ func _title(planet: String, quality: String, dwell: int) -> Dictionary:
 	_stamp("title_end")
 	return {"dwell_ms": dwell, "frames": title_frames, "steps": pre.steps if pre else -1,
 		"done_ms": pre.done_ms if pre else -1, "left": pre.queue.size() if pre else -1}
+
+## v4.3 T2: the CPU a frame spends in each system (its _process and _physics_process, children included):
+## the frame's process + physics time with the system on, minus with it switched off (process_mode
+## DISABLED), averaged over FRAMES frames each, every system twice in alternation. Systems: each child of
+## the world, the creatures, the swim schools, the city crowd and characters, the autoloads.
+func _systems(w: Node) -> Dictionary:
+	const FRAMES := 240
+	const CYCLES := 5
+	var idle = w.get("warm_idle")
+	if idle != null:
+		idle.process_mode = Node.PROCESS_MODE_DISABLED   # (its work changes over time: not a system's cost)
+	for i in 300:
+		await process_frame   # settle (the terrain, the ground cover, the first AI ticks)
+	# by script path: this tool compiles before the autoloads, so it names no game class
+	var schools: Array = _by_script(w, "res://scripts/creatures/swim_school.gd")
+	var groups := {}
+	var still: Node = null   # a child that runs nothing: its "cost" is the measurement's noise
+	for c in w.get_children():
+		if not (c in w.get("creatures")) and not (c in schools) and c != idle:
+			if _runs(c):
+				groups[str(c.name)] = [c]
+			elif still == null:
+				still = c
+	if still != null:
+		groups["noise (%s)" % still.name] = [still]
+	groups["creatures"] = w.get("creatures").filter(func(c): return is_instance_valid(c) and not (c in schools))
+	groups["swim_schools"] = schools
+	groups["crowd"] = _by_script(w, "res://scripts/world/crowd.gd")
+	groups["city_npcs"] = _by_script(w, "res://scripts/world/city_npc.gd")
+	for n in ["StoryDirector", "GameState", "Events", "Audio", "Music"]:
+		if root.has_node(n):
+			groups["autoload:" + n] = [root.get_node(n)]
+	var cost := {}
+	var frame := 0.0
+	for g in groups:   # on, off, on, off ... (the shared machine's load drifts): the median difference
+		var nodes: Array = groups[g].filter(func(n): return is_instance_valid(n))
+		if nodes.is_empty():
+			continue
+		var diffs := PackedFloat32Array()
+		for cycle in CYCLES:
+			var on: float = await _cpu_ms(FRAMES)
+			var modes := []
+			for n in nodes:
+				modes.append(n.process_mode)
+				n.process_mode = Node.PROCESS_MODE_DISABLED
+			var off: float = await _cpu_ms(FRAMES)
+			for i in nodes.size():
+				nodes[i].process_mode = modes[i]
+			diffs.append(on - off)
+			frame += on / CYCLES
+		diffs.sort()
+		cost[g] = snappedf((diffs[(CYCLES - 1) / 2] + diffs[CYCLES / 2]) * 0.5, 0.01)
+	var counts := {}
+	for g in groups:
+		counts[g] = groups[g].size()
+	return {"frame_ms": snappedf(frame / maxf(1.0, cost.size()), 0.01), "cost_ms": cost, "counts": counts}
+
+## Whether the node or one under it has a _process or _physics_process running.
+func _runs(n: Node) -> bool:
+	if n.is_processing() or n.is_physics_processing():
+		return true
+	for c in n.get_children():
+		if _runs(c):
+			return true
+	return false
+
+func _by_script(w: Node, path: String) -> Array:
+	return w.find_children("*", "", true, false).filter(func(n): return n.get_script() != null and (n.get_script() as Script).resource_path == path)
+
+## The mean process + physics CPU (ms) over the next n frames.
+## (Trimmed: the slowest 15% of the frames left out — other work on a shared machine, GC.)
+func _cpu_ms(n: int) -> float:
+	var v := PackedFloat32Array()
+	for i in n:
+		await process_frame
+		v.append(Performance.get_monitor(Performance.TIME_PROCESS) + Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS))
+	v.sort()
+	var t := 0.0
+	var k := int(n * 0.85)
+	for i in k:
+		t += v[i]
+	return t / maxf(1.0, k) * 1000.0
 
 ## Wall-clock stamp (ms since the epoch) to line the probe up with outside logs (GL call timings).
 static func _stamp(label: String) -> void:
