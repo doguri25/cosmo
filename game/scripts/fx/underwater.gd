@@ -152,7 +152,7 @@ func update(_dt: float) -> void:
 	var pl = world.get("player")
 	if not under and pl != null and pl.get("swimming") and not GameState.seen_notes.has("dive_hint"):
 		GameState.seen_notes["dive_hint"] = true   # how to see the swimmers: dive
-		Events.notify("잠수: 아래를 보며 앞으로 헤엄치면 물속으로 들어갑니다 · Space 위로")
+		Events.notify("잠수: 아래를 보며 앞으로 헤엄치면 물속으로 들어갑니다 · 위를 보며 헤엄치거나 Space로 올라옵니다 · 숨이 모자라면 슈트가 더 내려가지 않습니다")
 	if under != active or (under and k != kind):
 		_set_active(under, lq)
 	if active:

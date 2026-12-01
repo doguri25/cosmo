@@ -15,6 +15,8 @@ const EYE_HEIGHT := 0.65              # camera above origin
 const HEAD_DEPTH := CAPSULE_HALF_HEIGHT + EYE_HEIGHT   # m of liquid over the feet that covers the helmet's eyes
 const AUTO_FLOAT := 0.8               # × SWIM_UP: the suit's own lift while the head is under
 const DIVE_PITCH := deg_to_rad(20.0)  # v4.2: swimming forward looking further down than this dives
+const BREATH_MARGIN := 1.5            # the suit lets a dive go deeper only with this × the time back up…
+const BREATH_SPARE := 3.0             # …plus these seconds of breath left
 const WORLD_LIMIT := 740.0
 const LOOK_YAW_DEG := 120.0      # arrow-key turn speed (degrees per second)
 const LOOK_PITCH_DEG := 75.0
@@ -35,6 +37,7 @@ var liquid_depth := 0.0               # m the feet are below its surface
 var ground_normal := Vector3.UP       # heightfield normal under the boots
 var on_terrain := false               # standing on the heightfield (slope rules apply), not on a prop
 var swimming := false
+var _dive_held := false   # v4.2 review: the suit refused to dive deeper (breath)
 var stroke := 0                       # v4.2: -1 diving (looking down), +1 swimming up (looking up), 0 neither
 var sinking := false                  # on the bottom of a liquid lighter than the suit
 var sliding := false                  # on ground too steep to stand on
@@ -164,17 +167,47 @@ func head_under() -> bool:
 func head_under_hint() -> String:
 	return "Space로 떠오르기" if head_under() else ""
 
+## How far the helmet is under the surface (m; 0 out of the liquid).
+func head_depth() -> float:
+	var w := get_parent()
+	if swimming and w and w.has_method("liquid_at") and camera != null:
+		return maxf(0.0, float(w.liquid_at(camera.global_position).get("depth", 0.0)))
+	return maxf(0.0, liquid_depth - HEAD_DEPTH) if swimming else 0.0
+
+## Seconds of breath with the head under: the tank over drowning plus the planet's own drain.
+func breath_seconds() -> float:
+	var drain := 0.0
+	var w := get_parent()
+	if w != null and w.get("planet") is Dictionary:
+		drain = float(w.planet.get("o2_drain", 0.0))
+	return GameState.oxygen / (PlanetLiquid.DROWN_O2 + drain)
+
+## Swimming straight up (strokes or Space, m/s): Space never rises slower than this, at any gravity.
+func rise_speed() -> float:
+	return move_speed * speed_mult * Surfaces.SWIM_SPEED
+
+## Review (v4.2): the suit stops a dive that the breath left could not bring back up from — with a
+## margin — so a dive by the on-screen rules is never an oxygen trap.
+func breath_short() -> bool:
+	if not head_under():
+		return false
+	var back := (head_depth() + 0.5) / maxf(rise_speed(), 0.5)
+	return breath_seconds() < back * BREATH_MARGIN + BREATH_SPARE
+
 ## Status-panel line while swimming ("" otherwise): diving, stroking up, the suit's float with the head
-## under, or how to dive from the surface (v4.2).
+## under, or how to dive from the surface (v4.2). Under water it shows the breath left.
 func swim_status() -> String:
 	if not swimming:
 		return ""
+	var breath := "숨 %d초" % int(floor(breath_seconds()))
 	if stroke < 0:
-		return "물속 · 잠수 중 · 시선을 들면 멈춤 · Space로 떠오르기"
+		return "물속 · 잠수 중 · %s · 시선을 들면 멈춤 · Space로 떠오르기" % breath
 	if head_under():
+		if _dive_held:
+			return "물속 · 숨이 모자라 더 내려갈 수 없음 · %s · Space로 떠오르기" % breath
 		if stroke > 0:
-			return "물속 · 위로 헤엄치는 중"
-		return "물속 · 슈트가 떠오르는 중 · " + head_under_hint()
+			return "물속 · 위로 헤엄치는 중 · %s" % breath
+		return "물속 · 슈트가 떠오르는 중 · %s · %s" % [breath, head_under_hint()]
 	return "수영 · 이동 %d%% · Space 위로 · 아래를 보며 W 잠수" % int(round(Surfaces.SWIM_SPEED * 100.0))
 
 ## Reads the ground and liquid under the feet from the world (planet, cave or test world).
@@ -285,11 +318,18 @@ func _physics_process(dt: float) -> void:
 	velocity.z = vh.y
 	stroke = 0
 	if sub > 0.0 and dens > 0.0:
+		var vy0 := velocity.y
 		# buoyancy and liquid damping instead of free fall and air drag
 		velocity.y += (PlayerPhysics.buoyancy(liquid_kind, liquid_depth, g) - g) * dt
 		velocity.y *= 1.0 - clampf(PlayerPhysics.LIQUID_DAMP * sub * dt, 0.0, 1.0)
+		_dive_held = false
 		if swimming and jump:
 			velocity.y += PlayerPhysics.SWIM_UP * g * dt
+			# never slower than stroking up, at any gravity (low-gravity buoyancy alone is slow)
+			velocity.y = maxf(velocity.y, move_toward(vy0, rise_speed(), (PlayerPhysics.SWIM_ACCEL + g) * dt))
+		elif swimming and mv.y > 0.3 and pitch < -DIVE_PITCH and breath_short():
+			_dive_held = true   # not enough breath to go deeper and back: the suit's float takes over
+			velocity.y += PlayerPhysics.SWIM_UP * AUTO_FLOAT * g * dt
 		elif swimming and mv.y > 0.3 and absf(pitch) > DIVE_PITCH:
 			# v4.2 §6.4: swimming forward while looking down dives (looking up, rises) along the view;
 			# the suit's float bladder waits while the explorer strokes

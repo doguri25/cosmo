@@ -32,6 +32,18 @@ func _sea(hf, depth: float, ring: float = 0.0) -> Vector2:
 				return Vector2(x, z)
 	return Vector2.INF
 
+## The deepest water on the map (any biome).
+func _deepest_water(hf) -> Vector2:
+	var best := Vector2.INF
+	var best_d := 0.0
+	for x in range(-700, 700, 9):
+		for z in range(-700, 700, 9):
+			var d: float = hf.water_level - hf.height_at(x, z)
+			if d > best_d:
+				best_d = d
+				best = Vector2(x, z)
+	return best
+
 ## A spot 2-3 m deep within a few metres of dry land.
 func _shore(hf) -> Vector2:
 	for x in range(-700, 700, 7):
@@ -367,6 +379,62 @@ func test_the_status_line_says_diving_while_diving() -> void:
 	assert_true(pl.swim_status().contains("떠오르는 중"), "let go under water, the suit floats up: %s" % pl.swim_status())
 	w.queue_free()
 	await tree.process_frame
+
+## Review: a dive by the on-screen rules is never an oxygen trap. Diving as long as the suit lets the
+## explorer, then holding Space (what the line says), brings the head out with oxygen left — on a
+## normal-gravity sea and on low-gravity Lumen, from a full tank and from half. Under water the line
+## shows the breath left.
+func test_a_dive_by_the_on_screen_rules_comes_back_up_alive() -> void:
+	var dt := 1.0 / 60.0
+	for id in ["thalassia", "lumen"]:
+		for o2 in [100.0, 50.0]:
+			var w = await _world(id)
+			w.use_liquid = true
+			var at := _sea(w.hf, 24.0, 6.0)
+			if at == Vector2.INF:
+				at = _deepest_water(w.hf)   # Lumen has lakes, not an ocean
+			assert_true(at != Vector2.INF and w.hf.water_level - w.hf.height_at(at.x, at.y) > 6.0, "%s: water deeper than 6 m" % id)
+			var pl: Player = w.player
+			pl.set_physics_process(true)
+			pl.global_position = Vector3(at.x, w.hf.water_level - 1.0, at.y)
+			for i in 120:
+				pl._physics_process(dt)
+			GameState.oxygen = o2
+			var drain := float(w.planet["o2_drain"])
+			var low := 1e9
+			var said_breath := false
+			var stopped := false
+			pl.set_look(0.0, -0.8)
+			pl.input_move = Vector2(0, 1)
+			var t := 0.0
+			var depth := 0.0
+			while t < 40.0:
+				pl._physics_process(dt)
+				t += dt
+				GameState.oxygen -= (drain + (PlanetLiquid.DROWN_O2 if pl.head_under() else 0.0)) * dt
+				low = minf(low, GameState.oxygen)
+				depth = maxf(depth, w.hf.water_level - pl.camera.global_position.y)
+				if pl.head_under():
+					said_breath = said_breath or pl.swim_status().contains("숨")
+				if pl.head_under() and pl.stroke == 0:
+					stopped = true   # the suit stopped the dive: not enough breath to go deeper and back
+					break
+			assert_true(stopped, "%s (O₂ %d): the suit stops the dive before the breath runs out (%.1f m, %.1f s)" % [id, int(o2), depth, t])
+			assert_true(said_breath, "%s: under water the line shows the breath left" % id)
+			pl.input_move = Vector2.ZERO
+			pl.set_look(0.0, 0.0)
+			pl.touch_jump_held = true   # Space held, as the line says
+			t = 0.0
+			while pl.head_under() and t < 30.0:
+				pl._physics_process(dt)
+				t += dt
+				GameState.oxygen -= (drain + (PlanetLiquid.DROWN_O2 if pl.head_under() else 0.0)) * dt
+				low = minf(low, GameState.oxygen)
+			pl.touch_jump_held = false
+			assert_false(pl.head_under(), "%s (O₂ %d): Space brings the head out (%.1f s from %.1f m)" % [id, int(o2), t, depth])
+			assert_true(low > 0.0, "%s (O₂ %d): with oxygen left (lowest %.1f)" % [id, int(o2), low])
+			w.queue_free()
+			await tree.process_frame
 
 ## T8: the controls screen (H) tells how to dive.
 func test_the_help_screen_tells_how_to_dive() -> void:
