@@ -245,6 +245,17 @@ static func water_path(a: Vector3, b: Vector3, wl: float) -> float:
 	var cross := a.lerp(b, t)
 	return cross.distance_to(b) if db > 0.0 else a.distance_to(cross)
 
+## v4.3: where a beam from a toward b dies out in water: the point after `reach` m of its path have
+## run under the water level wl, or b when less of it is wet.
+static func water_stop(a: Vector3, b: Vector3, wl: float, reach: float) -> Vector3:
+	if water_path(a, b, wl) <= reach:
+		return b
+	var dir := (b - a).normalized()
+	if a.y <= wl:   # starts under water
+		return a + dir * reach
+	var t := (wl - a.y) / (b.y - a.y)   # enters the water there
+	return a.lerp(b, t) + dir * reach
+
 func _vanish() -> void:
 	if state == "captured":
 		_dissolve()
@@ -491,7 +502,9 @@ func _near_spawn(w: Node, pp: Vector3) -> bool:
 	var sp: Vector3 = w.spawn_point()
 	return Vector2(pp.x - sp.x, pp.z - sp.z).length() < SAFE_SPAWN_R
 
-## A laser beam fired within 3 m of the animal (a warning shot) is a threat too.
+## A laser beam fired within 3 m of the animal (a warning shot) is a threat too. v4.3: only the beam
+## as far as it gets (ExplorerTools.beam_end: it stops on the ground, a rock or a wall, and dies out
+## LASER_WATER_REACH m into water).
 func _beam_threat() -> bool:
 	if player == null:
 		return false
@@ -503,10 +516,13 @@ func _beam_threat() -> bool:
 	if not (cam is Camera3D):
 		return false
 	var o: Vector3 = cam.global_position
-	var f: Vector3 = -cam.global_transform.basis.z
+	var seg: Vector3 = t.beam_end() - o
 	var to := aim_point() - o
-	var along := to.dot(f)
-	return along > 0.0 and along < 45.0 and (to - f * along).length() < radius + 3.0
+	var along := to.dot(seg)
+	if along <= 0.0 or seg.length_squared() < 1e-6:
+		return false
+	var k := minf(along / seg.length_squared(), 1.0)
+	return (to - seg * k).length() < radius + 3.0
 
 func _cry(louder := 0.0) -> void:
 	if not is_inside_tree():
