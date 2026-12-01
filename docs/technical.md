@@ -502,7 +502,8 @@ boot.tscn ─ boot.gd (저장 불러오기 · URL 파라미터 · 휴대폰 UI �
 - **안전 영역**(`viewport.ts`): `canvas_resize_policy=0`이고 셸이 캔버스를 `env(safe-area-inset-*)` 안쪽에 놓아 CSS 크기 × `devicePixelRatio`로 맞춘다(크기·회전이 바뀔 때마다, Godot가 따라감). 노치·상태 표시줄·홈 표시줄 자리는 배경색이고 HUD가 그 밑에 가지 않는다.
 - **서비스 워커**(`web/pwa/sw.js`, Godot의 PWA 옵션은 끔: 두 pck를 다 미리 받음): 캐시 `exolens-<빌드 버전>`(VERSION + 출하 파일 해시, `EXO_BUILD_VERSION`으로 덮어씀).
   - 설치 때 작은 셸 파일(index.html·js·오디오 워클릿·매니페스트·아이콘 2개) 저장. wasm과 쓰는 pck는 처음 받을 때 저장하고, pck를 저장할 때 다른 pck를 지운다(한 기기에 pck 하나).
-  - index.html은 네트워크 우선(오프라인이거나 5 s 넘으면 저장본). 저장하는 요청은 모두 `cache: "no-cache"`로 서버에 재검증한다(GitHub Pages max-age=600이라 HTTP 캐시에 옛 릴리스가 남음).
+  - 작은 셸 파일(index.html 포함)은 네트워크 우선(오프라인이거나 5 s 넘으면 저장본)이고 페이지에는 `no-cache`로 넘긴다. 워커의 요청은 모두 `cache: "no-cache"`로 서버에 재검증한다(GitHub Pages max-age=600이라 HTTP 캐시에 옛 릴리스가 남음, 바뀌지 않은 파일은 304).
+  - 엔진 로더는 `index.js?v=<버전>`(finish_web.py): 페이지가 새 워커를 기다리기 전에 도는 `<script>`라, 릴리스마다 URL이 달라야 브라우저 메모리 캐시·HTTP 캐시·옛 워커의 사본이 끼지 않는다.
   - 활성화 때 옛 버전 캐시를 지운다(skipWaiting, clients.claim). 셸은 `sw.js?v=<버전>`을 등록하고 그 버전의 워커가 페이지를 제어할 때(최대 10 s) 엔진을 받기 시작한다: 새 릴리스는 새로 고침 한 번에 새 html·워커·파일로 시작하고, 옛 워커 캐시의 파일이 섞이지 않는다. `&sw=0`이면 워커 없이.
 - **매니페스트·iOS**: `web/pwa/manifest.webmanifest`(`start_url`·`scope`·`id`는 상대 `./`라 Pages 프로젝트 경로에서 동작, `display: fullscreen` + `display_override` [fullscreen, standalone], 색 #0B0F1A, 아이콘 192·512·maskable 512), `apple-mobile-web-app-capable`·`-status-bar-style`(black-translucent)·`-title`, `apple-touch-icon` 180.
 - **아이콘**: `tools/blender/render_app_icon.py`가 Cycles로 1024 px 한 장(빛 받는 행성, 시안 렌즈 고리, 로즈 반짝임, #0B0F1A 우주)을 렌더하고 numpy로 블룸·둥근 타일·면적 평균 축소를 해 `web/pwa/icons/`에 쓴다(maskable은 가운데 80% 원 안).
