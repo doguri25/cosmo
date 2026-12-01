@@ -60,7 +60,11 @@ func _route(args: Dictionary) -> void:
 	if args.get("perf", "") in PerfDrive.ACTIONS:   # v4.2 §8: first-use frame times (tools/perf_web.mjs)
 		t.set_meta("perf_action", args["perf"])
 	var planet: String = args.get("planet", "")
-	if Planets.ALL.has(planet):
+	if Planets.ALL.has(planet) and String(args.get("title_dwell", "")).is_valid_int():
+		# v4.2 §8 (T7b) perf: the title screen for that many ms (its shader warm-up runs), then the planet
+		t.set_meta("title_autostart", {"planet": planet, "dwell_ms": int(args["title_dwell"])})
+		t.change_scene_to_file("res://scenes/title.tscn")
+	elif Planets.ALL.has(planet):
 		GameState.current_planet = planet
 		if args.get("cave", "") == "1" and planet != "novaterra":
 			t.set_meta("cave_planet", planet)

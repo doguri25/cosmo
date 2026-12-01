@@ -1,0 +1,255 @@
+class_name WarmupPre
+extends Node3D
+## v4.2 §8 (T7b): the title and intro screens warm the world's shaders while the explorer reads and
+## chooses — the draws recorded from the real worlds (data/warm_draws.json: the tools' effects, the
+## pod, the sky, terrain, water, plants, rocks, creatures, the city ...), each in its light states, and
+## the warp scene. A planet's world has the same environment whatever the planet (sky with its radiance,
+## fog, filmic tonemap, glow and the sun's shadows at high), so a planet's sky (SkyWeather) and the main
+## viewport's own 3D, drawn behind the opaque screen, give the variants the world will ask for; they are
+## kept for the session (Warmup.retain) and the landing draws none of them again.
+##
+## One proxy per frame, and after a frame that cost more than usual it waits in proportion (DUTY), so
+## the screen keeps answering and moving. The chosen start planet's draws come first (the ones its first
+## frame draws first of all), then the warp, then the other planets' draws, most shared first.
+
+const DUTY := 0.5           # after a warm frame that overshot the median by x, wait x / median × DUTY frames
+const MAX_WAIT := 120       # frames: the longest wait after one warm frame
+
+var planet := ""            # the start planet the queue was built for
+var quality := ""
+var queue: Array = []       # [{"r": recipe, "state": String}] then {"warp": ctx}
+var steps := 0
+var started_ms := 0
+var done_ms := -1
+var warp_reached_ms := -1
+var planet_of: Callable     # the screen's chosen start planet now (title: selected_planet)
+var _sky: Node3D = null
+var _cam: Camera3D = null
+var _rig: Node3D = null
+var _proxy: Node = null
+var _warp: Array = []       # [viewport, warp, draws, rig, steps left, ctx]
+var _frames := PackedFloat32Array()
+var _last_us := 0
+var _warm_frame := false
+var _cooldown := 0
+var _entries := {}          # sig -> rebuilt entry (its material is kept: Warmup.retain)
+
+signal finished
+
+func _ready() -> void:
+	name = "WarmupPre"
+	set_meta("warmup_proxy", true)
+	started_ms = Time.get_ticks_msec()
+	_begin()
+
+func _exit_tree() -> void:
+	# the screen is left (or the warm-up is done): the next scene sets its own 3D
+	get_viewport().disable_3d = false
+	get_viewport().scaling_3d_scale = 1.0
+	# the kept materials (they hold their shaders for the session) let the big textures go: a small one
+	# in each slot keeps the shader key (a slot set or not) the same
+	for sig in _entries:
+		var m = _entries[sig].get("mat")
+		if m is BaseMaterial3D:
+			for p in Warmup._key_props.get((m as Material).get_class(), []):
+				if m.get(p) is Texture2D:
+					m.set(p, Warmup.placeholder_texture())
+
+func _chosen() -> String:
+	var p: String = planet_of.call() if planet_of.is_valid() else String(GameState.current_planet)
+	return p if load("res://data/planets.gd").ALL.has(p) else "novaterra"
+
+## The stage: the chosen planet's sky and sun at this quality, a camera far from anything, the lights.
+func _begin() -> void:
+	planet = _chosen()
+	quality = GameState.quality
+	for c in get_children():
+		c.queue_free()
+	_proxy = null
+	get_viewport().scaling_3d_scale = 0.75 if quality == "low" else 1.0   # as PlanetWorld sets it (v1 §4.11)
+	get_viewport().disable_3d = false
+	_sky = SkyWeather.new()
+	_sky.name = "Sky"
+	add_child(_sky)
+	_sky.setup(load("res://data/regions.gd").planet_view(planet, "main"), quality)
+	_sky.set_process(false)
+	_sky.particles.visible = false
+	_cam = Camera3D.new()
+	_cam.near = 0.05
+	_cam.far = 6.0
+	add_child(_cam)
+	_cam.current = true
+	_rig = Node3D.new()
+	_rig.name = "Rig"
+	_cam.add_child(_rig)
+	Warmup.lights_for(_rig)
+	queue = build_queue(planet, quality)
+	done_ms = -1
+	set_process(true)
+
+## What to warm for this start planet and quality, in order (each recipe once per light state not
+## drawn yet): what the first frame at the planet's landing spot draws (in the light states it draws
+## them in), the rest of the planet's draws (closest to the landing spot first), the warp scene, then
+## the other planets' draws (the most shared first).
+static func build_queue(start: String, q: String) -> Array:
+	var rec: Array = Warmup.recorded(q)
+	var mine := []
+	var other := []
+	for r in rec:
+		(mine if r.get("planets", {}).has(start) else other).append(r)
+	mine.sort_custom(func(a, b): return float(a["planets"][start]) < float(b["planets"][start]))
+	other.sort_custom(func(a, b): return a.get("planets", {}).size() > b.get("planets", {}).size())
+	var out := []
+	var queued := {}
+	for r in mine:   # the first frame's draws first
+		for st in r.get("first", {}).get(start, []):
+			if not Warmup.drawn_in(r["sig"], st):
+				out.append({"r": r, "state": st})
+				queued[r["sig"] + "#" + st] = true
+	for st in Warmup.STATES:   # then every draw of the planet, unlit first
+		for r in mine:
+			if not queued.has(r["sig"] + "#" + st) and not Warmup.drawn_in(r["sig"], st):
+				out.append({"r": r, "state": st})
+	var ctx := "warp:" + q
+	if not Warmup.is_drawn(ctx):
+		out.append({"warp": ctx})
+	for r in other:
+		for st in Warmup.states_left(r["sig"]):
+			out.append({"r": r, "state": st})
+	return out
+
+func is_done() -> bool:
+	return queue.is_empty() and _proxy == null and _warp.is_empty()
+
+func _process(_dt: float) -> void:
+	var now := Time.get_ticks_usec()
+	var frame_ms := (now - _last_us) / 1000.0 if _last_us > 0 else 0.0
+	_last_us = now
+	if _proxy != null:   # drawn in the frame that just ended
+		_proxy.queue_free()
+		_proxy = null
+	if GameState.quality != quality or (planet_of.is_valid() and _chosen() != planet and steps < 4):
+		_begin()   # another quality (or, before much is done, another start planet): its own variants
+		return
+	if _warm_frame:
+		_warm_frame = false
+		var base := _median()
+		if base > 0.0:
+			_cooldown = clampi(int(ceil(maxf(frame_ms - base, 0.0) / base * DUTY)), 0, MAX_WAIT)
+	elif frame_ms > 0.0:
+		_frames.append(frame_ms)
+		if _frames.size() > 30:
+			_frames.remove_at(0)
+	if is_done():
+		if done_ms < 0:
+			done_ms = Time.get_ticks_msec() - started_ms
+			Warmup.stamp("pre_done")
+			finished.emit()
+		_cam.current = false
+		get_viewport().disable_3d = true   # nothing left to draw behind the screen
+		set_process(false)
+		return
+	if _cooldown > 0:
+		_cooldown -= 1
+		return
+	if _step():
+		_warm_frame = true
+
+func _step() -> bool:
+	if not _warp.is_empty():
+		_warp_step()
+		return true
+	while not queue.is_empty():
+		var item: Dictionary = queue.pop_front()
+		if item.has("warp"):
+			if warp_reached_ms < 0:
+				warp_reached_ms = Time.get_ticks_msec() - started_ms
+			_warp_begin(item["warp"])
+			if not _warp.is_empty():
+				_warp_step()
+				return true
+			continue
+		var r: Dictionary = item["r"]
+		if Warmup.drawn_in(r["sig"], item["state"]):
+			continue
+		if not _entries.has(r["sig"]):
+			_entries[r["sig"]] = Warmup.entry_of(r)
+		var e: Dictionary = _entries[r["sig"]]
+		if e.is_empty():
+			continue
+		var p := Warmup.proxy(e)
+		if p == null:
+			continue
+		p.position = Vector3(0, 0, -1.2)
+		p.rotation = Warmup.PROXY_TILT
+		_rig.add_child(p)
+		Warmup.set_lights(_rig.get_node("WarmupLights"), item["state"])
+		Warmup.mark_drawn(e["sig"], item["state"])
+		if e["mat"] != null:
+			Warmup._keep(e["mat"])
+		Warmup._trace(e, item["state"], "pre")
+		Warmup.pre_proxies += 1
+		steps += 1
+		_proxy = p
+		return true
+	return false
+
+func _median() -> float:
+	if _frames.is_empty():
+		return 0.0
+	var s := _frames.duplicate()
+	s.sort()
+	return s[s.size() / 2]
+
+# ------------------------------------------------------------------ the warp scene
+func _warp_begin(ctx: String) -> void:
+	var host: Array = load("res://scripts/warp.gd").warm_host(self, ctx)
+	if host.is_empty():
+		return
+	var todo := []
+	for e in host[2]:
+		for st in Warmup.STATES:   # the warp's effects take base-pass light variants at both qualities (T7)
+			todo.append([e, st])
+	_warp = [host[0], host[1], host[2], host[3], todo, ctx]
+
+func _warp_step() -> void:
+	var vp: SubViewport = _warp[0]
+	var rig: Node3D = _warp[3]
+	var todo: Array = _warp[4]
+	for c in rig.get_children():
+		if c.name != "WarmupLights":
+			c.queue_free()
+	if todo.is_empty():
+		var w = _warp[1]
+		Warmup.retain(w, _warp[2], w._ship if _warp[5] == "warp:low" else null)
+		Warmup.mark_drawn(_warp[5])
+		vp.queue_free()
+		_warp = []
+		return
+	var next: Array = todo.pop_front()
+	var e: Dictionary = next[0]
+	Warmup.set_lights(rig.get_node("WarmupLights"), next[1])
+	var p := Warmup.proxy(e)
+	if p != null:
+		p.position = Vector3(0, 0, -1.2)
+		p.rotation = Warmup.PROXY_TILT
+		rig.add_child(p)
+	Warmup.mark_drawn(e["sig"], next[1])
+	Warmup._trace(e, next[1], "pre-warp")
+	Warmup.pre_proxies += 1
+	steps += 1
+	vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+
+## Tests: every step now, no frames.
+func drain() -> void:
+	var guard := 0
+	while not is_done() and guard < 100000:
+		guard += 1
+		if _proxy != null:
+			_proxy.free()
+			_proxy = null
+		if not _step():
+			break
+	if _proxy != null:
+		_proxy.free()
+		_proxy = null

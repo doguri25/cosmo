@@ -978,6 +978,13 @@ func first_frame_draws(draws: Array) -> Dictionary:
 	var groups := {}
 	var dist := {}
 	for e in draws:
+		if Warmup.shows_through(e):   # (an effect drawn over everything cannot hide under the ground later)
+			for st in Warmup.states_left(e["sig"]):
+				dist[e["sig"]] = 0.0
+				if not groups.has(st):
+					groups[st] = []
+				groups[st].append(e)
+			continue
 		if not seen.has(e["sig"]):
 			continue
 		var states := ["shadow"]
