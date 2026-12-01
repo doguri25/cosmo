@@ -15,7 +15,7 @@ HTML = """<!DOCTYPE html><html><head>
 <script id="exo-build" type="application/json">{"version":"dev"}</script>
 </head><body><script src="index.js"></script><script>window.GODOT_CONFIG = {"executable":"index","mainPack":"index.pck","fileSizes":{"index.pck":1,"index.wasm":2}};</script></body></html>
 """
-SW = 'const BUILD = "__EXO_VERSION__";\nconst SHELL = __EXO_SHELL__;\nconst PACKS = __EXO_PACKS__;\nconst LARGE = __EXO_LARGE__;\n'
+SW = 'const BUILD = "__EXO_VERSION__";\nconst SHELL = __EXO_SHELL__;\n'
 
 
 def setup(tmp_path):
@@ -67,8 +67,8 @@ def test_finish_reduces_the_mobile_pack_and_writes_the_pwa_files(tmp_path):
     assert "icons/apple-touch-icon.png" in shell and "icons/favicon-32.png" in shell
     assert not any(n.endswith((".pck", ".wasm")) for n in shell)      # big files are cached when first used
     assert not any("512" in n or "192" in n for n in shell)            # install-time icons: the browser fetches them
-    assert json.loads(re.search(r"const PACKS = (\[.*?\]);", sw).group(1)) == ["index.pck", "index.mobile.pck"]
-    assert json.loads(re.search(r"const LARGE = (\[.*?\]);", sw).group(1)) == ["index.wasm", "index.pck", "index.mobile.pck"]
+    # the worker never touches the engine or the packs (the page stores them): no lists of them
+    assert "index.pck" not in sw and "index.wasm" not in sw
     assert (web / "manifest.webmanifest").read_text() == '{"name": "x"}'
     for n in finish_web.ICONS:
         assert (web / "icons" / n).read_bytes() == (pwa / "icons" / n).read_bytes()

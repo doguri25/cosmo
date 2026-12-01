@@ -1,6 +1,9 @@
 // v4.3 web checks run by tools/smoke_test.mjs: which pack each device downloads, the game on the
 // phone pack, the safe area, and the installable app (manifest, service worker, offline start,
-// a new release after one reload, one pack in Cache Storage, saves kept offline).
+// a new release after one reload, one pack in Cache Storage, saves kept offline). The engine and the
+// pack are never answered by the service worker (Chrome ends worker events after 5 minutes); the page
+// stores them. Releases on a bad day: an old worker that cannot store, an index.html that stalls
+// mid-body, a new worker that never finishes installing.
 import fs from "node:fs";
 import path from "node:path";
 
@@ -104,48 +107,87 @@ export async function pwaChecks(browser, { base, outDir, failures, overlay, beni
     await ctx.close();
   }
 
+  // helpers for one page: Cache Storage, polling, Godot's IndexedDB files, the big downloads
+  const helpers = (page) => {
+    const big = [];
+    page.on("response", (r) => {
+      const name = new URL(r.url()).pathname.split("/").pop();
+      if (/\.(pck|wasm)$/.test(name)) big.push({ name, sw: r.fromServiceWorker(), status: r.status() });
+    });
+    const cacheList = () => page.evaluate(async () => {
+      const out = {};
+      for (const k of await caches.keys()) out[k] = (await (await caches.open(k)).keys()).map((r) => new URL(r.url).pathname.split("/").pop() || "/");
+      return out;
+    });
+    // poll from here: page.evaluate awaits an async check, waitForFunction would take its promise as truthy
+    const until = async (what, check, timeout) => {
+      const end = Date.now() + timeout;
+      while (!(await check())) {
+        if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+        await page.waitForTimeout(500);
+      }
+    };
+    const waitCached = (file, cache, timeout = 120000) => until(`${file} in Cache Storage`, () => page.evaluate(async ([f, only]) => {
+      for (const k of await caches.keys()) {
+        if (only && k !== only) continue;
+        const hit = await (await caches.open(k)).match(f);
+        if (hit && (await hit.blob()).size > 0) return true;
+      }
+      return false;
+    }, [file, cache || null]), timeout);
+    const waitController = (version, timeout = 30000) => until(`the ${version} worker in control`, () => page.evaluate((v) => {
+      const c = navigator.serviceWorker.controller;
+      return !!c && new URL(c.scriptURL).searchParams.get("v") === v;
+    }, version), timeout);
+    const storedShell = (cacheName) => page.evaluate(async (k) => {
+      const hit = await (await caches.open(k)).match("index.html");
+      return hit ? hit.text() : "";
+    }, cacheName);
+    const userFiles = () => page.evaluate(() => new Promise((resolve) => {
+      const open = indexedDB.open("/userfs");
+      open.onerror = () => resolve({});
+      open.onsuccess = () => {
+        const db = open.result;
+        if (!db.objectStoreNames.contains("FILE_DATA")) { resolve({}); return; }
+        const out = {};
+        const req = db.transaction("FILE_DATA").objectStore("FILE_DATA").openCursor();
+        req.onsuccess = () => {
+          const cur = req.result;
+          if (!cur) { resolve(out); return; }
+          const v = cur.value;
+          if (v && v.contents) out[String(cur.key)] = Array.from(new Uint8Array(v.contents)).reduce((h, b) => (h * 31 + b) >>> 0, 7);
+          cur.continue();
+        };
+      };
+    }));
+    return { big, cacheList, until, waitCached, waitController, storedShell, userFiles };
+  };
+  // where the shell says the engine and the desktop pack came from (store.ts): "cache" or "network"
+  const sameSources = (got, where) => !!got && Object.keys(got).sort().join() === "index.pck,index.wasm" && got["index.pck"] === where && got["index.wasm"] === where;
+  // the big downloads since `from` must never be answered by a service worker: Chrome ends a worker's
+  // event after 5 minutes, which kills a slow pack download that a worker is streaming (and storing)
+  const noWorkerDownloads = (big, from, what) => {
+    const bad = big.slice(from).filter((r) => r.sw);
+    if (bad.length) throw new Error(`${what}: ${bad.map((r) => r.name).join(", ")} answered by the service worker`);
+  };
+  // a "new release" on the same origin: index.html and sw.js with the version bumped, and an engine
+  // loader that names it (index.js is a plain <script> that runs before anything can wait for a worker)
+  const publish = (version, next, swPrefix = "") => {
+    for (const f of ["index.html", "sw.js"]) {
+      const text = fs.readFileSync(path.join(webDir, f), "utf8");
+      if (!text.includes(version)) throw new Error(`${f} does not name the build version`);
+      fs.writeFileSync(path.join(overlay, f), (f === "sw.js" ? swPrefix : "") + text.split(version).join(next));
+    }
+    fs.writeFileSync(path.join(overlay, "index.js"), fs.readFileSync(path.join(webDir, "index.js"), "utf8") + `\nwindow.__engineBuild = ${JSON.stringify(next)};\n`);
+  };
+  const clearOverlay = () => { for (const f of fs.readdirSync(overlay)) fs.rmSync(path.join(overlay, f), { force: true }); };
+
   // 3) the installable app, on one desktop browser profile from first visit to a new release
   const ctx = await browser.newContext(DEVICES.desktop);
   const page = await ctx.newPage();
   const errors = [];
   watch(page, errors);
-  const caches = () => page.evaluate(async () => {
-    const out = {};
-    for (const k of await caches.keys()) out[k] = (await (await caches.open(k)).keys()).map((r) => new URL(r.url).pathname.split("/").pop() || "/");
-    return out;
-  });
-  // poll from here: page.evaluate awaits an async check, waitForFunction would take its promise as truthy
-  const until = async (what, check, timeout) => {
-    const end = Date.now() + timeout;
-    while (!(await check())) {
-      if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
-      await page.waitForTimeout(500);
-    }
-  };
-  const waitCached = (file, timeout = 90000) => until(`${file} in Cache Storage`, () => page.evaluate(async (f) => {
-    for (const k of await caches.keys()) {
-      const hit = await (await caches.open(k)).match(f);
-      if (hit && (await hit.blob()).size > 0) return true;
-    }
-    return false;
-  }, file), timeout);
-  const userFiles = () => page.evaluate(() => new Promise((resolve) => {
-    const open = indexedDB.open("/userfs");
-    open.onerror = () => resolve({});
-    open.onsuccess = () => {
-      const db = open.result;
-      if (!db.objectStoreNames.contains("FILE_DATA")) { resolve({}); return; }
-      const out = {};
-      const req = db.transaction("FILE_DATA").objectStore("FILE_DATA").openCursor();
-      req.onsuccess = () => {
-        const cur = req.result;
-        if (!cur) { resolve(out); return; }
-        const v = cur.value;
-        if (v && v.contents) out[String(cur.key)] = Array.from(new Uint8Array(v.contents)).reduce((h, b) => (h * 31 + b) >>> 0, 7);
-        cur.continue();
-      };
-    };
-  }));
+  const h = helpers(page);
   let version = "";
   try {
     let t0 = Date.now();
@@ -154,9 +196,9 @@ export async function pwaChecks(browser, { base, outDir, failures, overlay, beni
     let sh = await shellState(page);
     version = sh.version;
     if (!/^\d+\.\d+\.\d+-/.test(version)) throw new Error(`build version "${version}"`);
-    if (sh.worker !== "controlled") throw new Error(`service worker: ${sh.worker}`);
-    const sw = await page.evaluate(async () => { const r = await navigator.serviceWorker.ready; return { state: r.active && r.active.state, url: navigator.serviceWorker.controller && navigator.serviceWorker.controller.scriptURL }; });
-    if (sw.state !== "activated" || !sw.url || !sw.url.includes(`v=${encodeURIComponent(version)}`)) throw new Error(`worker ${JSON.stringify(sw)}`);
+    await h.waitController(version);
+    const sw = await page.evaluate(async () => { const r = await navigator.serviceWorker.ready; return r.active && r.active.state; });
+    if (sw !== "activated") throw new Error(`worker ${sw}`);
     ok(`service worker ${version} active and in control`, t0);
 
     // manifest, iOS tags, icons
@@ -186,69 +228,69 @@ export async function pwaChecks(browser, { base, outDir, failures, overlay, beni
     for (const size of ["192x192", "512x512"]) if (!man.icons.some((i) => i.sizes === size)) bad.push(`no ${size} icon`);
     for (const [src, sizes] of icons) {
       const r = await page.request.get(new URL(src, base).href);
-      const [w, h] = r.ok() ? PNG_SIZE(await r.body()) : [0, 0];
-      if (`${w}x${h}` !== sizes) bad.push(`${src} is ${w}x${h}, listed as ${sizes}`);
+      const [w, hh] = r.ok() ? PNG_SIZE(await r.body()) : [0, 0];
+      if (`${w}x${hh}` !== sizes) bad.push(`${src} is ${w}x${hh}, listed as ${sizes}`);
     }
     if (head.touchSizes !== "180x180") bad.push("apple-touch-icon must be 180x180");
     if (bad.length) throw new Error(bad.join("; "));
     ok("manifest, iOS tags and icons", t0);
 
-    // the engine and the chosen pack are stored on first use
+    // the page stores the engine and the chosen pack as it downloads them (one download each)
     t0 = Date.now();
     await waitScene(page, "world");
-    await waitCached("index.pck");
-    await waitCached("index.wasm");
-    let c = await caches();
+    await h.waitCached("index.pck", `exolens-${version}`);
+    await h.waitCached("index.wasm", `exolens-${version}`);
+    let c = await h.cacheList();
     if (JSON.stringify(Object.keys(c)) !== JSON.stringify([`exolens-${version}`])) throw new Error(`caches ${JSON.stringify(c)}`);
     if (c[`exolens-${version}`].some((n) => n === "index.mobile.pck")) throw new Error("the desktop profile stored the phone pack");
-    ok("engine and pack stored on first use", t0);
+    sh = await shellState(page);
+    if (!sameSources(sh.sources, "network")) throw new Error(`first visit sources ${JSON.stringify(sh.sources)}`);
+    for (const n of ["index.wasm", "index.pck"]) if (h.big.filter((r) => r.name === n).length !== 1) throw new Error(`${n} downloaded ${h.big.filter((r) => r.name === n).length} times`);
+    ok("engine and pack stored by the page on first use (one download each)", t0);
 
     // offline: the shell and the engine start from the cache, the save from the planet stays
     t0 = Date.now();
     // landing saved the game (save.json holds the progress, the quality and the sound settings)
     const saved = (files) => Object.keys(files).filter((k) => /\/(save|settings)[^/]*\.json$/.test(k));
-    await until("the landing save in IndexedDB", async () => saved(await userFiles()).length > 0, 60000);
-    const before = await userFiles();
+    await h.until("the landing save in IndexedDB", async () => saved(await h.userFiles()).length > 0, 60000);
+    const before = await h.userFiles();
     await ctx.setOffline(true);
     await page.goto(base);
     await waitReady(page);
     await waitScene(page, "title");
     sh = await shellState(page);
     if (sh.version !== version) throw new Error(`offline start ran ${sh.version}`);
-    const after = await userFiles();
+    if (!sameSources(sh.sources, "cache")) throw new Error(`offline sources ${JSON.stringify(sh.sources)}`);
+    const after = await h.userFiles();
     for (const k of saved(before)) if (after[k] !== before[k]) throw new Error(`${k} changed or went missing offline`);
     await page.screenshot({ path: path.join(outDir, "pwa-offline-title.png") });
     await ctx.setOffline(false);
     ok(`offline start (shell, engine, title; kept ${saved(before).map((k) => k.split("/").pop()).join(", ")})`, t0);
 
-    // a new release: one reload runs it and the old cache is gone
+    // a new release: one reload runs it, its files never come from the old worker, the old cache goes
     t0 = Date.now();
     const next = `${version}-next`;
-    for (const f of ["index.html", "sw.js"]) {
-      const text = fs.readFileSync(path.join(webDir, f), "utf8");
-      if (!text.includes(version)) throw new Error(`${f} does not name the build version`);
-      fs.writeFileSync(path.join(overlay, f), text.split(version).join(next));
-    }
-    // the engine loader is a plain <script> that runs before the page can wait for the new worker:
-    // the old worker must not hand out its stored copy
-    fs.writeFileSync(path.join(overlay, "index.js"), fs.readFileSync(path.join(webDir, "index.js"), "utf8") + `\nwindow.__engineBuild = ${JSON.stringify(next)};\n`);
+    publish(version, next);
+    const from = h.big.length;
     await page.reload();
     await waitReady(page);
     sh = await shellState(page);
-    if (sh.version !== next || sh.worker !== "controlled") throw new Error(`after one reload: ${sh.version}, worker ${sh.worker}`);
+    if (sh.version !== next) throw new Error(`after one reload: ${sh.version}`);
     const engineBuild = await page.evaluate(() => window.__engineBuild);
     if (engineBuild !== next) throw new Error(`after one reload the engine loader is the old release's (${engineBuild})`);
-    await waitCached("index.pck");
-    c = await caches();
-    if (JSON.stringify(Object.keys(c)) !== JSON.stringify([`exolens-${next}`])) throw new Error(`caches after the update ${JSON.stringify(Object.keys(c))}`);
+    noWorkerDownloads(h.big, from, "new release");
+    await h.waitCached("index.pck", `exolens-${next}`);
+    await h.until("only the new release's cache", async () => JSON.stringify(Object.keys(await h.cacheList())) === JSON.stringify([`exolens-${next}`]), 30000);
     ok("new release after one reload, old cache deleted", t0);
 
     // the phone pack on the same device replaces the desktop pack: never both in Cache Storage
     t0 = Date.now();
+    const from2 = h.big.length;
     await page.goto(`${base}?pack=mobile&skip_intro=1`);
     await waitReady(page);
-    await waitCached("index.mobile.pck");
-    c = await caches();
+    await h.waitCached("index.mobile.pck");
+    noWorkerDownloads(h.big, from2, "phone pack under the worker");
+    c = await h.cacheList();
     const stored = Object.values(c).flat().filter((n) => n.endsWith(".pck"));
     if (stored.join() !== "index.mobile.pck") throw new Error(`packs in Cache Storage: ${stored.join(", ")}`);
     ok("one pack in Cache Storage", t0);
@@ -256,10 +298,95 @@ export async function pwaChecks(browser, { base, outDir, failures, overlay, beni
     fail("installable app", e);
     await page.screenshot({ path: path.join(outDir, "pwa-FAILED.png") }).catch(() => {});
   } finally {
-    for (const f of ["index.html", "sw.js", "index.js"]) fs.rmSync(path.join(overlay, f), { force: true });
+    clearOverlay();
     await ctx.setOffline(false).catch(() => {});
   }
   if (errors.length) failures.push(`installable app: console errors:\n    ${errors.slice(0, 8).join("\n    ")}`);
   await ctx.close();
+
+  // 4) releases on a bad day, each on a fresh profile that ran the build once
+  const startOnce = async (label, swPrefix = "") => {
+    const c2 = await browser.newContext(DEVICES.desktop);
+    const p2 = await c2.newPage();
+    const errs = [];
+    watch(p2, errs);
+    const h2 = helpers(p2);
+    if (swPrefix) fs.writeFileSync(path.join(overlay, "sw.js"), swPrefix + fs.readFileSync(path.join(webDir, "sw.js"), "utf8"));
+    await p2.goto(`${base}?skip_intro=1`);
+    await waitReady(p2);
+    const v = (await shellState(p2)).version;
+    await h2.waitController(v);
+    await h2.waitCached("index.html", `exolens-${v}`);
+    return { c2, p2, h2, v, errs, label };
+  };
+  const finishCase = async (run, e) => {
+    if (e) {
+      fail(run.label, e);
+      await run.p2.screenshot({ path: path.join(outDir, `pwa-${run.label.split(" ")[0]}-FAILED.png`) }).catch(() => {});
+    }
+    clearOverlay();
+    if (run.errs.length) failures.push(`${run.label}: console errors:\n    ${run.errs.slice(0, 8).join("\n    ")}`);
+    await run.c2.close();
+  };
+
+  // a) the old worker cannot store anything (a full phone): the new release still runs after one reload
+  {
+    const t0 = Date.now();
+    const run = await startOnce("full-storage release",
+      'Cache.prototype.put = function () { return Promise.reject(new DOMException("storage is full", "QuotaExceededError")); };\n');
+    let err = null;
+    try {
+      const next = `${run.v}-b`;
+      clearOverlay();
+      publish(run.v, next);
+      await run.p2.reload();
+      await waitReady(run.p2);
+      const sh = await shellState(run.p2);
+      if (sh.version !== next) throw new Error(`the old worker kept serving ${sh.version}`);
+      ok("new release while the old worker cannot store", t0);
+    } catch (e) { err = e; }
+    await finishCase(run, err);
+  }
+
+  // b) the page answers, then stalls mid-body: the worker falls back to its copy within its time limit
+  {
+    const t0 = Date.now();
+    const run = await startOnce("stalled-page start");
+    let err = null;
+    try {
+      fs.writeFileSync(path.join(overlay, "index.html.stall"), "40");
+      const t1 = Date.now();
+      await run.p2.reload({ waitUntil: "commit", timeout: 25000 });
+      await run.p2.waitForFunction(() => window.__shell && window.__shell.version, null, { timeout: 25000 - (Date.now() - t1) });
+      const sh = await shellState(run.p2);
+      if (sh.version !== run.v) throw new Error(`stalled start ran ${sh.version}`);
+      ok(`stalled index.html: the stored copy after ${((Date.now() - t1) / 1000).toFixed(1)} s`, t0);
+    } catch (e) { err = e; }
+    await finishCase(run, err);
+  }
+
+  // c) the new worker cannot finish installing (slow or broken link): the new shell must not run the
+  //    old worker's engine or pack, and the old worker must not store the new release's files
+  {
+    const t0 = Date.now();
+    const run = await startOnce("stuck-install release");
+    let err = null;
+    try {
+      await run.h2.waitCached("index.pck", `exolens-${run.v}`);
+      const next = `${run.v}-c`;
+      publish(run.v, next, 'self.addEventListener("install", (e) => e.waitUntil(new Promise(() => {})));\n');
+      const from = run.h2.big.length;
+      await run.p2.reload();
+      await waitReady(run.p2);
+      const sh = await shellState(run.p2);
+      if (sh.version !== next) throw new Error(`after one reload: ${sh.version}`);
+      noWorkerDownloads(run.h2.big, from, "new shell under the old worker");
+      if (!sameSources(sh.sources, "network")) throw new Error(`new shell took ${JSON.stringify(sh.sources)}`);
+      const oldShell = await run.h2.storedShell(`exolens-${run.v}`);
+      if (!oldShell.includes(`"version":"${run.v}"`)) throw new Error("the old worker stored the new release's index.html in its cache");
+      ok("new release with a worker that cannot install: no old engine or pack", t0);
+    } catch (e) { err = e; }
+    await finishCase(run, err);
+  }
   return { origin, version };
 }

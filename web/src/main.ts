@@ -1,7 +1,8 @@
 // Loading shell for the Godot web export: WebGL2 nebula + Canvas2D stars/ring, Godot boot,
 // progress, a fade into the game, and a readable error card if anything fails.
-// v4.3: picks the desktop or phone pack (packs.ts), keeps the canvas in the safe area (viewport.ts)
-// and starts the offline service worker before the engine downloads (pwa.ts).
+// v4.3: picks the desktop or phone pack (packs.ts), keeps the canvas in the safe area (viewport.ts),
+// stores the engine and the pack for offline starts as they download (store.ts) and registers the
+// service worker for the shell files (pwa.ts).
 import { loadFonts } from "./fonts";
 import "./fonts/shell-ko.css";
 import "./style.css";
@@ -9,6 +10,7 @@ import { startNebula } from "./nebula";
 import { choosePack, deviceHints, probeTextures } from "./packs";
 import { readBuildInfo, startServiceWorker } from "./pwa";
 import { startStars } from "./stars";
+import { storeWhileLoading, type Source } from "./store";
 import { keepCanvasFitted } from "./viewport";
 
 declare const Engine: any;
@@ -20,6 +22,7 @@ interface ShellInfo {
   packFile?: string;
   packReason?: string;
   worker?: string;
+  sources?: Record<string, Source>;
 }
 declare global {
   interface Window {
@@ -153,10 +156,13 @@ async function boot() {
     return;
   }
   if (build) {
-    // the worker of this build must control the page before the engine downloads anything
-    setStatus("오프라인 실행을 준비하는 중…");
-    meta.worker = await startServiceWorker(build.version, 10000);
-    publish();
+    // the engine and the chosen pack: from this build's cache, or one download stored on the way
+    const sources: Record<string, Source> = {};
+    meta.sources = sources;
+    const packs = [build.packs.desktop.file, build.packs.mobile.file];
+    storeWhileLoading(build.version, [`${cfg["executable"] || "index"}.wasm`, meta.packFile || "index.pck"], packs, sources);
+    // the worker only serves the small shell files; nothing waits for it
+    startServiceWorker(build.version).then((s) => { meta.worker = s; publish(); });
   }
   setStatus("엔진을 내려받는 중…");
   engine.startGame({

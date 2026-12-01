@@ -80,8 +80,7 @@ def finish(web, pwa, imported, base_version: str, version: str | None = None,
     html = _LOADER.sub(f'<script src="index.js?v={version}"></script>', html)
     index.write_text(html, encoding="utf-8")
     sw = (pwa / "sw.js").read_text(encoding="utf-8")
-    for key, value in (("__EXO_VERSION__", version), ("__EXO_SHELL__", json.dumps(shell_files())),
-                       ("__EXO_PACKS__", json.dumps(PACKS)), ("__EXO_LARGE__", json.dumps(LARGE))):
+    for key, value in (("__EXO_VERSION__", version), ("__EXO_SHELL__", json.dumps(shell_files()))):
         if key not in sw:
             raise BuildError(f"web/pwa/sw.js has no {key}")
         sw = sw.replace(key, value)
