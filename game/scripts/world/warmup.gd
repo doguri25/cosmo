@@ -401,8 +401,12 @@ static func _world_aabb(n: Node) -> AABB:
 	var box: AABB = g.get_aabb() if g.has_method("get_aabb") else AABB()
 	if n is MultiMeshInstance3D and (n as MultiMeshInstance3D).multimesh != null and (n as MultiMeshInstance3D).multimesh.custom_aabb.size != Vector3.ZERO:
 		box = (n as MultiMeshInstance3D).multimesh.custom_aabb   # (set bounds: what the engine culls with, on any renderer)
+	if g.custom_aabb.size != Vector3.ZERO:
+		box = g.custom_aabb
 	if n is CPUParticles3D:
 		box = AABB(Vector3(-4, -4, -4), Vector3(8, 8, 8))
+	if g.extra_cull_margin > 0.0:
+		box = box.grow(g.extra_cull_margin)   # the engine culls and pairs lights with the grown bounds
 	return g.global_transform * box
 
 static func _distance_to(box: AABB, p: Vector3) -> float:

@@ -453,6 +453,19 @@ func test_first_frame_light_states_follow_the_engine_pairing() -> void:
 	await tree.process_frame
 	assert_eq(Warmup.lit_state([corner], [omni]), "o", "the omni light's cube reaches the box (the engine pairs them)")
 	assert_eq(Warmup.lit_state([beside], [spot]), "s", "the spot light's box reaches the box")
+	var margin := MeshInstance3D.new()   # its bounds grown by an extra cull margin (wind sway ...) reach the cube
+	margin.mesh = BoxMesh.new()
+	margin.position = Vector3(13, 0, 0)
+	margin.extra_cull_margin = 4.0
+	root.add_child(margin)
+	var custom := MeshInstance3D.new()   # its set bounds reach the cube
+	custom.mesh = BoxMesh.new()
+	custom.position = Vector3(0, 0, 13)
+	custom.custom_aabb = AABB(Vector3(-4, -4, -4), Vector3(8, 8, 8))
+	root.add_child(custom)
+	await tree.process_frame
+	assert_eq(Warmup.lit_state([margin], [omni]), "o", "an extra cull margin counts (the engine pairs the grown bounds)")
+	assert_eq(Warmup.lit_state([custom], [omni]), "o", "set bounds count")
 	var cam := Camera3D.new()
 	cam.position = Vector3(0, 0, 300)
 	cam.rotation_degrees = Vector3(0, 180, 0)   # looking +Z, away from both lights
