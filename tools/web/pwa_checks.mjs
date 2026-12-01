@@ -92,7 +92,9 @@ export async function pwaChecks(browser, { base, outDir, failures, overlay, beni
       const c = await page.evaluate(() => { const el = document.getElementById("canvas"); const r = el.getBoundingClientRect(); return { top: r.top, left: r.left, w: r.width, h: r.height, bw: el.width, bh: el.height, dpr: devicePixelRatio, iw: innerWidth, ih: innerHeight }; });
       const wantH = c.ih - inset.top - inset.bottom;
       if (c.top !== inset.top || c.left !== 0 || c.w !== c.iw || c.h !== wantH) throw new Error(`canvas at ${c.left},${c.top} ${c.w}x${c.h}, want 0,${inset.top} ${c.iw}x${wantH}`);
-      if (c.bw !== Math.floor(c.w * c.dpr) || c.bh !== Math.floor(c.h * c.dpr)) throw new Error(`canvas buffer ${c.bw}x${c.bh} for ${c.w}x${c.h} css at dpr ${c.dpr}`);
+      // phones draw the canvas at most 2 device pixels per CSS pixel (a 3x iPhone: 4/9 of the full-screen passes)
+      const scale = Math.min(c.dpr, 2);
+      if (c.bw !== Math.floor(c.w * scale) || c.bh !== Math.floor(c.h * scale)) throw new Error(`canvas buffer ${c.bw}x${c.bh} for ${c.w}x${c.h} css at dpr ${c.dpr} (phone cap 2)`);
       ok("game on the phone pack, canvas inside the safe area", t0);
     } catch (e) {
       fail("phone pack game", e);
