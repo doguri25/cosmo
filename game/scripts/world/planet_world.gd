@@ -6,7 +6,6 @@ const Planets = preload("res://data/planets.gd")
 const Species = preload("res://data/species.gd")
 const Regions = preload("res://data/regions.gd")
 const HUDScript = preload("res://scripts/ui/hud.gd")
-const WarpScript = preload("res://scripts/warp.gd")   # v4.2 §8: warmed behind the loading screen
 const TouchScript = preload("res://scripts/player/touch_controls.gd")
 const Surfaces = preload("res://data/surfaces.gd")
 
@@ -45,7 +44,8 @@ var mouse_locked: bool:
 var hazard_status := ""           # set by HazardDirector
 var terrain_mat: ShaderMaterial
 const LOAD_BUDGET_MS := 14.0      # terrain + AO build time per frame behind the loading screen (v3.2 review)
-const WARM_PER_FRAME := 12        # v4.2 §8: shader warm-up proxies drawn per loading frame
+const WARM_PER_FRAME := 16        # v4.2 §8: shader warm-up proxies drawn per loading frame (T7b: each frame also
+                                  # draws the sky behind them — software WebGL: a few hundred ms — so few frames)
 var ground_cover: GroundCover = null   # v3.2 §2.4, high quality only
 var extra_shelters: Array = []    # [{pos: Vector3, r: float}] added by hazard/hub systems
 var _pod_pos := Vector3.ZERO
@@ -906,53 +906,96 @@ func _hold_world(on: bool) -> void:
 	process_mode = Node.PROCESS_MODE_DISABLED if on else Node.PROCESS_MODE_INHERIT
 	get_viewport().disable_3d = on
 
-## v4.2 §8 shader warm-up behind the loading screen: the world draws its first frame, a proxy of every
-## material not compiled yet this session (the hidden tool effects included) draws once in front of the
-## camera, and the terminal draws its first page; then their shaders are kept for the session.
+## v4.2 §8 shader warm-up (T7b: the session's first landing no slower than before T7). Behind the
+## loading screen only what the first frame at the landing spot draws compiles: a proxy of each draw in
+## view (or casting a shadow into it) not drawn yet this session, lit as the lights there light it,
+## closest first, a few a frame on a stage far above the world (its camera sees only the proxies: the
+## world is not drawn in these frames). The terminal draws its first page. Everything else — the rest of
+## the world, the hidden tool effects, other light states, the warp — compiles after landing in idle
+## frames (WarmupIdle), or was warmed on the title screen (WarmupPre). The shaders are kept for the session.
+var warm_idle: WarmupIdle = null
+
+func warm_context() -> String:
+	return Warmup.world_context(GameState.quality)
+
 func _warm_up(term: Node) -> void:
 	get_viewport().disable_3d = false
 	for c in creatures:   # a capture's dissolve sprite, per species colour, made now (none on first use)
 		if not (c is Colossus):
 			ToolFX.dissolve_quad(Color(c.species["color"]))
-	var draws := Warmup.draws(self)
-	var fresh := Warmup.pending(draws)   # not drawn yet this session
-	var todo := fresh.size()
+	var draws := Warmup.draws(self, warm_context())
 	Warmup.begin_landing()
 	if term != null and term.has_method("warm_up"):
 		term.warm_up()
-	var done := 0
-	var lights: Node3D = Warmup.lights_for(player.camera) if todo > 0 else null
-	if lights != null:
-		await get_tree().process_frame   # the lights first (they light every batch)
-	while done < todo:   # a few per frame, so the bar keeps moving while the shaders compile
-		_set_loading(0.96 + 0.04 * done / maxf(1.0, todo), "탐사 장비 준비 중…")
-		var rig := Warmup.rig(player.camera, draws, WARM_PER_FRAME, false)
-		done += maxi(1, Warmup.last_proxies)
+	Warmup.stamp("warm_world")
+	var screen_fx := Warmup.canvas_rig(self, _loading.layer if _loading else 50)   # hidden screen effects (under water ...)
+	var first := {}   # what the first frame draws (the idle warm-up does their other light states early)
+	var shadow_dist: float = sky.sun.directional_shadow_max_distance if sky.sun.shadow_enabled else 0.0
+	for sig in Warmup.seen(player.camera, draws, shadow_dist, -sky.sun.global_transform.basis.z):
+		first[sig] = true
+	var groups := first_frame_draws(draws)
+	var total := 0
+	for st in groups:
+		total += groups[st].size()
+	if total == 0 and screen_fx != null:
 		await get_tree().process_frame
-		rig.queue_free()
-	var states: Array = Warmup.light_states(GameState.quality)
-	if lights != null and not states.is_empty():   # the new draws again under each light state
-		var again := Warmup.rig_all(player.camera, fresh)
-		for state in states:
-			Warmup.set_lights(lights, state)
-			await get_tree().process_frame
-		again.queue_free()
-		lights.queue_free()
-	var warp: Array = WarpScript.warm_up(self)   # once a session: the warp's shaders, in its own environment
-	if todo > 0 or not warp.is_empty():
-		await get_tree().process_frame   # (landing again with everything warm: no extra frame)
-	if not warp.is_empty():
-		for state in Warmup.LIGHT_STATES:   # the warp's rig lights in each state (its effects take base-pass light variants)
-			Warmup.set_lights(warp[3], state)
-			await get_tree().process_frame
-		# phones let the ship's textures go after each warp (v4.1): its materials are not kept
-		Warmup.retain(warp[1], warp[2], warp[1]._ship if GameState.quality == "low" else null)
-		warp[0].queue_free()
+	if total > 0:
+		var shadow_only := {}
+		for e in groups.get("shadow", []):
+			shadow_only[e["sig"]] = true
+		var stage := Warmup.stage(self, player.global_position)
+		(stage.get_node("WarmCam") as Camera3D).current = true
+		var done := 0
+		for st in groups:
+			var list: Array = groups[st]
+			var i := 0
+			while i < list.size():   # a few per frame, so the bar keeps moving while the shaders compile
+				_set_loading(0.96 + 0.04 * done / maxf(1.0, total), "탐사 장비 준비 중…")
+				var batch := list.slice(i, i + WARM_PER_FRAME)
+				Warmup.stage_draw(stage, batch, "" if st == "shadow" else st, shadow_only)
+				i += batch.size()
+				done += batch.size()
+				await get_tree().process_frame
+		player.camera.current = true
+		stage.queue_free()
+	if screen_fx != null:
+		screen_fx.queue_free()
 	if term != null and term.has_method("warm_up"):
 		term.cool_down()
 	Warmup.retain(self, draws)
 	_hold_world(false)
 	PerfMarks.mark("warmup")
+	Warmup.stamp("warm_idle")
+	warm_idle = WarmupIdle.new()
+	warm_idle.setup(self, draws, player.global_position, [tools.fx, player], first)
+	add_child(warm_idle)
+
+## The draws (from Warmup.draws) the first frame from the explorer's eye draws and has not drawn in that
+## light state this session, by light state ("", "o", "s", "os"; "shadow": only casting a shadow into
+## the view), each list closest first.
+func first_frame_draws(draws: Array) -> Dictionary:
+	var shadow_dist: float = sky.sun.directional_shadow_max_distance if sky.sun.shadow_enabled else 0.0
+	var seen := Warmup.seen(player.camera, draws, shadow_dist, -sky.sun.global_transform.basis.z)
+	var lights := Warmup.lights_under(self)
+	var eye := player.camera.global_position
+	var groups := {}
+	var dist := {}
+	for e in draws:
+		if not seen.has(e["sig"]):
+			continue
+		var states := ["shadow"]
+		if not seen[e["sig"]].is_empty():
+			states = Warmup.lit_states(seen[e["sig"]], lights)   # each a variant of its own
+		for st in states:
+			if Warmup.drawn_in(e["sig"], st):
+				continue
+			dist[e["sig"]] = Warmup.distance_of(e, eye)
+			if not groups.has(st):
+				groups[st] = []
+			groups[st].append(e)
+	for st in groups:
+		groups[st].sort_custom(func(a, b): return dist[a["sig"]] < dist[b["sig"]])
+	return groups
 
 func _show_loading() -> void:
 	_loading = CanvasLayer.new()

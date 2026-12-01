@@ -16,6 +16,7 @@ extends SceneTree
 var _frames := PackedFloat32Array()
 var _last_t := 0
 var _recording := false
+var _last_idle: Node = null   # the last landing's background warm-up (WarmupIdle)
 
 func _initialize() -> void:
 	var a := OS.get_cmdline_user_args()
@@ -25,6 +26,8 @@ func _initialize() -> void:
 	process_frame.connect(_on_frame)
 	var gs = root.get_node("GameState")
 	gs.save_path = "user://perf_probe_save.json"
+	if OS.get_environment("WARM_TRACE") == "1":   # each warm-up proxy and phase, stamped (tools/perf/gl_programs.py)
+		load("res://scripts/world/warmup.gd").trace = true
 	if mode == "load":
 		var planets := (a[1] if a.size() > 1 else "aether").split(",")
 		var quality := a[2] if a.size() > 2 else "high"
@@ -35,17 +38,41 @@ func _initialize() -> void:
 				var res := await _load(p, quality)
 				res["repeat"] = r
 				_emit("PERF_LOAD", res, out)
+	elif mode == "title":   # T7b: the title screen for dwell ms (its shader warm-up runs), then the landing
+		var planet := a[1] if a.size() > 1 else "novaterra"
+		var quality := a[2] if a.size() > 2 else "high"
+		var dwell := int(a[3]) if a.size() > 3 else 10000
+		var out := a[4] if a.size() > 4 else ""
+		var pre_info := await _title(planet, quality, dwell)
+		var res := await _load(planet, quality)
+		res["title"] = pre_info
+		_emit("PERF_LOAD", res, out)
+	elif mode == "tour":   # T7b: first encounters with v4.2 content (GL compiles per stop: tools/perf/gl_programs.py)
+		var planet := a[1] if a.size() > 1 else "novaterra"
+		var quality := a[2] if a.size() > 2 else "high"
+		var out := a[3] if a.size() > 3 else ""
+		var res := await _load(planet, quality, false)   # (PROBE_IDLE=1: after the background warm-up is done)
+		res["tour"] = await _tour(current_scene)
+		_emit("PERF_TOUR", res, out)
 	elif mode == "use":
 		var planet := a[1] if a.size() > 1 else "aether"
 		var quality := a[2] if a.size() > 2 else "high"
 		var action := a[3] if a.size() > 3 else "laser"
 		var out := a[4] if a.size() > 4 else ""
+		var pre_info := {}
+		if OS.get_environment("PROBE_TITLE_MS") != "":   # T7b: through the title screen first
+			pre_info = await _title(planet, quality, int(OS.get_environment("PROBE_TITLE_MS")))
 		var res := await _load(planet, quality, false)
 		var drive = load("res://scripts/perf_drive.gd").new()   # loaded now: it needs the autoloads
 		root.add_child(drive)   # outside the world: it lives on through a warp's scene change
 		drive.start(current_scene, action)
 		var r: Dictionary = await drive.finished
 		r["load_total_ms"] = res["total_ms"]
+		r["title"] = pre_info
+		var idle = _last_idle
+		if idle != null and is_instance_valid(idle):
+			r["idle_steps"] = idle.steps
+			r["idle_left"] = idle.queue.size()
 		_emit("PERF_USE_RESULT", r, out)
 	var wu = load("res://scripts/world/warmup.gd")
 	if wu.has_method("release"):
@@ -97,6 +124,17 @@ func _load(planet: String, quality: String, free_after: bool = true) -> Dictiona
 	await w.load_planet(planet.get_slice(":", 0), planet.get_slice(":", 1) if planet.contains(":") else "main")
 	var total := (Time.get_ticks_usec() - t0) / 1000.0
 	_on_frame()   # closes the last loading frame (the work after the last await)
+	if OS.get_environment("WARM_TRACE") == "1" and w.has_method("warm_context"):
+		# the draws shown now that the loading screen did not warm (what the first frame may compile)
+		var wu = load("res://scripts/world/warmup.gd")
+		var eye: Vector3 = w.player.camera.global_position
+		for e in wu.draws(w, w.warm_context()):
+			if wu.is_drawn(e["sig"]):
+				continue
+			for n in e["nodes"]:
+				if (n as Node3D).is_visible_in_tree() and not (n is CPUParticles3D and not n.emitting):
+					print("UNWARM %s %.0f m %s" % [e["kind"], wu.distance_of(e, eye), str(n.get_path()).substr(0, 90)], " ", e["sig"].substr(0, 70))
+					break
 	_stamp("load_end")
 	var load_frames := _frames.duplicate()
 	_frames = PackedFloat32Array()
@@ -112,11 +150,126 @@ func _load(planet: String, quality: String, free_after: bool = true) -> Dictiona
 		"load_frames": load_frames.size(), "load_frame_peak_ms": _peak(load_frames),
 		"first_frames_ms": Array(first).slice(0, 8), "first_frames_peak_ms": _peak(first), "first_split": split,
 		"nodes": _count(w)}
+	# T7b: PROBE_IDLE=1 waits for the background warm-up (WarmupIdle) and reports when it reached the
+	# warp and when it was done (ms after landing), with the frame times meanwhile
+	var idle = w.get("warm_idle")
+	_last_idle = idle
+	if OS.get_environment("PROBE_IDLE") == "1" and idle != null:
+		_frames = PackedFloat32Array()
+		_recording = true
+		var frames := 0
+		while is_instance_valid(idle) and not idle.is_done() and frames < int(OS.get_environment("PROBE_IDLE_FRAMES") if OS.get_environment("PROBE_IDLE_FRAMES") != "" else "3000"):
+			await process_frame
+			frames += 1
+		_recording = false
+		_stamp("idle_end")
+		var ft := _frames.duplicate()
+		ft.sort()
+		res["idle"] = {"done_ms": idle.done_ms, "warp_reached_ms": idle.warp_reached_ms, "steps": idle.steps, "waits": idle.waits,
+			"frames": frames, "frame_median_ms": ft[ft.size() / 2] if ft.size() > 0 else 0.0, "frame_peak_ms": _peak(ft),
+			"left": idle.queue.size()}
 	if free_after:
 		w.queue_free()
 		current_scene = null
 		await process_frame
 	return res
+
+## T7b: walks the explorer to v4.2 content met for the first time — Nova Terra's city characters near
+## (≤ 20 m) and at their mid / far detail, Elena and Victor, the shops; elsewhere a rock, a cliff (rock
+## strata), the sky bodies overhead, a school of swimmers under water, a hostile that alerts and
+## attacks. "PROBE_T tour:<stop>" starts each stop (the GL compiles after it belong to that stop).
+func _tour(w: Node) -> Array:
+	var stops := []
+	var nt: Node = w.get_node_or_null("NovaTerra")
+	var pl: Node3D = w.player
+	var hf = w.hf
+	if nt != null:
+		var market: Node3D = nt.get_node_or_null("Market")
+		if market != null:
+			var c := market.global_position
+			for st in [["crowd_far", 140.0], ["crowd_mid", 55.0], ["crowd_near", 14.0]]:
+				stops.append([st[0], c + Vector3(st[1], 0, 0), c])
+		for n in nt.get_children():
+			if n is Node3D and (str(n.name) in ["Elena", "Victor"] or str(n.name).begins_with("Shop_")):
+				var p: Vector3 = (n as Node3D).global_position
+				stops.append([str(n.name), p + Vector3(0, 0, 5.0), p])
+	else:
+		for mmi in w.find_children("rock_*", "MultiMeshInstance3D", true, false):
+			var mm: MultiMesh = (mmi as MultiMeshInstance3D).multimesh
+			if mm != null and mm.instance_count > 0:
+				var rp: Vector3 = (mmi as Node3D).global_transform * mm.get_instance_transform(0).origin
+				stops.append(["rock", rp + Vector3(6, 0, 0), rp])
+				break
+		var best := Vector3.ZERO
+		var steep := 1.0
+		var o: Vector3 = pl.global_position
+		for i in range(-8, 9):
+			for j in range(-8, 9):
+				var q := o + Vector3(i * 20.0, 0, j * 20.0)
+				var ny: float = hf.normal_at(q.x, q.z).y
+				if ny < steep:
+					steep = ny
+					best = Vector3(q.x, hf.height_at(q.x, q.z), q.z)
+		stops.append(["strata", best + Vector3(25, 0, 0), best])
+		stops.append(["sky", o, o + Vector3(0, 100, -40)])
+		for c in w.creatures:
+			if c.species.get("move", "") in ["swim", "water"] and c.is_alive():
+				stops.append(["underwater_school", c.global_position + Vector3(0, 0.5, 3), c.global_position])
+				break
+		for c in w.creatures:
+			if c.get("brain") != null and c.is_alive():
+				stops.append(["hostile", Vector3.INF, c])
+				break
+	var done := []
+	for s in stops:
+		_stamp("tour:" + str(s[0]))
+		if s[1] == Vector3.INF:   # a hostile 7 m ahead, warned and let loose (its attack's effects)
+			var c = s[2]
+			var fwd := Vector3(-sin(pl.yaw), 0, -cos(pl.yaw))
+			var p: Vector3 = pl.global_position + fwd * 7.0
+			c.global_position = Vector3(p.x, hf.height_at(p.x, p.z), p.z)
+			c.set("home", c.global_position)
+			for i in 150:
+				await process_frame
+				root.get_node("GameState").oxygen = 100.0
+				if root.get_node("GameState").dead:
+					root.get_node("GameState").respawn()
+		else:
+			var p: Vector3 = s[1]
+			if not p.is_finite():
+				continue
+			var ground: float = hf.height_at(p.x, p.z)
+			pl.global_position = Vector3(p.x, maxf(ground, p.y) + 1.2, p.z)
+			var d: Vector3 = s[2] - pl.global_position
+			pl.set_look(atan2(-d.x, -d.z), atan2(d.y, Vector2(d.x, d.z).length()))
+			for i in 12:
+				await process_frame
+		done.append(str(s[0]))
+	_stamp("tour_end")
+	return done
+
+## T7b: the title screen for `dwell` ms as the current scene (its shader warm-up, WarmupPre, runs);
+## what the warm-up got done.
+func _title(planet: String, quality: String, dwell: int) -> Dictionary:
+	var gs = root.get_node("GameState")
+	gs.reset()
+	gs.quality = quality
+	gs.run_seed = 1234
+	gs.intro_seen = true
+	var t = load("res://scenes/title.tscn").instantiate()
+	t.selected_planet = planet
+	root.add_child(t)
+	current_scene = t
+	_stamp("title_start")
+	var t0 := Time.get_ticks_msec()
+	var title_frames := 0
+	while Time.get_ticks_msec() - t0 < dwell:
+		await process_frame
+		title_frames += 1
+	var pre = t.find_child("WarmupPre", true, false)
+	_stamp("title_end")
+	return {"dwell_ms": dwell, "frames": title_frames, "steps": pre.steps if pre else -1,
+		"done_ms": pre.done_ms if pre else -1, "left": pre.queue.size() if pre else -1}
 
 ## Wall-clock stamp (ms since the epoch) to line the probe up with outside logs (GL call timings).
 static func _stamp(label: String) -> void:

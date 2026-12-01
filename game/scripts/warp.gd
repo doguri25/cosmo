@@ -175,39 +175,45 @@ func _ready() -> void:
 	advance(0.0)
 
 # ------------------------------------------------------------------ v4.2 §8 warm-up
-var warm_only := false         # built quietly in a hidden viewport (warm_up): no sound, UI or phases
+var warm_only := false         # built quietly in a hidden viewport (warm_host): no sound, UI or phases
+var warm_quality := ""         # the quality it is warmed for ("": GameState.quality)
 
 ## The 3D scene only, for the planet the explorer stands on, held still.
 func _ready_warm() -> void:
 	target = GameState.current_planet if Planets.ALL.has(GameState.current_planet) else "aether"
 	origin = target
-	low = GameState.quality == "low"
+	low = (warm_quality if warm_quality != "" else GameState.quality) == "low"
 	_p = Regions.planet_view(target, "main")
 	_build_scene()
 	_done = true
 	set_process(false)
 	set_process_unhandled_input(false)
 
-## Behind the planet's loading screen, once a session: the warp scene is built in a small hidden
-## viewport with its own environment and lights (they pick the shader variants) and a proxy of each
-## of its materials draws once, so the first warp compiles nothing. Returns [viewport, warp, draws,
-## rig]; free the viewport after a frame (Warmup.retain the draws first). [] when already warm.
-static func warm_up(parent: Node) -> Array:
-	var ctx := "warp:" + GameState.quality
+## Once a session: the warp scene is built in a small hidden viewport with its own environment and
+## lights (they pick the shader variants), so a proxy of each of its materials can draw there and the
+## first warp compiles nothing. Returns [viewport, warp, draws, rig (in front of the warp's camera, with
+## the warm-up lights)]; the caller draws the proxies a step at a time (WarmupIdle, WarmupPre: the
+## viewport draws once per step), then Warmup.retain()s the draws, marks `ctx` drawn and frees the
+## viewport. [] when already warm. `ctx`: "warp:<quality>".
+static func warm_host(parent: Node, ctx: String) -> Array:
 	if Warmup.is_drawn(ctx):
 		return []
 	var vp := SubViewport.new()
 	vp.name = "WarpWarmup"
 	vp.size = Vector2i(64, 64)
 	vp.own_world_3d = true
-	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	parent.add_child(vp)
 	var w = Warmup.load_shared("res://scenes/warp.tscn").instantiate()   # kept: its shaders stay compiled
 	w.warm_only = true
+	w.warm_quality = ctx.get_slice(":", 1)
 	vp.add_child(w)
 	var draws: Array = Warmup.draws(w, ctx)
-	var r := Warmup.rig(w._cam, draws)
-	Warmup.mark_drawn(ctx)
+	var r := Node3D.new()
+	r.name = "WarmupRig"
+	r.set_meta("warmup_proxy", true)
+	w._cam.add_child(r)
+	Warmup.lights_for(r)
 	return [vp, w, draws, r]
 
 func duration() -> float:

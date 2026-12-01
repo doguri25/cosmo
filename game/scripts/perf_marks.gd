@@ -5,7 +5,8 @@ extends RefCounted
 ## Wall time between marks, so a stage spread over frames counts the frames it took (and the
 ## loading screen drawn in them). Cheap enough to stay on: one clock read per stage.
 
-static var stages: Array = []      # [{"name", "ms", "frames"}] of the last load, in order
+static var stages: Array = []      # [{"name", "ms", "frames", "t"}] of the last load, in order (t: unix ms at
+                                   # the stage's end, to line stages up with outside logs: the GL shim's)
 static var _t0 := 0
 static var _last := 0
 static var _frame0 := 0
@@ -20,7 +21,7 @@ static func begin() -> void:
 static func mark(stage_name: String) -> void:
 	var now := Time.get_ticks_usec()
 	var f := Engine.get_process_frames()
-	stages.append({"name": stage_name, "ms": (now - _last) / 1000.0, "frames": f - _frame0})
+	stages.append({"name": stage_name, "ms": (now - _last) / 1000.0, "frames": f - _frame0, "t": Time.get_unix_time_from_system() * 1000.0})
 	_last = now
 	_frame0 = f
 

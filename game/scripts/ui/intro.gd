@@ -115,6 +115,8 @@ func _ready() -> void:
 	if not standalone:
 		Audio.music_intro()
 		WebHooks.mark("intro")
+		if not get_tree().has_meta("no_prewarm"):
+			add_child(WarmupPre.new())   # v4.2 §8 (T7b): the world's shaders warm behind the stills
 	_next()
 
 func _layer() -> TextureRect:

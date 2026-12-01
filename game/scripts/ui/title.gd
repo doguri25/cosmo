@@ -42,6 +42,21 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(_on_resize)
 	if not standalone:
 		WebHooks.mark("title")
+		# v4.2 §8 (T7b): the world's shaders warm behind this screen while the explorer chooses
+		if not get_tree().has_meta("no_prewarm"):   # (perf ?prewarm=0: the screen without it)
+			var pre := WarmupPre.new()
+			pre.planet_of = func(): return "novaterra" if selected_mode == "story" else (String(GameState.current_planet) if GameState.slot_progress(selected_mode) else selected_planet)
+			add_child(pre)
+		var auto: Dictionary = get_tree().get_meta("title_autostart", {})
+		if not auto.is_empty():   # perf (?title_dwell=): this screen for that many wall-clock ms, then the planet
+			get_tree().remove_meta("title_autostart")
+			selected_planet = auto["planet"]
+			var until: int = Time.get_ticks_msec() + int(auto["dwell_ms"])
+			var check := func():
+				if Time.get_ticks_msec() >= until and is_inside_tree():
+					_go(auto["planet"])
+			get_tree().process_frame.connect(check)
+			tree_exiting.connect(func(): get_tree().process_frame.disconnect(check))
 
 ## Single-column (phones in portrait, narrow windows) or two-column layout.
 func is_portrait() -> bool:
@@ -54,6 +69,8 @@ func _on_resize() -> void:
 
 func _build() -> void:
 	for c in get_children():
+		if c is WarmupPre:
+			continue   # (the shader warm-up behind the screen goes on)
 		remove_child(c)
 		c.queue_free()
 	role_buttons.clear()
