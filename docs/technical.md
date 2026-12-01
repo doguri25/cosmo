@@ -196,7 +196,7 @@ boot.tscn ─ boot.gd (저장 불러오기 · URL 파라미터 · 휴대폰 UI �
   - `CreatureSpawner._spawn_swimmers`가 육상 생물 뒤에 자기 시드로 바다·호수에 둔다(지도당 최대 4종, 해저 정원은 한 자리에 3~5마리).
   - `SwimSchool`(`creatures/swim_school.gd`): 떼 하나를 MultiMesh로 그리고 분리·정렬·응집 규칙을 12 Hz(먼 떼 4 Hz)로 돌린다. 포획기는 한 마리씩 잡는다. 레이저는 물을 `LASER_WATER_REACH`(10 m)까지만 지난다.
 - **물속 화면**(`fx/underwater.gd` + `shaders/underwater.gdshader`, `planet_world.gd`의 `HOOKS`에 추가): 머리가 바다·호수·강 가장자리 아래이면 액체 색 안개·색조(깊을수록 짙음), 빛줄기·물결 반짝임 덮개, 떠다니는 입자(높음 140·낮음 50), SFX·Ambience 650 Hz 저역 통과(웹은 버스 효과가 없어 −7 dB만).
-- **잠수**: 헤엄치며 앞으로 가면서 `Player.DIVE_PITCH`(20°)보다 아래를 보면 시선 쪽으로 내려간다(위를 보면 오른다).
+- **잠수**: 헤엄치며 앞으로 가면서 `Player.DIVE_PITCH`(20°)보다 아래를 보면 시선 쪽으로 내려간다(위를 보면 오른다). 상태 줄은 `Player.swim_status()`가 쓴다: 잠수 중("시선을 들면 멈춤 · Space로 떠오르기"), 위로 헤엄치는 중, 슈트가 떠오르는 중, 수면에서 헤엄(속도와 잠수 방법). 도움말(F1)의 키 목록에 "아래를 보며 W"가 있다.
 
 ### 4.v42e 시민의 할 일 (v4.2)
 - **할 일**(`crowd.gd`): 시민은 고리 길을 돌지 않는다. 할 일 자리로 걸어가 그쪽을 보고 멈춰, 몇 초에서 약 40초 동안 일을 보고(`ACT_TIME`: 구경 8~26초, 흥정 10~36초, 앉기 18~42초 등) 다른 자리로 간다.
@@ -387,7 +387,7 @@ boot.tscn ─ boot.gd (저장 불러오기 · URL 파라미터 · 휴대폰 UI �
 
 ### 7.v42c 초상화 (v4.2)
 - 주인공 6명과 조연 4명(`npc_victor`·`npc_hana`·`npc_archivist`·`npc_lyra_analyst`)의 초상화(`assets/portraits/<id>.png`, 512² RGBA, 투명 배경)는 Cycles로 렌더한 사실적 흉상이다(`tools/blender/gen_v42_portraits.py`, 고정 시드). 사람·옷·색은 v4 모델과 같다. 타이틀 역할 카드·대화·결말 화면이 쓴다.
-- 렌더 전용 키트(게임으로 내보내지 않음): `sdfkit.py`(numpy 부호 거리 조각, surface-nets 메싱), `portraitkit.py`(해부학적 머리 `Head`와 메시), `portraitlook.py`(SSS 피부·굴절 각막 눈·천·금속 재질, 3점 조명과 피사계 심도의 스튜디오), `portraithair.py`(머리와 충돌하는 가닥 머리카락, 눈썹·속눈썹·수염·털).
+- 렌더 전용 키트(게임으로 내보내지 않음): `sdfkit.py`(numpy 부호 거리 조각, surface-nets 메싱), `portraitkit.py`(머리 `Head`: 방사형 기본 곡면에 이마·눈썹뼈·광대·코·입·턱 등 얼굴 기준점의 융기를 더해 인물마다 다른 얼굴 구조. `woman` 매개변수(T11b, 기본 꺼짐)는 선 이마·여성 평균 얼굴 비율·넓은 눈틈·부드러운 턱각·가는 목·따로 만든 입 `_woman_mouth`, `Body woman`은 낮은 승모근과 둥근 가슴 — 세 여성 주인공·조연만 켠다), `portraitlook.py`(SSS 피부·굴절 각막 눈·천·금속 재질, 3점 조명과 피사계 심도의 스튜디오), `portraithair.py`(머리와 충돌하는 가닥 머리카락, 눈썹·속눈썹·수염·털, 얼굴을 감싸는 앞머리·옆 가닥·잔머리). `portrait_digest.py`는 렌더하지 않고 생성기의 빌드·조명·카메라를 돌려 메시·재질·조명·렌더 설정을 해시한다: 키트를 고친 뒤 다른 초상화가 그대로인지 확인한다(`test_portraits_v42`는 PNG md5로 확인).
 
 ## 7.v4 스토리 모드 (v4)
 - **타이틀 모드**: 스토리 모드 / 자유 탐사. 저장 칸 2개: 자유는 `save.json`, 스토리는 `save_story.json`. 옛 저장은 자유 칸이 된다.
