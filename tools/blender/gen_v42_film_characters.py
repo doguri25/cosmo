@@ -24,6 +24,13 @@ spec, Elena) into textures/citizens/faces_albedo.png / faces_normal.png and game
 the animal-folk's heads are sculpted raccoon / fox (Hana's) / rabbit heads with layered fur cards and
 coat markings (filmanimals.py), without the pale chest blob. A full run takes about 45 min on 4 CPU
 cores (the face tiles most of it).
+
+T10c: the clothed figure (filmcloth.py, patched in below): a torso narrowing above the chest with the
+trapezius and deltoids on every garment that reaches the neck, sleeves starting inside the deltoid (no
+block shoulder pads), a placket and a turned-up hem on the jackets, trousers gathering at the knee and
+above the shoe, the layered pieces of KIND_LOOK (vest, apron, satchel), fold sculpting in the bake; the
+hair a thin cap flush at a broken hairline under clumps of cards, the head wrap wound bands with a knot
+(filmkit.film_hair); the human heads' necks cut inside the collar (filmfaces.CUT_Z).
 """
 import math
 import sys
@@ -41,6 +48,7 @@ import filmkit as FK  # noqa: E402
 from filmkit import Film  # noqa: E402
 import filmfaces as FF  # noqa: E402
 import filmanimals as FA  # noqa: E402
+import filmcloth as FC  # noqa: E402
 import gen_v4_characters as G4  # noqa: E402
 
 ARGS = [a for a in sys.argv[1:] if not a.startswith("--")]
@@ -51,8 +59,8 @@ MID_TRIS = 4800
 FAR_TRIS = 1450
 ANIMALS = ("raccoon", "fox", "rabbit")
 # segment-count factor of the film build per kind (fits the 20k budget with the cards)
-FILM_K = {"colonist": 1.3, "trader": 1.25, "alien": 1.35, "porter": 1.25, "raccoon": 1.15, "fox": 1.15, "rabbit": 1.2,
-          "elena": 1.35, "victor": 1.3}
+FILM_K = {"colonist": 1.2, "trader": 1.17, "alien": 1.35, "porter": 1.1, "raccoon": 1.08, "fox": 1.08, "rabbit": 1.1,
+          "elena": 1.3, "victor": 1.18}
 REPORT = []
 STATE = {}
 
@@ -60,7 +68,9 @@ STATE = {}
 # ================================================================== patches
 _ORIG = {"head42": K.head42, "animal_head42": K.animal_head42, "seam": K.seam, "mats_std": K.mats_std, "fluff": K.fluff,
          "fur_tail": K.fur_tail, "build_parts": K.build_parts, "new_parts": K.new_parts,
-         "Fig": G4.Fig, "neck42": G4.neck42, "hem_band": G4.hem_band, "finish42": G4.finish42}
+         "Fig": G4.Fig, "neck42": G4.neck42, "hem_band": G4.hem_band, "finish42": G4.finish42,
+         "loft42": K.loft42, "torso_point": K.torso_point, "garment": G4.garment, "upper_arm42": G4.upper_arm42,
+         "thigh42": G4.thigh42, "shin42": G4.shin42, "legs42": G4.legs42}
 
 
 def _mats_std(*a, **k):
@@ -127,6 +137,8 @@ def _fur_tail(mb, pts, radii, mats, band=None, tufts=8, seg=8):
 def _build_parts(parts, F, tail_root=None):
     STATE["F"] = F
     STATE["tail_root"] = tail_root
+    if "Body" in parts:   # T10c: the kind's layered pieces over its garments
+        FC.layers(parts, F, Film.kind)
     objs = _ORIG["build_parts"](parts, F, tail_root=tail_root)
     fuv = getattr(parts.get("Head"), "fuv", None)
     if fuv and Film.mode != "far":   # the face island's own UVs (filmfaces: the face tiles' space)
@@ -140,7 +152,46 @@ def _build_parts(parts, F, tail_root=None):
             for k, li in enumerate(poly.loop_indices):
                 a[li * 2], a[li * 2 + 1] = corners[k]
         lay.data.foreach_set("uv", a)
+    if Film.kind in FF.PK_KINDS and "Head" in parts:
+        objs = _neck_to_body(objs, F)
     return objs
+
+
+def _neck_to_body(objs, F):
+    """T10c: the head's neck runs down into the collar (filmfaces.CUT_Z); the part of it below the T10b
+    cut (2.5 cm under the chin) goes to the body's part, so the head part is the head (its proportions,
+    the middle model's rigid head) and the neck one smooth surface through the join (the same rings)."""
+    import bmesh
+    head = next(o for o in objs if o.name.startswith("Head"))
+    body = next(o for o in objs if o.name.startswith("Body"))
+    kit = FF.PKHead(FF.head_spec(Film.kind))
+    z_cut = FF.Frame(F, kit)(np.array([0.0, 0.0, FF.CUT_Z_PART]))[2]
+    bpy.context.view_layer.update()
+    mw = head.matrix_world
+    bm = bmesh.new()
+    bm.from_mesh(head.data)
+    sel = [f for f in bm.faces if any((mw @ v.co).z < z_cut - 1e-5 for v in f.verts)]   # the head part ends at the cut
+    if not sel:
+        bm.free()
+        return objs
+    for f in bm.faces:
+        f.select_set(f in sel)
+    bm.to_mesh(head.data)
+    bm.free()
+    FK.select([head])
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_mode(type="FACE")
+    bpy.ops.mesh.separate(type="SELECTED")
+    bpy.ops.object.mode_set(mode="OBJECT")
+    neck = next(o for o in bpy.context.selected_objects if o is not head)
+    # the neck's front keeps its FaceUV: unwrap puts it in the face's rectangle with the head's, one island
+    # across the join (no texture seam there); the body's other faces are outside it (-1)
+    if "FaceUV" in neck.data.uv_layers and "FaceUV" not in body.data.uv_layers:
+        lay = body.data.uv_layers.new(name="FaceUV")
+        lay.data.foreach_set("uv", np.full(len(body.data.loops) * 2, -1.0, dtype=np.float32))
+    FK.select([body, neck], active=body)
+    bpy.ops.object.join()
+    return [o for o in objs if o.name in bpy.data.objects]
 
 
 def _head42(mb, F, S, M):
@@ -173,12 +224,17 @@ def patch(on=True):
         K.build_parts, K.new_parts = _build_parts, _new_parts
         G4.Fig = FK.FilmFig
         G4.neck42 = _neck42
-        G4.hem_band = FK.record_hem(_ORIG["hem_band"])
+        G4.hem_band = FK.record_hem(FC.hem_band)
         G4.finish42 = finish
+        K.loft42, K.torso_point = FC.loft, FC.torso_point
+        G4.garment, G4.upper_arm42, G4.thigh42, G4.shin42, G4.legs42 = FC.garment, FC.upper_arm, FC.thigh, FC.shin, FC.legs
     else:
         K.head42, K.animal_head42, K.seam, K.mats_std = _ORIG["head42"], _ORIG["animal_head42"], _ORIG["seam"], _ORIG["mats_std"]
         K.fluff, K.fur_tail, K.build_parts, K.new_parts = _ORIG["fluff"], _ORIG["fur_tail"], _ORIG["build_parts"], _ORIG["new_parts"]
         G4.Fig, G4.neck42, G4.hem_band, G4.finish42 = _ORIG["Fig"], _ORIG["neck42"], _ORIG["hem_band"], _ORIG["finish42"]
+        K.loft42, K.torso_point = _ORIG["loft42"], _ORIG["torso_point"]
+        G4.garment, G4.upper_arm42, G4.thigh42, G4.shin42 = _ORIG["garment"], _ORIG["upper_arm42"], _ORIG["thigh42"], _ORIG["shin42"]
+        G4.legs42 = _ORIG["legs42"]
 
 
 # ================================================================== finish: atlas, bakes, exports

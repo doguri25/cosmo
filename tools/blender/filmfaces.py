@@ -50,8 +50,12 @@ SPEC_JSON = ROOT / "game" / "data" / "city_faces.json"
 TILE = 384                     # px per face tile
 GRID = (5, 2)                  # tiles across, down: the eight citizens, then Victor and Elena
 NPC_TILE = {"victor": 8, "elena": 9}
-CUT_Z = -0.14                  # the head's own neck is cut here, under the chin (portrait frame); the
-                               # body's neck carries the kit neck's sections on down to the collar
+CUT_Z = -0.18                  # the head's own neck is cut here, inside the collar (portrait frame; T10c,
+                               # was -0.14 under the chin, a seam in sight); the body's neck carries the
+                               # kit neck's sections on down to the shoulders. The face tiles were baked
+                               # with -0.14: only their neck rows differ, and those the shader takes from
+                               # the kind's bake (crowd_film: the tile's lower edge)
+CUT_Z_PART = -0.14             # T10c: the neck below this belongs to the body's part (the head part ends here)
 CENTRE = np.array([0.0, 0.010, -0.012])
 RE = np.array([0.077, 0.100, 0.132])    # the ray parametrisation's ellipsoid (directions only)
 ISLAND = 100.0                 # the face island: this many degrees either side of the front
@@ -286,16 +290,16 @@ def rows(lod):
         return [0.0, 0.08, 0.15, 0.22, 0.28, 0.33, 0.38, 0.43, 0.48, 0.53, 0.58, 0.64, 0.7, 0.77, 0.84, 0.91, 0.96, 1.0]
     r = [0.0, 0.035, 0.07, 0.1, 0.13, 0.16, 0.19, 0.215]
     v = 0.24
-    while v < 0.625:
+    while v < 0.625:   # T10c: 0.0125 (was 0.011): the clothes took the triangles; the face's detail is in its tile
         r.append(round(v, 4))
-        v += 0.011
+        v += 0.0125
     r += [0.645, 0.67, 0.695, 0.72, 0.745, 0.77, 0.8, 0.83, 0.86, 0.89, 0.92, 0.95, 0.975, 1.0]
     return r
 
 
 def cols(lod):
     """Azimuths (rad, front = -pi/2), dense over the face, with columns at the island's edges."""
-    front, back = (12, 6) if lod else (36, 10)
+    front, back = (12, 6) if lod else (32, 10)
     out = []
     for i in range(front + 1):   # -160 .. -20 degrees, denser toward the middle
         u = -1.0 + 2.0 * i / front
@@ -345,8 +349,8 @@ def grid(head, lod=False):
     faces = []
     a_lo, a_hi = math.radians(-90 - ISLAND) - 1e-6, math.radians(-90 + ISLAND) + 1e-6
     v0, v1 = inner[0], inner[-1]
-    for j in range(nA):
-        faces.append(((0, vid(0, j + 1), vid(0, j)), None, False))
+    # T10c: no cap under the neck (it pulled the lowest ring's normals down: a dark line over the
+    # body's neck); the neck goes on inside the body's
     for i in range(len(inner) - 1):
         for j in range(nA):
             q = (vid(i, j), vid(i, j + 1), vid(i + 1, j + 1), vid(i + 1, j))
@@ -468,7 +472,7 @@ def pk_head(mb, F, S_, M, kind):
         ctr = to_game(e)
         fwd = Vector((s * 0.05, -1.0, 0.0)).normalized()
         start = len(mb.v)
-        ell(mb, ctr, (er, er, er), M["white"], seg=16 if not lod else 9, rings=12 if not lod else 6)
+        ell(mb, ctr, (er, er, er), M["white"], seg=12 if not lod else 9, rings=9 if not lod else 6)   # T10c: lighter (behind the lids)
         for k in range(start, len(mb.v)):
             d = (mb.v[k] - ctr).normalized()
             t = d.dot(fwd)
@@ -568,18 +572,17 @@ def pk_neck(b, F, skin, kind):
     to_game = Frame(F, head)
     H = F.H
     secs = []
-    zs = [F.neck_base - 0.035 * H, F.neck_base - 0.012 * H, F.neck_base + 0.012 * H]
-    zs = [z for z in zs if z < to_game(np.array([0.0, 0.0, CUT_Z]))[2] - 0.012]
     ax = np.array([0.0, 0.026, 0.0])
-    for zp, shrink in ((CUT_Z - 0.04, 0.0), (CUT_Z - 0.02, 0.0), (CUT_Z - 0.002, -0.0006), (CUT_Z + 0.003, 0.009)):
+    # T10c: flush with the head's lowest ring, then straight up a little way inside it (no top ring
+    # turned up to the sky: a bright line) and only then in
+    for zp, shrink in ((CUT_Z - 0.03, 0.0), (CUT_Z - 0.012, 0.0), (CUT_Z - 0.002, -0.0003), (CUT_Z + 0.005, 0.0006), (CUT_Z + 0.01, 0.009)):
         hw = _extent(head, ax + np.array([0, 0, zp]), (1, 0, 0))
         fr = _extent(head, ax + np.array([0, 0, zp]), (0, -1, 0))
         bk = _extent(head, ax + np.array([0, 0, zp]), (0, 1, 0))
         g = to_game(ax + np.array([0.0, (bk - fr) * 0.5, zp]))
-        # the kit's neck below the cut, flush with the head's clean ring at the cut, then straight in: the
-        # two meet on the stub's upright wall in a clean line (a shallow crossing left a ragged one)
         secs.append((0.0, g.y, g.z, hw - shrink, (fr + bk) * 0.5 - shrink))
     lowest = secs[0]
+    zs = [z for z in (F.neck_base - 0.035 * H, F.neck_base - 0.012 * H, F.neck_base + 0.012 * H) if z < lowest[2] - 0.008]
     base = []
     for k, z in enumerate(zs):   # widen into the trapezius toward the shoulders
         f = 1.0 + 0.32 * (1.0 - k / max(1, len(zs) - 1)) + 0.06

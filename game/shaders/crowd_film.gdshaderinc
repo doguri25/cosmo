@@ -12,7 +12,12 @@
 // T10b faces: the human heads are portrait-kit heads whose face island has a small locked rectangle
 // of the kind's atlas (face_rect, in UV); the face itself comes from a shared atlas of face tiles
 // (face_albedo: the skin as a ratio to its tone, A = ambient occlusion; face_normal), one tile per
-// person picked by the tint: tint.r = skin red + 2 x tile (the skin red is under 2).
+// person picked by the tint: tint.r = skin red + 2 x tile (the skin red is under 2). T10c: the tile's
+// cell in integer arithmetic (a float division may come out one ULP low on GPUs that take a
+// reciprocal: row 0, column 5, off the atlas); the tile's lower edge (the neck under the jaw, cut
+// there) blends into the kind's own bake, which goes on down the neck without a seam.
+// T10c fill: a soft light from the camera's side on the characters (a film set's fill / bounce card),
+// stronger at night; the city sets it (Crowd.film_fill). Only this shader (high quality) has it.
 // Lighting (light()): skin wraps the light round the terminator with a red bleed and glows through
 // thin edges against the light (a fake subsurface scattering); cloth gets a soft sheen at grazing
 // angles; everything a GGX highlight from the roughness map (leather and metal shine, eyes are wet
@@ -37,6 +42,7 @@ uniform float sss_wrap = 0.42;
 uniform float sheen = 0.18;
 uniform float fur = 0.0;          // 1 for the animal-folk: their tinted class is fur (soft fuzz, no skin glow)
 uniform float rim = 0.45;         // back-light rim strength
+uniform float fill = 0.0;         // T10c: the character fill (backlit and night faces)
 uniform vec3 rim_tint = vec3(1.0, 0.96, 0.9);
 
 #ifdef FILM_SKINNED
@@ -73,7 +79,10 @@ void fragment() {
 	float metal = orm.b;
 	// the face tile (sampled outside the branches: derivatives stay defined)
 	vec2 fr = (UV - face_rect.xy) / max(face_rect.zw - face_rect.xy, vec2(1e-5));
-	vec2 fuv = (vec2(mod(tile, face_grid.x), floor(tile / face_grid.x)) + clamp(fr, vec2(0.004), vec2(0.996))) / face_grid;
+	int ti = int(tile + 0.5);
+	int gx = int(face_grid.x + 0.5);
+	vec2 cell = vec2(float(ti - (ti / gx) * gx), float(ti / gx));
+	vec2 fuv = (cell + clamp(fr, vec2(0.004), vec2(0.996))) / face_grid;
 	vec4 fa = texture(face_albedo, fuv);
 	vec3 fn = texture(face_normal, fuv).rgb;
 	float inface = step(1e-5, face_rect.z) * step(0.0, fr.x) * step(fr.x, 1.0) * step(0.0, fr.y) * step(fr.y, 1.0);
@@ -88,13 +97,13 @@ void fragment() {
 	} else if (cls < 0.5) {
 		// skin a little less saturated than the palette (sunlit film skin, not paint); fur as it is
 		vec3 t = mix(mix(vec3(dot(tone, vec3(0.3, 0.59, 0.11))), tone, 0.7), tone, fur);
+		c *= mix(0.9, 1.0, fur);        // the neck, ears and hands as deep as the faces' baked shading
 		if (inface > 0.5) {
-			c = srgb_to_lin(fa.rgb);
-			nmap = fn;
-			ao = fa.a;
+			float fe = smoothstep(0.82, 0.88, fr.y);   // the tile's lower edge: the kind's bake (as the neck below)
+			c = mix(srgb_to_lin(fa.rgb), c, fe);
+			nmap = mix(fn, nmap, fe);
+			ao = mix(fa.a, ao, fe);
 			orm.g = max(orm.g, 0.48);   // skin, not wax: a soft sheen on the T-zone at most
-		} else {
-			c *= mix(0.9, 1.0, fur);    // the neck, ears and hands as deep as the faces' baked shading
 		}
 		// the animal-folk's markings keep the coat's own colour
 		c = mix(c * t, c, metal * fur);
@@ -118,6 +127,8 @@ void fragment() {
 	float wet = 1.0 - smoothstep(0.03, 0.14, orm.g);
 	vec3 r = reflect(-VIEW, NORMAL);
 	e += vec3(0.9, 0.95, 1.0) * wet * pow(max(dot(r, normalize(vec3(0.35, 0.55, 0.75))), 0.0), 220.0) * 1.4;
+	// the character fill: from the camera's side, softer on cloth than on skin, in the occlusion
+	e += c * fill * mix(0.55, 1.0, skin) * (0.35 + 0.65 * clamp(dot(NORMAL, VIEW), 0.0, 1.0)) * ao;
 	EMISSION = e;
 	l_skin = skin;
 	l_cloth = cloth;
