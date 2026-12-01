@@ -3,7 +3,7 @@ shader_type spatial;
 // Blender hair curves (assets/textures/citizens/strands.png: luminance, coverage in alpha) cut out
 // with an alpha scissor, coloured by the class like the body (hair palette, fur tint, fixed for the
 // lashes), lit with a soft wrap and a Kajiya-Kay highlight pair along the strands (the card's V axis,
-// BINORMAL): a white primary shifted toward the tip and a tinted secondary toward the root.
+// BINORMAL): a primary (T10b: partly the hair's colour) shifted toward the tip and a tinted secondary toward the root.
 render_mode cull_disabled;
 
 uniform sampler2D strand_tex : hint_default_white, filter_linear_mipmap, repeat_disable;   // sRGB, decoded below
@@ -48,5 +48,6 @@ void light() {
 	float s1 = pow(sqrt(max(0.0, 1.0 - c1 * c1)), 90.0);
 	float s2 = pow(sqrt(max(0.0, 1.0 - c2 * c2)), 24.0);
 	float lit = smoothstep(-0.2, 0.25, ndl);
-	SPECULAR_LIGHT += (vec3(s1) * 0.22 + ALBEDO * s2 * 0.35) * shine * lit * ATTENUATION * LIGHT_COLOR;
+	// T10b: the primary highlight takes some of the hair's colour (white streaks read as paint)
+	SPECULAR_LIGHT += (mix(ALBEDO * 2.0, vec3(1.0), 0.35) * s1 * 0.16 + ALBEDO * s2 * 0.35) * shine * lit * ATTENUATION * LIGHT_COLOR;
 }
