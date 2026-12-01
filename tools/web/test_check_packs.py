@@ -98,3 +98,22 @@ def test_site_size_limit(tmp_path):
     found, summary = check_packs.check(web, cache, mobile_budget_mb=100.0, site_limit_mb=0.001)
     assert any("GitHub Pages" in f for f in found)
     assert summary["site_mb"] > 0
+
+
+def test_phone_pack_has_no_mipmapped_texture_over_1024(tmp_path):
+    # a 4096 px texture would still be 2048 after one level: the check names it instead of shipping it
+    huge = "huge.png-4096"
+    extra = {f"{huge}.etc2.ctex": vram(4096, 4096, fmt=30), f"{huge}.s3tc.ctex": vram(4096, 4096, fmt=17)}
+    web, cache = build(tmp_path,
+                       desktop_extra=[("assets/huge.png.import", imp(huge, "s3tc")), (f".godot/imported/{huge}.s3tc.ctex", extra[f"{huge}.s3tc.ctex"])],
+                       mobile_extra=[("assets/huge.png.import", imp(huge, "etc2")), (f".godot/imported/{huge}.etc2.ctex", extra[f"{huge}.etc2.ctex"])])
+    for n, data in extra.items():
+        (cache / n).write_bytes(data)
+    found, summary = check_packs.check(web, cache, mobile_budget_mb=100.0)
+    assert any("2048" in f and huge in f for f in found), found
+    assert summary["largest_mobile"] == 2048
+
+
+def test_largest_phone_texture_in_a_good_build(tmp_path):
+    web, cache = build(tmp_path)
+    assert check_packs.check(web, cache, mobile_budget_mb=100.0)[1]["largest_mobile"] == 1024   # the 2048 lander map, reduced

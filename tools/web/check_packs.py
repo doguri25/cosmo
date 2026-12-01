@@ -6,7 +6,8 @@ Usage: python3 tools/web/check_packs.py build/web [game/.godot/imported]
     and every texture remap in a pack points at a file in that pack.
   - Desktop textures are byte for byte the import cache: nothing reduced leaks into the desktop pack.
   - Mobile textures are the import cache too, except mipmapped ones with a side of at least
-    mobile_pack.MIN_SIDE px, which are exactly one level smaller.
+    mobile_pack.MIN_SIDE px, which are exactly one level smaller; none is then above
+    MOBILE_MAX_SIDE px.
   - Every other file is the same in both packs (one build), the mobile pack fits its budget and the
     whole site fits GitHub Pages.
 """
@@ -28,6 +29,7 @@ MOBILE_PACK = "index.mobile.pck"
 FEATURES = {"desktop": {"s3tc", "bptc"}, "mobile": {"etc2", "astc"}}
 MOBILE_BUDGET_MB = 180.0       # v4.3: 173.5 MB (design goal 150 MB, see docs/perf/v4.3-mobile.md)
 SITE_LIMIT_MB = 1000.0         # GitHub Pages: published sites may be no larger than 1 GB
+MOBILE_MAX_SIDE = 1024         # no mipmapped phone texture above this (one level below the 2048 sources)
 _VRAM = re.compile(r"\.(s3tc|bptc|etc2|astc)\.ctex$")
 _REMAP = re.compile(r'^path(?:\.(\w+))?="res://([^"]+)"', re.M)
 MB = 1e6
@@ -49,6 +51,7 @@ def check(web_dir, imported_dir, mobile_budget_mb: float = MOBILE_BUDGET_MB, sit
     if len(packs) < 2:
         return bad, {}
     reduced = 0
+    largest_mobile = 0
     for kind, p in packs.items():
         names = {e.path for e in p.entries}
         other = FEATURES["mobile" if kind == "desktop" else "desktop"]
@@ -75,6 +78,11 @@ def check(web_dir, imported_dir, mobile_budget_mb: float = MOBILE_BUDGET_MB, sit
                 if meta.mipmaps and max(meta.width, meta.height) >= mobile_pack.MIN_SIDE:
                     want = ctex.drop_top_mip(data) or data
                     reduced += want is not data
+                if meta.mipmaps:
+                    side = max(meta.width, meta.height) >> (1 if want is not data else 0)
+                    largest_mobile = max(largest_mobile, side)
+                    if side > MOBILE_MAX_SIDE:
+                        bad.append(f"mobile pack: {e.path} is still {side} px after one level; add a size limit to its import")
             if hashlib.md5(want).digest() != e.md5 or len(want) != e.size:
                 what = "one level smaller than" if want is not data else "the same as"
                 bad.append(f"{kind} pack: {e.path} is not {what} the import cache")
@@ -93,6 +101,7 @@ def check(web_dir, imported_dir, mobile_budget_mb: float = MOBILE_BUDGET_MB, sit
         "desktop_mb": packs["desktop"].total_size / MB,
         "mobile_mb": packs["mobile"].total_size / MB,
         "reduced": reduced,
+        "largest_mobile": largest_mobile,
         "site_mb": sum(f.stat().st_size for f in web_dir.rglob("*") if f.is_file()) / MB,
     }
     if summary["mobile_mb"] > mobile_budget_mb:
@@ -111,7 +120,7 @@ def main(argv: list) -> int:
     found, summary = check(argv[1], imported)
     if summary:
         print(f"desktop {summary['desktop_mb']:.1f} MB, mobile {summary['mobile_mb']:.1f} MB "
-              f"({summary['reduced']} textures one level smaller), site {summary['site_mb']:.1f} MB")
+              f"({summary['reduced']} textures one level smaller, largest {summary['largest_mobile']} px), site {summary['site_mb']:.1f} MB")
     for f in found:
         print("FAIL", f)
     print("PACKS OK" if not found else f"PACKS FAILED ({len(found)})")
