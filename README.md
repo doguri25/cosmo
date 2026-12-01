@@ -8,8 +8,16 @@
 Gemini로 만든 단일 HTML(Three.js) 게임 `legacy/exo_lens_arcadia_v7.html`을 **Godot 4.7 + WebGL 2**로 다시 만든 리마스터입니다.
 3D 에셋은 **Blender(bpy) 스크립트**로 생성하고, 거점 도시 모델은 **3dassets.dev CC0** 모델을 사용합니다.
 
-| **v4.1 · 워프 — 블렌더로 만든 아르카디아호, 워프 버블과 별빛 터널** | **v4.1 · 도착 — 역추진과 대기 테두리** |
+| **v4.2 · 블렌더 Cycles로 렌더한 사진 같은 초상화** | **v4.2 · 실사 영화풍 노바 테라 시민** |
 |---|---|
+| ![portraits](docs/screenshots/v4.2-portraits.jpg) | ![citizens](docs/screenshots/v4.2-film-citizens.jpg) |
+| **v4.2 · 협곡과 주상절리 — 다양한 지형** | **v4.2 · 블렌더로 만든 바위와 땅에 붙은 유적** |
+| ![canyon](docs/screenshots/v4.2-terrain-canyon.jpg) | ![rocks](docs/screenshots/v4.2-rocks.jpg) |
+| **v4.2 · 경계하는 호전적 생물** | **v4.2 · 물고기 떼가 헤엄치는 바닷속** |
+| ![hostile](docs/screenshots/v4.2-hostile.jpg) | ![underwater](docs/screenshots/v4.2-underwater.jpg) |
+| **v4.2 · 블렌더로 구운 천체와 구름층** | **v4.2 · 새 착륙선과 상점** |
+| ![sky](docs/screenshots/v4.2-sky.jpg) | ![pod](docs/screenshots/v4.2-pod.jpg) |
+| **v4.1 · 워프 — 블렌더로 만든 아르카디아호, 워프 버블과 별빛 터널** | **v4.1 · 도착 — 역추진과 대기 테두리** |
 | ![warp](docs/screenshots/v4.1-warp-jump.jpg) | ![arrival](docs/screenshots/v4.1-warp.jpg) |
 | **v4.1 · 갈라진 껍질 사이로 빛나는 용암 강** | **v4.1 · 물결과 거품, 부들이 있는 물길** |
 | ![lava](docs/screenshots/v4.1-lava-river.jpg) | ![water](docs/screenshots/v4.1-water.jpg) |
@@ -69,8 +77,21 @@ Gemini로 만든 단일 HTML(Three.js) 게임 `legacy/exo_lens_arcadia_v7.html`�
 (v2·v3 스크린샷은 Xvfb의 Godot OpenGL 렌더러로, 나머지는 헤드리스 Chromium의 소프트웨어 WebGL로 찍었습니다.)
 
 - **기술 문서**: [docs/technical.md](docs/technical.md) — 구조·데이터·렌더링·입력·저장·테스트·빌드·확장 방법
-- 설계 문서: [v1 리마스터](docs/superpowers/specs/2026-11-27-exolens-godot-remaster-design.md) · [v2 확장](docs/superpowers/specs/2026-11-27-exolens-v2-design.md) · [v3 코르비스](docs/superpowers/specs/2026-11-27-exolens-v3-design.md) · [v3.1 무작위·조작·마무리](docs/superpowers/specs/2026-11-28-exolens-v3.1-design.md) · [v3.2 그래픽·사운드·연출](docs/superpowers/specs/2026-11-28-exolens-v3.2-design.md) · [v4 물리·재해·리라·스토리](docs/superpowers/specs/2026-11-28-exolens-v4-design.md) · [v4.1 블렌더 용암·물길·나무·워프](docs/superpowers/specs/2026-11-30-exolens-v4.1-design.md)
-- 구현 계획: [v1](docs/superpowers/plans/2026-11-27-exolens-godot-remaster.md) · [v2](docs/superpowers/plans/2026-11-27-exolens-v2.md) · [v3](docs/superpowers/plans/2026-11-27-exolens-v3.md) · [v3.1](docs/superpowers/plans/2026-11-28-exolens-v3.1.md) · [v3.2](docs/superpowers/plans/2026-11-28-exolens-v3.2.md) · [v4](docs/superpowers/plans/2026-11-28-exolens-v4.md) · [v4.1](docs/superpowers/plans/2026-11-30-exolens-v4.1.md)
+- 설계 문서: [v1 리마스터](docs/superpowers/specs/2026-11-27-exolens-godot-remaster-design.md) · [v2 확장](docs/superpowers/specs/2026-11-27-exolens-v2-design.md) · [v3 코르비스](docs/superpowers/specs/2026-11-27-exolens-v3-design.md) · [v3.1 무작위·조작·마무리](docs/superpowers/specs/2026-11-28-exolens-v3.1-design.md) · [v3.2 그래픽·사운드·연출](docs/superpowers/specs/2026-11-28-exolens-v3.2-design.md) · [v4 물리·재해·리라·스토리](docs/superpowers/specs/2026-11-28-exolens-v4-design.md) · [v4.1 블렌더 용암·물길·나무·워프](docs/superpowers/specs/2026-11-30-exolens-v4.1-design.md) · [v4.2 실사 인물·지형·호전 생물·최적화](docs/superpowers/specs/2026-11-30-exolens-v4.2-design.md)
+- 구현 계획: [v1](docs/superpowers/plans/2026-11-27-exolens-godot-remaster.md) · [v2](docs/superpowers/plans/2026-11-27-exolens-v2.md) · [v3](docs/superpowers/plans/2026-11-27-exolens-v3.md) · [v3.1](docs/superpowers/plans/2026-11-28-exolens-v3.1.md) · [v3.2](docs/superpowers/plans/2026-11-28-exolens-v3.2.md) · [v4](docs/superpowers/plans/2026-11-28-exolens-v4.md) · [v4.1](docs/superpowers/plans/2026-11-30-exolens-v4.1.md) · [v4.2](docs/superpowers/plans/2026-11-30-exolens-v4.2.md)
+
+## v4.2에서 달라진 것
+| | 내용 |
+|---|---|
+| 초상화 | 주인공 6명·조연 4명을 블렌더 Cycles로 렌더한 사진 같은 흉상(인물마다 다른 얼굴 구조, 피부 투과광, 굴절하는 눈, 가닥 머리카락, 스튜디오 조명). 하나는 진짜 붉은여우 얼굴 |
+| 과학 노트 | 화면 위쪽 가운데의 작은 카드, 10초 뒤 또는 상호작용 키로 닫힘 |
+| 지형 | 메사·협곡·계단식 단구·싱크홀·카르스트 탑·사구 바다·주상절리를 지질에 맞게 배치(지도 41곳 다시 굽기), 절벽 층리 띠, 블렌더 바위(깨진 면·층리·풍화 홈) |
+| 접지 | 유적·아치·소품이 비탈에서 뜨지 않음, 다리 기초와 교각, 하나의 바위로 된 자연 아치 |
+| 생물 | 모든 원형을 블렌더로 다시 만듦, 새 종 40종(육상 21·수중 19)과 원형 9개, 예고하고 공격하는 호전 생물 13종과 위협 표시, 물고기 떼와 물속 화면·잠수 |
+| 도시 | 시민이 할 일 자리로 가서 멈춰 일을 봄(구경·흥정·앉기·짐 나르기), 실사 영화풍 시민·엘레나·빅터, 새 착륙선과 상점 시설 |
+| 하늘 | 블렌더로 구운 천체 지도·밤하늘 파노라마·구름층, 행성 14곳의 지표 지도(워프 도착 행성과 아이콘) |
+| 최적화 | 셰이더 워밍업을 로딩·타이틀·착륙 뒤 한가한 프레임으로 나눔, 장비 첫 사용 컴파일 0개(레이저·포획·터미널), 재착륙 3배 이상 빠름, 단계 로딩과 세션 캐시 |
+| 미룬 문제 | 용암류 나눠 짓기, 낮음 품질 용암·숲, 강 가장자리 물가선, 운석 무리, 스토리 평가 색인 등 11건 |
 
 ## v4.1에서 달라진 것
 | | 내용 |
