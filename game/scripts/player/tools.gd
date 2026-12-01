@@ -218,6 +218,16 @@ func _update_lights(cam: Camera3D, dt: float) -> void:
 func firing() -> bool:
 	return _beam.visible
 
+## v4.3: where the beam really ends for the animals it passes (the warning shot, Creature._beam_threat):
+## its impact (a creature, the ground, a rock or wall, else 60 m ahead), or LASER_WATER_REACH m into
+## water if the path from the eye runs that far under the surface.
+func beam_end() -> Vector3:
+	var to: Vector3 = _impact["to"]
+	var hf = world.get("hf") if world != null else null
+	if hf == null or world.player == null:
+		return to
+	return Creature.water_stop(world.player.camera.global_position, to, hf.water_level, Creature.LASER_WATER_REACH)
+
 ## Where the emitter sits in front of the eye (beam start, capture spiral, dissolve sink).
 static func muzzle(cam: Camera3D) -> Vector3:
 	return cam.global_position + cam.global_transform.basis * Vector3(0.25, -0.2, -0.3)

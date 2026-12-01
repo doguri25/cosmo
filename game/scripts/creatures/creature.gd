@@ -40,6 +40,7 @@ const LASER_WATER_REACH := 10.0    # water absorbs the laser: it reaches this fa
 const THINK_HZ := 10.0             # pod / cave / laser-beam checks (staggered by phase)
 const SAFE_POD_R := 10.0           # the explorer is safe this close to the pod
 const SAFE_CAVE_R := 9.0           # ... or at the cave mouth
+const SAFE_SPAWN_R := 8.0          # ... or at the respawn point (v4.3: 12 m from the pod; a cave's entrance)
 const WARN_COLOR := Color(1.0, 0.32, 0.12)
 
 var species: Dictionary
@@ -86,6 +87,7 @@ var _seg_rest: Array = []
 var _vel := Vector3.ZERO     # swimmers
 var _flee_t := 0.0
 var _absorb_note := 0.0
+var _run_blocked := false    # v4.3: a charger's run to the explorer crosses water (_charge_blocked)
 
 func setup(sp: Dictionary, pos: Vector3, field, wl: float, phase: float) -> void:
 	species = sp
@@ -244,6 +246,17 @@ static func water_path(a: Vector3, b: Vector3, wl: float) -> float:
 	var cross := a.lerp(b, t)
 	return cross.distance_to(b) if db > 0.0 else a.distance_to(cross)
 
+## v4.3: where a beam from a toward b dies out in water: the point after `reach` m of its path have
+## run under the water level wl, or b when less of it is wet.
+static func water_stop(a: Vector3, b: Vector3, wl: float, reach: float) -> Vector3:
+	if water_path(a, b, wl) <= reach:
+		return b
+	var dir := (b - a).normalized()
+	if a.y <= wl:   # starts under water
+		return a + dir * reach
+	var t := (wl - a.y) / (b.y - a.y)   # enters the water there
+	return a.lerp(b, t) + dir * reach
+
 func _vanish() -> void:
 	if state == "captured":
 		_dissolve()
@@ -388,7 +401,7 @@ func _step_ground(to: Vector3, speed: float, dt: float, face_dir := Vector3.ZERO
 		var step := to.normalized() * speed * dt
 		var nx := position.x + step.x
 		var nz := position.z + step.z
-		var ok: bool = hf.height_at(nx, nz) > water_level + 0.3 and hf.biome_at(nx, nz) != HeightField.BIOME_RIVER
+		var ok := _walkable(nx, nz)
 		if ok and leash > 0.0 and Vector2(nx - home.x, nz - home.z).length() > leash:
 			ok = false
 		if ok:
@@ -402,6 +415,10 @@ func _step_ground(to: Vector3, speed: float, dt: float, face_dir := Vector3.ZERO
 	position.y = hf.height_at(position.x, position.z)
 	_model.position.y = _rest_y + absf(sin(_t * 7.0)) * 0.05 * (1.0 if speed > 0.0 else 0.0)
 
+## Dry ground a walking animal may step on (not water, not a river).
+func _walkable(x: float, z: float) -> bool:
+	return hf.height_at(x, z) > water_level + 0.3 and hf.biome_at(x, z) != HeightField.BIOME_RIVER
+
 # ------------------------------------------------------------------ v4.2 hostile behaviour
 ## Senses (the explorer, safety, the laser) and ticks the brain; acts on its one-frame events.
 func _think(dt: float, dist_p: float) -> void:
@@ -409,6 +426,7 @@ func _think(dt: float, dist_p: float) -> void:
 	if _think_t <= 0.0:
 		_think_t = 1.0 / THINK_HZ
 		_check_safety()
+		_run_blocked = _charge_blocked(dist_p)
 		if _beam_threat():
 			_threat = true
 	var pp := player.global_position if player else global_position + Vector3(9999, 0, 0)
@@ -434,15 +452,44 @@ func _think(dt: float, dist_p: float) -> void:
 		_strike_begin(dist_p)
 
 ## The explorer is out of reach for this animal: land animals do not follow into deep water,
-## swimmers only reach an explorer in the water.
+## swimmers only reach an explorer in the water, fliers not one under it.
 func _can_reach() -> bool:
 	if player == null:
 		return false
 	if is_swimmer():
 		return explorer_in_water()
 	if species["move"] == "fly":
-		return true
-	return player.get("swimming") != true
+		return not _explorer_head_under()   # v4.3: a diver is out of a flier's reach
+	return player.get("swimming") != true and not _run_blocked
+
+## v4.3: a charger's straight run to the explorer crosses water or a river before it would touch
+## them (an explorer standing in the shallows): it cannot get there, so it leaves the explorer alone
+## instead of winding up and charging at the shore again and again. Checked at THINK_HZ.
+func _charge_blocked(dist_p: float) -> bool:
+	if brain == null or brain.kind != "charge" or player == null or species["move"] == "fly" or is_swimmer():
+		return false
+	if dist_p > brain.territory * Brain.LEASH + 10.0:
+		return false   # far off: it does not matter
+	var a := Vector2(position.x, position.z)
+	var b := Vector2(player.global_position.x, player.global_position.z)
+	var run := a.distance_to(b) - (radius + 1.1)   # the charge hits on touching (_strike_move)
+	if run <= 0.0:
+		return false
+	var dir := (b - a).normalized()
+	var n := int(run / 1.5) + 1
+	for k in range(1, n + 1):
+		var p := a + dir * run * k / n
+		if not _walkable(p.x, p.y):
+			return true
+	return false
+
+## The explorer's eye is under the sea or lake surface.
+func _explorer_head_under() -> bool:
+	if hf == null:
+		return false
+	var cam = player.get("camera")
+	var eye: Vector3 = cam.global_position if cam is Camera3D else player.global_position + Vector3(0, 0.65, 0)
+	return eye.y < hf.water_level and hf.height_at(eye.x, eye.z) < hf.water_level
 
 ## The explorer is in the sea (swimming, sunk or with the head under).
 func explorer_in_water() -> bool:
@@ -453,23 +500,26 @@ func explorer_in_water() -> bool:
 	var feet := player.global_position.y - 0.9
 	return hf.water_level - feet > 0.6 and hf.height_at(player.global_position.x, player.global_position.z) < hf.water_level - 0.6
 
-## Pod and cave mouth on the surface (the explorer is safe: it backs off), inside a cave (it only
-## postures).
+## Pod, cave mouth and respawn point on the surface (the explorer is safe: it backs off), inside a
+## cave (it only postures; at the cave's respawn point it stays calm).
 func _check_safety() -> void:
 	_safe = false
 	_no_attack = false
 	if player == null:
 		return
 	var w := player.get_parent()
+	var pp := player.global_position
 	if player.get("in_cave") == true or (w != null and w.has_method("in_cave") and w.in_cave()):
 		_no_attack = true
+		_safe = _near_spawn(w, pp)
 		return
 	if w == null:
 		return
 	if w.get("ui_open") == true:   # a menu stops the explorer's controls and covers the threat marks: posture only
 		_no_attack = true
 		return
-	var pp := player.global_position
+	if _near_spawn(w, pp):
+		_safe = true
 	if w.has_method("pod_position"):
 		var pod: Vector3 = w.pod_position()
 		if Vector2(pp.x - pod.x, pp.z - pod.z).length() < SAFE_POD_R:
@@ -479,7 +529,17 @@ func _check_safety() -> void:
 		if Vector2(pp.x - cv.x, pp.z - cv.z).length() < SAFE_CAVE_R:
 			_safe = true
 
-## A laser beam fired within 3 m of the animal (a warning shot) is a threat too.
+## v4.3: the explorer stands where the world (re)starts them (spawn_point): just woken up, never
+## warned or attacked there.
+func _near_spawn(w: Node, pp: Vector3) -> bool:
+	if w == null or not w.has_method("spawn_point"):
+		return false
+	var sp: Vector3 = w.spawn_point()
+	return Vector2(pp.x - sp.x, pp.z - sp.z).length() < SAFE_SPAWN_R
+
+## A laser beam fired within 3 m of the animal (a warning shot) is a threat too. v4.3: only the beam
+## as far as it gets (ExplorerTools.beam_end: it stops on the ground, a rock or a wall, and dies out
+## LASER_WATER_REACH m into water).
 func _beam_threat() -> bool:
 	if player == null:
 		return false
@@ -491,10 +551,13 @@ func _beam_threat() -> bool:
 	if not (cam is Camera3D):
 		return false
 	var o: Vector3 = cam.global_position
-	var f: Vector3 = -cam.global_transform.basis.z
+	var seg: Vector3 = t.beam_end() - o
 	var to := aim_point() - o
-	var along := to.dot(f)
-	return along > 0.0 and along < 45.0 and (to - f * along).length() < radius + 3.0
+	var along := to.dot(seg)
+	if along <= 0.0 or seg.length_squared() < 1e-6:
+		return false
+	var k := minf(along / seg.length_squared(), 1.0)
+	return (to - seg * k).length() < radius + 3.0
 
 func _cry(louder := 0.0) -> void:
 	if not is_inside_tree():
@@ -603,13 +666,18 @@ func _walk_hostile(dt: float, dist_p: float) -> void:
 				away.y = 0.0
 			_step_ground(away, _chase_speed() * 0.9, dt)
 
+## The lowest a flier goes at (x, z): over the ground, and over the water's surface (v4.3: a dive
+## never plunges into the sea after a swimmer).
+func _fly_floor(x: float, z: float) -> float:
+	return maxf(hf.height_at(x, z), hf.water_level) + 0.8
+
 func _fly_hostile(dt: float, dist_p: float) -> void:
 	var pp := player.global_position if player else home
 	var hover := home + Vector3(0, float(species.get("hover", 5.0)), 0)
 	match brain.state:
 		"alert":
 			_face(pp - position)
-			position.y = lerpf(position.y, maxf(pp.y + 4.0, hf.height_at(position.x, position.z) + 3.0), clampf(dt, 0, 1))
+			position.y = lerpf(position.y, maxf(pp.y + 4.0, _fly_floor(position.x, position.z) + 2.2), clampf(dt, 0, 1))
 		"chase":
 			match brain.phase:
 				"", "recover":
@@ -623,14 +691,14 @@ func _fly_hostile(dt: float, dist_p: float) -> void:
 					_face(pp - position)
 				"strike":
 					position += _strike_move(dt, 16.0)
-					if position.y < hf.height_at(position.x, position.z) + 0.8:
-						position.y = hf.height_at(position.x, position.z) + 0.8
+					if position.y < _fly_floor(position.x, position.z):
+						position.y = _fly_floor(position.x, position.z)
 						brain.end_strike()
 		"retreat":
 			var to := hover + Vector3(0, 10.0, 0) - position
 			position += to.normalized() * minf(to.length(), 8.0 * dt)
 			_face(to)
-	position.y = maxf(position.y, hf.height_at(position.x, position.z) + 0.8)
+	position.y = maxf(position.y, _fly_floor(position.x, position.z))
 
 ## Warning poses: crouch and glow on alert, a stronger glow and the attack's own windup (head down
 ## for a charge, the throat sac swelling before a spit, the jaw dropping open before a bite).
