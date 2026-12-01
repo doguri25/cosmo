@@ -109,7 +109,7 @@ async function shellChecks(browser) {
     const pg = await c.newPage();
     const uncaught = [];
     pg.on("pageerror", (e) => uncaught.push(String(e)));
-    await pg.route("**/index.js", handler);
+    await pg.route(/\/index\.js(\?|$)/, handler);   // the loader URL carries ?v=<build>
     try {
       await pg.goto(BASE, { waitUntil: "domcontentloaded" });
       await pg.waitForSelector("#shell-notice:not([hidden])", { timeout: 20000 });

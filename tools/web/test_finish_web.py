@@ -13,7 +13,7 @@ from test_mobile_pack import vram  # noqa: E402
 HTML = """<!DOCTYPE html><html><head>
 <link rel="manifest" href="manifest.webmanifest">
 <script id="exo-build" type="application/json">{"version":"dev"}</script>
-</head><body><script>window.GODOT_CONFIG = {"executable":"index","mainPack":"index.pck","fileSizes":{"index.pck":1,"index.wasm":2}};</script></body></html>
+</head><body><script src="index.js"></script><script>window.GODOT_CONFIG = {"executable":"index","mainPack":"index.pck","fileSizes":{"index.pck":1,"index.wasm":2}};</script></body></html>
 """
 SW = 'const BUILD = "__EXO_VERSION__";\nconst SHELL = __EXO_SHELL__;\nconst PACKS = __EXO_PACKS__;\nconst LARGE = __EXO_LARGE__;\n'
 
@@ -72,6 +72,19 @@ def test_finish_reduces_the_mobile_pack_and_writes_the_pwa_files(tmp_path):
     assert (web / "manifest.webmanifest").read_text() == '{"name": "x"}'
     for n in finish_web.ICONS:
         assert (web / "icons" / n).read_bytes() == (pwa / "icons" / n).read_bytes()
+
+
+def test_engine_loader_url_names_the_build(tmp_path):
+    # a plain <script> runs before the page can wait for the new worker: a new URL per release keeps
+    # memory caches, the HTTP cache (max-age=600) and the old worker from handing out the old loader
+    web, pwa, cache = setup(tmp_path)
+    finish_web.finish(web, pwa, cache, base_version="4.3.0", mobile_budget_mb=50.0)
+    v = build_info(web)["version"]
+    html = (web / "index.html").read_text(encoding="utf-8")
+    assert f'<script src="index.js?v={v}"></script>' in html and 'src="index.js"' not in html
+    finish_web.finish(web, pwa, cache, base_version="4.3.0", version="4.3.0-other", mobile_budget_mb=50.0)
+    html = (web / "index.html").read_text(encoding="utf-8")
+    assert html.count("index.js?v=") == 1 and 'src="index.js?v=4.3.0-other"' in html
 
 
 def test_finish_twice_changes_nothing(tmp_path):

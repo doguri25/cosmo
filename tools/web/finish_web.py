@@ -6,7 +6,7 @@ Usage: python3 tools/web/finish_web.py build/web
   2. Build version: VERSION plus a hash of the shipped files. It names the service worker's cache, so a
      new release replaces the old cache on the next reload. EXO_BUILD_VERSION overrides it.
   3. index.html gets the version and both packs' sizes (<script id="exo-build">), which the loading
-     shell uses to pick a pack and show progress.
+     shell uses to pick a pack and show progress, and loads the engine as index.js?v=<version>.
   4. The PWA files from web/pwa/ (service worker, manifest, icons) are copied next to the game.
   5. check_packs.py must pass, or the build fails.
 """
@@ -31,6 +31,7 @@ ENGINE = ["index.js", "index.audio.worklet.js", "index.audio.position.worklet.js
 PACKS = [check_packs.DESKTOP_PACK, check_packs.MOBILE_PACK]
 LARGE = ["index.wasm"] + PACKS
 _BUILD_TAG = re.compile(r'(<script id="exo-build" type="application/json">)(.*?)(</script>)', re.S)
+_LOADER = re.compile(r'<script src="index\.js(?:\?v=[^"]*)?"></script>')
 
 
 class BuildError(RuntimeError):
@@ -45,7 +46,7 @@ def shell_files() -> list:
 
 def _hash(web: pathlib.Path, html: str, pwa: pathlib.Path) -> str:
     h = hashlib.sha256()
-    h.update(_BUILD_TAG.sub(r"\1\3", html).encode("utf-8"))
+    h.update(_LOADER.sub("", _BUILD_TAG.sub(r"\1\3", html)).encode("utf-8"))
     files = [web / n for n in ENGINE + LARGE] + [pwa / "sw.js", pwa / "manifest.webmanifest"] + [pwa / "icons" / n for n in ICONS]
     for f in files:
         h.update(f.name.encode())
@@ -73,6 +74,10 @@ def finish(web, pwa, imported, base_version: str, version: str | None = None,
         "mobile": {"file": check_packs.MOBILE_PACK, "size": mobile.stat().st_size},
     }}
     html = _BUILD_TAG.sub(lambda m: m.group(1) + json.dumps(info, separators=(",", ":")) + m.group(3), html)
+    # the engine loader runs before the page can wait for this build's worker: a URL per release
+    if not _LOADER.search(html):
+        raise BuildError('index.html has no <script src="index.js">')
+    html = _LOADER.sub(f'<script src="index.js?v={version}"></script>', html)
     index.write_text(html, encoding="utf-8")
     sw = (pwa / "sw.js").read_text(encoding="utf-8")
     for key, value in (("__EXO_VERSION__", version), ("__EXO_SHELL__", json.dumps(shell_files())),

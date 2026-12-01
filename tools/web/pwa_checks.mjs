@@ -227,10 +227,15 @@ export async function pwaChecks(browser, { base, outDir, failures, overlay, beni
       if (!text.includes(version)) throw new Error(`${f} does not name the build version`);
       fs.writeFileSync(path.join(overlay, f), text.split(version).join(next));
     }
+    // the engine loader is a plain <script> that runs before the page can wait for the new worker:
+    // the old worker must not hand out its stored copy
+    fs.writeFileSync(path.join(overlay, "index.js"), fs.readFileSync(path.join(webDir, "index.js"), "utf8") + `\nwindow.__engineBuild = ${JSON.stringify(next)};\n`);
     await page.reload();
     await waitReady(page);
     sh = await shellState(page);
     if (sh.version !== next || sh.worker !== "controlled") throw new Error(`after one reload: ${sh.version}, worker ${sh.worker}`);
+    const engineBuild = await page.evaluate(() => window.__engineBuild);
+    if (engineBuild !== next) throw new Error(`after one reload the engine loader is the old release's (${engineBuild})`);
     await waitCached("index.pck");
     c = await caches();
     if (JSON.stringify(Object.keys(c)) !== JSON.stringify([`exolens-${next}`])) throw new Error(`caches after the update ${JSON.stringify(Object.keys(c))}`);
@@ -249,7 +254,7 @@ export async function pwaChecks(browser, { base, outDir, failures, overlay, beni
     fail("installable app", e);
     await page.screenshot({ path: path.join(outDir, "pwa-FAILED.png") }).catch(() => {});
   } finally {
-    for (const f of ["index.html", "sw.js"]) fs.rmSync(path.join(overlay, f), { force: true });
+    for (const f of ["index.html", "sw.js", "index.js"]) fs.rmSync(path.join(overlay, f), { force: true });
     await ctx.setOffline(false).catch(() => {});
   }
   if (errors.length) failures.push(`installable app: console errors:\n    ${errors.slice(0, 8).join("\n    ")}`);
