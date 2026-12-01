@@ -244,3 +244,31 @@ func test_hud_flash_hidden_when_clear() -> void:
 	assert_false(hud.flash.visible, "and hides again")
 	await _free(w)
 	GameState.quality = "high"
+
+## I2: iPadOS Safari sends a Mac user agent, so the engine's web_ios feature is false there. On the web
+## the game asks the page the way the shell picks the phone pack (a coarse pointer with more than one
+## touch point, or the browser saying "mobile"): an iPad then takes the phone path — the phone default
+## quality, the 3D budget without MSAA, the phone warm-up policy. A Mac with a mouse does not.
+func test_ipad_on_the_web_takes_the_phone_path() -> void:
+	InputMode.web_probe = func(): return {"touch_points": 5, "coarse": true, "ua_mobile": null}
+	InputMode.reset()
+	assert_true(InputMode.is_mobile_device(), "a coarse-touch handheld with a Mac user agent is a handheld")
+	assert_eq(load("res://scripts/boot.gd").default_quality(), "low", "its default quality is the phone's")
+	var old: Vector2i = tree.root.size
+	tree.root.size = Vector2i(2160, 1620)   # iPad 10th gen landscape at the shell's 2x canvas
+	await tree.process_frame
+	var w = await _world("novaterra", "high", false)
+	var vp: Viewport = w.get_viewport()
+	var px: float = 2160.0 * 1620.0 * vp.scaling_3d_scale * vp.scaling_3d_scale
+	assert_true(px <= RenderBudget.BUDGET_PX * 1.01, "its 3D within the phone budget (%.2f MP)" % (px / 1e6))
+	assert_eq(vp.msaa_3d, Viewport.MSAA_DISABLED, "no MSAA")
+	assert_true(w.render_budget.is_processing(), "the governor runs")
+	assert_true(w.warm_idle._mobile, "the phone warm-up policy")
+	await _free(w)
+	InputMode.web_probe = func(): return {"touch_points": 0, "coarse": false, "ua_mobile": false}
+	InputMode.reset()
+	assert_false(InputMode.is_mobile_device(), "a Mac with a mouse is not")
+	InputMode.web_probe = Callable()
+	InputMode.reset()
+	tree.root.size = old
+	GameState.quality = "high"
