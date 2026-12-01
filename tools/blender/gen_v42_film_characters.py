@@ -528,6 +528,8 @@ NPCS = {"elena": elena, "victor": victor}
 # ================================================================== main
 def main():
     wanted = ARGS or ["strands", "citizens", "npcs", "faces"]
+    if any(w in ("citizens", "npcs") or w.startswith(("citizen:", "npc:")) for w in wanted):
+        FF.write_heads_json()   # the head grid these characters are built on (the face tiles must match it)
     for w in wanted:
         if w == "strands":
             FK.render_strands(FK.TEX / "strands.png")

@@ -20,6 +20,9 @@ const CARD_PREFIX := ["HairCard", "FurCard", "LashCard", "BrowCard", "BeardCard"
 ## Every surface of a model as {name, p (model space, the nodes' transforms applied), n, uv, uv2, idx}.
 func _surfaces(path: String) -> Array:
 	var root: Node = (load(path) as PackedScene).instantiate()
+	return _surfaces_of(root)
+
+func _surfaces_of(root: Node) -> Array:
 	var out := []
 	for mi in root.find_children("*", "MeshInstance3D", true, false):
 		var xf := Transform3D.IDENTITY
@@ -38,8 +41,14 @@ func _surfaces(path: String) -> Array:
 			for i in src.size():
 				p.append(xf * src[i])
 				n.append((xf.basis * srcn[i]).normalized())
+			var tan := PackedVector4Array()
+			var srct = a[Mesh.ARRAY_TANGENT]
+			if srct != null:
+				for i in src.size():
+					var tv: Vector3 = (xf.basis * Vector3(srct[i * 4], srct[i * 4 + 1], srct[i * 4 + 2])).normalized()
+					tan.append(Vector4(tv.x, tv.y, tv.z, srct[i * 4 + 3]))
 			out.append({"name": m.resource_name if m else "", "part": str(mi.name), "p": p, "n": n, "uv": a[Mesh.ARRAY_TEX_UV],
-				"uv2": a[Mesh.ARRAY_TEX_UV2] if a[Mesh.ARRAY_TEX_UV2] != null else PackedVector2Array(), "idx": a[Mesh.ARRAY_INDEX]})
+				"uv2": a[Mesh.ARRAY_TEX_UV2] if a[Mesh.ARRAY_TEX_UV2] != null else PackedVector2Array(), "idx": a[Mesh.ARRAY_INDEX], "t": tan})
 	root.free()
 	return out
 
@@ -680,3 +689,26 @@ func test_face_tile_cell_in_integers() -> void:
 	assert_false(src.contains("tile / face_grid"), "no float division of the tile")
 	assert_true(src.contains("int ti = int(tile + 0.5)"), "the tile as an integer")
 	assert_true(src.contains("ti - (ti / gx) * gx"), "the column in integer arithmetic")
+
+# ------------------------------------------------------------------ the face tiles fit the head mesh
+## T10c regression: the face tiles are tangent-space maps baked against one head grid; T10c made the grid
+## coarser (face rows 0.011 -> 0.0125, columns 36 -> 32) and cut the neck lower without baking them again,
+## and their corrections for the old grid's facets landed in the wrong places: white streaks on the cheeks,
+## under the nose, at the lips and on the chin (gone with the tiles' normal map off: FILM_DEBUG=noface_n).
+## The tiles record the grid they were baked against (city_faces.json, written with them), the characters
+## the grid they are built on (city_heads.json, written with them); the two must be the same grid.
+## (A CPU emulation of the shading did not separate the two cases: its error is a few degrees, which a
+## grazing key light shows and a smoothness measure does not.)
+func test_face_tiles_fit_the_head_mesh() -> void:
+	var faces = JSON.parse_string(FileAccess.get_file_as_string("res://data/city_faces.json"))
+	var heads = JSON.parse_string(FileAccess.get_file_as_string("res://data/city_heads.json"))
+	assert_true(faces is Dictionary and faces.has("head_grid"), "the tiles record the head grid they were baked against")
+	assert_true(heads is Dictionary and heads.has("head_grid"), "the characters record the head grid they are built on")
+	if not (faces is Dictionary and heads is Dictionary and faces.has("head_grid") and heads.has("head_grid")):
+		return
+	var tg: Dictionary = faces["head_grid"]
+	var hg: Dictionary = heads["head_grid"]
+	print("    face tiles baked on %s; heads built on %s" % [tg, hg])
+	for k in ["row_step", "front_cols", "cut_z", "v_neck", "island"]:
+		assert_true(tg.has(k) and hg.has(k) and absf(float(tg[k]) - float(hg[k])) < 1e-6,
+			"the tiles and the heads share the grid's %s (%s vs %s)" % [k, tg.get(k), hg.get(k)])

@@ -48,6 +48,10 @@ func _initialize() -> void:
 					var clear := Image.create(4, 4, false, Image.FORMAT_RGBA8)
 					clear.fill(Color(0, 0, 0, 0))
 					m.set_shader_parameter("strand_tex", ImageTexture.create_from_image(clear))
+				elif dbg == "noface_n" and m.shader != crowd.CARD_SHADER:   # T10c: the face tiles' normal map off
+					var flat := Image.create(4, 4, false, Image.FORMAT_RGB8)
+					flat.fill(Color(0.5, 0.5, 1.0))
+					m.set_shader_parameter("face_normal", ImageTexture.create_from_image(flat))
 				elif dbg == "noorm":
 					var img := Image.create(4, 4, false, Image.FORMAT_RGB8)
 					img.fill(Color(1.0, 0.6, 0.0))
