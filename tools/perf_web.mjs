@@ -51,6 +51,14 @@ for (const planet of planetsArg.split(",")) {
   const q = `planet=${planet}&skip_intro=1&seed=1234&quality=${quality}` + (action !== "-" ? `&perf=${action}` : "") +
     (process.env.TITLE_DWELL ? `&title_dwell=${process.env.TITLE_DWELL}` : "");
   const t0 = Date.now();
+  // when the title screen showed (its frames: the T7b shader warm-up runs behind it)
+  await page.addInitScript(() => {
+    const poll = () => {
+      if (window.__exolens && window.__exolens.scene === "title" && !window.__titleAt) window.__titleAt = performance.now();
+      if (!window.__titleAt || !(window.__exolens && window.__exolens.scene === "world")) setTimeout(poll, 50);
+    };
+    poll();
+  });
   await page.goto(`${BASE}?${q}`);
   await page.waitForFunction(() => window.__exolens && window.__exolens.scene === "world", null, { timeout: 600000, polling: 100 });
   const bootMs = Date.now() - t0;
@@ -68,12 +76,22 @@ for (const planet of planetsArg.split(",")) {
     const gaps = [];
     for (let i = 1; i < f.length; i++) if (f[i] >= at) gaps.push(+(f[i] - f[i - 1]).toFixed(1));
     const tail = gaps.slice(Math.min(10, gaps.length)).sort((a, b) => a - b);
+    // the title screen's frames (from the title mark to the world's loading screen): how it kept answering
+    let title = null;
+    if (window.__titleAt) {
+      const tg = [];
+      for (let i = 1; i < f.length; i++) if (f[i] >= window.__titleAt && f[i] < at - (window.__exolens_perf ? window.__exolens_perf.total_ms : 0)) tg.push(f[i] - f[i - 1]);
+      const s = [...tg].sort((a, b) => a - b);
+      title = { ms: Math.round(at - (window.__exolens_perf ? window.__exolens_perf.total_ms : 0) - window.__titleAt), frames: tg.length,
+        median_ms: s.length ? +s[Math.floor(s.length / 2)].toFixed(1) : null, p90_ms: s.length ? +s[Math.floor(s.length * 0.9)].toFixed(1) : null,
+        peak_ms: s.length ? +s[s.length - 1].toFixed(1) : null };
+    }
     return { perf: window.__exolens_perf || null, first_gaps: gaps.slice(0, 10), first_peak: Math.max(0, ...gaps.slice(0, 30)),
-      steady_median: tail.length ? tail[Math.floor(tail.length / 2)] : null };
+      steady_median: tail.length ? tail[Math.floor(tail.length / 2)] : null, title };
   }, worldAt);
   const row = { web: true, planet, quality, action, title_dwell_ms: Number(process.env.TITLE_DWELL || 0), boot_ms: bootMs, load_ms: res.perf ? res.perf.total_ms : null,
     stages: res.perf ? res.perf.stages : null, first_gaps_ms: res.first_gaps, first_peak_ms: res.first_peak,
-    steady_median_ms: res.steady_median, use, errors, load_avg: os.loadavg().map((x) => x.toFixed(2)).join(" ") };
+    steady_median_ms: res.steady_median, title: res.title, use, errors, load_avg: os.loadavg().map((x) => x.toFixed(2)).join(" ") };
   console.log("PERF_WEB", JSON.stringify(row));
   fs.appendFileSync(out, JSON.stringify(row) + "\n");
   await ctx.close();

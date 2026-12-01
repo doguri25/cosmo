@@ -220,6 +220,15 @@ static func states_left(sig: String) -> Array:
 	var have: int = _drawn.get(sig, 0)
 	return states_for(q).filter(func(s): return have & _bits(s, q) != _bits(s, q))
 
+## The warm-up steps left for a draw: its light states not drawn yet, and first — when it casts the
+## sun's shadow (high) and has not been drawn — its shadow pass on a frame of its own ("shadow"), so
+## no one frame compiles all of a material's variants (the title and idle warm-ups: one step a frame).
+static func steps_left(sig: String, cast: int) -> Array:
+	var left := states_left(sig)
+	if cast != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF and _quality_of(sig) == "high" and left.has("") and _drawn.get(sig, 0) & 16 == 0:
+		left.push_front("shadow")
+	return left
+
 static func is_done(sig: String) -> bool:
 	return states_left(sig).is_empty()
 

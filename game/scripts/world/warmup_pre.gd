@@ -102,21 +102,27 @@ static func build_queue(start: String, q: String) -> Array:
 	other.sort_custom(func(a, b): return a.get("planets", {}).size() > b.get("planets", {}).size())
 	var out := []
 	var queued := {}
+	var add := func(r: Dictionary, st: String) -> void:
+		# a draw's sun-shadow pass on a frame of its own before its first state (Warmup.steps_left)
+		if not queued.has(r["sig"] + "#shadow") and Warmup.steps_left(r["sig"], int(r.get("cast", 1))).has("shadow"):
+			out.append({"r": r, "state": "shadow"})
+			queued[r["sig"] + "#shadow"] = true
+		out.append({"r": r, "state": st})
+		queued[r["sig"] + "#" + st] = true
 	for r in mine:   # the first frame's draws first
 		for st in r.get("first", {}).get(start, []):
 			if not Warmup.drawn_in(r["sig"], st):
-				out.append({"r": r, "state": st})
-				queued[r["sig"] + "#" + st] = true
+				add.call(r, st)
 	for st in Warmup.STATES:   # then every draw of the planet, unlit first
 		for r in mine:
 			if not queued.has(r["sig"] + "#" + st) and not Warmup.drawn_in(r["sig"], st):
-				out.append({"r": r, "state": st})
+				add.call(r, st)
 	var ctx := "warp:" + q
 	if not Warmup.is_drawn(ctx):
 		out.append({"warp": ctx})
 	for r in other:
 		for st in Warmup.states_left(r["sig"]):
-			out.append({"r": r, "state": st})
+			add.call(r, st)
 	return out
 
 func is_done() -> bool:
@@ -187,6 +193,8 @@ func _step() -> bool:
 			continue
 		p.position = Vector3(0, 0, -1.2)
 		p.rotation = Warmup.PROXY_TILT
+		if item["state"] == "shadow" and p is GeometryInstance3D:
+			(p as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 		_rig.add_child(p)
 		Warmup.set_lights(_rig.get_node("WarmupLights"), item["state"])
 		Warmup.mark_drawn(e["sig"], item["state"])

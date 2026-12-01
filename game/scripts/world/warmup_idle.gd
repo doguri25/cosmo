@@ -53,7 +53,7 @@ func setup(w: Node, entries: Array, from: Vector3) -> void:
 		dist[e["sig"]] = Warmup.distance_of(e, from)
 	todo.sort_custom(func(a, b): return dist[a["sig"]] < dist[b["sig"]])
 	for e in todo:
-		for st in Warmup.states_left(e["sig"]):
+		for st in Warmup.steps_left(e["sig"], e["cast"]):
 			# a draw drawn over everything (no depth test) would show through the ground: it is drawn
 			# in a small hidden viewport of this world instead (far above, out of the explorer's view)
 			queue.append({"e": e, "state": st, "aside": Warmup.shows_through(e)})
@@ -65,7 +65,7 @@ func setup(w: Node, entries: Array, from: Vector3) -> void:
 		if r.get("on_use", false) and r.get("planets", {}).has(str(w.get("planet_id"))) and not have.has(r["sig"]):
 			var e := Warmup.entry_of(r)
 			if not e.is_empty():
-				for st in Warmup.states_left(e["sig"]):
+				for st in Warmup.steps_left(e["sig"], e["cast"]):
 					queue.append({"e": e, "state": st})
 	var ctx := "warp:" + str(GameState.quality)
 	if not Warmup.is_drawn(ctx):
@@ -170,7 +170,9 @@ func _step() -> bool:
 		return false
 	world.add_child(p)
 	p.global_transform = at
-	_light(at, item["state"])
+	if item["state"] == "shadow" and p is GeometryInstance3D:
+		(p as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	_light(at, "" if item["state"] == "shadow" else item["state"])
 	if steps == 0:
 		Warmup.stamp("idle_begin")
 	Warmup.mark_drawn(e["sig"], item["state"])
@@ -246,6 +248,8 @@ func _aside_step(e: Dictionary, state: String) -> void:
 	if p != null:
 		p.position = Vector3(0, 0, -1.2)
 		p.rotation = Warmup.PROXY_TILT
+		if state == "shadow" and p is GeometryInstance3D:
+			(p as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 		cam.add_child(p)
 		_proxy = p
 	Warmup.set_lights(cam.get_node("WarmupLights"), state)

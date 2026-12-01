@@ -44,7 +44,8 @@ var mouse_locked: bool:
 var hazard_status := ""           # set by HazardDirector
 var terrain_mat: ShaderMaterial
 const LOAD_BUDGET_MS := 14.0      # terrain + AO build time per frame behind the loading screen (v3.2 review)
-const WARM_PER_FRAME := 6         # v4.2 §8: shader warm-up proxies drawn per loading frame
+const WARM_PER_FRAME := 16        # v4.2 §8: shader warm-up proxies drawn per loading frame (T7b: each frame also
+                                  # draws the sky behind them — software WebGL: a few hundred ms — so few frames)
 var ground_cover: GroundCover = null   # v3.2 §2.4, high quality only
 var extra_shelters: Array = []    # [{pos: Vector3, r: float}] added by hazard/hub systems
 var _pod_pos := Vector3.ZERO
