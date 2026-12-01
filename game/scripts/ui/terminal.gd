@@ -38,6 +38,8 @@ var _puzzle_i := 0
 var _puzzle_ok := 0
 var _puzzle_note := ""
 var puzzle_done := false
+var _page := ""              # v4.2 §8: the page built in _content and the state it was built from
+var _page_stamp := -1
 
 func _ready() -> void:
 	layer = 20
@@ -164,9 +166,21 @@ func open(t: String = "") -> void:
 		world.ui_open = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_apply_layout()
-	show_tab(tab)
+	if tab == _page and _page_stamp != -1 and _stamp(tab) == _page_stamp:
+		_animate_cards()   # v4.2 §8: the page on hand shows the same state: no rebuild, same entrance
+	else:
+		show_tab(tab)
 	UIStyle.slide_in(_frame, 0.0, Vector2(0, 24), 0.28)
 	WebHooks.mark("terminal", tab)
+
+## v4.2 §8: drawn once behind the loading screen (PlanetWorld._warm_up) so its fonts, icons and canvas
+## shaders are ready and the first T opens without a stall. No sound, no pause, no pointer change.
+func warm_up() -> void:
+	visible = true
+	show_tab(tab)
+
+func cool_down() -> void:
+	visible = false
 
 func close_terminal() -> void:
 	if visible:
@@ -274,6 +288,11 @@ func show_tab(t: String) -> void:
 		"puzzle": _tab_puzzle()
 	for b in _content.find_children("*", "BaseButton", true, false):
 		b.focus_mode = Control.FOCUS_ALL   # ↑↓ + Enter reach every button
+	_page = t
+	_page_stamp = _stamp(t)
+	_animate_cards()
+
+func _animate_cards() -> void:
 	var cards := []
 	for c in _content.get_children():
 		if c is GridContainer:
@@ -281,6 +300,13 @@ func show_tab(t: String) -> void:
 		else:
 			cards.append(c)
 	UIStyle.stagger(cards.slice(0, 18), 0.04, UIStyle.STAGGER)
+
+## v4.2 §8: what the shop page shows (money, gear, cargo, role, being at the hub); -1 for the other
+## pages, which read more of the world and are always rebuilt when the terminal opens.
+func _stamp(t: String) -> int:
+	if t != "shop":
+		return -1
+	return hash([GameState.credits, GameState.science, GameState.owned, GameState.captured.size(), GameState.role_id, _in_hub()])
 
 # ------------------------------------------------------------------ helpers
 func _h(text: String, col: Color = UIStyle.PRIMARY) -> void:

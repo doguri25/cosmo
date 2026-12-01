@@ -460,9 +460,27 @@ func _tree_mat(sname: String, mode: int, model: String, skin: Color, glow: Color
 	return _mats[mk]
 
 ## One mesh with every part of a model (in model space), each surface with mat_for(its Blender
-## material name): one MultiMesh node draws the whole model. Cached per model file and materials.
+## material name): one MultiMesh node draws the whole model.
 func _merged(path: String, mat_for: Callable) -> ArrayMesh:
+	return _mesh_of(_merged_surfaces(path), mat_for)
+
+## v4.2 §8: the merged geometry ([[surface arrays, Blender material name], ...]) is the same on every
+## planet; it is worked out once a session per model file (or variant set) and only the materials differ.
+static var _geometry := {}
+static var geometry_builds := 0   # merges actually computed (tests: a second build is a cache hit)
+
+static func _mesh_of(surfaces: Array, mat_for: Callable) -> ArrayMesh:
 	var am := ArrayMesh.new()
+	for sf in surfaces:
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, sf[0])
+		am.surface_set_material(am.get_surface_count() - 1, mat_for.call(sf[1]))
+	return am
+
+static func _merged_surfaces(path: String) -> Array:
+	if _geometry.has(path):
+		return _geometry[path]
+	geometry_builds += 1
+	var out := []
 	for part in ModelLib.parts(path):
 		var mesh: Mesh = part["mesh"]
 		var xf: Transform3D = part["xform"]
@@ -487,10 +505,10 @@ func _merged(path: String, mat_for: Callable) -> ArrayMesh:
 						tg[i + 1] = t3.y
 						tg[i + 2] = t3.z
 					arr[Mesh.ARRAY_TANGENT] = tg
-			am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 			var base := mesh.surface_get_material(s)
-			am.surface_set_material(am.get_surface_count() - 1, mat_for.call(base.resource_name if base else ""))
-	return am
+			out.append([arr, base.resource_name if base else ""])
+	_geometry[path] = out
+	return out
 
 ## v4.2 a rock family (rock_a and its shape variants): high quality draws each variant's detailed
 ## model within ROCK_NEAR m (192 m cells); the LOD models of all the variants share one mesh (the
@@ -559,8 +577,16 @@ func _emit_family(names: Array, lists: Dictionary, mesh: ArrayMesh, mode: int, n
 
 ## Several variants' models in one mesh: their surfaces are joined by material name (Bark with
 ## Bark, Leaf with Leaf, ...), UV2.x holding the variant's index (the shaders keep the instance's
-## own variant). mat_for(material name) gives each surface its material.
+## own variant). mat_for(material name) gives each surface its material. The joined geometry is
+## worked out once a session (_geometry).
 func _variant_mesh(paths: Array, mat_for: Callable) -> ArrayMesh:
+	var key := "|".join(paths)
+	if not _geometry.has(key):
+		_geometry[key] = _variant_surfaces(paths)
+	return _mesh_of(_geometry[key], mat_for)
+
+static func _variant_surfaces(paths: Array) -> Array:
+	geometry_builds += 1
 	var groups := {}   # material name -> {v, n, t, c, uv, uv2, i}
 	var order := []
 	for k in paths.size():
@@ -597,7 +623,7 @@ func _variant_mesh(paths: Array, mat_for: Callable) -> ArrayMesh:
 					g["uv2"].append(Vector2(float(k), 0.0))
 				for i in arr[Mesh.ARRAY_INDEX]:
 					g["i"].append(first + i)
-	var am := ArrayMesh.new()
+	var surfaces := []
 	for sname in order:
 		var g: Dictionary = groups[sname]
 		var out := []
@@ -610,9 +636,8 @@ func _variant_mesh(paths: Array, mat_for: Callable) -> ArrayMesh:
 		out[Mesh.ARRAY_TEX_UV] = g["uv"]
 		out[Mesh.ARRAY_TEX_UV2] = g["uv2"]
 		out[Mesh.ARRAY_INDEX] = g["i"]
-		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, out)
-		am.surface_set_material(am.get_surface_count() - 1, mat_for.call(sname))
-	return am
+		surfaces.append([out, sname])
+	return surfaces
 
 ## v4.2 rock MultiMeshes of one model (rock.gdshader, RockLook): high quality the detailed model in
 ## 192 m cells within ROCK_NEAR m and the *_lod.glb model beyond in the regions, cross-fading over

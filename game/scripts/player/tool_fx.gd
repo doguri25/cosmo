@@ -399,6 +399,18 @@ func update_scan(s: Dictionary) -> void:
 	_cone_mat.set_shader_parameter("beam_len", from.distance_to(to))
 
 # ------------------------------------------------------------------ capture dissolve
+## v4.2 §8: the dissolve's sprite (quad + soft material) per colour, made once a session (kept with
+## Warmup's shared assets), so a capture creates no material: its shader is the capture spiral's,
+## warm since the landing.
+static func dissolve_quad(color: Color) -> QuadMesh:
+	var key := "dissolve:" + color.to_html()
+	if not Warmup.shared.has(key):
+		var q := QuadMesh.new()
+		q.size = Vector2(1, 1)
+		q.material = sprite_material(color.lightened(0.5), color, false)
+		Warmup.shared[key] = q
+	return Warmup.shared[key]
+
 ## A captured creature breaks into particles that are drawn into the capture device
 ## (Creature._vanish for the "captured" state). sink() returns the device position.
 static func dissolve(parent: Node, c: Creature, color: Color, sink: Callable) -> Dissolve:
@@ -426,10 +438,7 @@ class Dissolve extends MultiMeshInstance3D:
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.use_colors = true
-		var q := QuadMesh.new()
-		q.size = Vector2(1, 1)
-		q.material = ToolFX.sprite_material(color.lightened(0.5), color, false)
-		mm.mesh = q
+		mm.mesh = ToolFX.dissolve_quad(color)
 		mm.instance_count = 16 if low else 44
 		multimesh = mm
 		var rng := RandomNumberGenerator.new()

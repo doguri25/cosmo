@@ -39,7 +39,10 @@ boot.tscn ─ boot.gd (저장 불러오기 · URL 파라미터 · 휴대폰 UI �
 새 행성은 데이터만으로 동작한다(장·코어 수·관문·워프가 따라옴). 행성별 모양 표(소품 종류·색 `PropsScatter.SETS/STYLE`, 동굴 바위 색, 동굴 재해 테마, 벽화 배정)는 코드에 있고 **선택적 덮어쓰기**다 — 없으면 기본값을 쓴다.
 
 ## 4. 월드
-- `planet_world.gd`: `load_planet(id)`가 높이장(`HeightField.load_planet`, 베이킹된 `*_h.bin`·`*_biome.bin`) → 지형 청크 → 바다 → 하늘·날씨 → 시간대 → 소품·생물 → 장비 → 월드 훅 → 조명 → UI 순으로 만든다. `headless_fast`는 테스트용(UI·애니메이션 생략).
+- `planet_world.gd`: `load_planet(id)`가 높이장(`HeightField.load_planet`, 베이킹된 `*_h.bin`·`*_biome.bin`) → 지형 청크 → 바다 → 하늘·날씨 → 시간대 → 소품·생물 → 장비 → 월드 훅 → 조명 → UI 순으로 만든다. `headless_fast`는 테스트용(UI·애니메이션 생략, 한 번에 만든다).
+  - **단계 로딩**(v4.2 §8): 로딩 화면 뒤에서 단계마다 새 프레임에서 시작한다(`_stage`: 소품, 지면 덮개, 탐사정·유적, 생물, 월드 훅 하나하나, 조명, UI). 진행 막대가 계속 움직이고 한 프레임이 로딩 전체를 지지 않는다. 로딩 중에는 월드가 돌지 않고(`process_mode` 끔: 산소 소모·생물·재해·플레이어 물리 없음) 3D를 그리지 않는다(`viewport.disable_3d`, 반쯤 지은 월드를 매 프레임 그리지 않음).
+  - **셰이더 워밍업**(`_warm_up`, `world/warmup.gd`의 `Warmup`): 로딩 화면이 걷히기 전에 월드의 첫 프레임을 그리고, 이번 세션에 아직 그리지 않은 모든 그리기(메시·멀티메시·입자의 재질, 숨어 있는 장비 효과 포함)의 작은 대리 물체를 카메라 앞에 한 번 그린다(프레임당 12개, 막대가 움직임). 점광원·스포트광은 닿는 재질마다 패스를 따로 그리므로 대리 물체를 점광원 하나·스포트광 하나로 비춰 그 패스도 컴파일한다(장비 빛, 손전등, 탐사정 빛). 낮음 품질(해 그림자 없음)은 위치 광원을 기본 패스에서 그려 빛 상태(없음·점광원·스포트광·둘 다)마다 변형이 달라서, 새 대리 물체를 네 상태로 한 번씩 더 그린다. 대리 물체는 눈 쪽으로 비스듬히 돌려 평평한 메시도 픽셀을 덮게 한다(픽셀 코드를 처음 그릴 때 만드는 렌더러: 소프트웨어 WebGL, 일부 휴대폰 드라이버). 터미널은 첫 페이지를 한 번 그린다. 세션의 첫 로딩에서는 워프 장면도 작은 숨은 뷰포트에서 자기 환경·조명으로 한 번 그린다(`Warp.warm_up`). 그다음 그 셰이더를 세션 동안 붙잡아 둔다(`Warmup.retain`: ShaderMaterial의 Shader, StandardMaterial3D는 셰이더 키마다 그려진 재질 하나). 그래서 다음 착륙·동굴·워프는 이미 컴파일한 것을 다시 컴파일하지 않고, 레이저·포획·스캐너·터미널·워프의 첫 사용에서도 아무것도 컴파일하지 않는다. 휴대폰(낮음)은 워프 함선 재질을 붙잡지 않는다(v4.1처럼 워프가 끝나면 함선 텍스처를 놓아 준다).
+  - 측정: `PerfMarks`가 단계마다 시간을 적는다(웹은 `window.__exolens_perf`). 결과 표는 `docs/perf/v4.2-perf.md`.
 - **월드 훅**(`HOOKS`): 각 스크립트가 `setup(world)`로 자기 행성에서만 동작한다 — `RiverSystem`(위험한 강과 건널목), `HazardDirector`(재해), `NovaTerra`(거점과 시장), `Ruins`(유적·화석·떠 있는 섬).
 - 높이장(`heightfield.gd`): 1,536 m 정사각형, 바이옴 코드(평원·해안·바다·호수·강·암석·고지대·분화구·동굴·착륙지·위험 구역, 조석 고정 행성의 낮 사막 11·밤 빙원 12).
 - 지형 청크(`terrain_chunks.gd`): 8×8 청크(192 m). 청크마다 **가까운 메시**(전체 해상도, 청크 중심 300 m까지)와 **먼 메시**(꼭짓점 절반, 이음새를 가리는 16 m 치마)를 두고 가시 범위로 정확히 하나만 그린다. 충돌은 높이맵 하나.
@@ -181,7 +184,8 @@ boot.tscn ─ boot.gd (저장 불러오기 · URL 파라미터 · 휴대폰 UI �
   - 그대로 둔 것: 조석 고정 행성의 낮/밤 띠(`side_dir`은 구운 해 방위)와 바이옴 강조.
   - 저품질: 재질 한 번 표본, 노멀·삼면 투영 없음.
 - **재질 데이터**(`GroundLook`): 행성 `ground.materials`(역할 순서 [기본, 고지대, 해안, 비탈], 별칭 dust/moss/ice/grit/ash)와 `ground.snow`(0~1, 없으면 맑은 날 기온으로 추정)를 읽어 균일변수로 넘긴다.
-- **주변광 차폐**(`TerrainAO`): 6 m 격자에서 8방향 지평각 평균(12 m·24 m). 첫 착륙 때 예산 안에서 줄 단위로 계산하고 행성별로 캐시한다. `TerrainChunks`가 두 LOD와 치마의 정점 색에 담는다.
+- **주변광 차폐**(`TerrainAO`): 6 m 격자에서 8방향 지평각 평균(12 m·24 m). 첫 착륙 때 예산 안에서 줄 단위로 계산하고 행성별로 캐시한다. `TerrainChunks`가 두 LOD와 치마의 정점 색에 담는다. v4.2: 계산한 격자는 `user://cache/ao<버전>_<지도>_<높이 지문>.bin`에도 저장해 다음 세션은 읽기만 한다(같은 float, 지도가 바뀌면 지문이 달라 무시).
+- **세션 캐시**(v4.2 §8): 마지막 지도의 지형 청크 메시(`TerrainChunks._kept`, 같은 지도에 다시 착륙하면 메시를 짓지 않고 재질만 바꿈 — 동굴에서 돌아올 때, 지도 하나만), 소품의 합친 모델 기하(`PropsScatter._geometry`, 행성마다 재질만 다름), 강 단면과 기슭 배치(`RiverSystem.cached_sections`/`cached_bank_plan`, 지도·강·높이·시드가 키), 물결·거품·갈대 텍스처(`Warmup.load_shared`), 포획 분해 효과의 스프라이트(색마다 하나). 같은 지도에 다시 착륙하면 다시 계산하지 않는다.
 - **지면 덮개**(`GroundCover` + `ground_cover.gdshader`, 높음 품질만):
   - 덮개 종류(풀·이끼·잔돌·결정·금속 부스러기)마다 MultiMesh 하나. 플레이어 45 m 안의 9 m 셀을 가까운 것부터 프레임당 1.5 ms 안에서 다시 깐다.
   - 끝 12 m에서 작아지고, 바람(`sky.weather`)에 흔들린다.
@@ -314,13 +318,14 @@ boot.tscn ─ boot.gd (저장 불러오기 · URL 파라미터 · 휴대폰 UI �
 - **pytest**: `python3 -m pytest tools/terrain tools/audio`(베이커·레이아웃·자동 경사로·소리 합성).
 - **웹 스모크**(Playwright): `node tools/smoke_test.mjs <dir>` — 로딩 셸, 인트로·타이틀, 행성 11곳, 동굴, 시장, 밤·노을(고정 시드), 아카데미(데스크톱·휴대폰), 휴대폰 화면, 셸 오류 카드. `--shell-only`는 셸만.
 - 스크린샷: `tools/shot.gd`(행성·위치·시점·메뉴), `tools/ui_shot.gd`, `tools/gallery.gd`.
+- **성능 측정**(v4.2 §8): `tools/perf_probe.sh load <행성들> <low|high> [반복] <out.jsonl>`(실제 렌더, 셰이더 캐시를 끄고 웹처럼 매번 컴파일), `... use <행성> <품질> <laser|capture|scanner|terminal|warp> <out.jsonl>`(첫 사용 프레임), `HEADLESS=1`은 CPU만. 웹은 `node tools/perf_web.mjs <out.jsonl> <행성들> <품질> [동작]`(`WEB_DIR`로 다른 빌드). 테스트 `test_perf_v42.gd`(캐시 적중, 단계 로딩, 워밍업 범위, 같은 월드, 낮음 품질).
 
 ## 11. 빌드·CI·릴리스
 - `tools/build_web.sh`: 가져오기 → 웹 내보내기(`build/web/`). 로컬 실행 `python3 tools/serve_web.py`.
 - GitHub Actions(`.github/workflows/web.yml`): 모든 푸시에서 Godot 테스트 → pytest → 웹 빌드 → 셸 스모크 → 아티팩트. `main`이면 GitHub Pages 배포와 **릴리스**(`tools/release.sh`: `VERSION`의 버전에 릴리스가 없으면 태그·릴리스 생성, 웹 빌드 zip 첨부, 노트는 `docs/releases/v<버전>.md`).
 
 ## 12. URL 디버그 파라미터
-`?planet=<id>` `&skip_intro=1` `&cave=1` `&quality=low|high` `&role=<id>` `&terminal=<탭>` `&seed=<정수>` `&time=<dawn|morning|noon|afternoon|dusk|night>` `&pose=x,z,yaw,pitch` `&region=<id>` `&hud=0`(HUD 숨김, 스크린샷용)
+`?planet=<id>` `&skip_intro=1` `&cave=1` `&quality=low|high` `&role=<id>` `&terminal=<탭>` `&seed=<정수>` `&time=<dawn|morning|noon|afternoon|dusk|night>` `&pose=x,z,yaw,pitch` `&region=<id>` `&hud=0`(HUD 숨김, 스크린샷용) `&perf=<laser|capture|scanner|terminal|warp>`(v4.2: 착륙 뒤 그것을 처음 쓰고 프레임 시간을 `window.__exolens_perf_use`에 남김, `tools/perf_web.mjs`)
 
 ## 13. 확장 방법
 - **행성**: `planets.gd`(`ALL`·`ORDER`) → `make_layout.py`의 `PLANETS` → 베이킹 → 생물·재해(선택). 시간을 고정하려면 `"times": ["fixed"]`.

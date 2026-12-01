@@ -148,6 +148,9 @@ var _spacer: Control
 var _bottom: VBoxContainer
 
 func _ready() -> void:
+	if warm_only:
+		_ready_warm()
+		return
 	target = get_tree().get_meta("warp_target", "aether")
 	target_region = get_tree().get_meta("warp_region", "main")
 	if not Regions.has_region(target, target_region):
@@ -170,6 +173,42 @@ func _ready() -> void:
 	UIStyle.slide_in(_info_card, 0.12, Vector2(48, 0))
 	UIStyle.slide_in(_bottom, 0.2, Vector2(0, 40))
 	advance(0.0)
+
+# ------------------------------------------------------------------ v4.2 §8 warm-up
+var warm_only := false         # built quietly in a hidden viewport (warm_up): no sound, UI or phases
+
+## The 3D scene only, for the planet the explorer stands on, held still.
+func _ready_warm() -> void:
+	target = GameState.current_planet if Planets.ALL.has(GameState.current_planet) else "aether"
+	origin = target
+	low = GameState.quality == "low"
+	_p = Regions.planet_view(target, "main")
+	_build_scene()
+	_done = true
+	set_process(false)
+	set_process_unhandled_input(false)
+
+## Behind the planet's loading screen, once a session: the warp scene is built in a small hidden
+## viewport with its own environment and lights (they pick the shader variants) and a proxy of each
+## of its materials draws once, so the first warp compiles nothing. Returns [viewport, warp, draws,
+## rig]; free the viewport after a frame (Warmup.retain the draws first). [] when already warm.
+static func warm_up(parent: Node) -> Array:
+	var ctx := "warp:" + GameState.quality
+	if Warmup.is_drawn(ctx):
+		return []
+	var vp := SubViewport.new()
+	vp.name = "WarpWarmup"
+	vp.size = Vector2i(64, 64)
+	vp.own_world_3d = true
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	parent.add_child(vp)
+	var w = Warmup.load_shared("res://scenes/warp.tscn").instantiate()   # kept: its shaders stay compiled
+	w.warm_only = true
+	vp.add_child(w)
+	var draws: Array = Warmup.draws(w, ctx)
+	var r := Warmup.rig(w._cam, draws)
+	Warmup.mark_drawn(ctx)
+	return [vp, w, draws, r]
 
 func duration() -> float:
 	return _dur

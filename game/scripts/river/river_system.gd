@@ -131,7 +131,7 @@ func setup(w: Node) -> void:
 		add_child(creek)
 		creek_name = cl.get("name", "개울")
 		creek_note = cl.get("note", "")
-		creek_sections = ribbon_sections(creek, hf, 1.5)
+		creek_sections = cached_sections(creek, hf, 1.5)
 		creek.set_ribbon(creek_sections)   # v4.2 N7: its edge is where its ribbon is drawn
 		var cm := _ribbon(creek, 1.5, "CreekMesh", creek_sections)
 		creek_mat = cm.mesh.surface_get_material(0)
@@ -140,7 +140,7 @@ func setup(w: Node) -> void:
 	_update_sky(true)
 
 func _build_mesh(plan: Array = []) -> void:
-	sections = ribbon_sections(river, world.hf, 1.5)
+	sections = cached_sections(river, world.hf, 1.5)
 	river.set_ribbon(sections)   # v4.2 N7: its edge is where its ribbon is drawn
 	mesh_inst = _ribbon(river, 1.5, "RiverMesh", sections, churn_points(plan))
 	mat = mesh_inst.mesh.surface_get_material(0)
@@ -163,6 +163,34 @@ static func churn_points(plan: Array) -> Array:
 		if c[1] in ["stones", "ford"]:
 			out.append(c[0])
 	return out
+
+# ------------------------------------------------------------------ v4.2 §8 per-map cache
+## The cross-sections and the bank plan depend only on the map (its baked ground and river line) and
+## the run seed: worked out once a session per map, a landing there again (the cave and back, a warp
+## back) reuses them. Keys cover everything the results are made of; the results are read only.
+static var _cache := {}
+static var computed := 0         # sections / bank plans actually worked out (tests: a hit skips the work)
+
+static func _river_key(r: River, hf: HeightField, margin: float) -> String:
+	return "%s|%s|%.3f|%.3f|%d|%d" % [hf.cache_key(), r.kind, r.width, margin, hash(r.pts), hash(hf.heights)]
+
+static func cached_sections(r: River, hf: HeightField, margin: float) -> Array:
+	var key := "secs|" + _river_key(r, hf, margin)
+	if not _cache.has(key):
+		computed += 1
+		_cache[key] = ribbon_sections(r, hf, margin)
+	return _cache[key]
+
+static func cached_bank_plan(r: River, secs: Array, hf: HeightField, plan: Array, layout: Dictionary, density: float, seed: int) -> Dictionary:
+	var key := "banks|%s|%d|%.3f|%d|%d|%d" % [_river_key(r, hf, 1.5), secs.size(), density, seed, hash(plan),
+		hash([layout.get("landing"), layout.get("cave", {}).get("entrance")])]
+	if not _cache.has(key):
+		computed += 1
+		_cache[key] = bank_plan(r, secs, hf, plan, layout, density, seed)
+	return _cache[key]
+
+static func clear_cache() -> void:
+	_cache.clear()
 
 # ------------------------------------------------------------------ cross-sections
 ## How much a channel slope (drop per metre) churns into rapids, 0..1.
@@ -375,8 +403,8 @@ static func liquid_material(r: River, low: bool, planet = null) -> Material:
 	m.set_shader_parameter("emission_strength", l[2])
 	m.set_shader_parameter("kind", SHADER_KIND[r.kind])
 	m.set_shader_parameter("noise_tex", Water.noise_tex())
-	m.set_shader_parameter("normal_tex", load("res://assets/textures/water/water_normal.png"))
-	m.set_shader_parameter("foam_tex", load("res://assets/textures/water/water_foam.png"))
+	m.set_shader_parameter("normal_tex", Warmup.load_shared("res://assets/textures/water/water_normal.png"))   # v4.2 §8: once a session
+	m.set_shader_parameter("foam_tex", Warmup.load_shared("res://assets/textures/water/water_foam.png"))
 	m.set_shader_parameter("channel_half", r.width * 0.5)
 	m.set_shader_parameter("clarity", CLARITY[r.kind])
 	m.set_shader_parameter("foam_color", Color(FOAM[r.kind]))
@@ -730,16 +758,16 @@ func _build_banks(plan: Array) -> void:
 	var low := GameState.quality == "low"
 	var density := LOW_DENSITY if low else 1.0
 	var key := Regions.seed_key(world.planet_id, Regions.region_of(world))
-	var lists := bank_plan(river, sections, hf, plan, world.layout, density, GameState.seed_for("%s:river_banks" % key))
+	var lists := cached_bank_plan(river, sections, hf, plan, world.layout, density, GameState.seed_for("%s:river_banks" % key)).duplicate(true)
 	if creek != null:
-		var more := bank_plan(creek, creek_sections, hf, plan, world.layout, density, GameState.seed_for("%s:creek_banks" % key))
+		var more := cached_bank_plan(creek, creek_sections, hf, plan, world.layout, density, GameState.seed_for("%s:creek_banks" % key))
 		for m in more:
 			lists[m].append_array(more[m])
 	var style: Dictionary = PropsScatter.STYLE.get(world.planet_id, PropsScatter.STYLE["aether"])
 	var root := Node3D.new()
 	root.name = "RiverBanks"
 	add_child(root)
-	var grain: Texture2D = load("res://assets/textures/water/water_foam.png")
+	var grain: Texture2D = Warmup.load_shared("res://assets/textures/water/water_foam.png")
 	var rock_mat := ShaderMaterial.new()
 	rock_mat.shader = load("res://shaders/river_rock.gdshader")
 	rock_mat.set_shader_parameter("rock_color", Color(style["rock"]).lightened(0.08))
@@ -748,7 +776,7 @@ func _build_banks(plan: Array) -> void:
 	rock_mat.set_shader_parameter("grain_tex", grain)
 	var reed_mat := ShaderMaterial.new()
 	reed_mat.shader = load("res://shaders/river_reeds.gdshader")
-	reed_mat.set_shader_parameter("atlas", load("res://assets/textures/water/reed_atlas.png"))
+	reed_mat.set_shader_parameter("atlas", Warmup.load_shared("res://assets/textures/water/reed_atlas.png"))
 	reed_mat.set_shader_parameter("tint", Color(style["plant"]))
 	var head_mat: ShaderMaterial = reed_mat.duplicate()
 	head_mat.set_shader_parameter("is_head", true)

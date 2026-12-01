@@ -1,7 +1,7 @@
 extends Node
 ## Entry point: loads the save, reads debug/URL parameters, then shows the intro
 ## (first run), the title, or jumps straight to a planet.
-## Web: index.html?planet=pyro&skip_intro=1&cave=1&quality=low&role=explorer&terminal=academy&seed=42&time=night&pose=0,40,180,-4&hud=0
+## Web: index.html?planet=pyro&skip_intro=1&cave=1&quality=low&role=explorer&terminal=academy&seed=42&time=night&pose=0,40,180,-4&hud=0&perf=laser
 ## Desktop: godot --path game -- planet=pyro cave=1
 
 const Planets = preload("res://data/planets.gd")
@@ -57,6 +57,8 @@ func _route(args: Dictionary) -> void:
 		t.set_meta("open_terminal", terminal_tab(args))
 	if args.get("hud", "") == "0":   # README / release screenshots of the web build
 		t.set_meta("hide_hud", true)
+	if args.get("perf", "") in PerfDrive.ACTIONS:   # v4.2 §8: first-use frame times (tools/perf_web.mjs)
+		t.set_meta("perf_action", args["perf"])
 	var planet: String = args.get("planet", "")
 	if Planets.ALL.has(planet):
 		GameState.current_planet = planet
