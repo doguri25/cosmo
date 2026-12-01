@@ -3,11 +3,14 @@
 --overlay DIR  files in DIR are served instead of the build's (the smoke test publishes a "new
                release" of index.html and sw.js this way, on the same origin)
 --max-age S    send Cache-Control: max-age=S like GitHub Pages (600) does
+A file "<name>.stall" in the overlay (its text: seconds) makes <name> answer at once and then hold the
+rest of its body that long (a link that stalls mid-download; the smoke test's worker time limit).
 """
 import http.server
 import os
 import pathlib
 import sys
+import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[1] / "build" / "web"
 
@@ -32,6 +35,32 @@ def make_handler(root, overlay=None, max_age=None):
                     if candidate.is_file():
                         return str(candidate)
             return served
+
+        def _stall_seconds(self):
+            if overlay is None:
+                return 0.0
+            rel = os.path.relpath(super().translate_path(self.path), str(root))
+            marker = overlay / (rel + ".stall")
+            try:
+                return float(marker.read_text().strip() or 0) if marker.is_file() else 0.0
+            except (OSError, ValueError):
+                return 0.0
+
+        def send_head(self):
+            if self._stall_seconds() > 0:
+                # always a full answer (never 304), or a revalidating client would skip the stall
+                for k in ("If-Modified-Since", "If-None-Match"):
+                    del self.headers[k]
+            return super().send_head()
+
+        def copyfile(self, source, outputfile):
+            stall = self._stall_seconds()
+            if stall <= 0:
+                return super().copyfile(source, outputfile)
+            outputfile.write(source.read(64))
+            outputfile.flush()
+            time.sleep(stall)
+            return super().copyfile(source, outputfile)
 
         def end_headers(self):
             if max_age is not None:
