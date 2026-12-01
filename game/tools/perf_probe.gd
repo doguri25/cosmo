@@ -198,7 +198,11 @@ func _load(planet: String, quality: String, free_after: bool = true) -> Dictiona
 					var eng := ("o" if o else "") + ("s" if sp else "")
 					var me: String = wu.lit_state([n], lights)
 					if eng != me:
-						print("FIRSTSET frame %d LIGHT mine=[%s] engine-aabb=[%s] drawn_in_engine_state=%s %s %s" % [f, me, eng, wu.drawn_in(sig, eng), str(n.get_path()).substr(0, 70), sig.substr(0, 50)])
+						var lb := ""
+						for l in lights:
+							if paired[l].has(n.get_instance_id()):
+								lb += "%s %s " % [l.name, str(wu.light_box(l))]
+						print("FIRSTSET frame %d LIGHT mine=[%s] engine-aabb=[%s] drawn_in_engine_state=%s %s %s | box %s | lights %s" % [f, me, eng, wu.drawn_in(sig, eng), str(n.get_path()).substr(0, 70), sig.substr(0, 50), str(wu._world_aabb(n)), lb])
 			# shadow casters near the eye the warm-up did not count (shadow only, or outside the view)
 			for e in draws:
 				if mine.has(e["sig"]) or wu.is_drawn(e["sig"]):
