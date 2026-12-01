@@ -101,7 +101,7 @@ void fragment() {
 		if (inface > 0.5) {
 			float fe = smoothstep(0.82, 0.88, fr.y);   // the tile's lower edge: the kind's bake (as the neck below)
 			c = mix(srgb_to_lin(fa.rgb), c, fe);
-			nmap = mix(fn, nmap, fe);
+			nmap = mix(fn, vec3(0.5, 0.5, 1.0), fe);   // the neck smooth (the kind bake there carries the sculpt's voxel ripples)
 			ao = mix(fa.a, ao, fe);
 			orm.g = max(orm.g, 0.48);   // skin, not wax: a soft sheen on the T-zone at most
 		}

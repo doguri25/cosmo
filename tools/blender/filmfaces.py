@@ -132,10 +132,25 @@ def head_spec(kind):
     return npc_spec(kind)["head"] if kind in NPC_TILE else NEUTRAL
 
 
+HEADS_JSON = SPEC_JSON.parent / "city_heads.json"
+
+
+def head_grid():
+    """The head grid a face tile is a tangent-space map for (T10c): a tile baked against one grid and laid
+    on another lands its corrections in the wrong places (white streaks on the cheeks, nose, lips, chin)."""
+    return {"row_step": ROW_STEP, "front_cols": FRONT_COLS, "cut_z": CUT_Z, "v_neck": V_NECK, "island": ISLAND}
+
+
+def write_heads_json():
+    """game/data/city_heads.json: the head grid the game's heads are built on (written with the characters;
+    city_faces.json's head_grid is written with the tiles, the two must agree)."""
+    HEADS_JSON.write_text(json.dumps({"head_grid": head_grid()}, indent=1, sort_keys=True) + "\n")
+
+
 def write_spec_json():
     """game/data/city_faces.json: what the game and its tests read about the faces (tiles, sets, the
-    face rectangle, the specs the heads were built from)."""
-    data = {"tile": TILE, "grid": list(GRID), "rect": list(FACE_RECT), "npc_tile": NPC_TILE, "sets": FACE_SETS,
+    face rectangle, the specs the heads were built from, the head grid the tiles were baked against)."""
+    data = {"tile": TILE, "grid": list(GRID), "rect": list(FACE_RECT), "npc_tile": NPC_TILE, "sets": FACE_SETS, "head_grid": head_grid(),
             "faces": [{"name": f["name"], "head": f["head"]} for f in FACES], "neutral": NEUTRAL,
             "npcs": {k: {"head": npc_spec(k)["head"]} for k in NPC_TILE}}
     SPEC_JSON.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n")
@@ -281,6 +296,8 @@ class PKHead:
 
 
 # ------------------------------------------------------------------ the grid
+ROW_STEP = 0.0125              # the face rows' spacing (rows()); T10b baked its tiles with 0.011
+FRONT_COLS = 32                # the face's columns (cols()); T10b: 36
 V_NECK = 0.16                  # rows under this go round the neck (horizontal rays from its axis)
 NECK_Y = 0.026                 # the neck's axis (portrait frame)
 
@@ -292,14 +309,14 @@ def rows(lod):
     v = 0.24
     while v < 0.625:   # T10c: 0.0125 (was 0.011): the clothes took the triangles; the face's detail is in its tile
         r.append(round(v, 4))
-        v += 0.0125
+        v += ROW_STEP
     r += [0.645, 0.67, 0.695, 0.72, 0.745, 0.77, 0.8, 0.83, 0.86, 0.89, 0.92, 0.95, 0.975, 1.0]
     return r
 
 
 def cols(lod):
     """Azimuths (rad, front = -pi/2), dense over the face, with columns at the island's edges."""
-    front, back = (12, 6) if lod else (32, 10)
+    front, back = (12, 6) if lod else (FRONT_COLS, 10)
     out = []
     for i in range(front + 1):   # -160 .. -20 degrees, denser toward the middle
         u = -1.0 + 2.0 * i / front

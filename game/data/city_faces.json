@@ -237,6 +237,13 @@
   5,
   2
  ],
+ "head_grid": {
+  "cut_z": -0.18,
+  "front_cols": 32,
+  "island": 100.0,
+  "row_step": 0.0125,
+  "v_neck": 0.16
+ },
  "neutral": {
   "D": 0.99,
   "W": 1.0,

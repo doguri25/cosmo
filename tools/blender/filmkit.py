@@ -723,7 +723,7 @@ def film_wrap(mb, F, S, M, c, R, shape):
         h0 = 0.68 + 0.06 * k
         amp = 0.1 - 0.006 * k
         ph = (k % 2) * math.pi + 0.35 * k
-        lift = thick * 0.45 + 0.0015 + th * (0.5 + 0.55 * k)
+        lift = thick * 0.45 + 0.0015 + th * (0.75 + 1.15 * k)   # clear of the cap and the band under it (crossing bands cut into each other: streaks in the bake)
         pts, nrms = [], []
         for i in range(m):
             az = -math.pi / 2 + i / m * TAU
@@ -1611,7 +1611,7 @@ LOOK = {
 # "placket": False for open coats and robes (no placket down the front)
 KIND_LOOK = {
     "colonist": {"Cloth": "canvas", "ClothDark": "canvas", "ClothB": "denim", "ClothBDark": "denim", "layers": ("vest",)},
-    "trader": {"Cloth": "wool", "ClothDark": "wool", "ClothB": "knit", "ClothBWrap": "cloth", "ClothBWrapKnot": "cloth", "layers": ("satchel",),
+    "trader": {"Cloth": "wool", "ClothDark": "wool", "ClothB": "knit", "ClothBWrap": "wool", "ClothBWrapKnot": "wool", "layers": ("satchel",),
                "placket": False},
     "porter": {"Cloth": "cloth", "ClothDark": "cloth", "ClothB": "cloth", "ClothBDark": "cloth", "layers": ("apron",)},
     "raccoon": {"Cloth": "canvas", "ClothDark": "canvas", "ClothB": "twill", "ClothBDark": "twill", "layers": ("apron",)},
