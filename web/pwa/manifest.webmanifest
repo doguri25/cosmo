@@ -1,0 +1,21 @@
+{
+  "id": "./",
+  "name": "EXO-LENS ARCADIA — 설계자의 별길",
+  "short_name": "EXO-LENS",
+  "description": "사라진 문명이 남긴 별길을 따라 설계자의 행성들을 탐사하는 SF 탐사 RPG",
+  "lang": "ko",
+  "dir": "ltr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "any",
+  "theme_color": "#0B0F1A",
+  "background_color": "#0B0F1A",
+  "categories": ["games", "education"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

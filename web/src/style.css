@@ -22,7 +22,8 @@
   align-items: center;
   justify-content: center;
   gap: clamp(28px, 6vh, 64px);
-  padding: 24px 16px calc(24px + env(safe-area-inset-bottom));
+  padding: calc(24px + env(safe-area-inset-top, 0px)) calc(16px + env(safe-area-inset-right, 0px))
+    calc(24px + env(safe-area-inset-bottom, 0px)) calc(16px + env(safe-area-inset-left, 0px));
   box-sizing: border-box;
   overflow: hidden;
   transition: opacity 0.6s ease-out;
