@@ -38,6 +38,26 @@ const BLAST_PUSH := 12.0
 const ARCH_WIDTH := 5.0
 const ARCH_MAX_SLOPE := 0.9    # steepest walkway (rise/run), under the player's 52° floor limit
 const ARCH_CLEARANCE := 3.0    # m above the flood level
+## v4.2 arch rock: rings swept along the walkway, a flat top that is the walkway and a rounded
+## underside, weathered by noise, in sandstone beds (rock.gdshader through vertex colours).
+const ARCH_STATIONS := 140
+const ARCH_END := 1.4           # the rock runs on past the walkway (s = ±1.12) down into the banks
+const ARCH_RING := 40
+const ARCH_BED := 1.1          # m per sandstone bed
+const ARCH_UV := Vector2(0.9375, 0.0625)   # a flat cell of the rock atlases: the shape is in the mesh
+## Architects' bridge (v4.2): bridge_architect.glb is a 4 x 34 m deck, 0.6 m thick, centred on its
+## node and running along local Z. Abutments carry its ends, piers stand in the riverbed under it, its
+## ramps are drawn as causeways down to the bank; all of them are solid.
+const DECK_HALF_L := 17.0
+const DECK_HALF_W := 2.0
+const DECK_HALF_T := 0.3
+const PIER_SPACING := 12.0     # m at most between two supports of the deck
+const SUPPORT_SINK := 0.35     # m every support goes into the ground or the riverbed
+const ROUND_SEGS := 4          # segments in a rounded corner of a support's cross-section
+const COPING := 0.45           # m: the causeway's edge band, standing out over its walls
+## the three stepping-stone shapes (tools/blender/gen_v42_rocks.py), picked by index
+const STONE_MODELS := ["res://assets/models/props/stepping_stone.glb", "res://assets/models/props/stepping_stone_2.glb",
+	"res://assets/models/props/stepping_stone_3.glb"]
 const FORD_SLOW := 0.85        # extra wading slow-down in a ford; the "shallow" surface (v4) adds × 0.6
 const WATER_RIVER_SLOW := 1.0  # v4: water-like rivers slow you through their "shallow" surface (× 0.6)
 const HOT_RIVER_SLOW := 0.6    # lava and plasma are no surface you wade on: they slow you here
@@ -81,6 +101,7 @@ var mat: Material
 var bubbles: Array = []        # [{pos: Vector3 (surface), fx: CPUParticles3D, regrow: float}]
 var arches: Array = []         # [{centre: Vector3 (river surface), nrm: Vector3 (across), half: float, top: float}]
 var crossings: Array = []      # {c, kind, centre, nrm} of every crossing built (tests, v4.1)
+static var _support_mats := {} # "slot|skin|glow" -> the supports' shared material (the deck's tint)
 var creek: River = null         # a planet's second, small river (layout "creek": Pyro's acid creek)
 var creek_mat: Material
 var creek_name := ""
@@ -462,7 +483,8 @@ func _build_crossing(c: Vector2, kind: String) -> void:
 		var bl := hf.height_at(centre.x + nrm.x * span * 0.5, centre.z + nrm.z * span * 0.5)
 		var br := hf.height_at(centre.x - nrm.x * span * 0.5, centre.z - nrm.z * span * 0.5)
 		var deck_y := maxf(centre.y + river.SURGE_HEIGHT + 1.2, (bl + br) * 0.5 + 0.3)
-		var b := ModelLib.instance_tinted("res://assets/models/props/bridge_architect.glb", Color(style["rock"]).lightened(0.2), Color(style["glow"]))
+		var skin := Color(style["rock"]).lightened(0.2)
+		var b := ModelLib.instance_tinted("res://assets/models/props/bridge_architect.glb", skin, Color(style["glow"]))
 		b.position = Vector3(centre.x, deck_y, centre.z)
 		# deck runs along local Z: align it with the river normal
 		b.rotation.y = atan2(nrm.x, nrm.z)
@@ -470,16 +492,14 @@ func _build_crossing(c: Vector2, kind: String) -> void:
 		var body := StaticBody3D.new()
 		var cs := CollisionShape3D.new()
 		var sh := BoxShape3D.new()
-		sh.size = Vector3(4.0, 0.6, 34.0)
+		sh.size = Vector3(DECK_HALF_W * 2.0, DECK_HALF_T * 2.0, DECK_HALF_L * 2.0)
 		cs.shape = sh
 		body.add_child(cs)
 		body.position = b.position
 		body.rotation.y = b.rotation.y
 		add_child(body)
-		# ramps down to the banks: out past the drawn edge to dry ground (v4.1), a stone causeway
-		var slab := StandardMaterial3D.new()
-		slab.albedo_color = Color(style["rock"]).lightened(0.2)
-		slab.roughness = 0.95
+		# ramps down to the banks: out past the drawn edge to dry ground (v4.1), drawn as causeways
+		var ramps := []   # [side, run, drop] (v4.2)
 		for side in [-1, 1]:
 			var end: Vector3 = b.position + nrm * side * 17.0
 			var bank := bank_distance(river, hf, centre, nrm, side, 17.0)
@@ -500,14 +520,8 @@ func _build_crossing(c: Vector2, kind: String) -> void:
 				ramp.rotation.y = b.rotation.y
 				ramp.rotate_object_local(Vector3.RIGHT, side * atan2(deck_y - ground, run))
 				add_child(ramp, true)
-				if run > 8.5:   # longer than the bridge model's own ramp: draw the causeway
-					var mi := MeshInstance3D.new()
-					var bm := BoxMesh.new()
-					bm.size = Vector3(4.2, 0.7, ramp_len)
-					bm.material = slab
-					mi.mesh = bm
-					mi.transform = ramp.transform.translated_local(Vector3(0, -0.15, 0))
-					add_child(mi)
+				ramps.append([float(side), run, deck_y - ground])
+		_build_supports(b.transform, ramps, skin, Color(style["glow"]))
 		var tag := ModelLib.label3d("설계자 다리", 34, Color(style["glow"]))
 		tag.position = b.position + Vector3(0, 4, 0)
 		tag.visibility_range_end = 90.0
@@ -523,8 +537,9 @@ func _build_crossing(c: Vector2, kind: String) -> void:
 			var off := (float(k) / (count - 1) - 0.5) * (river.width + 4.0)
 			var p := centre + nrm * off
 			var top := centre.y + 0.35
-			var s := ModelLib.instance_tinted("res://assets/models/props/stepping_stone.glb", Color(style["rock"]), Color(style["glow"]))
+			var s := ModelLib.instance_tinted(STONE_MODELS[k % STONE_MODELS.size()], Color(style["rock"]), Color(style["glow"]))
 			s.position = Vector3(p.x, top - 0.6, p.z)
+			s.rotation.y = k * 2.4   # each stone turned its own way (the collider is round)
 			add_child(s)
 			var body := StaticBody3D.new()
 			var cs := CollisionShape3D.new()
@@ -536,6 +551,214 @@ func _build_crossing(c: Vector2, kind: String) -> void:
 			body.position = Vector3(p.x, top - 0.6, p.z)
 			add_child(body)
 		_build_approach(centre, nrm, (river.width + 4.0) * 0.5 + APPROACH_STEP, style)
+
+# ------------------------------------------------------------------ v4.2 bridge supports
+## The supports of the deck in frame xf (local Z along the deck, origin at its middle): an abutment
+## under each end, piers at most PIER_SPACING apart down into the riverbed, a causeway under each ramp
+## ([side, run, drop]); every one sunk SUPPORT_SINK m into the ground. Drawn as one mesh (the deck's
+## pale tint and its glow, shared), solid through one body.
+func _build_supports(xf: Transform3D, ramps: Array, skin: Color, glow: Color) -> void:
+	var st := SurfaceTool.new()
+	var sg := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	sg.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var body := StaticBody3D.new()
+	body.name = "BridgeSupportsBody"
+	body.transform = xf
+	var top := -DECK_HALF_T
+	# abutments: a pale block under each deck end, a glowing band under its cornice
+	for side in [-1.0, 1.0]:
+		var c := Vector2(0, side * (DECK_HALF_L - 1.2))
+		var bot := minf(_footprint_low(xf, c, 2.85, 1.45) - SUPPORT_SINK, top - 1.2)
+		_loft(st, sg, c, [[bot, 2.85, 1.45, 0.35], [top - 0.75, 2.55, 1.25, 0.3, true], [top - 0.63, 2.55, 1.25, 0.3],
+			[top - 0.63, 2.65, 1.32, 0.33], [top, 2.65, 1.32, 0.33]])
+		var box := BoxShape3D.new()
+		box.size = Vector3(5.1, top - bot, 2.5)
+		_add_shape(body, box, Vector3(c.x, (top + bot) * 0.5, c.y))
+	# piers: slender pylons, long along the current, flaring into a cap under the deck
+	var spans := ceili(DECK_HALF_L * 2.0 / PIER_SPACING)
+	for k in range(1, spans):
+		var c := Vector2(0, -DECK_HALF_L + DECK_HALF_L * 2.0 * k / spans)
+		var low := _footprint_low(xf, c, 2.25, 0.8)
+		var bot := minf(low - SUPPORT_SINK, top - 3.0)
+		var plinth := clampf(low + 0.35, bot + 0.5, top - 2.2)
+		var cap := top - 1.0
+		_loft(st, sg, c, [[bot, 2.25, 0.8, 0.8], [plinth, 2.25, 0.8, 0.8], [plinth + 0.18, 1.95, 0.56, 0.56],
+			[cap - 0.12, 2.05, 0.6, 0.6, true], [cap, 2.05, 0.6, 0.6], [top - 0.28, 2.4, 0.95, 0.95], [top, 2.4, 0.95, 0.95]])
+		var y0 := plinth + 0.5
+		var y1 := cap - 0.35
+		for nose in [-1.0, 1.0]:   # a glowing seam down each nose, on the shaft's slight flare
+			var x0: float = nose * (1.95 + 0.1 * (y0 - plinth - 0.18) / (cap - 0.3 - plinth) + 0.02)
+			var x1: float = nose * (1.95 + 0.1 * (y1 - plinth - 0.18) / (cap - 0.3 - plinth) + 0.02)
+			_flat_quad(sg, [Vector3(x0, y0, c.y - 0.06), Vector3(x0, y0, c.y + 0.06), Vector3(x1, y1, c.y + 0.06), Vector3(x1, y1, c.y - 0.06)], Vector3(nose, 0, 0))
+		var hull := ConvexPolygonShape3D.new()
+		var pts := PackedVector3Array()
+		for y in [bot, top]:
+			for p in _ring(c, 2.1, 0.65, 0.65):
+				pts.append(Vector3(p[0].x, y, p[0].y))
+		hull.points = pts
+		_add_shape(body, hull, Vector3.ZERO)
+	# causeways: the ramps drawn as a solid stone way down to the bank
+	for r in ramps:
+		_causeway(st, sg, body, xf, float(r[0]), float(r[1]), float(r[2]))
+	var mesh := ArrayMesh.new()
+	st.set_material(_support_material("Skin", skin, glow))
+	st.commit(mesh)
+	sg.set_material(_support_material("Glow", skin, glow))
+	sg.commit(mesh)
+	var mi := MeshInstance3D.new()
+	mi.name = "BridgeSupports"
+	mi.mesh = mesh
+	mi.transform = xf
+	add_child(mi, true)
+	add_child(body, true)
+
+## The stone way under a ramp on `side` (run m out from the deck end, dropping `drop` m): its top on
+## the ramp's walking surface, its battered sides down into the ground, a glowing line along each edge
+## like the deck's; solid just under the ramp.
+func _causeway(st: SurfaceTool, sg: SurfaceTool, body: StaticBody3D, xf: Transform3D, side: float, run: float, drop: float) -> void:
+	var ang := atan2(drop, run)
+	var lift := 0.2 / cos(ang)   # the ramp collider's top over its centre line
+	var u1 := run
+	if drop > 0.0 and _local_ground(xf, 0, side * (DECK_HALF_L + run + 1.0)) > lift - drop * (run + 1.0) / run + 0.05:
+		u1 = run + 1.0   # on into the bank: no end face shows
+	var n := ceili(u1)
+	var rows := []   # per station: [z, y top, half width at the bottom, y bottom]
+	var low := INF
+	for i in n + 1:
+		var u := u1 * i / n
+		var z := side * (DECK_HALF_L + u)
+		var y := lift - drop * u / run
+		var g := minf(_local_ground(xf, 0, z), minf(_local_ground(xf, -2.6, z), _local_ground(xf, 2.6, z)))
+		var yb := minf(g - SUPPORT_SINK, y - 0.6)
+		rows.append([z, y, 2.08 + 0.12 * (y - COPING - yb), yb])
+		low = minf(low, yb)
+	var out := Vector3(0, 0, side)
+	for i in n:
+		var a: Array = rows[i]
+		var b: Array = rows[i + 1]
+		_flat_quad(st, [Vector3(-2.2, a[1], a[0]), Vector3(2.2, a[1], a[0]), Vector3(2.2, b[1], b[0]), Vector3(-2.2, b[1], b[0])], Vector3.UP)
+		for sx in [-1.0, 1.0]:
+			# the coping along the edge (a shadow line under it), then the battered wall into the ground
+			_flat_quad(st, [Vector3(sx * 2.2, a[1], a[0]), Vector3(sx * 2.2, a[1] - COPING, a[0]), Vector3(sx * 2.2, b[1] - COPING, b[0]), Vector3(sx * 2.2, b[1], b[0])], Vector3(sx, 0, 0))
+			_flat_quad(st, [Vector3(sx * 2.2, a[1] - COPING, a[0]), Vector3(sx * 2.08, a[1] - COPING, a[0]), Vector3(sx * 2.08, b[1] - COPING, b[0]), Vector3(sx * 2.2, b[1] - COPING, b[0])], Vector3.DOWN)
+			_flat_quad(st, [Vector3(sx * 2.08, a[1] - COPING, a[0]), Vector3(sx * a[2], a[3], a[0]), Vector3(sx * b[2], b[3], b[0]), Vector3(sx * 2.08, b[1] - COPING, b[0])], Vector3(sx, 0, 0))
+			if absf(b[0]) <= DECK_HALF_L + run + 0.01:   # the deck's glow line on along the edge, not on into the bank
+				var x0: float = sx * 1.94
+				var x1: float = sx * 2.04
+				_flat_quad(sg, [Vector3(x0, a[1] + 0.015, a[0]), Vector3(x1, a[1] + 0.015, a[0]), Vector3(x1, b[1] + 0.015, b[0]), Vector3(x0, b[1] + 0.015, b[0])], Vector3.UP)
+	for e in [[rows[0], -out], [rows[n], out]]:
+		var r: Array = e[0]
+		_flat_quad(st, [Vector3(-2.2, r[1], r[0]), Vector3(2.2, r[1], r[0]), Vector3(2.2, r[1] - COPING, r[0]), Vector3(-2.2, r[1] - COPING, r[0])], e[1])
+		_flat_quad(st, [Vector3(-2.08, r[1] - COPING, r[0]), Vector3(2.08, r[1] - COPING, r[0]), Vector3(r[2], r[3], r[0]), Vector3(-r[2], r[3], r[0])], e[1])
+	var hull := ConvexPolygonShape3D.new()
+	var pts := PackedVector3Array()
+	for r in [rows[0], rows[n]]:
+		for sx in [-2.1, 2.1]:
+			pts.append(Vector3(sx, r[1] - 0.05, r[0]))
+			pts.append(Vector3(sx, low, r[0]))
+	hull.points = pts
+	_add_shape(body, hull, Vector3.ZERO)
+
+## The ground under the frame xf at its local (x, z), in the frame's heights.
+func _local_ground(xf: Transform3D, x: float, z: float) -> float:
+	var p: Vector3 = xf * Vector3(x, 0, z)
+	return world.hf.height_at(p.x, p.z) - xf.origin.y
+
+## The lowest ground over a footprint (local centre c, half sizes hx, hz), 3 x 3 samples.
+func _footprint_low(xf: Transform3D, c: Vector2, hx: float, hz: float) -> float:
+	var low := INF
+	for i in 3:
+		for j in 3:
+			low = minf(low, _local_ground(xf, c.x + hx * (i - 1), c.y + hz * (j - 1)))
+	return low
+
+static func _add_shape(body: StaticBody3D, shape: Shape3D, at: Vector3) -> void:
+	var cs := CollisionShape3D.new()
+	cs.shape = shape
+	cs.position = at
+	body.add_child(cs)
+
+## The supports' material for a slot ("Skin", "Glow"): exactly what ModelLib gives the deck's slots,
+## made once per tint and shared by every bridge in it.
+static func _support_material(slot: String, skin: Color, glow: Color) -> Material:
+	var key := "%s|%s|%s" % [slot, skin.to_html(), glow.to_html()]
+	if not _support_mats.has(key):
+		var base := StandardMaterial3D.new()
+		base.resource_name = slot
+		_support_mats[key] = ModelLib.tinted(base, skin, glow)
+	return _support_mats[key]
+
+## A rounded rectangle round local centre c (half sizes hx, hz, corner radius r) as
+## [[Vector2 point, Vector2 outward direction]], going round once.
+static func _ring(c: Vector2, hx: float, hz: float, r: float) -> Array:
+	var out := []
+	r = minf(r, minf(hx, hz))
+	var sx := [1.0, -1.0, -1.0, 1.0]
+	var sz := [1.0, 1.0, -1.0, -1.0]
+	for k in 4:
+		var cc := c + Vector2((hx - r) * sx[k], (hz - r) * sz[k])
+		for j in ROUND_SEGS + 1:
+			var a := PI * 0.5 * (k + float(j) / ROUND_SEGS)
+			var d := Vector2(cos(a), sin(a))
+			out.append([cc + d * r, d])
+	return out
+
+## Lofts rings [y, hx, hz, r, (glow)] from the bottom up round local centre c: hard edges between
+## the bands, smooth round the corners, a flat top. A band starting at a ring marked glow glows.
+func _loft(st: SurfaceTool, sg: SurfaceTool, c: Vector2, rings: Array) -> void:
+	for i in rings.size() - 1:
+		var r0: Array = rings[i]
+		var r1: Array = rings[i + 1]
+		var a := _ring(c, r0[1], r0[2], r0[3])
+		var b := _ring(c, r1[1], r1[2], r1[3])
+		var s: SurfaceTool = sg if r0.size() > 4 and r0[4] else st
+		var dy: float = r1[0] - r0[0]
+		var nn := []
+		for j in a.size():
+			var h: Vector2 = a[j][1]
+			var dr: float = (b[j][0] - a[j][0]).dot(h)
+			nn.append(Vector3(h.x * dy, -dr, h.y * dy).normalized())
+		for j in a.size():
+			var k := (j + 1) % a.size()
+			_quad(s, [Vector3(a[j][0].x, r0[0], a[j][0].y), Vector3(a[k][0].x, r0[0], a[k][0].y),
+				Vector3(b[k][0].x, r1[0], b[k][0].y), Vector3(b[j][0].x, r1[0], b[j][0].y)], [nn[j], nn[k], nn[k], nn[j]])
+	var last: Array = rings[-1]
+	var ring := _ring(c, last[1], last[2], last[3])
+	var mid := Vector3(c.x, last[0], c.y)
+	for j in ring.size():
+		var k := (j + 1) % ring.size()
+		_tri(st, mid, Vector3(ring[j][0].x, last[0], ring[j][0].y), Vector3(ring[k][0].x, last[0], ring[k][0].y), Vector3.UP, Vector3.UP, Vector3.UP)
+
+## A flat quad facing `toward` (its normal flipped to that side).
+static func _flat_quad(s: SurfaceTool, p: Array, toward: Vector3) -> void:
+	var n: Vector3 = (p[2] - p[0]).cross(p[3] - p[1])
+	if n.length_squared() < 1e-12:
+		return
+	n = n.normalized()
+	if n.dot(toward) < 0.0:
+		n = -n
+	_quad(s, p, [n, n, n, n])
+
+static func _quad(s: SurfaceTool, p: Array, n: Array) -> void:
+	_tri(s, p[0], p[1], p[2], n[0], n[1], n[2])
+	_tri(s, p[0], p[2], p[3], n[0], n[2], n[3])
+
+## A triangle wound to face its normals (Godot draws clockwise faces as the front).
+static func _tri(s: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, na: Vector3, nb: Vector3, nc: Vector3) -> void:
+	if (b - a).cross(c - a).dot(na + nb + nc) > 0.0:
+		var t := b
+		b = c
+		c = t
+		var tn := nb
+		nb = nc
+		nc = tn
+	s.set_normal(na)
+	s.add_vertex(a)
+	s.set_normal(nb)
+	s.add_vertex(b)
+	s.set_normal(nc)
+	s.add_vertex(c)
 
 ## Offsets (m from the centreline, both sides) of the tall stones that carry a crossing from `from`
 ## out to the bank across water that is still deeper than a step (empty for other kinds).
@@ -556,13 +779,15 @@ static func approach_offsets(r: River, hf: HeightField, centre: Vector3, nrm: Ve
 func _build_approach(centre: Vector3, nrm: Vector3, from: float, style: Dictionary) -> void:
 	var hf: HeightField = world.hf
 	var top := centre.y + 0.35
-	for off in approach_offsets(river, hf, centre, nrm, from):
-		var p: Vector3 = centre + nrm * float(off)
+	var offs := approach_offsets(river, hf, centre, nrm, from)
+	for i in offs.size():
+		var p: Vector3 = centre + nrm * float(offs[i])
 		var g := hf.height_at(p.x, p.z)
 		var tall := maxf(top - g + 0.4, 1.2)
-		var s := ModelLib.instance_tinted("res://assets/models/props/stepping_stone.glb", Color(style["rock"]), Color(style["glow"]))
+		var s := ModelLib.instance_tinted(STONE_MODELS[(i + 1) % STONE_MODELS.size()], Color(style["rock"]), Color(style["glow"]))
 		s.name = "ApproachStone"
 		s.scale = Vector3(0.85, tall / 1.2, 0.85)
+		s.rotation.y = i * 2.4
 		s.position = Vector3(p.x, top - tall * 0.5, p.z)
 		add_child(s, true)
 		var body := StaticBody3D.new()
@@ -598,9 +823,6 @@ func _build_arch(centre: Vector3, nrm: Vector3, t: Vector3, style: Dictionary) -
 		if need <= half:
 			break
 		half = need
-	var rock := StandardMaterial3D.new()
-	rock.albedo_color = Color(style["rock"]).lightened(0.12)
-	rock.roughness = 1.0
 	var body := StaticBody3D.new()
 	body.name = "NaturalArch"
 	add_child(body)
@@ -623,15 +845,13 @@ func _build_arch(centre: Vector3, nrm: Vector3, t: Vector3, style: Dictionary) -
 		cs.shape = sh
 		cs.transform = Transform3D(basis, mid - basis.y * 0.5)
 		body.add_child(cs)
-		# rock mass, thicker toward the feet like a weathered sandstone arch
-		var thick := lerpf(1.8, 5.0, clampf(absf(s0 + s1) * 0.5, 0.0, 1.0))
-		var mi := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = Vector3(ARCH_WIDTH + 0.8, thick, seg_len)
-		bm.material = rock
-		mi.mesh = bm
-		mi.transform = Transform3D(basis, mid - basis.y * thick * 0.5)
-		add_child(mi)
+	# the rock: one weathered sandstone mass on the walkway line (v4.2), in the planet's rock look
+	var mi := MeshInstance3D.new()
+	mi.name = "ArchRock"
+	var opts := RockLook.planet_opts(world.planet_id, Color(style["plant"]))
+	mi.mesh = arch_mesh(hf, centre, nrm, half, g0, g1, rise, RockLook.material(Color(style["rock"]), Color(style["glow"]), opts))
+	mi.position = centre
+	add_child(mi, true)
 	for side in [-1.0, 1.0]:
 		var foot: Vector3 = Vector3(centre.x, 0, centre.z) + nrm * half * side + t * (ARCH_WIDTH * 0.5 + 2.5)
 		var r := ModelLib.instance_tinted("res://assets/models/props/rock_b.glb", Color(style["rock"]), Color(style["glow"]))
@@ -644,6 +864,124 @@ func _build_arch(centre: Vector3, nrm: Vector3, t: Vector3, style: Dictionary) -
 	add_child(tag)
 	arches.append({"centre": centre, "nrm": nrm, "half": half, "top": top})
 
+## The natural arch's rock (v4.2): rings swept along the walkway (arch_height; s from -ARCH_END to
+## ARCH_END, on past the collider's ends into the banks, where the feet spread), their flat top on
+## the walkway, thin at the crown, thick and wide at the feet; weathered bulges and hollows and the
+## beds' ledges on the sides and underside (the walkway stays true). Vertex colours for
+## rock.gdshader: r ambient occlusion, g moss, b dust, a the bed's tone. Vertices relative to `centre`.
+static func arch_mesh(hf: HeightField, centre: Vector3, nrm: Vector3, half: float, g0: float, g1: float, rise: float, mat: Material) -> ArrayMesh:
+	var lat := Vector3(nrm.z, 0, -nrm.x).normalized()
+	var noise := FastNoiseLite.new()
+	noise.seed = int(absf(centre.x) * 7.0 + absf(centre.z) * 13.0)
+	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	noise.frequency = 0.16
+	noise.fractal_octaves = 3
+	var ns := ARCH_STATIONS
+	var nr := ARCH_RING
+	var pos := PackedVector3Array()
+	var mids := []    # each ring's middle
+	var tans := []    # the walkway's direction at each ring
+	var top_w := PackedFloat32Array()   # 1 on the walkway, 0 on the sides and underside
+	for i in ns + 1:
+		var s := -ARCH_END + 2.0 * ARCH_END * i / ns
+		var past := maxf(absf(s) - 1.0, 0.0)   # into the bank: the foot spreads
+		var p := Vector3(centre.x, arch_height(g0, g1, rise, s), centre.z) + nrm * half * s
+		var tan := (nrm * half + Vector3(0, (g1 - g0) * 0.5 - 2.0 * rise * s, 0)).normalized()
+		var up := (Vector3.UP - tan * tan.y).normalized()
+		var a := 3.0 + 1.1 * s * s + 4.0 * past * past + 0.5 * noise.get_noise_2d(s * 9.0, 11.0)    # half width
+		var b := 0.95 + 1.8 * s * s + 6.0 * past * past + 0.35 * noise.get_noise_2d(s * 7.0, 37.0)  # half thickness
+		var c := p - up * b
+		mids.append(c)
+		tans.append(tan)
+		for j in nr:
+			var th := TAU * j / nr
+			var cs := cos(th)
+			var sn := sin(th)
+			var e := 0.4 if sn > 0.0 else 0.75   # a flat top (superellipse 5), a rounder underside
+			var x := a * signf(cs) * pow(absf(cs), e)
+			var y := b * signf(sn) * pow(absf(sn), e)
+			var q := c + lat * x + up * y
+			var out := (lat * (x / (a * a)) + up * (y / (b * b))).normalized()
+			var walk := smoothstep(0.5, 0.8, sn) * (1.0 - smoothstep(0.84, 0.97, absf(x) / a))
+			var bed := q.y / ARCH_BED + 0.3 * noise.get_noise_3d(q.x * 0.4, q.y * 0.4, q.z * 0.4)
+			var f := fposmod(bed, 1.0)
+			var ledge := 0.22 * (smoothstep(0.08, 0.22, f) - smoothstep(0.78, 0.92, f)) - 0.11
+			var d := noise.get_noise_3dv(q) * lerpf(0.8, 0.03, walk) * (1.0 + 0.5 * maxf(-sn, 0.0)) + ledge * (1.0 - walk)
+			pos.append(q + out * d - centre)
+			top_w.append(walk)
+	# normals from the grid (outward), the walkway's direction as the tangent
+	var nrms := PackedVector3Array()
+	var tng := PackedFloat32Array()
+	var cols := PackedColorArray()
+	var uvs := PackedVector2Array()
+	for i in ns + 1:
+		for j in nr:
+			var v := pos[i * nr + j]
+			var along := pos[mini(i + 1, ns) * nr + j] - pos[maxi(i - 1, 0) * nr + j]
+			var across := pos[i * nr + (j + 1) % nr] - pos[i * nr + (j + nr - 1) % nr]
+			var n := along.cross(across).normalized()
+			if n.dot(v + centre - mids[i]) < 0.0:
+				n = -n
+			nrms.append(n)
+			var t3: Vector3 = (tans[i] - n * n.dot(tans[i])).normalized()
+			tng.append_array([t3.x, t3.y, t3.z, 1.0])
+			var w := v + centre
+			var h := noise.get_noise_3d(w.x * 2.1, w.y * 2.1, w.z * 2.1) * 0.5 + 0.5
+			var near_ground := 1.0 - smoothstep(0.0, 1.5, w.y - hf.height_at(w.x, w.z))
+			var ao := clampf(0.7 + 0.28 * n.y - 0.3 * near_ground - 0.15 * (1.0 - h), 0.2, 1.0)
+			var moss := smoothstep(0.35, 0.9, n.y) * (0.35 + 0.45 * h)
+			var dust := smoothstep(0.55, 0.95, n.y) * (0.4 + 0.6 * (1.0 - h)) * (1.0 - 0.6 * top_w[i * nr + j])
+			var layer := floorf(w.y / ARCH_BED + 0.3 * noise.get_noise_3d(w.x * 0.4, w.y * 0.4, w.z * 0.4))
+			var tone := fposmod(sin(layer * 12.9898) * 43758.5453, 1.0)
+			cols.append(Color(ao, moss, dust, 0.12 + 0.86 * tone))
+			uvs.append(ARCH_UV)
+	var idx := PackedInt32Array()
+	for i in ns:
+		for j in nr:
+			var k := (j + 1) % nr
+			var quad := [i * nr + j, i * nr + k, (i + 1) * nr + k, (i + 1) * nr + j]
+			for t3 in [[quad[0], quad[1], quad[2]], [quad[0], quad[2], quad[3]]]:
+				var ta: Vector3 = pos[t3[0]]
+				if (pos[t3[1]] - ta).cross(pos[t3[2]] - ta).dot(nrms[t3[0]] + nrms[t3[1]] + nrms[t3[2]]) > 0.0:
+					idx.append_array([t3[0], t3[2], t3[1]])   # clockwise from outside: the front
+				else:
+					idx.append_array(t3)
+	# the two ends (sunk in the banks): a fan on each
+	for e in [[0, -1.0], [ns, 1.0]]:
+		var i: int = e[0]
+		var n: Vector3 = tans[i] * float(e[1])
+		var base := pos.size()
+		for j in nr:
+			pos.append(pos[i * nr + j])
+			nrms.append(n)
+			tng.append_array([lat.x, lat.y, lat.z, 1.0])
+			cols.append(Color(0.4, 0.0, 0.0, 0.5))
+			uvs.append(ARCH_UV)
+		pos.append(mids[i] - centre)
+		nrms.append(n)
+		tng.append_array([lat.x, lat.y, lat.z, 1.0])
+		cols.append(Color(0.4, 0.0, 0.0, 0.5))
+		uvs.append(ARCH_UV)
+		for j in nr:
+			var a := base + j
+			var b := base + (j + 1) % nr
+			if (pos[a] - pos[base + nr]).cross(pos[b] - pos[base + nr]).dot(n) > 0.0:
+				idx.append_array([base + nr, b, a])
+			else:
+				idx.append_array([base + nr, a, b])
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = pos
+	arr[Mesh.ARRAY_NORMAL] = nrms
+	arr[Mesh.ARRAY_TANGENT] = tng
+	arr[Mesh.ARRAY_COLOR] = cols
+	arr[Mesh.ARRAY_TEX_UV] = uvs
+	arr[Mesh.ARRAY_INDEX] = idx
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	mesh.surface_set_material(0, mat)
+	return mesh
+
 func _build_ford(centre: Vector3, nrm: Vector3, t: Vector3, style: Dictionary) -> void:
 	river.fords.append(Vector2(centre.x, centre.z))
 	# low flat stones mark the up- and downstream edges of the wading stretch
@@ -651,9 +989,11 @@ func _build_ford(centre: Vector3, nrm: Vector3, t: Vector3, style: Dictionary) -
 		for k in 4:
 			var off := (float(k) / 3.0 - 0.5) * (river.width - 2.0)
 			var p: Vector3 = centre + t * edge * (River.FORD_R - 1.0) + nrm * off
-			var s := ModelLib.instance_tinted("res://assets/models/props/stepping_stone.glb", Color(style["rock"]), Color(style["glow"]))
+			var n := int(edge > 0.0) * 4 + k
+			var s := ModelLib.instance_tinted(STONE_MODELS[n % STONE_MODELS.size()], Color(style["rock"]), Color(style["glow"]))
 			s.position = Vector3(p.x, world.hf.height_at(p.x, p.z) - 0.35, p.z)
 			s.scale = Vector3(0.8, 0.4, 0.8)
+			s.rotation.y = n * 2.4
 			add_child(s)
 	var tag := ModelLib.label3d("얕은 여울 · 걸어서 건널 수 있음", 30, Color(style["glow"]))
 	tag.position = centre + Vector3(0, 3.0, 0)
