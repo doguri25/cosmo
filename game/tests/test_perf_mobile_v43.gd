@@ -151,3 +151,34 @@ func test_governor_restarts_for_another_quality() -> void:
 	assert_eq(g.scale, g.base, "a new setup starts at the budget's scale for high")
 	assert_eq(r[0].get_viewport().msaa_3d, Viewport.MSAA_DISABLED, "a phone: no MSAA at high either")
 	_done(r)
+
+## On a phone the background shader warm-up rests while the explorer walks or looks around (a drag
+## sends no press, so v4.2's rest after input did not cover it), and goes on once they have stood still
+## a moment: a warm frame never shows as a stall in play.
+func test_phone_warm_up_rests_while_the_explorer_moves() -> void:
+	WarmupIdle.mobile_override = 1
+	Warmup.release()
+	var w = await _world("aether", "low", false)
+	var idle: WarmupIdle = w.warm_idle
+	w.player.set_look(w.player.yaw, -0.3)   # (ground in view: a place for proxies)
+	for i in 40:
+		await tree.process_frame   # (its first frames are the explorer's)
+	var steps := idle.steps
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 2500:
+		w.player.add_look(0.004, 0.0)   # a drag to look around
+		await tree.process_frame
+	assert_eq(idle.steps, steps, "no warm-up while looking around")
+	w.player.input_move = Vector2(0, 1)   # the move pad held
+	t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 2000:
+		await tree.process_frame
+	assert_eq(idle.steps, steps, "nor while walking")
+	w.player.input_move = Vector2.ZERO
+	t0 = Time.get_ticks_msec()
+	while idle.steps == steps and Time.get_ticks_msec() - t0 < 8000:
+		await tree.process_frame
+	assert_true(idle.steps > steps, "it goes on once the explorer stands still")
+	await _free(w)
+	GameState.quality = "high"
+	Warmup.release()
