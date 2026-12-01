@@ -196,8 +196,12 @@ static func _builder(src: String, fn: String) -> String:
 	var at := src.find("\ndef %s(C):" % fn)
 	if at < 0:
 		return ""
-	var next := src.find("\ndef ", at + 5)
-	return src.substr(at, (next if next > 0 else src.length()) - at)
+	var end := src.length()
+	for stop in ["\ndef ", "\nclass ", "\nCAST = {", "\n# "]:   # the next top-level statement
+		var next := src.find(stop, at + 5)
+		if next > 0:
+			end = mini(end, next)
+	return src.substr(at, end - at)
 
 func test_t11b_woman_cues_are_gated_per_character() -> void:
 	# the woman cues are off by default in the kit and switched on only for the three women
