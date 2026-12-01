@@ -92,6 +92,30 @@ func test_interact_key_and_touch_button_close_the_note_first() -> void:
 	w.queue_free()
 	await tree.process_frame
 
+## Review: the cave uses the same HUD, so E (and touch '상호') closes an open note there too and the
+## press does not reach the cave's interactables (the exit).
+func test_interact_key_closes_the_note_in_a_cave() -> void:
+	GameState.reset()
+	var cw = load("res://scripts/cave/cave_world.gd").new()
+	cw.headless_fast = true
+	tree.root.add_child(cw)
+	await tree.process_frame
+	cw.build("pyro")
+	cw.hud = HUDScript.new()   # headless_fast builds no HUD
+	cw.add_child(cw.hud)
+	await tree.process_frame
+	var used := [0]
+	cw.interactables = [{"pos": cw.player.global_position, "r": 50.0, "prompt": "E · 시험", "action": func(): used[0] += 1}]
+	Events.science_note.emit("acid")
+	assert_true(cw.hud.science_card.visible, "a note is open in the cave")
+	cw.interact()
+	assert_false(cw.hud.science_card.visible, "E closes the note in the cave")
+	assert_eq(used[0], 0, "and that press does not use the exit")
+	cw.interact()
+	assert_eq(used[0], 1, "with no note open, E interacts")
+	cw.queue_free()
+	await tree.process_frame
+
 ## The note and picture cards sit at the top: on 1280×720 in the upper part of the screen, about
 ## half the width, clear of the status panel, the radar and the compass; stacked under the hazard
 ## band, with the lens-quiz notice under them. 4:3: in the gap between the panels. Portrait: nearly

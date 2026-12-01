@@ -387,6 +387,8 @@ func set_tool_active(on: bool) -> void:
 		tools.holding = on
 
 func interact() -> void:
+	if hud != null and hud.close_note_by_interact():   # v4.2 §3: an open science note takes the press (as on the surface)
+		return
 	for it in interactables:
 		if player.global_position.distance_to(it["pos"]) < it["r"]:
 			it["action"].call()
