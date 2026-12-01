@@ -52,6 +52,10 @@ func step(dt: float) -> void:
 	position += velocity * dt
 	scale = Vector3.ONE * (1.0 + 0.15 * sin(_t * 30.0))
 	if player != null and is_instance_valid(player) and position.distance_to(player.global_position) < HIT_R:
+		var w := player.get_parent()
+		if w != null and w.get("ui_open") == true:   # a menu is open: the explorer cannot see or dodge it
+			_burst()
+			return
 		hit = true
 		GameState.apply_damage(damage, 0.0, cause)
 		Events.screen_flash.emit(Color(1.0, 0.45, 0.15), 0.3)

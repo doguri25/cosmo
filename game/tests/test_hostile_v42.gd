@@ -268,6 +268,55 @@ func test_safe_at_the_pod_and_in_caves() -> void:
 	p.queue_free()
 	await tree.process_frame
 
+## Review: a menu (terminal, map, help, supplies) stops the explorer's controls and covers the HUD's
+## threat marks, so while one is open animals only posture: no windup, no bite, and a glob already in
+## the air bursts harmlessly. Closing the menu lets them attack again.
+func test_no_attack_while_a_menu_is_open() -> void:
+	var w = await _world("verdant")
+	var at := _land(w.hf)
+	var c := _spawn(w, "briar_boar", at)
+	w.ui_open = true
+	var suit0 := GameState.suit
+	for i in int(20.0 / DT):
+		_put(w, Vector2(c.home.x + 12, c.home.z))   # inside its territory, as the reviewer's repro
+		c._process(DT)
+	assert_true(GameState.suit >= suit0, "no damage with the terminal open (%.1f → %.1f)" % [suit0, GameState.suit])
+	assert_eq(c.brain.windups, 0, "it never winds up while a menu is open")
+	w.ui_open = false
+	var hurt := false
+	for i in int(20.0 / DT):
+		_put(w, Vector2(c.home.x + 12, c.home.z))
+		c._process(DT)
+		if GameState.suit < suit0 - 0.01:
+			hurt = true
+			break
+	assert_true(c.brain.windups > 0 and hurt, "with the menu closed it attacks again")
+	w.queue_free()
+	await tree.process_frame
+	# a glob in flight when the menu opens does not hurt
+	var w2 = await _world("solaris")
+	var at2 := _land(w2.hf)
+	var s := _spawn(w2, "sand_spitter", at2)
+	var h := Vector2(s.home.x, s.home.z)
+	var s0 := GameState.suit
+	var t := 0.0
+	var launched := false
+	while t < 20.0:
+		_put(w2, h + Vector2(10, 0))
+		s._process(DT)
+		if not s.spits.is_empty() and not launched:
+			launched = true
+			w2.ui_open = true
+		for g in s.spits.duplicate():
+			g.step(DT)
+		t += DT
+		if launched and s.spits.all(func(g): return not is_instance_valid(g) or g.done):
+			break
+	assert_true(launched, "it spat before the menu opened")
+	assert_true(GameState.suit >= s0, "the glob in the air does not hurt once a menu is open")
+	w2.queue_free()
+	await tree.process_frame
+
 func test_capture_only_after_weakening() -> void:
 	var w = await _world("verdant")
 	var c := _spawn(w, "briar_boar", _land(w.hf))

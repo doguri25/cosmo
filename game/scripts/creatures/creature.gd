@@ -466,6 +466,9 @@ func _check_safety() -> void:
 		return
 	if w == null:
 		return
+	if w.get("ui_open") == true:   # a menu stops the explorer's controls and covers the threat marks: posture only
+		_no_attack = true
+		return
 	var pp := player.global_position
 	if w.has_method("pod_position"):
 		var pod: Vector3 = w.pod_position()
