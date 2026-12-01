@@ -92,7 +92,8 @@ for (const planet of planetsArg.split(",")) {
   await touch("touchStart", [{ x: W * 0.75, y: H * 0.4, id: 9 }]);   // the first touch shows the touch controls
   await touch("touchEnd", []);
   await sleep(300);
-  const start = await page.evaluate(() => performance.now());
+  const shot = async (tag) => { if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, `${process.env.LABEL || "run"}-${planet}-${tag}.png`) }).catch(() => {}); };
+  await shot("start");
   // the background warm-up's count at the start: the next report after it (one a second)
   const render0 = await page.evaluate(async () => {
     const was = window.__exolens_render;
@@ -105,8 +106,7 @@ for (const planet of planetsArg.split(",")) {
   const pad = { x: W * 0.18, y: H * 0.7 };
   let look = { x: W * 0.75, y: H * 0.45 };
   let down = [];   // the fingers down now (DevTools diffs each event's points against the last)
-  const shot = async (tag) => { if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, `${process.env.LABEL || "run"}-${planet}-${tag}.png`) }).catch(() => {}); };
-  await shot("start");
+  const start = await page.evaluate(() => performance.now());   // the minute starts now (after the screenshot)
   const tStart = Date.now();
   while (Date.now() - tStart < SECONDS * 1000) {
     const t = (Date.now() - tStart) / 1000;
