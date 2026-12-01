@@ -301,12 +301,13 @@ func _animate_cards() -> void:
 			cards.append(c)
 	UIStyle.stagger(cards.slice(0, 18), 0.04, UIStyle.STAGGER)
 
-## v4.2 §8: what the shop page shows (money, gear, cargo, role, being at the hub); -1 for the other
+## v4.2 §8: what the shop page shows (money, gear, cargo, role, being at the hub, the narrow layout's
+## columns — a turned phone rebuilds it); -1 for the other
 ## pages, which read more of the world and are always rebuilt when the terminal opens.
 func _stamp(t: String) -> int:
 	if t != "shop":
 		return -1
-	return hash([GameState.credits, GameState.science, GameState.owned, GameState.captured.size(), GameState.role_id, _in_hub()])
+	return hash([GameState.credits, GameState.science, GameState.owned, GameState.captured.size(), GameState.role_id, _in_hub(), _narrow])
 
 # ------------------------------------------------------------------ helpers
 func _h(text: String, col: Color = UIStyle.PRIMARY) -> void:

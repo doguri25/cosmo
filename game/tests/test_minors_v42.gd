@@ -116,6 +116,34 @@ func test_interact_key_closes_the_note_in_a_cave() -> void:
 	cw.queue_free()
 	await tree.process_frame
 
+## Review: the terminal reuses the shop page it built if nothing changed — but a page built wide (3
+## columns) must not be reused on a narrow (portrait) screen, and the other way round.
+func test_shop_page_follows_a_rotated_screen() -> void:
+	GameState.reset()
+	GameState.current_planet = "novaterra"
+	var term = load("res://scripts/ui/terminal.gd").new()
+	var vp := _in_viewport(Vector2i(1280, 720), term)
+	await tree.process_frame
+	term.open("shop")
+	await tree.process_frame
+	var cols := func() -> Array:
+		return term.find_children("*", "GridContainer", true, false).map(func(g): return g.columns)
+	assert_true(cols.call().has(3), "landscape: 3 columns (%s)" % str(cols.call()))
+	term.close_terminal()
+	vp.size = Vector2i(720, 1280)   # the phone turns
+	await tree.process_frame
+	term.open("shop")
+	await tree.process_frame
+	assert_false(cols.call().has(3), "portrait: no 3-column grid left from the wide page (%s)" % str(cols.call()))
+	term.close_terminal()
+	vp.size = Vector2i(1280, 720)
+	await tree.process_frame
+	term.open("shop")
+	await tree.process_frame
+	assert_true(cols.call().has(3), "and back to 3 columns when it turns back (%s)" % str(cols.call()))
+	vp.queue_free()
+	await tree.process_frame
+
 ## The note and picture cards sit at the top: on 1280×720 in the upper part of the screen, about
 ## half the width, clear of the status panel, the radar and the compass; stacked under the hazard
 ## band, with the lens-quiz notice under them. 4:3: in the gap between the panels. Portrait: nearly
