@@ -446,15 +446,23 @@ func _think(dt: float, dist_p: float) -> void:
 		_strike_begin(dist_p)
 
 ## The explorer is out of reach for this animal: land animals do not follow into deep water,
-## swimmers only reach an explorer in the water.
+## swimmers only reach an explorer in the water, fliers not one under it.
 func _can_reach() -> bool:
 	if player == null:
 		return false
 	if is_swimmer():
 		return explorer_in_water()
 	if species["move"] == "fly":
-		return true
+		return not _explorer_head_under()   # v4.3: a diver is out of a flier's reach
 	return player.get("swimming") != true
+
+## The explorer's eye is under the sea or lake surface.
+func _explorer_head_under() -> bool:
+	if hf == null:
+		return false
+	var cam = player.get("camera")
+	var eye: Vector3 = cam.global_position if cam is Camera3D else player.global_position + Vector3(0, 0.65, 0)
+	return eye.y < hf.water_level and hf.height_at(eye.x, eye.z) < hf.water_level
 
 ## The explorer is in the sea (swimming, sunk or with the head under).
 func explorer_in_water() -> bool:
@@ -631,13 +639,18 @@ func _walk_hostile(dt: float, dist_p: float) -> void:
 				away.y = 0.0
 			_step_ground(away, _chase_speed() * 0.9, dt)
 
+## The lowest a flier goes at (x, z): over the ground, and over the water's surface (v4.3: a dive
+## never plunges into the sea after a swimmer).
+func _fly_floor(x: float, z: float) -> float:
+	return maxf(hf.height_at(x, z), hf.water_level) + 0.8
+
 func _fly_hostile(dt: float, dist_p: float) -> void:
 	var pp := player.global_position if player else home
 	var hover := home + Vector3(0, float(species.get("hover", 5.0)), 0)
 	match brain.state:
 		"alert":
 			_face(pp - position)
-			position.y = lerpf(position.y, maxf(pp.y + 4.0, hf.height_at(position.x, position.z) + 3.0), clampf(dt, 0, 1))
+			position.y = lerpf(position.y, maxf(pp.y + 4.0, _fly_floor(position.x, position.z) + 2.2), clampf(dt, 0, 1))
 		"chase":
 			match brain.phase:
 				"", "recover":
@@ -651,14 +664,14 @@ func _fly_hostile(dt: float, dist_p: float) -> void:
 					_face(pp - position)
 				"strike":
 					position += _strike_move(dt, 16.0)
-					if position.y < hf.height_at(position.x, position.z) + 0.8:
-						position.y = hf.height_at(position.x, position.z) + 0.8
+					if position.y < _fly_floor(position.x, position.z):
+						position.y = _fly_floor(position.x, position.z)
 						brain.end_strike()
 		"retreat":
 			var to := hover + Vector3(0, 10.0, 0) - position
 			position += to.normalized() * minf(to.length(), 8.0 * dt)
 			_face(to)
-	position.y = maxf(position.y, hf.height_at(position.x, position.z) + 0.8)
+	position.y = maxf(position.y, _fly_floor(position.x, position.z))
 
 ## Warning poses: crouch and glow on alert, a stronger glow and the attack's own windup (head down
 ## for a charge, the throat sac swelling before a spit, the jaw dropping open before a bite).
