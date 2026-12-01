@@ -87,6 +87,7 @@ var _seg_rest: Array = []
 var _vel := Vector3.ZERO     # swimmers
 var _flee_t := 0.0
 var _absorb_note := 0.0
+var _run_blocked := false    # v4.3: a charger's run to the explorer crosses water (_charge_blocked)
 
 func setup(sp: Dictionary, pos: Vector3, field, wl: float, phase: float) -> void:
 	species = sp
@@ -400,7 +401,7 @@ func _step_ground(to: Vector3, speed: float, dt: float, face_dir := Vector3.ZERO
 		var step := to.normalized() * speed * dt
 		var nx := position.x + step.x
 		var nz := position.z + step.z
-		var ok: bool = hf.height_at(nx, nz) > water_level + 0.3 and hf.biome_at(nx, nz) != HeightField.BIOME_RIVER
+		var ok := _walkable(nx, nz)
 		if ok and leash > 0.0 and Vector2(nx - home.x, nz - home.z).length() > leash:
 			ok = false
 		if ok:
@@ -414,6 +415,10 @@ func _step_ground(to: Vector3, speed: float, dt: float, face_dir := Vector3.ZERO
 	position.y = hf.height_at(position.x, position.z)
 	_model.position.y = _rest_y + absf(sin(_t * 7.0)) * 0.05 * (1.0 if speed > 0.0 else 0.0)
 
+## Dry ground a walking animal may step on (not water, not a river).
+func _walkable(x: float, z: float) -> bool:
+	return hf.height_at(x, z) > water_level + 0.3 and hf.biome_at(x, z) != HeightField.BIOME_RIVER
+
 # ------------------------------------------------------------------ v4.2 hostile behaviour
 ## Senses (the explorer, safety, the laser) and ticks the brain; acts on its one-frame events.
 func _think(dt: float, dist_p: float) -> void:
@@ -421,6 +426,7 @@ func _think(dt: float, dist_p: float) -> void:
 	if _think_t <= 0.0:
 		_think_t = 1.0 / THINK_HZ
 		_check_safety()
+		_run_blocked = _charge_blocked(dist_p)
 		if _beam_threat():
 			_threat = true
 	var pp := player.global_position if player else global_position + Vector3(9999, 0, 0)
@@ -454,7 +460,28 @@ func _can_reach() -> bool:
 		return explorer_in_water()
 	if species["move"] == "fly":
 		return not _explorer_head_under()   # v4.3: a diver is out of a flier's reach
-	return player.get("swimming") != true
+	return player.get("swimming") != true and not _run_blocked
+
+## v4.3: a charger's straight run to the explorer crosses water or a river before it would touch
+## them (an explorer standing in the shallows): it cannot get there, so it leaves the explorer alone
+## instead of winding up and charging at the shore again and again. Checked at THINK_HZ.
+func _charge_blocked(dist_p: float) -> bool:
+	if brain == null or brain.kind != "charge" or player == null or species["move"] == "fly" or is_swimmer():
+		return false
+	if dist_p > brain.territory * Brain.LEASH + 10.0:
+		return false   # far off: it does not matter
+	var a := Vector2(position.x, position.z)
+	var b := Vector2(player.global_position.x, player.global_position.z)
+	var run := a.distance_to(b) - (radius + 1.1)   # the charge hits on touching (_strike_move)
+	if run <= 0.0:
+		return false
+	var dir := (b - a).normalized()
+	var n := int(run / 1.5) + 1
+	for k in range(1, n + 1):
+		var p := a + dir * run * k / n
+		if not _walkable(p.x, p.y):
+			return true
+	return false
 
 ## The explorer's eye is under the sea or lake surface.
 func _explorer_head_under() -> bool:
