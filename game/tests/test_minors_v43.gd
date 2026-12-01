@@ -526,7 +526,7 @@ func test_the_gate_world_is_no_more_hostile_than_the_others() -> void:
 		var b := _gate_census(w)
 		var share := float(a["hostile"]) / maxf(1.0, float(a["land"]))
 		print("    seed %d: %d of %d land animals hostile (%.2f), hostile species near the cave %s" % [s, a["hostile"], a["land"], share, a["near"]])
-		assert_true(share <= 0.2 and share >= 0.1, "seed %d: about 1/6 of the land animals hostile (%.2f)" % [s, share])
+		assert_true(share >= 0.15 and share <= 0.30, "seed %d: about the other worlds' share of hostile land animals (median ~0.26), not more (%.2f)" % [s, share])
 		assert_true(a["near"].size() <= CreatureSpawner.GATE_CAVE_HOSTILES, "seed %d: at most %d hostile species round the cave mouth (%s)" % [s, CreatureSpawner.GATE_CAVE_HOSTILES, a["near"]])
 		assert_eq(a["sig"], b["sig"], "seed %d: the same animals in the same places every time" % s)
 		await _free(w)

@@ -14,7 +14,7 @@ const COUNT := 96
 const SWIM_SPECIES_MAX := 4      # the gate world hosts every planet's species: at most this many swimmers
 const GARDEN := [3, 5]           # seabed garden: this many animals round one spot
 const CAVE_ZONE_R := 90.0        # zone "cave": this far round the cave entrance
-const GATE_HOSTILE_SHARE := 1.0 / 6.0   # v4.3: the gate world's land animals, at most about this share hostile
+const GATE_HOSTILE_SHARE := 0.25   # v4.3: the gate world's land animals, at most about this share hostile (other worlds: median ~0.26)
 const GATE_CAVE_HOSTILES := 2    # v4.3: ... and this many hostile species round its cave mouth
 
 ## region (v4 §7): the creatures of that region of the planet (data/regions.gd species_for);
