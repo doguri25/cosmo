@@ -70,6 +70,9 @@ export async function pwaChecks(browser, { base, outDir, failures, overlay, beni
       const sh = await shellState(page);
       if (asked[0] !== want || sh.packFile !== want) throw new Error(`asked for ${asked.join(", ") || "nothing"} (${sh.packReason}), want ${want}`);
       if (asked.some((n) => n !== want)) throw new Error(`also asked for ${asked.join(", ")}`);
+      // the game takes its phone path (InputMode) from the shell's one decision: phones and tablets yes, computers no
+      const handheld = await page.evaluate(() => window.__exolens_handheld);
+      if (handheld !== (device !== DEVICES.desktop)) throw new Error(`window.__exolens_handheld is ${handheld}`);
       ok(`pack ${want} on ${label}`, t0);
     } catch (e) {
       fail(`pack choice (${label})`, e);

@@ -2,7 +2,7 @@
 // status bar) the notch, the status bar and the home indicator keep the page colour and the game's
 // HUD never sits under them. Godot runs with canvas_resize_policy=0 (export preset), so it takes
 // whatever size this gives the canvas: CSS size x devicePixelRatio, like its own adaptive policy,
-// except on phones and tablets (touch, coarse pointer): at most PHONE_MAX_DPR device pixels per CSS
+// except on phones and tablets (packs.ts isHandheld): at most PHONE_MAX_DPR device pixels per CSS
 // pixel. A 3x iPhone then upscales the 3D, draws the HUD and composites 4/9 of the pixels (v4.3);
 // text stays sharp at 2x.
 
@@ -14,9 +14,8 @@ export function canvasScale(dpr: number, coarseTouch: boolean): number {
   return coarseTouch ? Math.min(d, PHONE_MAX_DPR) : d;
 }
 
-function isCoarseTouch(): boolean {
-  return (navigator.maxTouchPoints || 0) > 0 && window.matchMedia("(pointer: coarse)").matches;
-}
+
+import { deviceHints, isHandheld } from "./packs";
 
 export interface Insets {
   top: number;
@@ -35,7 +34,7 @@ export function fitCanvas(canvas: HTMLCanvasElement, probe: HTMLElement): void {
   const inset = readInsets(probe);
   const w = Math.max(1, Math.floor(window.innerWidth - inset.left - inset.right));
   const h = Math.max(1, Math.floor(window.innerHeight - inset.top - inset.bottom));
-  const dpr = canvasScale(window.devicePixelRatio || 1, isCoarseTouch());
+  const dpr = canvasScale(window.devicePixelRatio || 1, isHandheld(deviceHints()));
   const st = canvas.style;
   st.left = `${inset.left}px`;
   st.top = `${inset.top}px`;

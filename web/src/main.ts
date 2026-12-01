@@ -7,7 +7,7 @@ import { loadFonts } from "./fonts";
 import "./fonts/shell-ko.css";
 import "./style.css";
 import { startNebula } from "./nebula";
-import { choosePack, deviceHints, probeTextures } from "./packs";
+import { choosePack, deviceHints, isHandheld, probeTextures } from "./packs";
 import { readBuildInfo, startServiceWorker } from "./pwa";
 import { startStars } from "./stars";
 import { startLoader, type Source } from "./store";
@@ -31,10 +31,13 @@ declare global {
     __shellBooted?: boolean;
     __shellGL?: boolean;
     __shell?: ShellInfo;
+    /** phone or tablet (packs.ts isHandheld): the game's InputMode takes its phone path from this */
+    __exolens_handheld?: boolean;
   }
 }
 
 window.__shellBooted = true;
+window.__exolens_handheld = isHandheld(deviceHints());
 loadFonts();
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const shell = $<HTMLDivElement>("shell");

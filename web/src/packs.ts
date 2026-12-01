@@ -52,6 +52,12 @@ export function deviceHints(): DeviceHints {
   };
 }
 
+/** A phone or tablet: the one rule the shell (pack, canvas scale) and the game (InputMode, via
+ *  window.__exolens_handheld) share. An iPad says "Mac" but has touch and a coarse pointer. */
+export function isHandheld(d: DeviceHints): boolean {
+  return d.uaMobile === true || (d.coarsePointer && d.touchPoints > 1);
+}
+
 export function choosePack(t: TextureSupport, d: DeviceHints, override: string | null = null): PackChoice {
   if (override === "mobile" && t.etc) return { kind: "mobile", reason: "?pack=mobile" };
   if (override === "desktop") return { kind: "desktop", reason: "?pack=desktop" };
@@ -59,6 +65,5 @@ export function choosePack(t: TextureSupport, d: DeviceHints, override: string |
   if (!t.s3tc) return { kind: "mobile", reason: "ETC2 without S3TC" };
   // both formats decode natively: phones and tablets (an iPad with an M chip says "Mac") take the
   // smaller pack, computers keep the full-size textures
-  const handheld = d.uaMobile === true || (d.coarsePointer && d.touchPoints > 1);
-  return handheld ? { kind: "mobile", reason: "touch device with ETC2" } : { kind: "desktop", reason: "S3TC on a computer" };
+  return isHandheld(d) ? { kind: "mobile", reason: "touch device with ETC2" } : { kind: "desktop", reason: "S3TC on a computer" };
 }
