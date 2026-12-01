@@ -149,11 +149,15 @@ func _process(_dt: float) -> void:
 		get_viewport().disable_3d = true   # nothing left to draw behind the screen
 		set_process(false)
 		return
+	# 3D is drawn behind the screen only in the frames that warm something (the sky is not drawn for
+	# nothing in the frames between: the screen stays light)
+	get_viewport().disable_3d = true
 	if _cooldown > 0:
 		_cooldown -= 1
 		return
 	if _step():
 		_warm_frame = true
+		get_viewport().disable_3d = _proxy == null   # (a warp step draws in its own viewport)
 
 func _step() -> bool:
 	if not _warp.is_empty():

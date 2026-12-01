@@ -47,6 +47,13 @@ func _initialize() -> void:
 		var res := await _load(planet, quality)
 		res["title"] = pre_info
 		_emit("PERF_LOAD", res, out)
+	elif mode == "tour":   # T7b: first encounters with v4.2 content (GL compiles per stop: tools/perf/gl_programs.py)
+		var planet := a[1] if a.size() > 1 else "novaterra"
+		var quality := a[2] if a.size() > 2 else "high"
+		var out := a[3] if a.size() > 3 else ""
+		var res := await _load(planet, quality, false)   # (PROBE_IDLE=1: after the background warm-up is done)
+		res["tour"] = await _tour(current_scene)
+		_emit("PERF_TOUR", res, out)
 	elif mode == "use":
 		var planet := a[1] if a.size() > 1 else "aether"
 		var quality := a[2] if a.size() > 2 else "high"
@@ -166,6 +173,80 @@ func _load(planet: String, quality: String, free_after: bool = true) -> Dictiona
 		current_scene = null
 		await process_frame
 	return res
+
+## T7b: walks the explorer to v4.2 content met for the first time — Nova Terra's city characters near
+## (≤ 20 m) and at their mid / far detail, Elena and Victor, the shops; elsewhere a rock, a cliff (rock
+## strata), the sky bodies overhead, a school of swimmers under water, a hostile that alerts and
+## attacks. "PROBE_T tour:<stop>" starts each stop (the GL compiles after it belong to that stop).
+func _tour(w: Node) -> Array:
+	var stops := []
+	var nt: Node = w.get_node_or_null("NovaTerra")
+	var pl: Node3D = w.player
+	var hf = w.hf
+	if nt != null:
+		var market: Node3D = nt.get_node_or_null("Market")
+		if market != null:
+			var c := market.global_position
+			for st in [["crowd_far", 140.0], ["crowd_mid", 55.0], ["crowd_near", 14.0]]:
+				stops.append([st[0], c + Vector3(st[1], 0, 0), c])
+		for n in nt.get_children():
+			if n is Node3D and (str(n.name) in ["Elena", "Victor"] or str(n.name).begins_with("Shop_")):
+				var p: Vector3 = (n as Node3D).global_position
+				stops.append([str(n.name), p + Vector3(0, 0, 5.0), p])
+	else:
+		for mmi in w.find_children("rock_*", "MultiMeshInstance3D", true, false):
+			var mm: MultiMesh = (mmi as MultiMeshInstance3D).multimesh
+			if mm != null and mm.instance_count > 0:
+				var rp: Vector3 = (mmi as Node3D).global_transform * mm.get_instance_transform(0).origin
+				stops.append(["rock", rp + Vector3(6, 0, 0), rp])
+				break
+		var best := Vector3.ZERO
+		var steep := 1.0
+		var o: Vector3 = pl.global_position
+		for i in range(-8, 9):
+			for j in range(-8, 9):
+				var q := o + Vector3(i * 20.0, 0, j * 20.0)
+				var ny: float = hf.normal_at(q.x, q.z).y
+				if ny < steep:
+					steep = ny
+					best = Vector3(q.x, hf.height_at(q.x, q.z), q.z)
+		stops.append(["strata", best + Vector3(25, 0, 0), best])
+		stops.append(["sky", o, o + Vector3(0, 100, -40)])
+		for c in w.creatures:
+			if c.species.get("move", "") in ["swim", "water"] and c.is_alive():
+				stops.append(["underwater_school", c.global_position + Vector3(0, 0.5, 3), c.global_position])
+				break
+		for c in w.creatures:
+			if c.get("brain") != null and c.is_alive():
+				stops.append(["hostile", Vector3.INF, c])
+				break
+	var done := []
+	for s in stops:
+		_stamp("tour:" + str(s[0]))
+		if s[1] == Vector3.INF:   # a hostile 7 m ahead, warned and let loose (its attack's effects)
+			var c = s[2]
+			var fwd := Vector3(-sin(pl.yaw), 0, -cos(pl.yaw))
+			var p: Vector3 = pl.global_position + fwd * 7.0
+			c.global_position = Vector3(p.x, hf.height_at(p.x, p.z), p.z)
+			c.set("home", c.global_position)
+			for i in 150:
+				await process_frame
+				root.get_node("GameState").oxygen = 100.0
+				if root.get_node("GameState").dead:
+					root.get_node("GameState").respawn()
+		else:
+			var p: Vector3 = s[1]
+			if not p.is_finite():
+				continue
+			var ground: float = hf.height_at(p.x, p.z)
+			pl.global_position = Vector3(p.x, maxf(ground, p.y) + 1.2, p.z)
+			var d: Vector3 = s[2] - pl.global_position
+			pl.set_look(atan2(-d.x, -d.z), atan2(d.y, Vector2(d.x, d.z).length()))
+			for i in 12:
+				await process_frame
+		done.append(str(s[0]))
+	_stamp("tour_end")
+	return done
 
 ## T7b: the title screen for `dwell` ms as the current scene (its shader warm-up, WarmupPre, runs);
 ## what the warm-up got done.
