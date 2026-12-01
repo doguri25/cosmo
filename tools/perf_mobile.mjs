@@ -91,6 +91,7 @@ for (const planet of planetsArg.split(",")) {
   await touch("touchEnd", []);
   await sleep(300);
   const start = await page.evaluate(() => performance.now());
+  const render0 = await page.evaluate(() => window.__exolens_render || null);
   await cdp.send("Performance.enable");
   const metrics = async () => Object.fromEntries((await cdp.send("Performance.getMetrics")).metrics.map((m) => [m.name, m.value]));
   const m0 = await metrics();
@@ -141,6 +142,7 @@ for (const planet of planetsArg.split(",")) {
   const row = { label: process.env.LABEL || path.basename(webDir), planet, cpu_throttle: CPU, viewport: [W, H, DPR], seconds: SECONDS,
     boot_ms: bootMs, load_ms: res.perf ? res.perf.total_ms : null, quality: res.perf && res.perf.quality ? res.perf.quality : (process.env.QUALITY || "default"),
     ...st, canvas: res.canvas, render: res.render, px3d, px3d_estimated: !(res.render && res.render.px),
+    warm_steps_in_play: res.render && render0 && res.render.warm != null ? res.render.warm - render0.warm : null,
     js_heap_mb: res.heap ? +(res.heap / 1048576).toFixed(1) : null, wasm_mb: res.wasm ? +(res.wasm / 1048576).toFixed(1) : null,
     downloaded_mb: +(downloaded / 1048576).toFixed(1), errors, load_avg: os.loadavg().map((x) => x.toFixed(2)).join(" ") };
   console.log("PERF_MOBILE", JSON.stringify(row));

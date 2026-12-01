@@ -171,7 +171,7 @@ func render_info() -> Dictionary:
 		size = _size_of(world.get_viewport())
 	return {"w": size.x, "h": size.y, "scale": snappedf(scale, 0.001), "base": snappedf(base, 0.001),
 		"px": int(size.x * scale * size.y * scale), "msaa": int(world.get_viewport().msaa_3d) if world != null and is_instance_valid(world) else 0,
-		"down": steps_down, "up": steps_up}
+		"down": steps_down, "up": steps_up, "warm": Warmup.idle_proxies}
 
 func _publish() -> void:
 	if OS.has_feature("web"):
