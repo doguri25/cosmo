@@ -50,7 +50,8 @@ SPEC_JSON = ROOT / "game" / "data" / "city_faces.json"
 TILE = 384                     # px per face tile
 GRID = (5, 2)                  # tiles across, down: the eight citizens, then Victor and Elena
 NPC_TILE = {"victor": 8, "elena": 9}
-CUT_Z = -0.20                  # the head's own neck is cut here, at the collar (portrait frame)
+CUT_Z = -0.14                  # the head's own neck is cut here, under the chin (portrait frame); the
+                               # body's neck carries the kit neck's sections on down to the collar
 CENTRE = np.array([0.0, 0.010, -0.012])
 RE = np.array([0.077, 0.100, 0.132])    # the ray parametrisation's ellipsoid (directions only)
 ISLAND = 100.0                 # the face island: this many degrees either side of the front
@@ -164,12 +165,12 @@ class PKHead:
         self.R_eye = self.h.R_eye
         self._table = None
 
-    def sdf(self, p, eye_r=None):
+    def sdf(self, p, eye_r=None, cut=CUT_Z):
         d = self.h.sdf(p)
         r = self.R_eye + 0.0004 if eye_r is None else eye_r
         for e in self.eyes:
             d = np.minimum(d, S.sph(p, e, r))
-        return np.maximum(d, CUT_Z - p[:, 2])
+        return np.maximum(d, cut - p[:, 2])
 
     def rays(self, dirs, step=0.0015, r1=0.24):
         """Distance from CENTRE along each unit ray to the first exit from the head (the innermost
@@ -533,7 +534,7 @@ def pk_neck(b, F, skin, kind):
     zs = [F.neck_base - 0.035 * H, F.neck_base - 0.012 * H, F.neck_base + 0.012 * H]
     zs = [z for z in zs if z < to_game(np.array([0.0, 0.0, CUT_Z]))[2] - 0.012]
     ax = np.array([0.0, 0.026, 0.0])
-    for zp in (CUT_Z - 0.02, CUT_Z, z_top):
+    for zp in (CUT_Z - 0.04, CUT_Z - 0.02, CUT_Z, z_top):
         hw = _extent(head, ax + np.array([0, 0, zp]), (1, 0, 0))
         fr = _extent(head, ax + np.array([0, 0, zp]), (0, -1, 0))
         bk = _extent(head, ax + np.array([0, 0, zp]), (0, 1, 0))
@@ -582,8 +583,8 @@ def _island_object(head, name="FaceLow"):
 def _high_object(head, spec, h=0.0011):
     """A variant's head meshed at about 1 mm with its portrait skin as an emission (the base colour)."""
     import portraitlook as L
-    fn = lambda p: head.sdf(p, eye_r=head.R_eye)   # noqa: E731
-    lo, hi = (-0.1, -0.15, CUT_Z - 0.004), (0.1, 0.13, 0.135)
+    fn = lambda p: head.sdf(p, eye_r=head.R_eye, cut=CUT_Z - 0.035)   # noqa: E731  (the neck goes on below the low's cut)
+    lo, hi = (-0.1, -0.15, CUT_Z - 0.04), (0.1, 0.13, 0.135)
     verts, quads = S.mesh_sdf(fn, lo, hi, h, smooth=2)
     ob = PK.make_mesh("FaceHigh", verts, quads)
     reg = head.h.regions(verts)

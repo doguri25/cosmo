@@ -162,7 +162,7 @@ class RaccoonHead(_Head):
     ears set wide on the crown, full cheek ruffs that make the face wide, small dark eyes."""
 
     def __init__(self):
-        self.s = 1.0
+        self.s = 1.2   # a person's head size on the shoulders (the skull jaw to crown about 18 cm)
         self.R_eye_m = 0.0088
         self.eye_m = np.array([0.0305, -0.071, 0.006])
         self.tip_m = np.array([0.0, -0.132, -0.017])
@@ -260,7 +260,7 @@ class RabbitHead(_Head):
     small Y nose, big dark eyes set on the sides, long upright ears cupped forward."""
 
     def __init__(self):
-        self.s = 1.0
+        self.s = 1.3   # a person's head size on the shoulders (the skull jaw to crown about 18 cm)
         self.R_eye_m = 0.0118
         self.eye_m = np.array([0.0395, -0.038, 0.012])
         self.tip_m = np.array([0.0, -0.104, -0.010])
@@ -518,9 +518,9 @@ def whiskers(mb, head, tg, M):
     mat = M.get("whisker") or M["dark"]
     for sd in (1, -1):
         for i in range(5):
-            r0 = np.array([sd * (0.010 + 0.002 * (i % 3)), tip[1] + 0.012 + 0.006 * i / head.s, tip[2] - 0.006 - 0.002 * (i // 2)])
+            r0 = np.array([sd * (0.010 + 0.002 * (i % 3)), tip[1] + 0.012 + 0.005 * i, tip[2] - 0.006 - 0.002 * (i // 2)])
             d = _nrm(np.array([sd * 1.0, 0.25 + 0.06 * i, -0.08 + 0.05 * (i % 3)]))
-            L = (0.05 + 0.015 * rnd.random()) * head.s
+            L = 0.045 + 0.012 * rnd.random()   # (model frame: tg scales it)
             pts = [tg(r0 + d * L * u + np.array([0, 0.004, -0.010]) * u * u) for u in (0.0, 0.5, 1.0)]
             V.tube(mb, pts, [0.0006, 0.0004, 0.0001], mat, n=3, cap0=False, cap1=False)
 
