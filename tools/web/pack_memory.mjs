@@ -1,15 +1,21 @@
 // Download and memory of a web build on a phone profile (iPhone 14 screen, touch, iOS UA, S3TC hidden
 // like an Apple GPU before the M chips), in headless Chromium with SwiftShader.
-// Usage: NODE_PATH=... node tools/web/pack_memory.mjs <label>=<build dir> [<label>=<build dir> ...] [--runs N]
-// For each build, alternating, N runs (default 2): lands on Aether (quality low, no service worker)
-// and samples every 250 ms until 8 s after the world is ready:
+// Usage: NODE_PATH=... node tools/web/pack_memory.mjs <label>=<build dir>[:sw] [...] [--runs N]
+// For each build, alternating, N runs (default 2), each on a fresh browser profile on disk:
+//   <dir>      lands on Aether (quality low) with ?sw=0&store=0: no service worker, Godot downloads
+//              the files itself and nothing is stored (v4.2.0 ignores both parameters)
+//   <dir>:sw   the way a visitor gets it: the first visit (download, stored on the way by the shell's
+//              loader worker), then a second visit in a new browser on the same profile (engine and
+//              pack from Cache Storage)
+// sampling every 250 ms until 8 s after the world is ready:
 //   pack     the .pck the page fetched and its size
 //   rss      peak resident memory of the page's renderer process (JS heap, ArrayBuffers, wasm heap)
 //   js       peak JS heap (CDP Runtime.getHeapUsage)
-// Prints one JSON line per run and a median summary per build.
+// Prints one JSON line per visit and a median summary per build and visit.
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { DEVICES, HIDE_S3TC } from "./pwa_checks.mjs";
 
@@ -19,8 +25,12 @@ try { ({ chromium } = require("playwright")); } catch { ({ chromium } = require(
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
 const args = process.argv.slice(2);
 const runs = args.includes("--runs") ? Number(args[args.indexOf("--runs") + 1]) : 2;
-const builds = args.filter((a) => a.includes("=")).map((a) => { const [label, dir] = a.split("="); return { label, dir: path.resolve(dir) }; });
-if (!builds.length) { console.error("usage: pack_memory.mjs label=dir [label=dir ...] [--runs N]"); process.exit(2); }
+const builds = args.filter((a) => a.includes("=")).map((a) => {
+  const [label, spec] = a.split("=");
+  const sw = spec.endsWith(":sw");
+  return { label, dir: path.resolve(sw ? spec.slice(0, -3) : spec), sw };
+});
+if (!builds.length) { console.error("usage: pack_memory.mjs label=dir[:sw] [label=dir ...] [--runs N]"); process.exit(2); }
 
 const rssOf = (pid) => {
   try {
@@ -28,46 +38,93 @@ const rssOf = (pid) => {
     return Number(/VmRSS:\s+(\d+)/.exec(s)[1]) * 1024;
   } catch { return 0; }
 };
+// renderer processes of the browser that runs with this profile (its renderers do not name it)
+const procs = () => fs.readdirSync("/proc").filter((d) => /^\d+$/.test(d)).map((pid) => {
+  try {
+    const cmd = fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").replace(/\0/g, " ");
+    const ppid = Number(fs.readFileSync(`/proc/${pid}/stat`, "utf8").split(") ")[1].split(" ")[1]);
+    return { pid: Number(pid), ppid, cmd };
+  } catch { return null; }
+}).filter(Boolean);
+function renderersOf(profile) {
+  const all = procs();
+  const browser = all.find((p) => p.cmd.includes(`--user-data-dir=${profile}`) && !p.cmd.includes("--type="));
+  if (!browser) return [];
+  const byPid = new Map(all.map((p) => [p.pid, p]));
+  const under = (p) => { for (let q = p; q; q = byPid.get(q.ppid)) if (q.pid === browser.pid) return true; return false; };
+  return all.filter((p) => p.cmd.includes("--type=renderer") && under(p)).map((p) => p.pid);
+}
 
-async function measure(build, port) {
-  const server = spawn("python3", ["-c", `import sys; sys.path.insert(0, ${JSON.stringify(path.join(root, "tools"))}); import serve_web, http.server; serve_web.Server(("127.0.0.1", ${port}), serve_web.make_handler(${JSON.stringify(build.dir)})).serve_forever()`], { stdio: "ignore" });
-  await new Promise((r) => setTimeout(r, 800));
-  const browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
-  const bcdp = await browser.newBrowserCDPSession();
-  const ctx = await browser.newContext(DEVICES.iphone);
-  await ctx.addInitScript(HIDE_S3TC);
-  const page = await ctx.newPage();
+async function visit(ctx, profile, page, url) {
   const cdp = await ctx.newCDPSession(page);
-  const before = new Set((await bcdp.send("SystemInfo.getProcessInfo")).processInfo.filter((p) => p.type === "renderer").map((p) => p.id));
   let peakRss = 0, peakJs = 0, world = 0;
   const t0 = Date.now();
-  await page.goto(`http://127.0.0.1:${port}/index.html?sw=0&planet=aether&skip_intro=1&quality=low`, { waitUntil: "commit" });
-  while (Date.now() - t0 < 240000) {
-    const procs = (await bcdp.send("SystemInfo.getProcessInfo")).processInfo.filter((p) => p.type === "renderer");
-    for (const p of procs) if (!before.has(p.id) || procs.length === 1) peakRss = Math.max(peakRss, rssOf(p.id));
+  await page.goto(url, { waitUntil: "commit" });
+  while (Date.now() - t0 < 300000) {
+    for (const pid of renderersOf(profile)) peakRss = Math.max(peakRss, rssOf(pid));
     try { peakJs = Math.max(peakJs, (await cdp.send("Runtime.getHeapUsage")).usedSize); } catch { /* navigating */ }
     if (!world && (await page.evaluate(() => window.__exolens && window.__exolens.scene === "world").catch(() => false))) world = Date.now();
     if (world && Date.now() - world > 8000) break;
     await new Promise((r) => setTimeout(r, 250));
   }
-  const packs = await page.evaluate(() => performance.getEntriesByType("resource").filter((e) => e.name.endsWith(".pck")).map((e) => new URL(e.name).pathname.split("/").pop()));
-  await browser.close();
+  const info = await page.evaluate(() => ({ shell: window.__shell }));
+  await cdp.detach().catch(() => {});
+  return { peakRss, peakJs, world: world ? world - t0 : null, ...info };
+}
+
+async function measure(build, port) {
+  const server = spawn("python3", ["-c", `import sys; sys.path.insert(0, ${JSON.stringify(path.join(root, "tools"))}); import serve_web, http.server; serve_web.Server(("127.0.0.1", ${port}), serve_web.make_handler(${JSON.stringify(build.dir)}, max_age=600)).serve_forever()`], { stdio: "ignore" });
+  await new Promise((r) => setTimeout(r, 800));
+  // a profile on disk, like a phone's: the cached visit runs in a new browser on the same profile
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), "exolens-mem-"));
+  const open = async () => {
+    const ctx = await chromium.launchPersistentContext(profile, { ...DEVICES.iphone, args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
+    await ctx.addInitScript(HIDE_S3TC);
+    return { ctx, page: ctx.pages()[0] || await ctx.newPage() };
+  };
+  const base = `http://127.0.0.1:${port}/index.html?planet=aether&skip_intro=1&quality=low`;
+  const out = [];
+  const record = (kind, v) => {
+    const pack = v.shell && v.shell.packFile ? v.shell.packFile : "index.pck";
+    const r = { build: build.label, visit: kind, pack, pack_mb: +(fs.statSync(path.join(build.dir, pack)).size / 1e6).toFixed(1),
+      sources: v.shell && v.shell.sources ? Object.values(v.shell.sources).join("/") : "-",
+      rss_mb: +(v.peakRss / 1e6).toFixed(0), js_mb: +(v.peakJs / 1e6).toFixed(0), world_s: v.world ? +(v.world / 1000).toFixed(1) : null };
+    out.push(r);
+    console.log(JSON.stringify(r));
+  };
+  let { ctx, page } = await open();
+  if (!build.sw) {
+    record("plain", await visit(ctx, profile, page, `${base}&sw=0&store=0`));
+  } else {
+    record("first", await visit(ctx, profile, page, base));
+    // wait until the engine and the pack are stored (their index entries), then a new browser
+    for (let i = 0; i < 240; i++) {
+      const done = await page.evaluate(async () => {
+        const names = [];
+        for (const k of await caches.keys()) for (const r of await (await caches.open(k)).keys()) names.push(r.url.split("/").pop());
+        return names.includes("index.wasm") && names.some((n) => n.endsWith(".pck"));
+      });
+      if (done) break;
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    await ctx.close();
+    ({ ctx, page } = await open());
+    record("cached", await visit(ctx, profile, page, base));
+  }
+  await ctx.close();
+  fs.rmSync(profile, { recursive: true, force: true });
   server.kill();
-  const pack = packs[0] || "?";
-  return { build: build.label, pack, pack_mb: +(fs.statSync(path.join(build.dir, pack)).size / 1e6).toFixed(1),
-    rss_mb: +(peakRss / 1e6).toFixed(0), js_mb: +(peakJs / 1e6).toFixed(0), world_s: world ? +((world - t0) / 1000).toFixed(1) : null };
+  return out;
 }
 
 const all = [];
 for (let i = 0; i < runs; i++) {
-  for (const b of builds) {
-    const r = await measure(b, 8780 + all.length);
-    all.push(r);
-    console.log(JSON.stringify(r));
-  }
+  for (const b of builds) all.push(...(await measure(b, 8780 + all.length)));
 }
 const median = (xs) => { const s = [...xs].sort((a, b) => a - b); return s[Math.floor((s.length - 1) / 2)]; };
 for (const b of builds) {
-  const rs = all.filter((r) => r.build === b.label);
-  console.log(`${b.label}: ${rs[0].pack} ${rs[0].pack_mb} MB, peak renderer RSS ${median(rs.map((r) => r.rss_mb))} MB, peak JS heap ${median(rs.map((r) => r.js_mb))} MB, world after ${median(rs.map((r) => r.world_s))} s (median of ${rs.length})`);
+  for (const kind of [...new Set(all.filter((r) => r.build === b.label).map((r) => r.visit))]) {
+    const rs = all.filter((r) => r.build === b.label && r.visit === kind);
+    console.log(`${b.label} (${kind}): ${rs[0].pack} ${rs[0].pack_mb} MB [${rs[0].sources}], peak renderer RSS ${median(rs.map((r) => r.rss_mb))} MB, peak JS heap ${median(rs.map((r) => r.js_mb))} MB, world after ${median(rs.map((r) => r.world_s))} s (median of ${rs.length})`);
+  }
 }

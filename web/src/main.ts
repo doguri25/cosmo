@@ -171,7 +171,9 @@ async function boot() {
   };
   setStatus("엔진을 내려받는 중…");
   const packFile = meta.packFile || "index.pck";
-  const loader = build ? startLoader(build.version, [build.packs.desktop.file, build.packs.mobile.file], onFileProgress) : null;
+  // &store=0: Godot downloads the files itself and nothing is stored (memory comparisons)
+  const storeOff = new URLSearchParams(window.location.search).get("store") === "0";
+  const loader = build && !storeOff ? startLoader(build.version, [build.packs.desktop.file, build.packs.mobile.file], onFileProgress) : null;
   if (build) {
     // the service worker only serves the small shell files; nothing waits for it
     startServiceWorker(build.version).then((s) => { meta.worker = s; publish(); });

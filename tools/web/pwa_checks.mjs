@@ -296,7 +296,7 @@ export async function pwaChecks(browser, { base, outDir, failures, overlay, beni
     await h.waitCached("index.mobile.pck");
     noWorkerDownloads(h.big, from2, "phone pack under the worker");
     c = await h.cacheList();
-    const stored = Object.values(c).flat().filter((n) => n.endsWith(".pck"));
+    const stored = [...new Set(Object.values(c).flat().filter((n) => n.endsWith(".pck")))];   // a file is stored in parts
     if (stored.join() !== "index.mobile.pck") throw new Error(`packs in Cache Storage: ${stored.join(", ")}`);
     ok("one pack in Cache Storage", t0);
   } catch (e) {
