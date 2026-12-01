@@ -29,11 +29,11 @@ var _mat: ShaderMaterial
 var _motes: CPUParticles3D
 var _mote_mat: StandardMaterial3D
 var _saved := {}
+var web := OS.has_feature("web")   # the web build: no bus effects (tests set it)
 var checks := 0                      # tests: head-in-liquid lookups
 const MOBILE_CHECK_HZ := 10.0        # v4.3: a phone looks for liquid at the head this often while above it
 var _mobile := RenderBudget.is_mobile()
 var _check_acc := 0.0
-var _ducked := {}
 
 func setup(w: Node) -> void:
 	world = w
@@ -227,10 +227,5 @@ func _set_lowpass(on: bool) -> void:
 		var e := _filter_index(i)
 		if e >= 0:
 			AudioServer.set_bus_effect_enabled(i, e, on)
-		if OS.has_feature("web"):   # sample playback ignores bus effects: turn the buses down instead
-			if on and not _ducked.has(b):
-				_ducked[b] = AudioServer.get_bus_volume_db(i)
-				AudioServer.set_bus_volume_db(i, _ducked[b] + WEB_DUCK_DB)
-			elif not on and _ducked.has(b):
-				AudioServer.set_bus_volume_db(i, _ducked[b])
-				_ducked.erase(b)
+		if web:   # sample playback ignores bus effects: turn the buses down instead, on top of the
+			Audio.duck(b, WEB_DUCK_DB if on else 0.0)   # sound settings (v4.3: a change under water stays)

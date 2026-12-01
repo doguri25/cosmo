@@ -77,14 +77,16 @@ void fragment() {
 	vec3 nmap = texture(normal_tex, UV).rgb;
 	float ao = orm.r;
 	float metal = orm.b;
-	// the face tile (sampled outside the branches: derivatives stay defined)
+	// the face tile: its UV and their screen derivatives here, outside the branches (derivatives are only
+	// defined in uniform control flow); the tile itself is sampled with them inside the face island only
+	// (v4.3: cloth, hair and the animal-folk no longer pay two anisotropic samples per fragment)
 	vec2 fr = (UV - face_rect.xy) / max(face_rect.zw - face_rect.xy, vec2(1e-5));
 	int ti = int(tile + 0.5);
 	int gx = int(face_grid.x + 0.5);
 	vec2 cell = vec2(float(ti - (ti / gx) * gx), float(ti / gx));
 	vec2 fuv = (cell + clamp(fr, vec2(0.004), vec2(0.996))) / face_grid;
-	vec4 fa = texture(face_albedo, fuv);
-	vec3 fn = texture(face_normal, fuv).rgb;
+	vec2 fdx = dFdx(fuv);
+	vec2 fdy = dFdy(fuv);
 	float inface = step(1e-5, face_rect.z) * step(0.0, fr.x) * step(fr.x, 1.0) * step(0.0, fr.y) * step(fr.y, 1.0);
 	vec3 e = vec3(0.0);
 	float skin = 0.0;
@@ -99,10 +101,16 @@ void fragment() {
 		vec3 t = mix(mix(vec3(dot(tone, vec3(0.3, 0.59, 0.11))), tone, 0.7), tone, fur);
 		c *= mix(0.9, 1.0, fur);        // the neck, ears and hands as deep as the faces' baked shading
 		if (inface > 0.5) {
-			float fe = smoothstep(0.82, 0.88, fr.y);   // the tile's lower edge: the kind's bake (as the neck below)
-			c = mix(srgb_to_lin(fa.rgb), c, fe);
-			nmap = mix(fn, vec3(0.5, 0.5, 1.0), fe);   // the neck smooth (the kind bake there carries the sculpt's voxel ripples)
-			ao = mix(fa.a, ao, fe);
+			vec4 fa = textureGrad(face_albedo, fuv, fdx, fdy);
+			vec3 fn = textureGrad(face_normal, fuv, fdx, fdy).rgb;
+			// the tile's lower edge: under the jaw the normal goes flat (fe; the kind bake there carries the
+			// sculpt's voxel ripples), the colour and occlusion carry on from the chin (filmfaces.clean_tile)
+			// and only low on the neck give way to the kind's bake (fc), which goes on down the neck
+			float fe = smoothstep(0.82, 0.88, fr.y);
+			float fc = smoothstep(0.9, 0.97, fr.y);
+			c = mix(srgb_to_lin(fa.rgb), c, fc);
+			nmap = mix(fn, vec3(0.5, 0.5, 1.0), fe);
+			ao = mix(fa.a, ao, fc);
 			orm.g = max(orm.g, 0.48);   // skin, not wax: a soft sheen on the T-zone at most
 		}
 		// the animal-folk's markings keep the coat's own colour

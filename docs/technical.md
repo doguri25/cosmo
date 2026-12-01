@@ -200,6 +200,7 @@ boot.tscn ─ boot.gd (저장 불러오기 · URL 파라미터 · 휴대폰 UI �
 - **`Placement.ground_y(hf, center, radius)`**: 발자국의 가장 낮은 땅(중심, 반지름 절반의 8점, 테두리 16점).
 - **`Placement.ground_structure(...)`**: 발(`{c, r}`)마다 가장 낮은 땅을 잰다. 바닥은 중심 땅 − `sink`(0.3 m)를 발들의 가장 낮은 땅과 가장 높은 땅 사이로 묶은 값이고, 모델의 가장 낮은 점이 거기 닿는다. 땅이 바닥보다 `FOOT_GAP`(0.05 m) 넘게 낮은 발 밑에는 `add_footing`이 받침(돌 상자·팔각 기둥, 화석은 흙더미)을 그 땅 `FOOT_SINK`(0.4 m) 아래까지 내린다.
 - **쓰는 곳**: 설계자 유적 POI(`_build_pois`, 충돌 상자도 바닥 기준), `Ruins._prop`(`FEET`: 벽화 벽·좌상·오벨리스크·관측석·수도교·갈비뼈 화석). 소품은 `PropsScatter`가 발자국(`FOOT` × 크기)의 가장 낮은 땅에 놓는다.
+- **충돌**(v4.3): 받침마다 같은 모양의 `StaticBody3D`가 있다(상자, 팔각 기둥·흙더미는 볼록 껍질). 비탈 아래쪽에서 받침을 뚫고 걷지 않는다.
 - **테스트**: 노바 테라를 뺀 모든 지도에서 발 밑 빈틈 0.15 m 이하.
 
 ### 4.v42d 생물: 새 종·호전 생물·수중 생물 (v4.2)
@@ -208,12 +209,12 @@ boot.tscn ─ boot.gd (저장 불러오기 · URL 파라미터 · 휴대폰 UI �
 - **호전 생물**(`creatures/hostile_brain.gd`; v4.2 종 13종, 노바 테라 말고 행성마다 1종 이상):
   - 배회 → 경계(영역 `territory` 안: 웅크림·울음·발광) → `ALERT_SEC`(1.5초) 뒤 추격 → 물러남(6초) → 8초 동안 무시.
   - 공격 `bite`·`charge`·`spit`(날짐승 기본 `dive`): 예고 0.7~0.9초(최소 `MIN_TELEGRAPH` 0.6초) → 타격 → 회복. 피해는 타격 때만 난다(물기 8, 돌진 12, 침 6, 급강하 8). 침(`creature_spit.gd`)은 발사 순간의 플레이어 자리로 날아가므로 비키면 피한다.
-  - 물러남: 체력 35% 미만, 레이저(맞거나 3 m 안을 스침), 탐사정 10 m·동굴 입구 9 m 안, 영역 반지름 2.2배 밖. 동굴 안에서는 위협만 한다. 체력이 절반을 넘으면 포획에 저항한다.
+  - 물러남: 체력 35% 미만, 레이저(맞거나 3 m 안을 스침), 탐사정 10 m·동굴 입구 9 m·부활 지점 8 m(v4.3) 안, 영역 반지름 2.2배 밖. 동굴 안에서는 위협만 한다. 체력이 절반을 넘으면 포획에 저항한다.
   - 메뉴가 열린 동안(`world.ui_open`)은 공격하지 않고 자세만 잡는다(`Creature._check_safety`). 날아오던 침도 그때 닿으면 피해 없이 터진다.
 - **수중 생물**(`"move": "swim"`; `swim`·`depth`·`temper`·`school`): 수면 아래 1~30 m에서만 움직인다. 헤엄치는 플레이어에게 curious는 다가오고, shy는 달아나고, hostile은 경고 후 문다.
   - `CreatureSpawner._spawn_swimmers`가 육상 생물 뒤에 자기 시드로 바다·호수에 둔다(지도당 최대 4종, 해저 정원은 한 자리에 3~5마리).
   - `SwimSchool`(`creatures/swim_school.gd`): 떼 하나를 MultiMesh로 그리고 분리·정렬·응집 규칙을 12 Hz(먼 떼 4 Hz)로 돌린다. 포획기는 한 마리씩, 떼마다 `SPECIMENS`(2)마리까지만 잡는다(그 뒤 "이 떼에서는 표본을 충분히 얻었습니다"). 레이저는 물을 `LASER_WATER_REACH`(10 m)까지만 지난다.
-- **물속 화면**(`fx/underwater.gd` + `shaders/underwater.gdshader`, `planet_world.gd`의 `HOOKS`에 추가): 머리가 바다·호수·강 가장자리 아래이면 액체 색 안개·색조(깊을수록 짙음), 빛줄기·물결 반짝임 덮개, 떠다니는 입자(높음 140·낮음 50), SFX·Ambience 650 Hz 저역 통과(웹은 버스 효과가 없어 −7 dB만).
+- **물속 화면**(`fx/underwater.gd` + `shaders/underwater.gdshader`, `planet_world.gd`의 `HOOKS`에 추가): 머리가 바다·호수·강 가장자리 아래이면 액체 색 안개·색조(깊을수록 짙음), 빛줄기·물결 반짝임 덮개, 떠다니는 입자(높음 140·낮음 50), SFX·Ambience 650 Hz 저역 통과(웹은 버스 효과가 없어 −7 dB만. v4.3부터 소리 설정 위에 얹는 `Audio.duck`).
 - **잠수**: 헤엄치며 앞으로 가면서 `Player.DIVE_PITCH`(20°)보다 아래를 보면 시선 쪽으로 내려간다(위를 보면 오른다). 상태 줄은 `Player.swim_status()`가 쓴다: 잠수 중("시선을 들면 멈춤 · Space로 떠오르기"), 위로 헤엄치는 중, 슈트가 떠오르는 중, 수면에서 헤엄(속도와 잠수 방법). 도움말(F1)의 키 목록에 "아래를 보며 W"가 있다.
   - 숨: `Player.breath_seconds()`(산소 ÷ 물속 소모)가 수면까지 오르는 시간(`head_depth`÷`rise_speed`)×`BREATH_MARGIN`(1.5)+`BREATH_SPARE`(3초)보다 짧으면(`breath_short()`) 슈트가 더 내려가지 않고 띄운다. 상태 줄은 "숨이 모자라 더 내려갈 수 없음"과 남은 숨 초를 보여 준다. Space는 적어도 헤엄 속도로 올린다.
 
@@ -221,6 +222,7 @@ boot.tscn ─ boot.gd (저장 불러오기 · URL 파라미터 · 휴대폰 UI �
 - **할 일**(`crowd.gd`): 시민은 고리 길을 돌지 않는다. 할 일 자리로 걸어가 그쪽을 보고 멈춰, 몇 초에서 약 40초 동안 일을 보고(`ACT_TIME`: 구경 8~26초, 흥정 10~36초, 앉기 18~42초 등) 다른 자리로 간다.
 - **고르기**: 종류별 선호(`BASE`·`PREFS`: 상인·여우족은 가판대, 짐꾼은 짐 더미)와 시민마다 실행 시드 RNG(`seed_for("novaterra:crowd")`). 최근 `RECENT`(3)곳에는 다시 가지 않는다. 정해진 순환이 없다.
 - **길찾기**: 0.5 m 칸 `AStarGrid2D`. 장애물에서 `NAV_MARGIN`(0.75 m) 떨어진 칸만 걷고 옛 거리 차선을 좋아한다. 경로 찾기는 프레임당 2번(`PLANS_PER_FRAME`).
+  - v4.3: 경로를 찾는 동안 서 있는 사람 둘레 3×3 칸을 막는다(`_block_people`). 경로는 사람 사이를 뚫지 않고 돌아간다. 걷는 사람끼리는 피하지 않는다.
 - **멈춘 동안**: 무게 옮기기·고개 돌리기·손짓·끄덕임(`GESTURES`), 벤치에 앉기, 쪼그려 일하기·상자 들기. 플레이어는 비켜 가고, `GIVE_UP`(4초) 넘게 막히면 다른 일을 고른다.
 - **자리**(`Market.activity_spots()`): 가판대 앞 12곳, 가판대 짐 상자 6곳, 홀로 간판 4개·분석 드론 구경, 탐사정 정비, 짐 더미 2곳(`CARGO`, 새 `crate_stack`), 이야기 원 8곳(`CHATS`). 벤치 8개(`BENCHES`). 걷는 구역 `NAV_AREA`(42 × 85 m).
 - **비용**: 같은 수의 v4 고리 군중과 번갈아 재서 1.5배(또는 +0.6 ms) 안(`test_crowd_v42`).
@@ -231,6 +233,20 @@ boot.tscn ─ boot.gd (저장 불러오기 · URL 파라미터 · 휴대폰 UI �
 - **시장 소품**(`gen_v42_market.py`): `stall`·`crate_stack`·`fruit_basket`·`holo_sign`을 같은 이름·크기·원점·발자국으로 다시 만들었다(846~6,452 삼각형). 가판대는 시장이 재질별 단색으로 칠하므로(`Cloth*`·`Glow*`) 디테일이 기하에 있고, 나머지는 512² 텍스처를 쓴다.
 - **상점 시설**(`NovaTerra.SHOPS`, `_place_shop`): `mission_board`(엘레나 뒤), `workshop`(빅터 뒤), `specimen_lab`(분석 드론 아래). 군중 길에서 0.8 m 넘게 떨어져 있다.
 - **텍스처 압축**: GLB에서 뽑힌 텍스처는 `tools/blender/vram_textures.py`가 `.import`를 `compress/mode=2`·밉맵으로 바꾼다.
+
+### 4.v43a 미룬 게임플레이 문제 (v4.3 #1~#10)
+v4.2 최종 검토에서 미룬 것. 테스트는 `test_minors_v43.gd`.
+- **#1 부활 지점**: 부활 지점(탐사정에서 12 m)은 탐사정 안전 반경(10 m) 밖이었다. 이제 세계의 `spawn_point()` 둘레 `SAFE_SPAWN_R`(8 m)도 안전하다. 동굴은 입구 칸 안 4 m(`cave_world.spawn_point`)이고, 거기서는 수호자가 경고하지 않는다.
+- **#2 대화**: `StoryDirector.danger()`가 40 m 안의 경고(`alert`)도 위험으로 본다. 대화가 경고 중인 동물 앞에서 세계를 멈추지 않는다.
+- **#3 교육 카드**: 메뉴가 열린 동안 10초가 흐르지 않는다(§7.v42a).
+- **#4 레이저 위협**: 3 m 스침은 빔이 실제로 닿는 데까지만 센다. `ExplorerTools.beam_end()`는 빔의 끝(생물·땅·바위·벽, 없으면 60 m 앞)이다. 물속 경로가 10 m를 넘으면 거기서 끊는다(`Creature.water_stop`).
+- **#5 급강하**: 날짐승은 땅과 수면 위 0.8 m 아래로 내려가지 않는다(`_fly_floor`). 머리가 물속인 플레이어에게는 닿지 않는다(포기한다).
+- **#6 물가 돌진**: 돌진하는 동물은 10 Hz로 플레이어에게 닿는 곧은 길을 본다(`_charge_blocked`). 물·강을 지나야 하면 닿을 수 없는 것으로 보고 경고·추격을 그만둔다(헤엄치는 플레이어와 같다).
+- **#7 받침 충돌**: §4.v42c.
+- **#8 시민 경로**: §4.v42e. 경로 하나에 약 20 µs 더 든다(경로 찾기 자체는 약 380 µs).
+- **#9 웹 물속 음량**: 물속 −7 dB는 `Audio.duck(bus, db)`(`duck_db`)로 설정 음량에 더한다. 물속에서 소리 설정을 바꿔도 물 밖에서 새 설정이 그대로다(옛 음량을 되쓰지 않는다).
+- **#10 관문 행성**(`Species.GATE`, 아키텍트 main): 모든 행성의 종이 산다. 순한 종 전부와 자기 호전 종, 그리고 실행 시드로 고른 다른 호전 종을 둔다. 호전 종은 종 수의 약 `GATE_HOSTILE_SHARE`(1/4), 동굴 구역(`cave`) 종은 `GATE_CAVE_HOSTILES`(2)까지다(`CreatureSpawner.gate_pool`). 호전 동물은 `COUNT`의 1/4까지이고(동굴 밖 호전 종 수 때문에 실제로는 약 0.18, 다른 행성 중앙값 약 0.26), 다른 구역 호전 동물은 동굴 입구 `CAVE_ZONE_R`(90 m) 밖에 둔다.
+  - 시드 1234·77·90210: 육상 96마리 중 호전 13·12·13(0.27에서 0.12~0.14), 동굴 근처 호전 종 2. 같은 시드면 같은 자리에 같은 동물이다.
 
 ### 4.0 시장 (v3.2)
 - `market.gd`:
@@ -421,6 +437,7 @@ boot.tscn ─ boot.gd (저장 불러오기 · URL 파라미터 · 휴대폰 UI �
 - **자리**(`HUD.card_span`): 과학 노트와 그림 카드는 화면 위쪽의 작은 카드 하나다. 넓음은 왼쪽 열과 레이더 사이 가운데(폭은 화면 절반 이하), 나침반 아래 `CARD_TOP`(70 px)부터, 재해 띠가 있으면 그 밑. 4:3은 두 판 사이, 세로는 맨 위에 거의 전체 폭.
 - **모양**: 한 줄에 태그·제목(넘치면 "…")·"닫기 E" 버튼, 본문은 `CARD_LINES`(4줄, 좁은 카드 6줄)까지. 그림 카드는 148×96 그림 옆에 글.
 - **시간**: `NOTE_SEC`(10초) 뒤 닫힌다(`tick_cards`가 매 프레임 셈). 새 노트는 10초를 새로 시작한다. v4.1은 노트 12초·그림 카드 8초였다.
+  - v4.3: 터미널·지도 같은 메뉴가 열린 동안(`world.ui_open`)은 시간이 흐르지 않는다.
 - **상호작용 키**: `PlanetWorld.interact()`(E, 터치 '상호')가 먼저 `HUD.close_note_by_interact()`를 부른다. 카드가 떠 있으면 닫고 true를 돌려주며, 그 입력은 다른 상호작용에 쓰이지 않는다.
 - 닫히면 기다리던 카드가 이어서 뜬다. 렌즈 퀴즈 알림은 카드 아래에 쌓인다.
 
@@ -500,17 +517,34 @@ boot.tscn ─ boot.gd (저장 불러오기 · URL 파라미터 · 휴대폰 UI �
   - `test_film_citizens_v42b`(T10b): 착륙 직후 도시 캐릭터 재질·스킨드 풀, 프레임당 스킨드 생성 1개 이하, 얼굴 아틀라스·재질, 사람 시민마다 얼굴, 빅터 = 초상화 사양, 작업복 팔레트 범위, 얼굴 포함 VRAM 24 MB, 도시 필름 톤(높음·낮음), 동물 머리 크기, 가슴 덩어리 없음·털 카드·무늬.
   - `test_sky_v42`: 텍스처 압축, 천체 2~4개, 하늘 재질, 낮음 품질, 워프 행성, 아이콘.
   - `test_perf_v42`: 아래 성능 측정 항목.
-- **pytest**: `python3 -m pytest tools/terrain tools/audio`(베이커·레이아웃·자동 경사로·지형 형태·소리 합성).
-- **웹 스모크**(Playwright): `node tools/smoke_test.mjs <dir>` — 로딩 셸, 인트로·타이틀, 행성 14곳, 동굴, 시장, 밤·노을(고정 시드), 아카데미(데스크톱·휴대폰), 휴대폰 화면, 셸 오류 카드. `--shell-only`는 셸만.
+- **v4.3 테스트**: `test_minors_v43`(미룬 게임플레이 문제 #1~#10, §4.v43a).
+- **pytest**: `python3 -m pytest tools/terrain tools/audio tools/web tools/test_serve_web.py`(베이커·레이아웃·자동 경사로·지형 형태·소리 합성, v4.3 pck 읽기·쓰기·밉 빼기·검사·빌드 마무리, 개발 서버).
+- **웹 스모크**(Playwright): `node tools/smoke_test.mjs <dir>` — 로딩 셸, 인트로·타이틀, 행성 14곳, 동굴, 시장, 밤·노을(고정 시드), 아카데미(데스크톱·휴대폰), 휴대폰 화면, 셸 오류 카드. `--shell-only`는 셸만. v4.3(`tools/web/pwa_checks.mjs`, `--shell-only`에서도): 기기별 pck, 휴대폰 pck로 착륙(안전 영역), 매니페스트·iOS 태그·아이콘, 서비스 워커, 오프라인 시작(저장 유지), 새로 고침 한 번에 새 릴리스, Cache Storage의 pck 하나. 서버는 GitHub Pages처럼 max-age=600, 포트는 `SMOKE_PORT`.
 - 스크린샷: `tools/shot.gd`(행성·위치·시점·메뉴), `tools/ui_shot.gd`, `tools/gallery.gd`.
 - **성능 측정**(v4.2 §8): `tools/perf_probe.sh load <행성들> <low|high> [반복] <out.jsonl>`(실제 렌더, 셰이더 캐시를 끄고 웹처럼 매번 컴파일), `... use <행성> <품질> <laser|capture|scanner|terminal|warp> <out.jsonl>`(첫 사용 프레임), `HEADLESS=1`은 CPU만. 웹은 `node tools/perf_web.mjs <out.jsonl> <행성들> <품질> [동작]`(`WEB_DIR`로 다른 빌드). 테스트 `test_perf_v42.gd`(캐시 적중, 단계 로딩, 워밍업 범위, 같은 월드, 낮음 품질).
 
 ## 11. 빌드·CI·릴리스
-- `tools/build_web.sh`: 가져오기 → 웹 내보내기(`build/web/`). 로컬 실행 `python3 tools/serve_web.py`.
+- `tools/build_web.sh`: 가져오기 → 웹 내보내기 두 번(`build/web/`, 아래 v4.3) → `tools/web/finish_web.py`. 로컬 실행 `python3 tools/serve_web.py`.
 - GitHub Actions(`.github/workflows/web.yml`): 모든 푸시에서 Godot 테스트 → pytest → 웹 빌드 → 셸 스모크 → 아티팩트. `main`이면 GitHub Pages 배포와 **릴리스**(`tools/release.sh`: `VERSION`의 버전에 릴리스가 없으면 태그·릴리스 생성, 웹 빌드 zip 첨부, 노트는 `docs/releases/v<버전>.md`).
 
+### 11.v43 웹 파이프라인과 PWA (v4.3)
+- **두 pck**: 프리셋 `Web`이 데스크톱 텍스처(S3TC·BPTC)만 든 `index.pck`와 html·js·wasm을, `Web Mobile`이 휴대폰 텍스처(ETC2·ASTC)만 든 `index.mobile.pck`를 만든다(`--export-pack`). wasm·js는 하나다.
+  - `finish_web.py`: 휴대폰 pck에서 밉맵이 있고 긴 변이 1024 px 이상인 텍스처의 맨 위 밉 단계를 뺀다(`mobile_pack.py`, `ctex.py`). 결과는 임포터가 만든 1단계 그대로라 다시 압축하지 않는다(2D VRAM·무손실 WebP·텍스처 배열). 밉맵 없는 것(UI, 초상화, 파노라마, 지형 데이터 지도)은 그대로. import 설정과 데스크톱 pck는 건드리지 않는다.
+  - `check_packs.py`가 빌드를 막는 경우: 다른 쪽 형식의 텍스처나 remap, 데스크톱 텍스처가 import 캐시와 바이트 단위로 다름, 휴대폰 텍스처가 캐시 그대로도 정확히 한 단계 작은 것도 아님, 1024 px 넘는 휴대폰 텍스처, 텍스처 밖 파일이 두 pck에서 다름(같은 빌드), 휴대폰 pck 180 MB 초과, 사이트 1 GB 초과.
+  - 크기: 데스크톱 251.6 MB, 휴대폰 173.5 MB(v4.2.0은 하나 357.5 MB), Pages 전체 465.8 MB. 측정과 큰 것 목록은 `docs/perf/v4.3-mobile.md`.
+- **셸이 고르는 pck**(`web/src/packs.ts`): 버리는 WebGL2 캔버스의 압축 확장을 본다. `WEBGL_compressed_texture_etc`가 없으면 데스크톱, ETC는 있고 `_s3tc`가 없으면 휴대폰, 둘 다 있으면 굵은 포인터 + 터치 점 2개 이상(또는 `userAgentData.mobile`)일 때 휴대폰. UA만으로는 고르지 않는다(iPadOS 사파리는 Mac UA). 웹의 Godot는 ETC2를 늘 지원한다고 보므로 ETC가 없는 GPU에 휴대폰 pck를 주면 텍스처가 깨지고, S3TC가 없는 기기의 데스크톱 pck는 CPU 해제로 돈다. `mainPack`과 진행 막대 크기는 `<script id="exo-build">`(버전, 두 pck의 파일·크기)에서 온다. `&pack=desktop|mobile`로 강제.
+- **안전 영역**(`viewport.ts`): `canvas_resize_policy=0`이고 셸이 캔버스를 `env(safe-area-inset-*)` 안쪽에 놓아 CSS 크기 × `devicePixelRatio`로 맞춘다(크기·회전이 바뀔 때마다, Godot가 따라감). 노치·상태 표시줄·홈 표시줄 자리는 배경색이고 HUD가 그 밑에 가지 않는다.
+- **서비스 워커**(`web/pwa/sw.js`, Godot의 PWA 옵션은 끔: 두 pck를 다 미리 받음): 캐시 `exolens-<빌드 버전>`(VERSION + 출하 파일 해시, `EXO_BUILD_VERSION`으로 덮어씀).
+  - 설치 때 작은 셸 파일(index.html·js·오디오 워클릿·매니페스트·아이콘 2개) 저장. wasm과 쓰는 pck는 처음 받을 때 저장하고, pck를 저장할 때 다른 pck를 지운다(한 기기에 pck 하나).
+  - 작은 셸 파일(index.html 포함)은 네트워크 우선(오프라인이거나 5 s 넘으면 저장본)이고 페이지에는 `no-cache`로 넘긴다. 워커의 요청은 모두 `cache: "no-cache"`로 서버에 재검증한다(GitHub Pages max-age=600이라 HTTP 캐시에 옛 릴리스가 남음, 바뀌지 않은 파일은 304).
+  - 엔진 로더는 `index.js?v=<버전>`(finish_web.py): 페이지가 새 워커를 기다리기 전에 도는 `<script>`라, 릴리스마다 URL이 달라야 브라우저 메모리 캐시·HTTP 캐시·옛 워커의 사본이 끼지 않는다.
+  - 활성화 때 옛 버전 캐시를 지운다(skipWaiting, clients.claim). 셸은 `sw.js?v=<버전>`을 등록하고 그 버전의 워커가 페이지를 제어할 때(최대 10 s) 엔진을 받기 시작한다: 새 릴리스는 새로 고침 한 번에 새 html·워커·파일로 시작하고, 옛 워커 캐시의 파일이 섞이지 않는다. `&sw=0`이면 워커 없이.
+- **매니페스트·iOS**: `web/pwa/manifest.webmanifest`(`start_url`·`scope`·`id`는 상대 `./`라 Pages 프로젝트 경로에서 동작, `display: fullscreen` + `display_override` [fullscreen, standalone], 색 #0B0F1A, 아이콘 192·512·maskable 512), `apple-mobile-web-app-capable`·`-status-bar-style`(black-translucent)·`-title`, `apple-touch-icon` 180.
+- **아이콘**: `tools/blender/render_app_icon.py`가 Cycles로 1024 px 한 장(빛 받는 행성, 시안 렌즈 고리, 로즈 반짝임, #0B0F1A 우주)을 렌더하고 numpy로 블룸·둥근 타일·면적 평균 축소를 해 `web/pwa/icons/`에 쓴다(maskable은 가운데 80% 원 안).
+- **미룬 문제**: #14 탐사정 2048² — 4 m(가장 가까운 자리)에서 1024가 분명히 흐려 데스크톱은 2048, 휴대폰은 pck 규칙으로 1024. #15 파노라마 — 4 bpp(DXT1·ETC2)가 별·성운을 깨뜨려 `high_quality`(BPTC·ASTC 8 bpp) 유지. 수치는 `docs/perf/v4.3-mobile.md`.
+
 ## 12. URL 디버그 파라미터
-`?planet=<id>` `&skip_intro=1` `&cave=1` `&quality=low|high` `&role=<id>` `&terminal=<탭>` `&seed=<정수>` `&time=<dawn|morning|noon|afternoon|dusk|night>` `&pose=x,z,yaw,pitch` `&region=<id>` `&hud=0`(HUD 숨김, 스크린샷용) `&perf=<laser|capture|scanner|terminal|warp>`(v4.2: 착륙 뒤 그것을 처음 쓰고 프레임 시간을 `window.__exolens_perf_use`에 남김, `tools/perf_web.mjs`)
+`?planet=<id>` `&skip_intro=1` `&cave=1` `&quality=low|high` `&role=<id>` `&terminal=<탭>` `&seed=<정수>` `&time=<dawn|morning|noon|afternoon|dusk|night>` `&pose=x,z,yaw,pitch` `&region=<id>` `&hud=0`(HUD 숨김, 스크린샷용) `&perf=<laser|capture|scanner|terminal|warp>`(v4.2: 착륙 뒤 그것을 처음 쓰고 프레임 시간을 `window.__exolens_perf_use`에 남김, `tools/perf_web.mjs`) `&pack=desktop|mobile`(v4.3: pck 강제) `&sw=0`(v4.3: 서비스 워커 없이, 셸이 읽음)
 
 ## 13. 확장 방법
 - **행성**: `planets.gd`(`ALL`·`ORDER`) → `make_layout.py`의 `PLANETS` → 베이킹 → 생물·재해(선택). 시간을 고정하려면 `"times": ["fixed"]`.

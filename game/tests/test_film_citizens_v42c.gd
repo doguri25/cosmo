@@ -712,3 +712,22 @@ func test_face_tiles_fit_the_head_mesh() -> void:
 	for k in ["row_step", "front_cols", "cut_z", "v_neck", "island"]:
 		assert_true(tg.has(k) and hg.has(k) and absf(float(tg[k]) - float(hg[k])) < 1e-6,
 			"the tiles and the heads share the grid's %s (%s vs %s)" % [k, tg.get(k), hg.get(k)])
+
+## v4.3 (#21): the face tiles are sampled inside the face island only (two anisotropic samples per
+## fragment were paid by cloth, hair and the animal-folk too): their UV's derivatives are taken before any
+## branch (defined in uniform control flow) and the samples are textureGrad calls inside the island's branch.
+func test_face_tiles_sampled_only_in_the_face() -> void:
+	var src := FileAccess.get_file_as_string("res://shaders/crowd_film.gdshaderinc")
+	assert_false(src.contains("texture(face_albedo"), "no face albedo sample outside the island")
+	assert_false(src.contains("texture(face_normal"), "no face normal sample outside the island")
+	var dx := src.find("vec2 fdx = dFdx(fuv);")
+	var dy := src.find("vec2 fdy = dFdy(fuv);")
+	var first_branch := src.find("if (cls < 0.1)")
+	var island := src.find("if (inface > 0.5) {")
+	var ga := src.find("textureGrad(face_albedo, fuv, fdx, fdy)")
+	var gn := src.find("textureGrad(face_normal, fuv, fdx, fdy)")
+	assert_true(dx >= 0 and dy >= 0 and dx < first_branch and dy < first_branch, "the derivatives before any branch")
+	assert_true(island >= 0 and ga > island and gn > island, "the samples inside the face island's branch")
+	var close := src.find("\n\t\t}", island)
+	assert_true(ga < close and gn < close, "and not after it")
+	assert_true(src.contains("fe = smoothstep(0.82, 0.88, fr.y)") and src.contains("fc = smoothstep(0.9, 0.97, fr.y)"), "the neck feather kept")

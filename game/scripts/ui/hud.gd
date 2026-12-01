@@ -1080,7 +1080,10 @@ func _on_note(note_id: String) -> void:
 
 ## Counts the open education card's time down (called every frame; tests drive it): a note closes
 ## after NOTE_SEC — the next waiting note or picture card follows — and so does a picture card.
+## v4.3: the time stands still while a terminal or map menu covers the screen (world.ui_open).
 func tick_cards(dt: float) -> void:
+	if world != null and world.get("ui_open") == true:
+		return
 	if science_card.visible:
 		_note_left -= dt
 		if _note_left <= 0.0:
