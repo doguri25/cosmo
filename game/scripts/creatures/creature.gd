@@ -40,6 +40,7 @@ const LASER_WATER_REACH := 10.0    # water absorbs the laser: it reaches this fa
 const THINK_HZ := 10.0             # pod / cave / laser-beam checks (staggered by phase)
 const SAFE_POD_R := 10.0           # the explorer is safe this close to the pod
 const SAFE_CAVE_R := 9.0           # ... or at the cave mouth
+const SAFE_SPAWN_R := 8.0          # ... or at the respawn point (v4.3: 12 m from the pod; a cave's entrance)
 const WARN_COLOR := Color(1.0, 0.32, 0.12)
 
 var species: Dictionary
@@ -453,23 +454,26 @@ func explorer_in_water() -> bool:
 	var feet := player.global_position.y - 0.9
 	return hf.water_level - feet > 0.6 and hf.height_at(player.global_position.x, player.global_position.z) < hf.water_level - 0.6
 
-## Pod and cave mouth on the surface (the explorer is safe: it backs off), inside a cave (it only
-## postures).
+## Pod, cave mouth and respawn point on the surface (the explorer is safe: it backs off), inside a
+## cave (it only postures; at the cave's respawn point it stays calm).
 func _check_safety() -> void:
 	_safe = false
 	_no_attack = false
 	if player == null:
 		return
 	var w := player.get_parent()
+	var pp := player.global_position
 	if player.get("in_cave") == true or (w != null and w.has_method("in_cave") and w.in_cave()):
 		_no_attack = true
+		_safe = _near_spawn(w, pp)
 		return
 	if w == null:
 		return
 	if w.get("ui_open") == true:   # a menu stops the explorer's controls and covers the threat marks: posture only
 		_no_attack = true
 		return
-	var pp := player.global_position
+	if _near_spawn(w, pp):
+		_safe = true
 	if w.has_method("pod_position"):
 		var pod: Vector3 = w.pod_position()
 		if Vector2(pp.x - pod.x, pp.z - pod.z).length() < SAFE_POD_R:
@@ -478,6 +482,14 @@ func _check_safety() -> void:
 		var cv: Vector3 = w.cave_position()
 		if Vector2(pp.x - cv.x, pp.z - cv.z).length() < SAFE_CAVE_R:
 			_safe = true
+
+## v4.3: the explorer stands where the world (re)starts them (spawn_point): just woken up, never
+## warned or attacked there.
+func _near_spawn(w: Node, pp: Vector3) -> bool:
+	if w == null or not w.has_method("spawn_point"):
+		return false
+	var sp: Vector3 = w.spawn_point()
+	return Vector2(pp.x - sp.x, pp.z - sp.z).length() < SAFE_SPAWN_R
 
 ## A laser beam fired within 3 m of the animal (a warning shot) is a threat too.
 func _beam_threat() -> bool:
