@@ -42,16 +42,25 @@ var _warp: Array = []        # [viewport, warp, draws, rig, steps left]
 
 signal finished
 
-## The queue: every world draw's light states not drawn yet, closest to `from` first (hidden effects
-## first: they wait at hand), then (once a session) the warp scene.
-func setup(w: Node, entries: Array, from: Vector3) -> void:
+## The queue: every world draw's light states not drawn yet, in the order they are likely needed —
+## what is at hand (under `at_hand`: the tools' effects, the explorer's own), then the other light
+## states of what the first frame drew (`first`: sigs; the tool lights and the flashlight reach those
+## first), then the rest closest to `from` first, then (once a session) the warp scene.
+func setup(w: Node, entries: Array, from: Vector3, at_hand: Array = [], first: Dictionary = {}) -> void:
 	world = w
 	name = "WarmupIdle"
 	var todo := entries.filter(func(e): return not Warmup.is_done(e["sig"]))
-	var dist := {}
+	var rank := {}
 	for e in todo:
-		dist[e["sig"]] = Warmup.distance_of(e, from)
-	todo.sort_custom(func(a, b): return dist[a["sig"]] < dist[b["sig"]])
+		var r := Warmup.distance_of(e, from) + 100000.0
+		if first.has(e["sig"]):
+			r = 10000.0 + r - 100000.0
+		for n in e["nodes"]:
+			for root in at_hand:
+				if is_instance_valid(root) and (n == root or (root as Node).is_ancestor_of(n)):
+					r = 0.0
+		rank[e["sig"]] = r
+	todo.sort_custom(func(a, b): return rank[a["sig"]] < rank[b["sig"]])
 	for e in todo:
 		for st in Warmup.steps_left(e["sig"], e["cast"]):
 			# a draw drawn over everything (no depth test) would show through the ground: it is drawn
@@ -71,7 +80,7 @@ func setup(w: Node, entries: Array, from: Vector3) -> void:
 	if not Warmup.is_drawn(ctx):
 		queue.append({"warp": ctx})
 	started_ms = Time.get_ticks_msec()
-	_grace = GRACE   # the first frames on the planet are the explorer's (and give a frame-time median)
+	_grace = 10   # the first frames on the planet are the explorer's (and give a frame-time median)
 
 func is_done() -> bool:
 	return queue.is_empty() and _proxy == null and _warp.is_empty()

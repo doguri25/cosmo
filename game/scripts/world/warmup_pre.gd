@@ -113,6 +113,16 @@ static func build_queue(start: String, q: String) -> Array:
 		for st in r.get("first", {}).get(start, []):
 			if not Warmup.drawn_in(r["sig"], st):
 				add.call(r, st)
+	for r in mine:   # what is at hand (the tools' effects, the explorer's own: recorded at 0 m) in every state
+		if float(r["planets"][start]) <= 0.0:
+			for st in Warmup.STATES:
+				if not queued.has(r["sig"] + "#" + st) and not Warmup.drawn_in(r["sig"], st):
+					add.call(r, st)
+	for r in mine:   # the first frame's draws in the other light states (the tool lights reach them first)
+		if r.get("first", {}).has(start):
+			for st in Warmup.STATES:
+				if not queued.has(r["sig"] + "#" + st) and not Warmup.drawn_in(r["sig"], st):
+					add.call(r, st)
 	for st in Warmup.STATES:   # then every draw of the planet, unlit first
 		for r in mine:
 			if not queued.has(r["sig"] + "#" + st) and not Warmup.drawn_in(r["sig"], st):

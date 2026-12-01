@@ -931,6 +931,10 @@ func _warm_up(term: Node) -> void:
 		term.warm_up()
 	Warmup.stamp("warm_world")
 	var screen_fx := Warmup.canvas_rig(self, _loading.layer if _loading else 50)   # hidden screen effects (under water ...)
+	var first := {}   # what the first frame draws (the idle warm-up does their other light states early)
+	var shadow_dist: float = sky.sun.directional_shadow_max_distance if sky.sun.shadow_enabled else 0.0
+	for sig in Warmup.seen(player.camera, draws, shadow_dist, -sky.sun.global_transform.basis.z):
+		first[sig] = true
 	var groups := first_frame_draws(draws)
 	var total := 0
 	for st in groups:
@@ -965,7 +969,7 @@ func _warm_up(term: Node) -> void:
 	PerfMarks.mark("warmup")
 	Warmup.stamp("warm_idle")
 	warm_idle = WarmupIdle.new()
-	warm_idle.setup(self, draws, player.global_position)
+	warm_idle.setup(self, draws, player.global_position, [tools.fx, player], first)
 	add_child(warm_idle)
 
 ## The draws (from Warmup.draws) the first frame from the explorer's eye draws and has not drawn in that
