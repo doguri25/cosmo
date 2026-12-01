@@ -282,9 +282,13 @@ func test_animal_heads_fit_their_bodies() -> void:
 		var shoulders := sl.get_center().x - sr.get_center().x
 		var ratio := head.size.x / maxf(shoulders, 0.01)
 		print("    %s: head %.3f m wide, %.3f m deep, %.3f m tall; shoulders %.3f m; ratio %.2f" % [t, head.size.x, head.size.z, head.size.y, shoulders, ratio])
+		# v4.3 (#20): thresholds that part an animal's head from a person's (colonist 0.47 / 0.223 m) and
+		# that the T10 heads fail (raccoon 0.51 wide against its shoulders, rabbit 0.226 m deep)
 		if ANIMALS.has(t):
-			assert_true(ratio >= 0.45, "%s: the head is as wide against the shoulders as a person's (%.2f)" % [t, ratio])
-			assert_true(head.size.z >= 0.17, "%s: a real muzzle and skull, front to back (%.3f m)" % [t, head.size.z])
+			assert_true(ratio >= 0.52, "%s: the head is wider against the shoulders than a person's (%.2f)" % [t, ratio])
+			assert_true(head.size.z >= 0.24, "%s: a real muzzle and skull, front to back (%.3f m)" % [t, head.size.z])
+		else:
+			assert_true(ratio < 0.52 and head.size.z < 0.24, "%s: the thresholds part animals from people (%.2f, %.3f m)" % [t, ratio, head.size.z])
 		root.free()
 
 ## No pale chest blob on the animal-folk (their throat's fur and markings instead), and layered fur

@@ -4,7 +4,7 @@ extends Node
 ## the role's story graph against the game (StoryCond): scenes whose turn has come are queued,
 ## missions are offered and completed. A queued scene opens only at a calm moment — never while
 ## a hazard warns or rages, a menu is open, the player is low on air or suit, falling, in deep
-## water or chased (danger()) — and pauses the world (the world node is disabled) while the
+## water, warned or chased by an animal (danger()) — and pauses the world (the world node is disabled) while the
 ## dialogue is open. Also records what the game itself does not keep: hazards met and survived,
 ## and every capture. Free exploration: does nothing.
 
@@ -104,8 +104,11 @@ func danger(w: Node) -> String:
 		var cs = w.get("creatures")
 		if cs is Array:
 			for c in cs:
-				if c is Node3D and is_instance_valid(c) and c.get("state") == "chase" and (c as Node3D).global_position.distance_to(pl.global_position) < CHASE_R:
-					return "chase"
+				if not (c is Node3D and is_instance_valid(c)):
+					continue
+				var st = c.get("state")
+				if (st == "chase" or st == "alert") and (c as Node3D).global_position.distance_to(pl.global_position) < CHASE_R:
+					return String(st)   # v4.3: a warning (alert) too: the dialogue would pause the world mid-warning
 	return ""
 
 func _process(dt: float) -> void:

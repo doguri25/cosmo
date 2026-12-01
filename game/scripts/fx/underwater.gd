@@ -29,7 +29,11 @@ var _mat: ShaderMaterial
 var _motes: CPUParticles3D
 var _mote_mat: StandardMaterial3D
 var _saved := {}
-var _ducked := {}
+var web := OS.has_feature("web")   # the web build: no bus effects (tests set it)
+var checks := 0                      # tests: head-in-liquid lookups
+const MOBILE_CHECK_HZ := 10.0        # v4.3: a phone looks for liquid at the head this often while above it
+var _mobile := RenderBudget.is_mobile()
+var _check_acc := 0.0
 
 func setup(w: Node) -> void:
 	world = w
@@ -138,10 +142,14 @@ func color_for(lq_kind: String) -> Color:
 	return KIND_COLOR.get(lq_kind, KIND_COLOR["water"])
 
 func _process(dt: float) -> void:
-	update(dt)
+	_check_acc += dt
+	if active or not _mobile or _check_acc >= 1.0 / MOBILE_CHECK_HZ - 0.001:   # (under water: every frame)
+		_check_acc = 0.0
+		update(dt)
 
 ## One frame: is the head under? (Also driven by the tests.)
 func update(_dt: float) -> void:
+	checks += 1
 	var cam := _camera()
 	if cam == null:
 		return
@@ -219,10 +227,5 @@ func _set_lowpass(on: bool) -> void:
 		var e := _filter_index(i)
 		if e >= 0:
 			AudioServer.set_bus_effect_enabled(i, e, on)
-		if OS.has_feature("web"):   # sample playback ignores bus effects: turn the buses down instead
-			if on and not _ducked.has(b):
-				_ducked[b] = AudioServer.get_bus_volume_db(i)
-				AudioServer.set_bus_volume_db(i, _ducked[b] + WEB_DUCK_DB)
-			elif not on and _ducked.has(b):
-				AudioServer.set_bus_volume_db(i, _ducked[b])
-				_ducked.erase(b)
+		if web:   # sample playback ignores bus effects: turn the buses down instead, on top of the
+			Audio.duck(b, WEB_DUCK_DB if on else 0.0)   # sound settings (v4.3: a change under water stays)

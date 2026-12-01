@@ -191,6 +191,7 @@ static func churn_points(plan: Array) -> Array:
 ## back) reuses them. Keys cover everything the results are made of; the results are read only.
 static var _cache := {}
 static var computed := 0         # sections / bank plans actually worked out (tests: a hit skips the work)
+const CACHE_KEEP := 8            # v4.3 (#16): the latest entries kept (a few maps' sections and bank plans)
 
 static func _river_key(r: River, hf: HeightField, margin: float) -> String:
 	return "%s|%s|%.3f|%.3f|%d|%d" % [hf.cache_key(), r.kind, r.width, margin, hash(r.pts), hash(hf.heights)]
@@ -199,7 +200,7 @@ static func cached_sections(r: River, hf: HeightField, margin: float) -> Array:
 	var key := "secs|" + _river_key(r, hf, margin)
 	if not _cache.has(key):
 		computed += 1
-		_cache[key] = ribbon_sections(r, hf, margin)
+		_remember(key, ribbon_sections(r, hf, margin))
 	return _cache[key]
 
 static func cached_bank_plan(r: River, secs: Array, hf: HeightField, plan: Array, layout: Dictionary, density: float, seed: int) -> Dictionary:
@@ -207,8 +208,14 @@ static func cached_bank_plan(r: River, secs: Array, hf: HeightField, plan: Array
 		hash([layout.get("landing"), layout.get("cave", {}).get("entrance")])]
 	if not _cache.has(key):
 		computed += 1
-		_cache[key] = bank_plan(r, secs, hf, plan, layout, density, seed)
+		_remember(key, bank_plan(r, secs, hf, plan, layout, density, seed))
 	return _cache[key]
+
+## Keeps the latest CACHE_KEEP entries (the oldest go first; v4.3, #16: one map after another filled it).
+static func _remember(key: String, value) -> void:
+	_cache[key] = value
+	while _cache.size() > CACHE_KEEP:
+		_cache.erase(_cache.keys()[0])
 
 static func clear_cache() -> void:
 	_cache.clear()

@@ -9,8 +9,9 @@ extends Node3D
 ## quality "high": 3 m vertex spacing (65x65 per chunk, far 33x33); "low": 6 m (33x33, far 17x17).
 ## v3.2 §2.3: every vertex carries ambient occlusion (TerrainAO.color) in COLOR; the planet's
 ## AO grid is computed first, in rows within the same time budget, and cached per planet.
-## v4.2 §8: the chunk meshes of the last map are kept, so landing there again (back from its cave,
-## a warp back) builds no mesh: one map only, its vertex buffers stay in memory while away.
+## v4.2 §8: the chunk meshes of the last map are kept, so landing there again builds no mesh — back
+## from its cave, or a warp back when no other map was loaded in between (a warp to another planet
+## and back builds them again): one map only, its vertex buffers stay in memory while away.
 
 signal chunk_built(cx: int, cz: int)
 signal finished

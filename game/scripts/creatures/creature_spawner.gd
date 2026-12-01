@@ -5,10 +5,17 @@ extends RefCounted
 ## v4: colossi come first (Colossus, see _spawn_colossi), then the ordinary pool.
 ## v4.2 §6.4: the swimmers (move "swim") after them, in the sea or a lake (_spawn_swimmers): schools
 ## (SwimSchool), solitary swimmers and seabed gardens, each species "max" times.
+## v4.3: the gate world (Species.GATE, main map) hosts every planet's species; gate_pool() and the
+## spawn loop hold its hostile land animals to about GATE_HOSTILE_SHARE, as on the other worlds,
+## with at most GATE_CAVE_HOSTILES hostile species round its cave mouth.
 
+const Species = preload("res://data/species.gd")
 const COUNT := 96
 const SWIM_SPECIES_MAX := 4      # the gate world hosts every planet's species: at most this many swimmers
 const GARDEN := [3, 5]           # seabed garden: this many animals round one spot
+const CAVE_ZONE_R := 90.0        # zone "cave": this far round the cave entrance
+const GATE_HOSTILE_SHARE := 0.25   # v4.3: the gate world's land animals, at most about this share hostile (other worlds: median ~0.26)
+const GATE_CAVE_HOSTILES := 2    # v4.3: ... and this many hostile species round its cave mouth
 
 ## region (v4 §7): the creatures of that region of the planet (data/regions.gd species_for);
 ## "main" keeps the planet's own list and run-seed key.
@@ -23,16 +30,25 @@ static func spawn(parent: Node3D, planet_id: String, hf: HeightField, layout: Di
 	if pool.is_empty():
 		_spawn_swimmers(parent, swimmers, hf, layout, player, out, Regions.seed_key(planet_id, region))
 		return out
+	var gate := planet_id == Species.GATE and (region == "" or region == "main")
+	if gate:
+		pool = gate_pool(pool, planet_id, Regions.seed_key(planet_id, region))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = GameState.seed_for("%s:creatures" % Regions.seed_key(planet_id, region))
 	var spawned := {}
+	var hostile_n := 0
 	for i in COUNT:
 		var sp: Dictionary = pool[i % pool.size()]
 		if spawned.get(sp["id"], 0) >= int(sp.get("max", 9999)):
 			continue   # giants are rare
-		var pos = _find_spot(sp, hf, layout, rng)
+		var hostile := _hostile(sp)
+		if gate and hostile and hostile_n >= roundi(COUNT * GATE_HOSTILE_SHARE):
+			continue
+		var pos = _find_spot(sp, hf, layout, rng, gate and hostile and sp["zone"] != "cave")
 		if pos == null:
 			continue
+		if hostile:
+			hostile_n += 1
 		var c := Creature.new()
 		c.name = "Creature_%d" % i
 		c.player = player
@@ -42,6 +58,37 @@ static func spawn(parent: Node3D, planet_id: String, hf: HeightField, layout: Di
 		spawned[sp["id"]] = spawned.get(sp["id"], 0) + 1
 	_spawn_swimmers(parent, swimmers, hf, layout, player, out, Regions.seed_key(planet_id, region))   # after the land animals
 	return out
+
+## Hostile like Creature.is_hostile (aggressive, not a colossus).
+static func _hostile(sp: Dictionary) -> bool:
+	return bool(sp.get("aggressive", false)) and not sp.get("colossal", false)
+
+## v4.3: the gate world's land pool: every calm species, its own hostile ones and a run-seeded draw of
+## the other hostile species, as many as make about GATE_HOSTILE_SHARE of the species, at most
+## GATE_CAVE_HOSTILES of them living round the cave mouth (zone "cave"). Keeps the pool's order.
+static func gate_pool(pool: Array, planet_id: String, key: String) -> Array:
+	var calm := pool.filter(func(sp): return not _hostile(sp))
+	var hostile := pool.filter(func(sp): return _hostile(sp))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = GameState.seed_for("%s:gate_hostiles" % key)
+	for i in range(hostile.size() - 1, 0, -1):   # seeded shuffle
+		var j := rng.randi() % (i + 1)
+		var t = hostile[i]
+		hostile[i] = hostile[j]
+		hostile[j] = t
+	var want := roundi(calm.size() * GATE_HOSTILE_SHARE / (1.0 - GATE_HOSTILE_SHARE))
+	var keep := {}
+	var cave_n := 0
+	for own in [true, false]:   # its own hostile species first
+		for sp in hostile:
+			if (sp["planet"] == planet_id) != own or keep.has(sp["id"]) or (not own and keep.size() >= want):
+				continue
+			if sp["zone"] == "cave":
+				if cave_n >= GATE_CAVE_HOSTILES:
+					continue
+				cave_n += 1
+			keep[sp["id"]] = true
+	return pool.filter(func(sp): return not _hostile(sp) or keep.has(sp["id"]))
 
 ## v4 §5: the colossi (species "colossal"), one each, driven by Colossus: on the main map the
 ## planet's own, in a region only those its species list names (regions.gd).
@@ -133,10 +180,12 @@ static func find_water_spot(sp: Dictionary, hf: HeightField, L: Dictionary, rng:
 		return Vector3(p.x, rng.randf_range(lo, hi), p.y)
 	return null
 
-static func _find_spot(sp: Dictionary, hf: HeightField, L: Dictionary, rng: RandomNumberGenerator):
+## off_cave (v4.3, the gate world's hostiles of other zones): not within CAVE_ZONE_R of the cave entrance.
+static func _find_spot(sp: Dictionary, hf: HeightField, L: Dictionary, rng: RandomNumberGenerator, off_cave := false):
 	var zone: String = sp["zone"]
 	var move: String = sp["move"]
 	var land := Layout.v2(L["landing"])
+	var cave_at := Layout.v2(L["cave"]["entrance"]) if L["cave"].has("entrance") else Vector2(1e6, 1e6)
 	for attempt in 60:
 		var c := Vector2.ZERO
 		var r := 0.0
@@ -154,7 +203,7 @@ static func _find_spot(sp: Dictionary, hf: HeightField, L: Dictionary, rng: Rand
 					c = Layout.v2(z["c"]); r = float(z["r"]) + 40.0
 			"cave":
 				if L["cave"].has("entrance"):
-					c = Layout.v2(L["cave"]["entrance"]); r = 90.0
+					c = cave_at; r = CAVE_ZONE_R
 				else:
 					r = 600.0
 			"basin":
@@ -170,6 +219,8 @@ static func _find_spot(sp: Dictionary, hf: HeightField, L: Dictionary, rng: Rand
 		var d := sqrt(rng.randf()) * r
 		var p := c + Vector2(cos(a), sin(a)) * d
 		if absf(p.x) > 700.0 or absf(p.y) > 700.0 or p.distance_to(land) < 30.0:
+			continue
+		if off_cave and p.distance_to(cave_at) < CAVE_ZONE_R:
 			continue
 		var h := hf.height_at(p.x, p.y)
 		var b := hf.biome_at(p.x, p.y)

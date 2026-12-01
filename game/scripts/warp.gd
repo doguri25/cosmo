@@ -159,6 +159,7 @@ func _ready() -> void:
 	origin_region = GameState.current_region
 	short = Travel.is_short(target)
 	low = GameState.quality == "low"
+	RenderBudget.apply_base(get_viewport(), GameState.quality)   # v4.3: the device's 3D scale and MSAA
 	_p = Regions.planet_view(target, target_region)
 	_dur = Travel.duration(short)
 	_charge = minf(1.0, _dur * 0.3)

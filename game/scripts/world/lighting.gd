@@ -16,6 +16,10 @@ var postfx: ColorRect = null
 var _pulse: Array = []           # [{"mat": StandardMaterial3D, "base": float, "phase": float}]
 var _t := 0.0
 var _edge := 0.0
+var pulse_ticks := 0             # tests: emissive pulse updates
+const MOBILE_PULSE_HZ := 10.0    # v4.3: a phone updates the pulse at this rate (a 4 s swell)
+var _mobile := RenderBudget.is_mobile()
+var _pulse_acc := 0.0
 
 static func fx_enabled(q: String) -> bool:
 	return q != "low"
@@ -131,9 +135,13 @@ func _on_flash(color: Color, strength: float) -> void:
 
 func _process(dt: float) -> void:
 	_t += dt
-	for p in _pulse:
-		var k := 0.72 + 0.42 * (0.5 + 0.5 * sin(_t * 1.6 + float(p["phase"])))
-		(p["mat"] as StandardMaterial3D).emission_energy_multiplier = float(p["base"]) * k
+	_pulse_acc += dt
+	if not _mobile or _pulse_acc >= 1.0 / MOBILE_PULSE_HZ - 0.001:
+		_pulse_acc = 0.0
+		pulse_ticks += 1
+		for p in _pulse:
+			var k := 0.72 + 0.42 * (0.5 + 0.5 * sin(_t * 1.6 + float(p["phase"])))
+			(p["mat"] as StandardMaterial3D).emission_energy_multiplier = float(p["base"]) * k
 	if postfx:
 		_edge = maxf(0.0, _edge - dt * 1.6)
 		(postfx.material as ShaderMaterial).set_shader_parameter("edge", _edge)

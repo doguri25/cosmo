@@ -101,6 +101,8 @@ const TURN_RATE := 3.2           # rad/s when turning in place
 const GIVE_UP := 4.0             # s blocked by the player before choosing another errand
 const RECENT := 3                # a citizen does not return to its last few spots
 const PLANS_PER_FRAME := 2       # path searches per frame (the others stand a frame longer)
+const COMPANY := 1.3             # v4.3: routes go round people standing, except this close to where they end
+const PEOPLE_BOX := 4.0          # ... and only those within this of the box round the route's two ends
 const BENCH_LEN := 1.5
 const BENCH_DEPTH := 0.46
 const SEAT_H := 0.45
@@ -206,6 +208,7 @@ var slots: Array = []            # {kind, spot, rank, pos, face, cell, look, sea
 var _owner := PackedInt32Array()
 var _spot_count := {}            # spot id -> reservations
 var _plan_budget := 0
+var _placed := 0                 # people placed at the start (the others are not standing anywhere yet)
 var _tg := {}                    # activity joint targets (reused)
 var _carry_mm: MultiMesh = null
 var _bench_mm: MultiMesh = null
@@ -1062,6 +1065,7 @@ func _init_errands() -> void:
 	_build_slots()
 	for i in people.size():
 		_spawn(i)
+		_placed = i + 1
 	_draw_all()
 
 func _build_nav() -> void:
@@ -1490,10 +1494,15 @@ func _plan_errand(i: int, p: Dictionary) -> void:
 					_grid.set_point_solid(cc, true)
 					blocked.append(cc)
 	var k := _choose(i, p)
+	var crowd := []   # v4.3: the cells round the people standing, blocked while planning
+	_block_people(i, here, slots[k]["pos"] if k >= 0 else here, fc, slots[k]["cell"] if k >= 0 else fc, crowd)
 	var rt := PackedVector2Array()
 	if k >= 0:
 		var sl: Dictionary = slots[k]
 		rt = route(here, fc, sl["pos"], sl["cell"])
+		if rt.size() < 2 and not crowd.is_empty():   # hemmed in by people: the way past them after all
+			_unblock(crowd)
+			rt = route(here, fc, sl["pos"], sl["cell"])
 		if rt.size() >= 2:
 			_reserve(i, k)
 			p["face"] = sl["face"]
@@ -1509,8 +1518,8 @@ func _plan_errand(i: int, p: Dictionary) -> void:
 					p["face"] = q + Vector2(cos(a), sin(a)) * 3.0
 					p["spot"] = -1
 					break
-	for cc in blocked:
-		_grid.set_point_solid(cc, false)
+	_unblock(crowd)
+	_unblock(blocked)
 	if rt.size() < 2:
 		p["state"] = "plan"
 		p["timer"] = 1.0
@@ -1527,6 +1536,36 @@ func _plan_errand(i: int, p: Dictionary) -> void:
 	p["blocked"] = 0.0
 	p["dir"] = (rt[1] - rt[0]).normalized() if rt[0].distance_to(rt[1]) > 0.001 else p["dir"]
 	p["state"] = "depart"
+
+## v4.3: while a route is planned the cells round everyone standing (at a stall, a bench, in a chat
+## circle, turning or waiting: every state but "walk") are blocked like a prop, so A* and the string
+## pulling go round them — not through them. Not the people within COMPANY of the route's end (the
+## company it joins), nor the route's own start and end cells, nor anyone further than PEOPLE_BOX
+## outside the box spanned by the route's ends (cheap: a detour that far is rare). The cells blocked
+## go into `out` (_unblock frees them after the search). 3 × 3 cells a person: 0.5-1 m clear of them.
+func _block_people(i: int, from: Vector2, to: Vector2, fc: Vector2i, tc: Vector2i, out: Array) -> void:
+	var c2 := COMPANY * COMPANY
+	var box := Rect2(from, Vector2.ZERO).expand(to).grow(PEOPLE_BOX)
+	for j in _placed:
+		var o: Dictionary = people[j]
+		if j == i or o["state"] == "walk":
+			continue
+		var op := Vector2(o["pos"].x, o["pos"].z)
+		if not box.has_point(op) or op.distance_squared_to(to) < c2:
+			continue
+		var c := _cell(op)
+		for dx in range(-1, 2):
+			for dy in range(-1, 2):
+				var cc := c + Vector2i(dx, dy)
+				if cc == fc or cc == tc or not _grid.region.has_point(cc) or _grid.is_point_solid(cc):
+					continue
+				_grid.set_point_solid(cc, true)
+				out.append(cc)
+
+func _unblock(cells: Array) -> void:
+	for cc in cells:
+		_grid.set_point_solid(cc, false)
+	cells.clear()
 
 ## Position `s` metres along person p's route -> _pt, _dir.
 func _along(p: Dictionary, s: float) -> void:

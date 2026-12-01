@@ -14,10 +14,13 @@ class PodWorld extends "res://tests/fake_world.gd":
 	func pod_position() -> Vector3:
 		return pod
 
-## Stands in for ExplorerTools: the laser is firing.
+## Stands in for ExplorerTools: the laser is firing, its beam ending at `end` (v4.3: beam_end).
 class FiringTools extends RefCounted:
+	var end := Vector3.ZERO
 	func firing() -> bool:
 		return true
+	func beam_end() -> Vector3:
+		return end
 
 func _world(id: String, script: Variant = "res://tests/fake_world.gd") -> Node:
 	GameState.reset()
@@ -184,7 +187,10 @@ func test_laser_threat_sends_it_away() -> void:
 		c2._process(DT)
 	assert_true(c2.state in ["alert", "chase"], "the second one warns (%s)" % c2.state)
 	w.player.set_look(atan2(-(c2.home.x - w.player.global_position.x), -(c2.home.z - w.player.global_position.z)), -0.1)
-	w.tools = FiringTools.new()
+	var ft := FiringTools.new()
+	var cam: Camera3D = w.player.camera
+	ft.end = cam.global_position - cam.global_transform.basis.z * 45.0   # nothing in the way
+	w.tools = ft
 	for i in 8:
 		c2._process(DT)
 	assert_eq(c2.state, "retreat", "a laser fired past it scares it off")

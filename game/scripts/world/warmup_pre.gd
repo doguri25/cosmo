@@ -78,7 +78,7 @@ func _begin() -> void:
 		c.queue_free()
 	_proxy = null
 	_warp = []   # (a warp warm-up under way goes with its viewport; its steps left come back in the queue)
-	get_viewport().scaling_3d_scale = 0.75 if quality == "low" else 1.0   # as PlanetWorld sets it (v1 §4.11)
+	RenderBudget.apply_base(get_viewport(), quality)   # as the world sets it (the variants follow MSAA)
 	get_viewport().disable_3d = false
 	_sky = SkyWeather.new()
 	_sky.name = "Sky"
@@ -146,6 +146,17 @@ static func build_queue(start: String, q: String) -> Array:
 			add.call(r, st)
 	return out
 
+## The queue for a new start planet, keeping the stage and what is drawn (v4.3, #12: it only followed a
+## change within the first four steps). A warp warm-up under way goes on.
+func _retarget() -> void:
+	planet = _chosen()
+	queue = build_queue(planet, quality)
+	if not _warp.is_empty():
+		queue = queue.filter(func(it): return not it.has("warp"))
+	if done_ms >= 0 and not is_done():
+		done_ms = -1
+		set_process(true)
+
 func is_done() -> bool:
 	return queue.is_empty() and _proxy == null and _warp.is_empty()
 
@@ -159,6 +170,8 @@ func _process(_dt: float) -> void:
 	if GameState.quality != quality or (planet_of.is_valid() and _chosen() != planet and steps < 4):
 		_begin()   # another quality (or, before much is done, another start planet): its own variants
 		return
+	if planet_of.is_valid() and _chosen() != planet:
+		_retarget()   # another start planet later on: its draws next (the stage stays: the same variants)
 	if _warm_frame:
 		_warm_frame = false
 		_last_warm_ms = Time.get_ticks_msec()   # the warm frame is drawn (and compiled): the gap starts now
@@ -257,7 +270,7 @@ func _warp_step() -> void:
 		if w.warm_build_step():
 			return
 		_warp[6] = false
-		_warp[2] = Warmup.draws(w, _warp[5])
+		_warp[2] = Warmup.warp_draws(w, Warmup.draws(w, _warp[5]), _warp[5] == "warp:low")
 		for e in _warp[2]:
 			for st in Warmup.STATES:   # the warp's effects take base-pass light variants at both qualities (T7)
 				if not Warmup.drawn_in(e["sig"], st):
@@ -266,9 +279,8 @@ func _warp_step() -> void:
 		return
 	var vp: SubViewport = _warp[0]
 	var todo: Array = _warp[4]
-	var low: bool = _warp[5] == "warp:low"
 	if todo.is_empty():
-		Warmup.retain(w, _warp[2], w._ship if low else null)
+		Warmup.retain(w, _warp[2])
 		Warmup.mark_drawn(_warp[5])
 		vp.queue_free()
 		_warp = []
@@ -282,8 +294,7 @@ func _warp_step() -> void:
 		p.rotation = Warmup.PROXY_TILT
 		rig.add_child(p)
 	Warmup.mark_drawn(e["sig"], next[1])
-	if not (low and w._ship != null and (e["node"] == w._ship or w._ship.is_ancestor_of(e["node"]))):
-		Warmup.keep_drawn(e["mat"])   # (phones let the ship's textures go after each warp: not kept)
+	Warmup.keep_drawn(e["mat"])   # (the ship model's textured draws are not in the list on a phone)
 	Warmup._trace(e, next[1], "pre-warp")
 	Warmup.pre_proxies += 1
 	steps += 1

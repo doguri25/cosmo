@@ -221,9 +221,12 @@ void fragment() {
 		alb = mix(1.0, t.a * 2.0, contrast);
 		hgt = t.b;
 		rn = n1;
-		float strata = 0.5 + 0.5 * sin(wpos.y * 1.35 + rn * 6.0);
-		vec3 rock = mix(col_rock * (0.7 + rn * 0.5) * (0.86 + 0.2 * strata), strata_col(wpos, rn, n2), cliff);
-		c = mix(cs, rock, rock_w);
+		c = cs;
+		if (rock_w > 0.0) {   // (the rock colour and its strata only where there is rock: v4.3 #17)
+			float strata = 0.5 + 0.5 * sin(wpos.y * 1.35 + rn * 6.0);
+			vec3 rock = mix(col_rock * (0.7 + rn * 0.5) * (0.86 + 0.2 * strata), strata_col(wpos, rn, n2), cliff);
+			c = mix(cs, rock, rock_w);
+		}
 		rough = mix(0.93, 0.62, W.w);
 	}
 

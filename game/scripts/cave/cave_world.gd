@@ -50,7 +50,9 @@ func build(id: String) -> void:
 	planet_id = id
 	planet = Planets.get_planet(id)
 	GameState.current_planet = id
-	get_viewport().scaling_3d_scale = 0.75 if GameState.quality == "low" else 1.0
+	var budget := RenderBudget.new()   # v4.3: the 3D scale and MSAA for the device
+	add_child(budget)
+	budget.setup(self)
 	if GameState.dead:
 		GameState.respawn()
 	layout = CaveGenerator.generate(int(Layout.get_planet(id).get("seed", 1)) * 31 + 7, id)
@@ -369,9 +371,14 @@ func in_cave() -> bool:
 func player_shelter_at(_pos: Vector3) -> bool:
 	return true   # surface events can't reach underground
 
-func respawn_player() -> void:
+## Where the explorer starts and wakes up again: 4 m into the entrance cell. Guardians leave it alone
+## (Creature._check_safety, v4.3).
+func spawn_point() -> Vector3:
 	var c := CaveHeight.cell_center(layout["entrance"])
-	player.global_position = Vector3(c.x, hf.height_at(c.x, c.y - 4.0) + Player.CAPSULE_HALF_HEIGHT + 0.4, c.y - 4.0)
+	return Vector3(c.x, hf.height_at(c.x, c.y - 4.0) + Player.CAPSULE_HALF_HEIGHT + 0.4, c.y - 4.0)
+
+func respawn_player() -> void:
+	player.global_position = spawn_point()
 	player.velocity = Vector3.ZERO
 	player.set_look(0.0, -0.05)
 	player.controls_enabled = true

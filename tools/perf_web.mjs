@@ -49,7 +49,8 @@ for (const planet of planetsArg.split(",")) {
   page.on("pageerror", (e) => errors.push(String(e)));
   // TITLE_DWELL=<ms>: the title screen for that long first (T7b: its shader warm-up runs), then the planet
   const q = `planet=${planet}&skip_intro=1&seed=1234&quality=${quality}` + (action !== "-" ? `&perf=${action}` : "") +
-    (process.env.TITLE_DWELL ? `&title_dwell=${process.env.TITLE_DWELL}` : "") + (process.env.PREWARM === "0" ? "&prewarm=0" : "");
+    (process.env.TITLE_DWELL ? `&title_dwell=${process.env.TITLE_DWELL}` : "") + (process.env.PREWARM === "0" ? "&prewarm=0" : "") +
+    (process.env.EXTRA ? `&${process.env.EXTRA}` : "");   // e.g. EXTRA="sw=0&pack=desktop" (v4.3 builds; older ones ignore it)
   const t0 = Date.now();
   // when the title screen showed (its frames: the T7b shader warm-up runs behind it)
   await page.addInitScript(() => {
