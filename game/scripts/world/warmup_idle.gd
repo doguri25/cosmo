@@ -45,7 +45,8 @@ signal finished
 ## The queue: every world draw's light states not drawn yet, in the order they are likely needed —
 ## what is at hand (under `at_hand`: the tools' effects, the explorer's own), then the other light
 ## states of what the first frame drew (`first`: sigs; the tool lights and the flashlight reach those
-## first), then the rest closest to `from` first, then (once a session) the warp scene.
+## first), then what this planet draws only on use, then (once a session) the warp scene — a machine
+## the explorer may start any time — then the rest of the world, closest to `from` first.
 func setup(w: Node, entries: Array, from: Vector3, at_hand: Array = [], first: Dictionary = {}) -> void:
 	world = w
 	name = "WarmupIdle"
@@ -61,11 +62,13 @@ func setup(w: Node, entries: Array, from: Vector3, at_hand: Array = [], first: D
 					r = 0.0
 		rank[e["sig"]] = r
 	todo.sort_custom(func(a, b): return rank[a["sig"]] < rank[b["sig"]])
+	var rest: Array = []
 	for e in todo:
 		for st in Warmup.steps_left(e["sig"], e["cast"]):
 			# a draw drawn over everything (no depth test) would show through the ground: it is drawn
 			# in a small hidden viewport of this world instead (far above, out of the explorer's view)
-			queue.append({"e": e, "state": st, "aside": Warmup.shows_through(e)})
+			var item := {"e": e, "state": st, "aside": Warmup.shows_through(e)}
+			(queue if rank[e["sig"]] < 100000.0 else rest).append(item)
 	# what this planet draws only once something happens (a hostile's spit), from the record
 	var have := {}
 	for e in entries:
@@ -79,6 +82,7 @@ func setup(w: Node, entries: Array, from: Vector3, at_hand: Array = [], first: D
 	var ctx := "warp:" + str(GameState.quality)
 	if not Warmup.is_drawn(ctx):
 		queue.append({"warp": ctx})
+	queue.append_array(rest)
 	started_ms = Time.get_ticks_msec()
 	_grace = 10   # the first frames on the planet are the explorer's (and give a frame-time median)
 

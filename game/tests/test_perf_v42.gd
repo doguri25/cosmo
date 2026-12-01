@@ -337,7 +337,31 @@ func test_loading_warms_only_what_the_first_frame_draws() -> void:
 	for e in Warmup.draws(w.tools.fx, w.warm_context()):
 		assert_true(queued.has(e["sig"]), "...which has %s queued" % e["node"].name)
 		assert_eq(aside[e["sig"]], Warmup.shows_through(e), "%s: drawn aside (hidden viewport) only if it shows through the ground" % e["node"].name)
-	assert_true(w.warm_idle.queue.back().has("warp"), "the warp comes last")
+	# the warp is a machine the explorer may start any time: it comes right after what is at hand, the
+	# first frame's other light states and what this planet draws on use, before the out-of-view world
+	var warp_at := -1
+	for i in w.warm_idle.queue.size():
+		if w.warm_idle.queue[i].has("warp"):
+			warp_at = i
+	assert_true(warp_at >= 0, "the warp is queued")
+	var hand := {}
+	for e in Warmup.draws(w.tools.fx, w.warm_context()) + Warmup.draws(w.player, w.warm_context()):
+		hand[e["sig"]] = true
+	var world_sigs := {}
+	for e in draws:
+		world_sigs[e["sig"]] = true
+	var rest_after := 0
+	for i in w.warm_idle.queue.size():
+		var item: Dictionary = w.warm_idle.queue[i]
+		if not item.has("e"):
+			continue
+		var sig = item["e"]["sig"]
+		var rest: bool = world_sigs.has(sig) and not hand.has(sig) and not seen.has(sig)
+		if i < warp_at:
+			assert_false(rest, "%s (out of view, not at hand) waits until after the warp" % item["e"]["node"].name)
+		elif rest:
+			rest_after += 1
+	assert_true(rest_after > 0, "the out-of-view world comes after the warp (%d)" % rest_after)
 	var first_item: Dictionary = w.warm_idle.queue[0]
 	assert_true(first_item.has("e") and Warmup.distance_of(first_item["e"], w.player.global_position) < 1.0, "closest (hidden effects at hand) first")
 	await _free(w)

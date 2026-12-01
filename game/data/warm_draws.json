@@ -1196,9 +1196,6 @@
 				"thalassia": [
 					""
 				],
-				"meteora": [
-					""
-				],
 				"nyx": [
 					""
 				]
@@ -3404,6 +3401,110 @@
 			}
 		},
 		{
+			"sig": "world:high|B:StandardMaterial3D;0;0;0;0;false;0;1;0;0;false;false;false;false;false;<Object#null>;false;false;false;false;false;false;<Object#null>;false;false;<Object#null>;0;false;<Object#null>;0;0;<Object#null>;<Object#null>;false;false;false;false;3;true;false;false;0;false;false;false;false;false;false;false;false;0;0;0;0;1|mesh|f7",
+			"kind": "mesh",
+			"cast": 1,
+			"fmt": 7,
+			"base": {
+				"class": "StandardMaterial3D",
+				"props": {
+					"transparency": 0,
+					"blend_mode": 0,
+					"cull_mode": 0,
+					"depth_draw_mode": 0,
+					"no_depth_test": false,
+					"depth_test": 0,
+					"shading_mode": 1,
+					"diffuse_mode": 0,
+					"specular_mode": 0,
+					"disable_ambient_light": false,
+					"disable_fog": false,
+					"disable_specular_occlusion": false,
+					"vertex_color_use_as_albedo": false,
+					"vertex_color_is_srgb": false,
+					"albedo_texture_force_srgb": false,
+					"albedo_texture_msdf": false,
+					"heightmap_enabled": false,
+					"heightmap_deep_parallax": false,
+					"heightmap_flip_tangent": false,
+					"heightmap_flip_binormal": false,
+					"heightmap_flip_texture": false,
+					"refraction_enabled": false,
+					"refraction_texture_channel": 0,
+					"detail_enabled": false,
+					"detail_blend_mode": 0,
+					"detail_uv_layer": 0,
+					"uv1_triplanar": false,
+					"uv1_world_triplanar": false,
+					"uv2_triplanar": false,
+					"uv2_world_triplanar": false,
+					"texture_filter": 3,
+					"texture_repeat": true,
+					"disable_receive_shadows": false,
+					"shadow_to_opacity": false,
+					"billboard_mode": 0,
+					"billboard_keep_scale": false,
+					"grow": false,
+					"fixed_size": false,
+					"use_point_size": false,
+					"use_particle_trails": false,
+					"use_z_clip_scale": false,
+					"use_fov_override": false,
+					"proximity_fade_enabled": false,
+					"distance_fade_mode": 0,
+					"stencil_mode": 0,
+					"stencil_flags": 0,
+					"stencil_compare": 0,
+					"stencil_reference": 1
+				},
+				"tex": {}
+			},
+			"planets": {
+				"aether": 240.0,
+				"verdant": 255.0,
+				"solaris": 275.0,
+				"pyro": 180.0,
+				"glacies": 165.0,
+				"architect": 160.0,
+				"mnemosyne": 270.0,
+				"abyssia": 260.0,
+				"terminus": 250.0,
+				"lumen": 155.0,
+				"thalassia": 260.0,
+				"meteora": 275.0,
+				"nyx": 265.0
+			},
+			"first": {
+				"aether": [
+					""
+				],
+				"verdant": [
+					""
+				],
+				"solaris": [
+					""
+				],
+				"glacies": [
+					""
+				],
+				"architect": [
+					""
+				],
+				"mnemosyne": [
+					""
+				],
+				"lumen": [
+					""
+				],
+				"thalassia": [
+					""
+				],
+				"meteora": [
+					""
+				]
+			}
+		},
+		{
 			"sig": "world:high|S:res://shaders/rock.gdshader|mesh|f4127",
 			"kind": "mesh",
 			"cast": 1,
@@ -3419,13 +3520,13 @@
 				"verdant": 170.0,
 				"solaris": 195.0,
 				"architect": 255.0,
-				"mnemosyne": 175.0,
+				"mnemosyne": 170.0,
 				"abyssia": 180.0,
 				"terminus": 185.0,
 				"lumen": 265.0,
 				"thalassia": 165.0,
 				"meteora": 190.0,
-				"nyx": 185.0
+				"nyx": 180.0
 			},
 			"first": {
 				"aether": [
@@ -5265,9 +5366,6 @@
 					""
 				],
 				"thalassia": [
-					""
-				],
-				"meteora": [
 					""
 				],
 				"nyx": [
@@ -7368,6 +7466,110 @@
 			}
 		},
 		{
+			"sig": "world:low|B:StandardMaterial3D;0;0;0;0;false;0;1;0;0;false;false;false;false;false;<Object#null>;false;false;false;false;false;false;<Object#null>;false;false;<Object#null>;0;false;<Object#null>;0;0;<Object#null>;<Object#null>;false;false;false;false;3;true;false;false;0;false;false;false;false;false;false;false;false;0;0;0;0;1|mesh|f7",
+			"kind": "mesh",
+			"cast": 1,
+			"fmt": 7,
+			"base": {
+				"class": "StandardMaterial3D",
+				"props": {
+					"transparency": 0,
+					"blend_mode": 0,
+					"cull_mode": 0,
+					"depth_draw_mode": 0,
+					"no_depth_test": false,
+					"depth_test": 0,
+					"shading_mode": 1,
+					"diffuse_mode": 0,
+					"specular_mode": 0,
+					"disable_ambient_light": false,
+					"disable_fog": false,
+					"disable_specular_occlusion": false,
+					"vertex_color_use_as_albedo": false,
+					"vertex_color_is_srgb": false,
+					"albedo_texture_force_srgb": false,
+					"albedo_texture_msdf": false,
+					"heightmap_enabled": false,
+					"heightmap_deep_parallax": false,
+					"heightmap_flip_tangent": false,
+					"heightmap_flip_binormal": false,
+					"heightmap_flip_texture": false,
+					"refraction_enabled": false,
+					"refraction_texture_channel": 0,
+					"detail_enabled": false,
+					"detail_blend_mode": 0,
+					"detail_uv_layer": 0,
+					"uv1_triplanar": false,
+					"uv1_world_triplanar": false,
+					"uv2_triplanar": false,
+					"uv2_world_triplanar": false,
+					"texture_filter": 3,
+					"texture_repeat": true,
+					"disable_receive_shadows": false,
+					"shadow_to_opacity": false,
+					"billboard_mode": 0,
+					"billboard_keep_scale": false,
+					"grow": false,
+					"fixed_size": false,
+					"use_point_size": false,
+					"use_particle_trails": false,
+					"use_z_clip_scale": false,
+					"use_fov_override": false,
+					"proximity_fade_enabled": false,
+					"distance_fade_mode": 0,
+					"stencil_mode": 0,
+					"stencil_flags": 0,
+					"stencil_compare": 0,
+					"stencil_reference": 1
+				},
+				"tex": {}
+			},
+			"planets": {
+				"aether": 240.0,
+				"verdant": 255.0,
+				"solaris": 275.0,
+				"pyro": 180.0,
+				"glacies": 165.0,
+				"architect": 160.0,
+				"mnemosyne": 270.0,
+				"abyssia": 260.0,
+				"terminus": 250.0,
+				"lumen": 155.0,
+				"thalassia": 260.0,
+				"meteora": 275.0,
+				"nyx": 265.0
+			},
+			"first": {
+				"aether": [
+					""
+				],
+				"verdant": [
+					""
+				],
+				"solaris": [
+					""
+				],
+				"glacies": [
+					""
+				],
+				"architect": [
+					""
+				],
+				"mnemosyne": [
+					""
+				],
+				"lumen": [
+					""
+				],
+				"thalassia": [
+					""
+				],
+				"meteora": [
+					""
+				]
+			}
+		},
+		{
 			"sig": "world:low|S:res://shaders/rock.gdshader|mesh|f4127",
 			"kind": "mesh",
 			"cast": 1,
@@ -7382,13 +7584,13 @@
 				"verdant": 170.0,
 				"solaris": 195.0,
 				"architect": 255.0,
-				"mnemosyne": 175.0,
+				"mnemosyne": 170.0,
 				"abyssia": 180.0,
 				"terminus": 185.0,
 				"lumen": 265.0,
 				"thalassia": 165.0,
 				"meteora": 190.0,
-				"nyx": 185.0
+				"nyx": 180.0
 			},
 			"first": {
 				"aether": [
