@@ -1,0 +1,287 @@
+class_name WarmupIdle
+extends Node
+## v4.2 §8 (T7b): after landing, the draws the loading screen left — everything the first frame at the
+## landing spot does not draw, their other light states, the warp scene — compile in the background,
+## closest first, one proxy per idle frame (Warmup). A proxy sits under the ground in front of the
+## explorer, along a view ray: the terrain in front hides it (nothing shows), yet it is drawn into the
+## real frame (the same buffers and states as the world: renderers that build code per draw state
+## build it here). Light states get a tiny omni / spot light next to it, under the ground too (the
+## surface is out of their reach).
+##
+## It waits while the game is busy: a tool is in use, a hostile is engaging, a menu or the terminal is
+## open, the warp is starting, the explorer is down; and after a warm frame it waits in proportion to
+## what that frame cost (so the warm-up takes a bounded share of the frames).
+
+const DEPTH := 1.6          # m: a proxy sits this far beyond the ground along its view ray
+const UNDER := 0.9          # m: and at least this far under the ground
+const REACH := 30.0         # m: the farthest ground point along a view ray
+const RAYS := [-0.5, -0.8, -0.3, -1.2]   # view ray slopes (camera space, y per -z): lower screen first
+const LIGHT_REACH := 0.45   # m: the warm lights' range
+const CLEAR_OF_CAVE := 14.0 # m: no proxy near the cave mouth (its opening is not terrain)
+const BUSY := 1.8           # a frame slower than this × the median: the game is busy, wait
+const DUTY := 1.0           # after a warm frame that overshot the median by x, wait x / median × DUTY frames
+const MAX_WAIT := 240       # frames: the longest wait after one warm frame
+const GRACE := 20           # frames to wait after a pause (a tool released, a threat gone, a menu closed)
+
+var world: Node = null
+var queue: Array = []        # [{"e": entry, "state": String}] then {"warp": true} steps
+var started_ms := 0
+var warp_reached_ms := -1    # ms after the start when the warp's turn came (-1: not yet)
+var done_ms := -1            # ms after the start when the queue ran out
+var steps := 0               # proxies drawn
+var waits := 0               # frames it waited for the game (paused or busy)
+var paused_reason := ""      # why it waits now ("" = running)
+var _proxy: Node = null
+var _lights: Node3D = null
+var _cooldown := 0
+var _grace := 0
+var _frames := PackedFloat32Array()   # recent frame times (ms) without a warm-up proxy
+var _last_us := 0
+var _warm_frame := false
+var _warp: Array = []        # [viewport, warp, draws, rig, steps left]
+
+signal finished
+
+## The queue: every world draw's light states not drawn yet, closest to `from` first (hidden effects
+## first: they wait at hand), then (once a session) the warp scene.
+func setup(w: Node, entries: Array, from: Vector3) -> void:
+	world = w
+	name = "WarmupIdle"
+	var todo := entries.filter(func(e): return not Warmup.is_done(e["sig"]))
+	var dist := {}
+	for e in todo:
+		dist[e["sig"]] = Warmup.distance_of(e, from)
+	todo.sort_custom(func(a, b): return dist[a["sig"]] < dist[b["sig"]])
+	for e in todo:
+		if Warmup.shows_through(e):
+			continue   # it would show through the ground: warmed on the title / loading screens only
+		for st in Warmup.states_left(e["sig"]):
+			queue.append({"e": e, "state": st})
+	# what this planet draws only once something happens (a hostile's spit), from the record
+	var have := {}
+	for e in entries:
+		have[e["sig"]] = true
+	for r in Warmup.recorded(str(GameState.quality)):
+		if r.get("on_use", false) and r.get("planets", {}).has(str(w.get("planet_id"))) and not have.has(r["sig"]):
+			var e := Warmup.entry_of(r)
+			if not e.is_empty():
+				for st in Warmup.states_left(e["sig"]):
+					queue.append({"e": e, "state": st})
+	var ctx := "warp:" + str(GameState.quality)
+	if not Warmup.is_drawn(ctx):
+		queue.append({"warp": ctx})
+	started_ms = Time.get_ticks_msec()
+	_grace = GRACE   # the first frames on the planet are the explorer's (and give a frame-time median)
+
+func is_done() -> bool:
+	return queue.is_empty() and _proxy == null and _warp.is_empty()
+
+## Why it should wait now ("" = it may warm).
+func _reason() -> String:
+	if world == null or not is_instance_valid(world):
+		return "no world"
+	if world.process_mode == Node.PROCESS_MODE_DISABLED or world.get_viewport().disable_3d:
+		return "loading"
+	if world.is_queued_for_deletion():
+		return "leaving"
+	if world.get("ui_open"):
+		return "menu"   # the terminal, the pod menu (where the warp is chosen), the map
+	if GameState.dead:
+		return "down"
+	var t = world.get("tools")
+	if t != null and is_instance_valid(t) and t.get("holding"):
+		return "tool"
+	for c in world.get("creatures"):
+		if is_instance_valid(c) and c.has_method("threat_level") and c.threat_level() > 0:
+			return "threat"
+	return ""
+
+func _process(_dt: float) -> void:
+	var now := Time.get_ticks_usec()
+	var frame_ms := (now - _last_us) / 1000.0 if _last_us > 0 else 0.0
+	_last_us = now
+	if _proxy != null:   # drawn in the frame that just ended
+		_proxy.queue_free()
+		_proxy = null
+	if _lights != null:
+		_lights.visible = false
+	if _warm_frame:
+		_warm_frame = false
+		var base := _median()
+		if base > 0.0:
+			_cooldown = clampi(int(ceil(maxf(frame_ms - base, 0.0) / base * DUTY)), 1, MAX_WAIT)
+	elif frame_ms > 0.0:
+		_frames.append(frame_ms)
+		if _frames.size() > 30:
+			_frames.remove_at(0)
+	if is_done():
+		if done_ms < 0:
+			done_ms = Time.get_ticks_msec() - started_ms
+			Warmup.stamp("idle_done")
+			finished.emit()
+		set_process(false)
+		return
+	paused_reason = _reason()
+	if paused_reason != "":
+		_grace = GRACE
+		waits += 1
+		return
+	if _grace > 0:
+		_grace -= 1
+		return
+	if _cooldown > 0:
+		_cooldown -= 1
+		return
+	if _frames.size() < 5 or frame_ms > _median() * BUSY:
+		waits += 1
+		return   # no frame-time median yet, or the game is busy this frame (something else loads or compiles)
+	if _step():
+		_warm_frame = true
+
+## One warm-up step: the next proxy (or warp proxy) is drawn this frame. False when nothing could be
+## placed now (the explorer looks at the sky).
+func _step() -> bool:
+	if not _warp.is_empty():
+		_warp_step()
+		return true
+	if queue.is_empty():
+		return false
+	var item: Dictionary = queue[0]
+	if item.has("warp"):
+		queue.pop_front()
+		if warp_reached_ms < 0:
+			warp_reached_ms = Time.get_ticks_msec() - started_ms
+			Warmup.stamp("idle_warp")
+		_warp_begin(item["warp"])
+		return not _warp.is_empty()
+	var e: Dictionary = item["e"]
+	if Warmup.drawn_in(e["sig"], item["state"]):   # (warmed meanwhile: the title screen, another landing)
+		queue.pop_front()
+		return false
+	var at = hidden_spot()
+	if at == null:
+		return false
+	queue.pop_front()
+	var p := Warmup.proxy(e)
+	if p == null:
+		return false
+	world.add_child(p)
+	p.global_transform = at
+	_light(at, item["state"])
+	if steps == 0:
+		Warmup.stamp("idle_begin")
+	Warmup.mark_drawn(e["sig"], item["state"])
+	Warmup._trace(e, item["state"], "idle")
+	Warmup.idle_proxies += 1
+	steps += 1
+	_proxy = p
+	return true
+
+## Where a proxy goes now: under the ground along a view ray toward the lower screen, slanted toward
+## the eye (null when no ray meets the ground near enough, or it would be at the cave mouth).
+func hidden_spot():
+	var cam: Camera3D = world.player.camera
+	var hf = world.hf
+	var eye := cam.global_position
+	var b := cam.global_transform.basis
+	for slope in RAYS:
+		var dir: Vector3 = (b * Vector3(0, slope, -1)).normalized()
+		var t := 1.0
+		while t < REACH:
+			var p := eye + dir * t
+			if p.y < hf.height_at(p.x, p.z):
+				var q := p + dir * DEPTH
+				var cave: Vector3 = world.cave_position() if world.has_method("cave_position") else Vector3(INF, 0, INF)
+				if q.y < hf.height_at(q.x, q.z) - UNDER and Vector2(q.x - cave.x, q.z - cave.z).length() > CLEAR_OF_CAVE:
+					return Transform3D(b * Basis.from_euler(Warmup.PROXY_TILT), q)
+				break
+			t += 0.5
+	return null
+
+## The tiny warm lights next to the proxy, for its light state.
+func _light(at: Transform3D, state: String) -> void:
+	if state == "":
+		return
+	if _lights == null:
+		_lights = Node3D.new()
+		_lights.name = "WarmupIdleLights"
+		_lights.set_meta("warmup_proxy", true)
+		Warmup._light_rig(_lights, LIGHT_REACH)
+		world.add_child(_lights)
+	# the rig's spot looks down its -Z at the proxy from a little way back toward the eye
+	var b: Basis = world.player.camera.global_transform.basis.orthonormalized()
+	_lights.global_transform = Transform3D(b, at.origin + b.z * 0.3)
+	Warmup.set_lights(_lights, state)
+	_lights.visible = true
+
+func _median() -> float:
+	if _frames.is_empty():
+		return 0.0
+	var s := _frames.duplicate()
+	s.sort()
+	return s[s.size() / 2]
+
+# ------------------------------------------------------------------ the warp scene
+func _warp_begin(ctx: String) -> void:
+	var host: Array = load("res://scripts/warp.gd").warm_host(self, ctx)
+	if host.is_empty():
+		return
+	var todo := []
+	for e in host[2]:
+		for st in Warmup.STATES:   # the warp's effects take base-pass light variants at both qualities (T7)
+			todo.append([e, st])
+	_warp = [host[0], host[1], host[2], host[3], todo, ctx]
+
+func _warp_step() -> void:
+	var vp: SubViewport = _warp[0]
+	var rig: Node3D = _warp[3]
+	var todo: Array = _warp[4]
+	for c in rig.get_children():
+		if c.has_meta("warmup_proxy") and not (c is Light3D) and c.name != "WarmupLights":
+			c.queue_free()
+	if todo.is_empty():
+		var w = _warp[1]
+		# phones let the ship's textures go after each warp (v4.1): its materials are not kept
+		Warmup.retain(w, _warp[2], w._ship if GameState.quality == "low" else null)
+		Warmup.mark_drawn(_warp[5])
+		vp.queue_free()
+		_warp = []
+		Warmup.stamp("idle_warp_done")
+		return
+	var next: Array = todo.pop_front()
+	var e: Dictionary = next[0]
+	Warmup.set_lights(rig.get_node("WarmupLights"), next[1])
+	var p := Warmup.proxy(e)
+	if p != null:
+		p.position = Vector3(0, 0, -1.2)
+		p.rotation = Warmup.PROXY_TILT
+		rig.add_child(p)
+	Warmup.mark_drawn(e["sig"], next[1])
+	Warmup._trace(e, next[1], "idle-warp")
+	Warmup.idle_proxies += 1
+	steps += 1
+	vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+
+## Tests: run every step now (no frames, no waiting).
+func drain() -> void:
+	var guard := 0
+	while not is_done() and guard < 100000:
+		guard += 1
+		if _proxy != null:
+			_proxy.free()
+			_proxy = null
+		if not _warp.is_empty():
+			_warp_step()
+			continue
+		if queue.is_empty():
+			break
+		var item: Dictionary = queue[0]
+		if item.has("warp"):
+			queue.pop_front()
+			_warp_begin(item["warp"])
+			continue
+		queue.pop_front()
+		Warmup.mark_drawn(item["e"]["sig"], item["state"])
+	if _proxy != null:
+		_proxy.free()
+		_proxy = null
