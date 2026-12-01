@@ -31,6 +31,7 @@ const RIVER_SOUND := {"lava": "lava_loop", "plasma": "plasma_loop"}   # other ri
 const RANDOM_START := ["amb", "rain", "wind", "breath", "breath_hard"]  # long beds start anywhere
 
 var muted := false
+var duck_db := {}                   # bus -> dB under its slider volume (v4.3: the web's underwater muffle)
 var cave := false                   # "_cave" variants replace dry sounds
 var started := 0                    # sounds started so far (tests)
 var footsteps := 0                  # footsteps asked for so far, and the surface sound of the last (tests)
@@ -94,7 +95,8 @@ func _make_buses() -> void:
 			AudioServer.set_bus_name(i, b)
 			AudioServer.set_bus_send(i, &"Master")
 
-## Bus volumes and mute from GameState.audio (sliders 0..1; UI clicks follow the effects slider).
+## Bus volumes and mute from GameState.audio (sliders 0..1; UI clicks follow the effects slider),
+## each bus turned down by its duck_db.
 func apply_settings() -> void:
 	var a: Dictionary = GameState.audio
 	muted = a.get("muted", false) == true
@@ -103,7 +105,16 @@ func apply_settings() -> void:
 	for pair in [["SFX", "sfx"], ["UI", "sfx"], ["Ambience", "ambience"], ["Music", "music"]]:
 		var i := AudioServer.get_bus_index(pair[0])
 		if i >= 0:
-			AudioServer.set_bus_volume_db(i, AudioRules.slider_db(float(a.get(pair[1], 1.0))))
+			AudioServer.set_bus_volume_db(i, AudioRules.slider_db(float(a.get(pair[1], 1.0))) + float(duck_db.get(pair[0], 0.0)))
+
+## v4.3: turns a bus down by db (< 0) on top of the sound settings; 0 lifts it. A settings change
+## while it is down keeps it down at the new volume, and lifting it gives the settings' volume.
+func duck(bus: String, db: float) -> void:
+	if db == 0.0:
+		duck_db.erase(bus)
+	else:
+		duck_db[bus] = db
+	apply_settings()
 
 func _new_player() -> AudioStreamPlayer2D:
 	var p := AudioStreamPlayer2D.new()
