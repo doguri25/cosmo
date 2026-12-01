@@ -186,6 +186,8 @@ func _readout(c: Creature) -> void:
 			elif c.resists_capture():
 				resisting = true
 				sub += " · 저항 중 — 먼저 약화시키세요"
+			elif c.has_method("capture_refusal") and c.capture_refusal() != "":
+				sub += " · " + c.capture_refusal()
 		"laser":
 			prog = c.hp / float(c.species["max_hp"])
 			if c is Colossus:

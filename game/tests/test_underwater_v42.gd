@@ -380,6 +380,28 @@ func test_the_status_line_says_diving_while_diving() -> void:
 	w.queue_free()
 	await tree.process_frame
 
+## Review: a school is not a money press — the capture tool takes at most SwimSchool.SPECIMENS fish
+## from one school; after that it takes none (the readout says why) and the school stays.
+func test_a_school_gives_only_a_few_specimens() -> void:
+	var w = await _world("thalassia")
+	var at := _sea(w.hf, 8.0, 20.0)
+	var pl: Player = w.player
+	pl.global_position = Vector3(at.x, w.hf.water_level - 2.0, at.y)
+	var tools := ExplorerTools.new()
+	add_child_safe(tools)
+	var school: SwimSchool = _swimmer(w, "twin_shoal", at + Vector2(-5, 0), 3.0, pl)
+	var n0 := school.count
+	var caught := 0
+	for i in 2000:
+		if tools.apply_tool_to("capture", school, 0.5):
+			caught += 1
+	assert_eq(caught, SwimSchool.SPECIMENS, "only %d fish from one school (caught %d)" % [SwimSchool.SPECIMENS, caught])
+	assert_eq(school.count, n0 - SwimSchool.SPECIMENS, "the rest of the school stays")
+	assert_eq(GameState.captured.count("twin_shoal"), SwimSchool.SPECIMENS, "and only those are in the hold")
+	assert_true(school.capture_refusal() != "", "the readout says why it takes no more")
+	w.queue_free()
+	await tree.process_frame
+
 ## Review: a dive by the on-screen rules is never an oxygen trap. Diving as long as the suit lets the
 ## explorer, then holding Space (what the line says), brings the head out with oxygen left — on a
 ## normal-gravity sea and on low-gravity Lumen, from a full tank and from half. Under water the line

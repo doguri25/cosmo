@@ -140,13 +140,22 @@ func is_swimmer() -> bool:
 func aim_point() -> Vector3:
 	return _aim_at if _aim_at != Vector3.INF else global_position
 
+## Review (v4.2): fish the capture tool takes from one school (a school is not a money press).
+const SPECIMENS := 2
+var taken := 0
+
+## Why the capture tool takes no more from this school ("" while it still does).
+func capture_refusal() -> String:
+	return "이 떼에서는 표본을 충분히 얻었습니다" if taken >= SPECIMENS else ""
+
 func receive_capture(amount: float) -> bool:
-	if resists_capture() or count <= 0:
+	if resists_capture() or count <= 0 or taken >= SPECIMENS:
 		return false
 	capture_progress = minf(1.0, capture_progress + amount)
 	if capture_progress < 1.0:
 		return false
 	capture_progress = 0.0
+	taken += 1
 	_take_one(true)
 	return true
 
