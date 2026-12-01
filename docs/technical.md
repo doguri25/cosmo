@@ -502,17 +502,33 @@ v4.2 최종 검토에서 미룬 것. 테스트는 `test_minors_v43.gd`.
   - `test_sky_v42`: 텍스처 압축, 천체 2~4개, 하늘 재질, 낮음 품질, 워프 행성, 아이콘.
   - `test_perf_v42`: 아래 성능 측정 항목.
 - **v4.3 테스트**: `test_minors_v43`(미룬 게임플레이 문제 #1~#10, §4.v43a).
-- **pytest**: `python3 -m pytest tools/terrain tools/audio`(베이커·레이아웃·자동 경사로·지형 형태·소리 합성).
-- **웹 스모크**(Playwright): `node tools/smoke_test.mjs <dir>` — 로딩 셸, 인트로·타이틀, 행성 14곳, 동굴, 시장, 밤·노을(고정 시드), 아카데미(데스크톱·휴대폰), 휴대폰 화면, 셸 오류 카드. `--shell-only`는 셸만.
+- **pytest**: `python3 -m pytest tools/terrain tools/audio tools/web tools/test_serve_web.py`(베이커·레이아웃·자동 경사로·지형 형태·소리 합성, v4.3 pck 읽기·쓰기·밉 빼기·검사·빌드 마무리, 개발 서버).
+- **웹 스모크**(Playwright): `node tools/smoke_test.mjs <dir>` — 로딩 셸, 인트로·타이틀, 행성 14곳, 동굴, 시장, 밤·노을(고정 시드), 아카데미(데스크톱·휴대폰), 휴대폰 화면, 셸 오류 카드. `--shell-only`는 셸만. v4.3(`tools/web/pwa_checks.mjs`, `--shell-only`에서도): 기기별 pck, 휴대폰 pck로 착륙(안전 영역), 매니페스트·iOS 태그·아이콘, 서비스 워커, 오프라인 시작(저장 유지), 새로 고침 한 번에 새 릴리스, Cache Storage의 pck 하나. 서버는 GitHub Pages처럼 max-age=600, 포트는 `SMOKE_PORT`.
 - 스크린샷: `tools/shot.gd`(행성·위치·시점·메뉴), `tools/ui_shot.gd`, `tools/gallery.gd`.
 - **성능 측정**(v4.2 §8): `tools/perf_probe.sh load <행성들> <low|high> [반복] <out.jsonl>`(실제 렌더, 셰이더 캐시를 끄고 웹처럼 매번 컴파일), `... use <행성> <품질> <laser|capture|scanner|terminal|warp> <out.jsonl>`(첫 사용 프레임), `HEADLESS=1`은 CPU만. 웹은 `node tools/perf_web.mjs <out.jsonl> <행성들> <품질> [동작]`(`WEB_DIR`로 다른 빌드). 테스트 `test_perf_v42.gd`(캐시 적중, 단계 로딩, 워밍업 범위, 같은 월드, 낮음 품질).
 
 ## 11. 빌드·CI·릴리스
-- `tools/build_web.sh`: 가져오기 → 웹 내보내기(`build/web/`). 로컬 실행 `python3 tools/serve_web.py`.
+- `tools/build_web.sh`: 가져오기 → 웹 내보내기 두 번(`build/web/`, 아래 v4.3) → `tools/web/finish_web.py`. 로컬 실행 `python3 tools/serve_web.py`.
 - GitHub Actions(`.github/workflows/web.yml`): 모든 푸시에서 Godot 테스트 → pytest → 웹 빌드 → 셸 스모크 → 아티팩트. `main`이면 GitHub Pages 배포와 **릴리스**(`tools/release.sh`: `VERSION`의 버전에 릴리스가 없으면 태그·릴리스 생성, 웹 빌드 zip 첨부, 노트는 `docs/releases/v<버전>.md`).
 
+### 11.v43 웹 파이프라인과 PWA (v4.3)
+- **두 pck**: 프리셋 `Web`이 데스크톱 텍스처(S3TC·BPTC)만 든 `index.pck`와 html·js·wasm을, `Web Mobile`이 휴대폰 텍스처(ETC2·ASTC)만 든 `index.mobile.pck`를 만든다(`--export-pack`). wasm·js는 하나다.
+  - `finish_web.py`: 휴대폰 pck에서 밉맵이 있고 긴 변이 1024 px 이상인 텍스처의 맨 위 밉 단계를 뺀다(`mobile_pack.py`, `ctex.py`). 결과는 임포터가 만든 1단계 그대로라 다시 압축하지 않는다(2D VRAM·무손실 WebP·텍스처 배열). 밉맵 없는 것(UI, 초상화, 파노라마, 지형 데이터 지도)은 그대로. import 설정과 데스크톱 pck는 건드리지 않는다.
+  - `check_packs.py`가 빌드를 막는 경우: 다른 쪽 형식의 텍스처나 remap, 데스크톱 텍스처가 import 캐시와 바이트 단위로 다름, 휴대폰 텍스처가 캐시 그대로도 정확히 한 단계 작은 것도 아님, 1024 px 넘는 휴대폰 텍스처, 텍스처 밖 파일이 두 pck에서 다름(같은 빌드), 휴대폰 pck 180 MB 초과, 사이트 1 GB 초과.
+  - 크기: 데스크톱 251.6 MB, 휴대폰 173.5 MB(v4.2.0은 하나 357.5 MB), Pages 전체 465.8 MB. 측정과 큰 것 목록은 `docs/perf/v4.3-mobile.md`.
+- **셸이 고르는 pck**(`web/src/packs.ts`): 버리는 WebGL2 캔버스의 압축 확장을 본다. `WEBGL_compressed_texture_etc`가 없으면 데스크톱, ETC는 있고 `_s3tc`가 없으면 휴대폰, 둘 다 있으면 굵은 포인터 + 터치 점 2개 이상(또는 `userAgentData.mobile`)일 때 휴대폰. UA만으로는 고르지 않는다(iPadOS 사파리는 Mac UA). 웹의 Godot는 ETC2를 늘 지원한다고 보므로 ETC가 없는 GPU에 휴대폰 pck를 주면 텍스처가 깨지고, S3TC가 없는 기기의 데스크톱 pck는 CPU 해제로 돈다. `mainPack`과 진행 막대 크기는 `<script id="exo-build">`(버전, 두 pck의 파일·크기)에서 온다. `&pack=desktop|mobile`로 강제.
+- **안전 영역**(`viewport.ts`): `canvas_resize_policy=0`이고 셸이 캔버스를 `env(safe-area-inset-*)` 안쪽에 놓아 CSS 크기 × `devicePixelRatio`로 맞춘다(크기·회전이 바뀔 때마다, Godot가 따라감). 노치·상태 표시줄·홈 표시줄 자리는 배경색이고 HUD가 그 밑에 가지 않는다.
+- **서비스 워커**(`web/pwa/sw.js`, Godot의 PWA 옵션은 끔: 두 pck를 다 미리 받음): 캐시 `exolens-<빌드 버전>`(VERSION + 출하 파일 해시, `EXO_BUILD_VERSION`으로 덮어씀).
+  - 설치 때 작은 셸 파일(index.html·js·오디오 워클릿·매니페스트·아이콘 2개) 저장. wasm과 쓰는 pck는 처음 받을 때 저장하고, pck를 저장할 때 다른 pck를 지운다(한 기기에 pck 하나).
+  - 작은 셸 파일(index.html 포함)은 네트워크 우선(오프라인이거나 5 s 넘으면 저장본)이고 페이지에는 `no-cache`로 넘긴다. 워커의 요청은 모두 `cache: "no-cache"`로 서버에 재검증한다(GitHub Pages max-age=600이라 HTTP 캐시에 옛 릴리스가 남음, 바뀌지 않은 파일은 304).
+  - 엔진 로더는 `index.js?v=<버전>`(finish_web.py): 페이지가 새 워커를 기다리기 전에 도는 `<script>`라, 릴리스마다 URL이 달라야 브라우저 메모리 캐시·HTTP 캐시·옛 워커의 사본이 끼지 않는다.
+  - 활성화 때 옛 버전 캐시를 지운다(skipWaiting, clients.claim). 셸은 `sw.js?v=<버전>`을 등록하고 그 버전의 워커가 페이지를 제어할 때(최대 10 s) 엔진을 받기 시작한다: 새 릴리스는 새로 고침 한 번에 새 html·워커·파일로 시작하고, 옛 워커 캐시의 파일이 섞이지 않는다. `&sw=0`이면 워커 없이.
+- **매니페스트·iOS**: `web/pwa/manifest.webmanifest`(`start_url`·`scope`·`id`는 상대 `./`라 Pages 프로젝트 경로에서 동작, `display: fullscreen` + `display_override` [fullscreen, standalone], 색 #0B0F1A, 아이콘 192·512·maskable 512), `apple-mobile-web-app-capable`·`-status-bar-style`(black-translucent)·`-title`, `apple-touch-icon` 180.
+- **아이콘**: `tools/blender/render_app_icon.py`가 Cycles로 1024 px 한 장(빛 받는 행성, 시안 렌즈 고리, 로즈 반짝임, #0B0F1A 우주)을 렌더하고 numpy로 블룸·둥근 타일·면적 평균 축소를 해 `web/pwa/icons/`에 쓴다(maskable은 가운데 80% 원 안).
+- **미룬 문제**: #14 탐사정 2048² — 4 m(가장 가까운 자리)에서 1024가 분명히 흐려 데스크톱은 2048, 휴대폰은 pck 규칙으로 1024. #15 파노라마 — 4 bpp(DXT1·ETC2)가 별·성운을 깨뜨려 `high_quality`(BPTC·ASTC 8 bpp) 유지. 수치는 `docs/perf/v4.3-mobile.md`.
+
 ## 12. URL 디버그 파라미터
-`?planet=<id>` `&skip_intro=1` `&cave=1` `&quality=low|high` `&role=<id>` `&terminal=<탭>` `&seed=<정수>` `&time=<dawn|morning|noon|afternoon|dusk|night>` `&pose=x,z,yaw,pitch` `&region=<id>` `&hud=0`(HUD 숨김, 스크린샷용) `&perf=<laser|capture|scanner|terminal|warp>`(v4.2: 착륙 뒤 그것을 처음 쓰고 프레임 시간을 `window.__exolens_perf_use`에 남김, `tools/perf_web.mjs`)
+`?planet=<id>` `&skip_intro=1` `&cave=1` `&quality=low|high` `&role=<id>` `&terminal=<탭>` `&seed=<정수>` `&time=<dawn|morning|noon|afternoon|dusk|night>` `&pose=x,z,yaw,pitch` `&region=<id>` `&hud=0`(HUD 숨김, 스크린샷용) `&perf=<laser|capture|scanner|terminal|warp>`(v4.2: 착륙 뒤 그것을 처음 쓰고 프레임 시간을 `window.__exolens_perf_use`에 남김, `tools/perf_web.mjs`) `&pack=desktop|mobile`(v4.3: pck 강제) `&sw=0`(v4.3: 서비스 워커 없이, 셸이 읽음)
 
 ## 13. 확장 방법
 - **행성**: `planets.gd`(`ALL`·`ORDER`) → `make_layout.py`의 `PLANETS` → 베이킹 → 생물·재해(선택). 시간을 고정하려면 `"times": ["fixed"]`.

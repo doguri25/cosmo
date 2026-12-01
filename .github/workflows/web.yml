@@ -49,21 +49,38 @@ jobs:
           tools/godot.sh --headless --path game -s res://tests/run_tests.gd | tee test.log
           grep -q "TESTS PASSED" test.log
 
-      - name: Terrain baker tests
+      - name: Python tool tests (terrain baker, web packs, dev server)
         run: |
           python3 -m pip install --quiet numpy scipy pytest
-          python3 -m pytest -q tools/terrain
+          python3 -m pytest -q tools/terrain tools/web tools/test_serve_web.py
 
+      # two packs: index.pck (desktop textures) and index.mobile.pck (phone textures, large
+      # ones one mip level smaller); finish_web.py checks formats, sizes and the Pages limit
       - name: Export web build
         env:
           GODOT_BIN: /home/runner/godot/Godot_v${{ env.GODOT_VERSION }}-stable_linux.x86_64
         run: tools/build_web.sh
 
-      - name: Web loading-shell smoke test
+      # tools/web/finish_web.py (in build_web.sh) already fails over 1 GB; this prints the total
+      - name: Pages size
+        run: |
+          du -sb build/web | awk '{ printf "Pages artifact: %.1f MB (GitHub Pages limit 1 GB)\n", $1 / 1e6; exit ($1 > 1e9) }'
+          ls -la build/web
+
+      # loading shell + v4.3 checks: pack per device, phone pack game, manifest,
+      # service worker, offline start, update after one reload, one pack cached
+      - name: Web loading-shell and PWA smoke test
         run: |
           npm install --no-save --prefix /tmp/pw playwright@1.63.0
           npx --prefix /tmp/pw playwright install --with-deps chromium
           NODE_PATH=/tmp/pw/node_modules node tools/smoke_test.mjs --shell-only smoke-shots
+
+      - name: Upload smoke screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-shots
+          path: smoke-shots
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4

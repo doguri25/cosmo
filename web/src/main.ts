@@ -1,19 +1,33 @@
 // Loading shell for the Godot web export: WebGL2 nebula + Canvas2D stars/ring, Godot boot,
 // progress, a fade into the game, and a readable error card if anything fails.
+// v4.3: picks the desktop or phone pack (packs.ts), keeps the canvas in the safe area (viewport.ts)
+// and starts the offline service worker before the engine downloads (pwa.ts).
 import { loadFonts } from "./fonts";
 import "./fonts/shell-ko.css";
 import "./style.css";
 import { startNebula } from "./nebula";
+import { choosePack, deviceHints, probeTextures } from "./packs";
+import { readBuildInfo, startServiceWorker } from "./pwa";
 import { startStars } from "./stars";
+import { keepCanvasFitted } from "./viewport";
 
 declare const Engine: any;
+interface ShellInfo {
+  progress: number;
+  state: string;
+  version?: string;
+  pack?: string;
+  packFile?: string;
+  packReason?: string;
+  worker?: string;
+}
 declare global {
   interface Window {
     GODOT_CONFIG: Record<string, unknown>;
     GODOT_THREADS_ENABLED: boolean;
     __shellBooted?: boolean;
     __shellGL?: boolean;
-    __shell?: { progress: number; state: string };
+    __shell?: ShellInfo;
   }
 }
 
@@ -25,7 +39,14 @@ const pctEl = $<HTMLSpanElement>("shell-pct");
 const statusEl = $<HTMLParagraphElement>("shell-status");
 const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const st = { progress: 0, indeterminate: true, state: "loading" };
-window.__shell = { progress: 0, state: "loading" };
+const build = readBuildInfo();
+const meta: Omit<ShellInfo, "progress" | "state"> = { version: build ? build.version : "dev" };
+const publish = () => {
+  window.__shell = { progress: st.progress, state: st.state, ...meta };
+};
+publish();
+// before Godot reads the canvas size (canvas_resize_policy=0)
+keepCanvasFitted($<HTMLCanvasElement>("canvas"), $("safe-probe"));
 
 const stops: Array<() => void> = [];
 try {
@@ -65,7 +86,7 @@ function setProgress(current: number, total: number) {
   } else {
     st.indeterminate = true;
   }
-  window.__shell = { progress: st.progress, state: st.state };
+  publish();
 }
 
 function finish() {
@@ -74,7 +95,7 @@ function finish() {
   st.indeterminate = false;
   pctEl.textContent = "100";
   setStatus("준비 완료");
-  window.__shell = { progress: 1, state: "ready" };
+  publish();
   shell.classList.add("done");
   window.setTimeout(() => {
     stops.forEach((s) => s());
@@ -90,7 +111,7 @@ function fail(err: unknown) {
     document.body.appendChild(shell);
   }
   st.state = "error";
-  window.__shell = { progress: st.progress, state: "error" };
+  publish();
   const msg = err instanceof Error ? err.message : typeof err === "string" ? err : "알 수 없는 오류가 발생했습니다.";
   $("shell-notice-text").textContent = msg;
   $("shell-loader").hidden = true;
@@ -99,15 +120,25 @@ function fail(err: unknown) {
 }
 $<HTMLButtonElement>("shell-retry").addEventListener("click", () => window.location.reload());
 
-function boot() {
+async function boot() {
   if (typeof Engine === "undefined") {
     fail(new Error("엔진 스크립트를 불러오지 못했습니다. 네트워크를 확인하고 다시 시도해 주세요."));
     return;
   }
-  const engine = new Engine(window.GODOT_CONFIG);
+  const cfg = window.GODOT_CONFIG as Record<string, unknown> & { mainPack?: string; fileSizes?: Record<string, number> };
+  const choice = choosePack(probeTextures(), deviceHints(), new URLSearchParams(window.location.search).get("pack"));
+  const pack = build?.packs[choice.kind];
+  if (pack) {
+    cfg.mainPack = pack.file;
+    cfg.fileSizes = { ...(cfg.fileSizes || {}), [pack.file]: pack.size }; // progress uses the chosen pack's size
+  }
+  meta.pack = pack ? choice.kind : "desktop";
+  meta.packFile = cfg.mainPack || "index.pck";
+  meta.packReason = choice.reason;
+  publish();
+  const engine = new Engine(cfg);
   const missing: string[] = Engine.getMissingFeatures({ threads: window.GODOT_THREADS_ENABLED });
   if (missing.length !== 0) {
-    const cfg = window.GODOT_CONFIG as Record<string, unknown>;
     if (cfg["serviceWorker"] && cfg["ensureCrossOriginIsolationHeaders"] && "serviceWorker" in navigator) {
       // a service worker can supply the missing cross-origin isolation; install it and reload
       Promise.race([
@@ -121,6 +152,12 @@ function boot() {
     }
     return;
   }
+  if (build) {
+    // the worker of this build must control the page before the engine downloads anything
+    setStatus("오프라인 실행을 준비하는 중…");
+    meta.worker = await startServiceWorker(build.version, 10000);
+    publish();
+  }
   setStatus("엔진을 내려받는 중…");
   engine.startGame({
     onProgress: setProgress,
@@ -132,8 +169,4 @@ function boot() {
 }
 
 // anything thrown while starting (a broken engine script, a bad config) ends on the error card
-try {
-  boot();
-} catch (e) {
-  fail(e);
-}
+boot().catch(fail);
