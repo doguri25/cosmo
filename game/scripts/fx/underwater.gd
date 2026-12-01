@@ -29,6 +29,10 @@ var _mat: ShaderMaterial
 var _motes: CPUParticles3D
 var _mote_mat: StandardMaterial3D
 var _saved := {}
+var checks := 0                      # tests: head-in-liquid lookups
+const MOBILE_CHECK_HZ := 10.0        # v4.3: a phone looks for liquid at the head this often while above it
+var _mobile := RenderBudget.is_mobile()
+var _check_acc := 0.0
 var _ducked := {}
 
 func setup(w: Node) -> void:
@@ -138,10 +142,14 @@ func color_for(lq_kind: String) -> Color:
 	return KIND_COLOR.get(lq_kind, KIND_COLOR["water"])
 
 func _process(dt: float) -> void:
-	update(dt)
+	_check_acc += dt
+	if active or not _mobile or _check_acc >= 1.0 / MOBILE_CHECK_HZ - 0.001:   # (under water: every frame)
+		_check_acc = 0.0
+		update(dt)
 
 ## One frame: is the head under? (Also driven by the tests.)
 func update(_dt: float) -> void:
+	checks += 1
 	var cam := _camera()
 	if cam == null:
 		return

@@ -204,3 +204,28 @@ func test_phone_sky_updates_at_a_lower_rate() -> void:
 		else:
 			assert_eq(sky.applies - a0, 120, "a desktop every frame, as before")
 		sky.free()
+
+## The emissive pulse (Lighting: a material's emission every frame) and the head-under-water check
+## (Underwater: a liquid lookup every frame) on a phone at 10 Hz; under water the screen effect still
+## follows every frame.
+func test_phone_pulse_and_water_check_at_a_lower_rate() -> void:
+	for mobile in [1, 0]:
+		RenderBudget.mobile_override = mobile
+		var w = await _world("verdant", "low")
+		var light: Lighting = w.lighting
+		var uw: Node = w.find_child("Underwater", true, false)
+		light.set_process(false)
+		uw.set_process(false)
+		var l0: int = light.pulse_ticks
+		var u0: int = uw.checks
+		for i in 120:   # two seconds at 60 fps, the head above water
+			light._process(1.0 / 60.0)
+			uw._process(1.0 / 60.0)
+		if mobile == 1:
+			assert_true(light.pulse_ticks - l0 <= 21 and light.pulse_ticks - l0 >= 18, "a phone pulses at 10 Hz (%d in 2 s)" % (light.pulse_ticks - l0))
+			assert_true(uw.checks - u0 <= 21 and uw.checks - u0 >= 18, "and looks for water at the head at 10 Hz (%d)" % (uw.checks - u0))
+		else:
+			assert_eq(light.pulse_ticks - l0, 120, "a desktop every frame, as before")
+			assert_eq(uw.checks - u0, 120, "a desktop every frame, as before")
+		await _free(w)
+	GameState.quality = "high"
