@@ -420,8 +420,8 @@ static func _route_dist(rt: PackedVector2Array, p: Vector2, a: float, b: float) 
 	return best
 
 ## A citizen's route did not go round the people standing at stalls, benches and chat circles:
-## string pulling cut straight through them. Routes now keep 0.5 m from anyone standing (away from
-## the start and end of the route, where people leave or join company).
+## string pulling cut straight through them. Routes now keep about 0.5 m from anyone standing (not
+## counting the first and last metre or so, where a citizen leaves or joins company).
 func test_citizen_routes_keep_clear_of_people_standing() -> void:
 	var w = await _hub()
 	var c: Crowd = w.find_child("Crowd", true, false)
@@ -446,7 +446,7 @@ func test_citizen_routes_keep_clear_of_people_standing() -> void:
 					var op := Vector2(o["pos"].x, o["pos"].z)
 					var d := _route_dist(rt, op, 1.2, L - 1.6)
 					if d < 0.45:
-						bad.append("person %d's route passes %.2f m from %d (%s)" % [i, d, j, o["act"]])
+						bad.append("person %d's route passes %.2f m from %d (%s) [from %.2f, to %.2f, len %.1f]" % [i, d, j, o["act"], op.distance_to(rt[0]), op.distance_to(rt[rt.size() - 1]), L])
 			prev[i] = p["state"]
 	print("    %d routes planned, %d pass through someone standing" % [routes, bad.size()])
 	assert_true(routes > 30, "routes planned (%d)" % routes)
