@@ -152,7 +152,7 @@ const CLOTH_A := {
 	"porter": ["#c8642e", "#bdb03e", "#d27a34", "#a9b244", "#b9582c", "#c69a36", "#9aa846", "#b44a30"],
 	"raccoon": ["#52583e", "#6a5236", "#8a7350", "#3a4658", "#74402e", "#5a5a58", "#66705a", "#5a4a38"],
 	"fox": ["#2f5560", "#5e2c2c", "#3a4060", "#2f5244", "#6a5a30", "#4a3048", "#2f4460", "#5a3626"],
-	"rabbit": ["#3f5f8f", "#8e3f34", "#3f6a4e", "#a8803a", "#5e4a78", "#8a4058", "#3e7a74", "#5d6a7a"],
+	"rabbit": ["#3f5f8f", "#8a4a3e", "#3f6a4e", "#a2824a", "#5e4a78", "#8a4058", "#3e7a74", "#5d6a7a"],
 }
 const CLOTH_B := {
 	"colonist": ["#3f4f66", "#3b3c3e", "#7d745c", "#4e5240", "#2c2c2e", "#4f3f30", "#5a5b5c", "#34405a"],
@@ -164,8 +164,10 @@ const CLOTH_B := {
 	"rabbit": ["#333a4d", "#2a2a2a", "#4a3a5a", "#3a4a3a", "#5a4040", "#404a5a", "#3a3a4a", "#4a4a4a"],
 }
 ## The workwear ranges (HSV of the sRGB colour) the palettes keep to: hue free, saturation at most
-## sat_max, value between val_min and val_max; the porters' hi-vis may be more saturated.
-const WORKWEAR := {"sat_max": 0.62, "val_min": 0.12, "val_max": 0.85, "hivis_sat_max": 0.8}
+## sat_max, value between val_min and val_max; the porters' hi-vis and the knitted scarves and woven
+## shawls (`accents`: their B colours: saffron, ochre, rust yarns) may be more saturated.
+const WORKWEAR := {"sat_max": 0.62, "val_min": 0.12, "val_max": 0.85, "hivis_sat_max": 0.8, "accent_sat_max": 0.78,
+	"accents": ["trader", "fox"]}
 const HAIR := ["#1a120d", "#3b2414", "#5a3a1e", "#8a6a3a", "#b0905a", "#2a2a2a", "#6a6a6a", "#8a3a1e"]
 
 var paths: Array = []            # Array of PackedVector2Array (closed loops; v4 loop mode and lane weights)
@@ -211,6 +213,7 @@ var _frame := 0
 var film_enabled := true         # false before setup: the T5 drawing (the cost test compares both)
 var _film := false               # skinned near set, film textures and contact shadows in use
 var _film_src := {}              # type -> {"scene": PackedScene, "mesh": ArrayMesh, "mats": [body, cards]}
+var _film_near := {}             # types whose near set draws with the film shader (their slots carry the face tile)
 var _pool := {}                  # type -> Array of free skinned entries
 var _skinned: Array = []         # person indices drawn skinned
 var _contact: MultiMesh = null   # 3 instances per person: body, left foot, right foot
@@ -378,7 +381,7 @@ static func with_face(cd: Color, face: int) -> Color:
 
 ## The tint a slot of set `lod` (0 near, 1 far) gets: the face tile only where the film shader draws.
 func _custom(p: Dictionary, lod: int) -> Color:
-	return p["cdf"] if lod == 0 and _film else p["cd"]
+	return p["cdf"] if lod == 0 and _film_near.has(p["type"]) else p["cd"]
 
 # ------------------------------------------------------------------ models and draw sets
 ## Loads a citizen model (and its LOD) and makes a MultiMesh per part with `n` instances each.
@@ -390,6 +393,8 @@ func _build_type(t: String, n: int) -> void:
 	var mat := _material(t)
 	var film_mat = film_material(t, FILM_SHADER) if _film else null
 	var near = null if _lod_only else _load_set(t, near_path, n, film_mat if film_mat else mat, "", true)
+	if near != null and film_mat:
+		_film_near[t] = true
 	var far := _load_set(t, far_path, n, mat, "_lod", near == null)
 	_sets[t] = [near, far]
 	_owners[t] = [[], []]
@@ -430,6 +435,7 @@ static func card_material(t: String) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = CARD_SHADER
 	m.set_shader_parameter("strand_tex", load(STRANDS))
+	m.set_shader_parameter("shine", 0.55)   # T10b: the strands caught too much light (white streaks)
 	var arr := PackedVector3Array()
 	for hex in HAIR:
 		var c := Color(hex).srgb_to_linear()

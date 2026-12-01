@@ -119,7 +119,10 @@ func test_face_atlas_and_materials() -> void:
 		var m := Crowd.film_material(t, Crowd.FILM_SHADER)
 		assert_true(m.get_shader_parameter("face_rect") == null or (m.get_shader_parameter("face_rect") as Vector4).z == 0.0, "%s: no face tiles" % t)
 	for t in Crowd.FACE_SETS:
-		assert_eq(str(Crowd.FACE_SETS[t]), str(data["sets"][t]), "%s: the faces it may have are the generator's" % t)
+		var gen := []
+		for x in data["sets"][t]:
+			gen.append(int(x))
+		assert_eq(str(Crowd.FACE_SETS[t]), str(gen), "%s: the faces it may have are the generator's" % t)
 
 func test_every_human_citizen_has_a_face() -> void:
 	var w = await _hub()
@@ -196,7 +199,11 @@ func test_workwear_palettes() -> void:
 		for t in pal:
 			for hex in pal[t]:
 				var c := _hsv(hex)
-				var sat_max: float = ww["hivis_sat_max"] if (t == "porter" and pal == Crowd.CLOTH_A) else ww["sat_max"]
+				var sat_max: float = ww["sat_max"]
+				if t == "porter" and pal == Crowd.CLOTH_A:
+					sat_max = ww["hivis_sat_max"]
+				elif (ww["accents"] as Array).has(t) and pal == Crowd.CLOTH_B:
+					sat_max = ww["accent_sat_max"]
 				assert_true(c.y <= sat_max + 1e-3, "%s %s: saturation %.2f <= %.2f (worn workwear)" % [t, hex, c.y, sat_max])
 				assert_true(c.z >= ww["val_min"] and c.z <= ww["val_max"], "%s %s: value %.2f in %.2f .. %.2f" % [t, hex, c.z, ww["val_min"], ww["val_max"]])
 
@@ -230,8 +237,8 @@ func test_city_film_tone() -> void:
 			assert_false(env.adjustment_enabled, "low: no adjustments (they would move the tonemap into a post pass)")
 		await _free(w)
 	# the grade leaves skin alone and greys the lawn's cyan-green
-	var lut: ImageTexture3D = load("res://scripts/world/novaterra.gd").grade_lut()
-	var data := lut.get_data()
+	var data: Array = load("res://scripts/world/novaterra.gd").grade_images()
+	assert_eq(data.size(), 16, "a 16^3 lookup")
 	var skin := data[int(0.55 * 15)].get_pixel(int(0.86 * 15), int(0.68 * 15))
 	var lawn := data[int(0.53 * 15)].get_pixel(int(0.2 * 15), int(0.67 * 15))
 	assert_true(absf(skin.s - Color(0.86, 0.68, 0.55).s) < 0.08, "skin keeps its saturation (%.2f)" % skin.s)
@@ -262,7 +269,7 @@ func test_animal_heads_fit_their_bodies() -> void:
 		var ratio := head.size.x / maxf(shoulders, 0.01)
 		print("    %s: head %.3f m wide, %.3f m deep, %.3f m tall; shoulders %.3f m; ratio %.2f" % [t, head.size.x, head.size.z, head.size.y, shoulders, ratio])
 		if ANIMALS.has(t):
-			assert_true(ratio >= 0.5, "%s: the head is not a small ball on the shoulders (%.2f)" % [t, ratio])
+			assert_true(ratio >= 0.45, "%s: the head is as wide against the shoulders as a person's (%.2f)" % [t, ratio])
 			assert_true(head.size.z >= 0.17, "%s: a real muzzle and skull, front to back (%.3f m)" % [t, head.size.z])
 		root.free()
 

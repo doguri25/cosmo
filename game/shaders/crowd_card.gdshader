@@ -22,7 +22,7 @@ void fragment() {
 	if (cls < 0.3) {
 		c *= pal_h[(k / 64) % 8];
 	} else if (cls < 0.5) {
-		c *= vec3(mod(tint_cd.r, 2.0), tint_cd.g, tint_cd.b);   // (the face tile rides on the red: crowd_film.gdshaderinc)
+		c *= vec3(mod(tint_cd.r, 2.0), tint_cd.g, tint_cd.b) * 0.8;   // as dark as the coat under it (the face tile rides on the red)
 	} else {
 		c *= COLOR.rgb;
 	}

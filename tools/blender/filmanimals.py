@@ -554,7 +554,7 @@ def fur(mb, head, tg, M, vs, ts, cols):
                     fix[key] = C.material("FurCardFix" + key.capitalize(), tuple(float(x) ** (1 / 2.2) for x in cols[key]), rough=0.8)
                 return fix[key]
         return M["fur_card"]
-    for layer, count, lk, rise, wk in ((0, Q.n(240, 80), 0.75, 0.22, 0.9), (1, Q.n(170, 60), 1.15, 0.38, 0.75)):
+    for layer, count, lk, rise, wk in ((0, Q.n(330, 80), 0.75, 0.10, 0.5), (1, Q.n(230, 60), 1.15, 0.2, 0.42)):
         idx = rng.choice(len(T), size=count, p=w)
         for k in idx:
             a, b = rng.random(), rng.random()
@@ -571,8 +571,8 @@ def fur(mb, head, tg, M, vs, ts, cols):
             L = float(head.flen_m(p[None, :])[0]) * lk * 1.8 * rng.uniform(0.75, 1.2)
             d = _nrm(fl + n * rise)
             q = [p + n * 0.0008, p + d * L * 0.5 + n * L * 0.06, p + d * L + n * L * 0.03]
-            width = L * wk * 0.8 * s
-            FK.card(cm, [tg(x) for x in q], [width, width * 0.85, width * 0.3], Vector(tuple(n)), FK.fur_uv(_R(rng)), mat_of(k))
+            width = L * wk * s
+            FK.card(cm, [tg(x) for x in q], [width, width * 0.8, width * 0.25], Vector(tuple(n)), FK.fur_uv(_R(rng)), mat_of(k))
 
 
 class _R:

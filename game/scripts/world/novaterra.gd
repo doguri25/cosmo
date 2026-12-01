@@ -17,8 +17,8 @@ const SHOPS := [["mission_board", Vector3(-14, 0, 42.6), PI], ["workshop", Vecto
 ## domes keep their detail, and at high quality (the glow pass is already there, so no shader changes)
 ## a little more contrast, a little less saturation and a grade that takes the most out of the
 ## green-cyans (the lawn reads as grass, skin and clothes keep their colour). The plaza lamp is warm.
-const FILM := {"sky_mix": 0.5, "ambient_day": Color("#a7a296"), "ambient_night": Color("#4a5470"), "exposure": 0.9, "white": 6.0,
-	"contrast": 1.12, "saturation": 0.92, "green_sat": 0.62, "lamp_day": 0.45, "lamp_night": 1.6, "lamp": Color("#ffdcb0")}
+const FILM := {"sky_mix": 0.5, "ambient_day": Color("#c4beb0"), "ambient_night": Color("#4a5470"), "exposure": 0.95, "white": 6.0,
+	"contrast": 1.12, "saturation": 0.92, "green_sat": 0.62, "lamp_day": 1.0, "lamp_night": 1.6, "lamp": Color("#ffdcb0")}
 
 var world: Node = null
 var plaza: OmniLight3D = null
@@ -76,6 +76,13 @@ static func film_tone(env: Environment, slot: String, quality: String) -> void:
 ## The grade: a 16^3 lookup that keeps every colour but the green-cyans, whose saturation it lowers to
 ## green_sat (smoothly over the hue), and lifts nothing.
 static func grade_lut() -> ImageTexture3D:
+	var imgs := grade_images()
+	var t := ImageTexture3D.new()
+	t.create(Image.FORMAT_RGB8, imgs[0].get_width(), imgs[0].get_height(), imgs.size(), false, imgs)
+	return t
+
+## The grade's lookup as its 16 slices (blue), each 16 x 16 (red across, green down).
+static func grade_images() -> Array[Image]:
 	var n := 16
 	var imgs: Array[Image] = []
 	for b in n:
@@ -89,9 +96,7 @@ static func grade_lut() -> ImageTexture3D:
 				var s := c.s * lerpf(1.0, FILM["green_sat"], w)
 				img.set_pixel(r, g, Color.from_hsv(c.h, s, c.v))
 		imgs.append(img)
-	var t := ImageTexture3D.new()
-	t.create(Image.FORMAT_RGB8, n, n, n, false, imgs)
-	return t
+	return imgs
 
 ## The outskirts (외곽 개척지): two settlers' habitats, a rover and a beacon by the pod.
 func _outpost() -> void:

@@ -36,7 +36,7 @@ uniform vec3 sss_color = vec3(0.85, 0.42, 0.3);
 uniform float sss_wrap = 0.42;
 uniform float sheen = 0.18;
 uniform float fur = 0.0;          // 1 for the animal-folk: their tinted class is fur (soft fuzz, no skin glow)
-uniform float rim = 0.28;         // back-light rim strength
+uniform float rim = 0.45;         // back-light rim strength
 uniform vec3 rim_tint = vec3(1.0, 0.96, 0.9);
 
 #ifdef FILM_SKINNED
@@ -92,6 +92,7 @@ void fragment() {
 			c = srgb_to_lin(fa.rgb);
 			nmap = fn;
 			ao = fa.a;
+			orm.g = max(orm.g, 0.48);   // skin, not wax: a soft sheen on the T-zone at most
 		}
 		// the animal-folk's markings keep the coat's own colour
 		c = mix(c * t, c, metal * fur);
@@ -152,6 +153,6 @@ void light() {
 	spec += hairy * 0.3 * pow(1.0 - nv, 3.0) * clamp(ndl + 0.3, 0.0, 1.0) * mix(ALBEDO, vec3(1.0), 0.3);
 	// rim: the edges turned from the camera catch a light from behind (a film key-and-back setup)
 	float behind = smoothstep(-0.25, 0.65, dot(-LIGHT, VIEW));
-	spec += rim * rim_tint * pow(1.0 - nv, 4.0) * behind * clamp(ndl + 0.55, 0.0, 1.0) * mix(ALBEDO, vec3(1.0), 0.5);
+	spec += rim * rim_tint * pow(1.0 - nv, 3.0) * behind * clamp(ndl + 0.55, 0.0, 1.0) * mix(ALBEDO, vec3(1.0), 0.5);
 	SPECULAR_LIGHT += spec * ATTENUATION * LIGHT_COLOR;
 }

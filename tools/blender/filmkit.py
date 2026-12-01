@@ -584,7 +584,7 @@ def film_hair(mb, F, S, M, c, R, shape):
         p = Vector((math.cos(az) * math.sin(v) * R.x, math.sin(az) * math.sin(v) * R.y, -math.cos(v) * R.z))
         q = shape(p)
         return c + q + q.normalized() * lift
-    n_cards = {"crop": 70, "swept": 70, "bun": 56, "pony": 56, "curly": 80}.get(style, 60)
+    n_cards = int({"crop": 70, "swept": 70, "bun": 56, "pony": 56, "curly": 80}.get(style, 60) * getattr(Film, "hair_k", 1.0))
     part = -0.35 if style in ("swept", "crop") else 0.0
     for i in range(n_cards):
         layer = i % 2

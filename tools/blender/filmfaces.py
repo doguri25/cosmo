@@ -50,7 +50,7 @@ SPEC_JSON = ROOT / "game" / "data" / "city_faces.json"
 TILE = 384                     # px per face tile
 GRID = (5, 2)                  # tiles across, down: the eight citizens, then Victor and Elena
 NPC_TILE = {"victor": 8, "elena": 9}
-CUT_Z = -0.124                 # the neck is cut here, just under the chin (portrait frame)
+CUT_Z = -0.20                  # the head's own neck is cut here, at the collar (portrait frame)
 CENTRE = np.array([0.0, 0.010, -0.012])
 RE = np.array([0.077, 0.100, 0.132])    # the ray parametrisation's ellipsoid (directions only)
 ISLAND = 100.0                 # the face island: this many degrees either side of the front
@@ -171,7 +171,7 @@ class PKHead:
             d = np.minimum(d, S.sph(p, e, r))
         return np.maximum(d, CUT_Z - p[:, 2])
 
-    def rays(self, dirs, step=0.0015, r1=0.17):
+    def rays(self, dirs, step=0.0015, r1=0.24):
         """Distance from CENTRE along each unit ray to the first exit from the head (the innermost
         surface: overhangs such as the nose tip stay, nothing behind them is skipped)."""
         n = len(dirs)
@@ -508,7 +508,11 @@ def pk_head(mb, F, S_, M, kind):
     Film.land.update({k: v.copy() for k, v in out.items() if isinstance(v, Vector)})
     Film.land["head_R"] = R.copy()
     Film.land["pk"] = (head, to_game)
-    FK.film_hair(mb, F, S_, M, c, R, shape)
+    Film.hair_k = 1.6   # a fuller head of hair over the kit's skull (the crop read as a helmet)
+    try:
+        FK.film_hair(mb, F, S_, M, c, R, shape)
+    finally:
+        Film.hair_k = 1.0
     if S_.beard:
         import charkit as K
         K.beard(mb, F, S_, M, surf)
@@ -518,18 +522,18 @@ def pk_head(mb, F, S_, M, kind):
 
 
 def pk_neck(b, F, skin, kind):
-    """The neck under a PKHead: the kit's own neck below the cut (its cross-sections, sampled), down
-    into the shoulders, and a little way up inside the head behind the jaw (no step at the join)."""
+    """The base of the neck under a PKHead (the head carries the kit's neck down to the collar, CUT_Z):
+    from the shoulders up to the cut with the kit neck's cross-sections there, and a little way up inside."""
     import charkit as K
     head = PKHead(head_spec(kind))
     to_game = Frame(F, head)
     H = F.H
-    z_top = CUT_Z + 0.012
+    z_top = CUT_Z + 0.015
     secs = []
     zs = [F.neck_base - 0.035 * H, F.neck_base - 0.012 * H, F.neck_base + 0.012 * H]
     zs = [z for z in zs if z < to_game(np.array([0.0, 0.0, CUT_Z]))[2] - 0.012]
     ax = np.array([0.0, 0.026, 0.0])
-    for zp in (CUT_Z - 0.035, CUT_Z - 0.015, CUT_Z, z_top):
+    for zp in (CUT_Z - 0.02, CUT_Z, z_top):
         hw = _extent(head, ax + np.array([0, 0, zp]), (1, 0, 0))
         fr = _extent(head, ax + np.array([0, 0, zp]), (0, -1, 0))
         bk = _extent(head, ax + np.array([0, 0, zp]), (0, 1, 0))
@@ -630,13 +634,18 @@ def bake_tile(low_head, spec, res):
         FK.select([high, low], active=low)
         sc.render.bake.use_selected_to_active = True
         bpy.ops.object.bake(type=kind, normal_space="TANGENT", use_clear=True, margin=4, use_selected_to_active=True,
-                            cage_extrusion=0.007, max_ray_distance=0.016, uv_layer="FaceUV")
+                            cage_extrusion=0.016, max_ray_distance=0.032, uv_layer="FaceUV")
         a = np.empty(res * res * 4, np.float32)
         img.pixels.foreach_get(a)
         out[key] = a.reshape(res, res, 4)
     ratio = out["A"][..., :3] / np.maximum(tone, 0.02)
+    # the portrait skin's redness and lip colour are made for a studio key; in the street a third of it
+    lum = (ratio * np.array([0.3, 0.59, 0.11], np.float32)).sum(-1, keepdims=True)
+    ratio = ratio + (lum - ratio) * 0.35
     ao = np.clip(out["AO"][..., 0], 0.0, 1.0) ** 1.7   # the creases of a face read at a distance (eyes, nostrils, mouth)
-    return {"N": out["N"][..., :3], "AO": ao, "A": np.clip(ratio, 0.0, 1.0), "valid": out["N"][..., 3] > 0.5}
+    # a ray that found nothing leaves black: those texels are filled from their neighbours
+    hit = (out["A"][..., :3].sum(-1) > 0.01) & (out["N"][..., :3].sum(-1) > 0.05)
+    return {"N": out["N"][..., :3], "AO": ao, "A": np.clip(ratio, 0.0, 1.0), "valid": (out["N"][..., 3] > 0.5) & hit}
 
 
 def _fill(img, valid):
