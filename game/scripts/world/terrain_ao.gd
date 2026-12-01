@@ -21,6 +21,7 @@ static var _cache := {}      # map (HeightField.cache_key: planet or planet__reg
 const DISK_VERSION := 1      # bump when the grid's maths change: older files are then ignored
 static var disk_dir := "user://cache"   # "" switches the disk cache off (the test runner does)
 static var disk_reads := 0   # grids read from disk (tests)
+const DISK_KEEP := 12        # v4.3 (#16): the latest maps' files kept on disk (each 264 KB)
 
 static func cached(id: String) -> bool:
 	return _cache.has(id)
@@ -54,6 +55,26 @@ static func remember(hf: HeightField, g: PackedFloat32Array) -> void:
 		var f := FileAccess.open(path, FileAccess.WRITE)
 		if f:
 			f.store_buffer(g.to_byte_array())
+			f.close()
+		prune_disk(path)
+
+## Keeps the latest DISK_KEEP grid files of this format (by modification time; `keep` always stays) and
+## none of an older one (v4.3, #16: every map and seed left a 264 KB file for good).
+static func prune_disk(keep: String = "") -> void:
+	if disk_dir == "":
+		return
+	var mine := []
+	for f in DirAccess.get_files_at(disk_dir):
+		if not (f.begins_with("ao") and f.ends_with(".bin")):
+			continue
+		var p := disk_dir + "/" + f
+		if not f.begins_with("ao%d_" % DISK_VERSION):
+			DirAccess.remove_absolute(p)
+		elif p != keep:
+			mine.append([FileAccess.get_modified_time(p), p])
+	mine.sort_custom(func(a, b): return a[0] > b[0])
+	for i in range(DISK_KEEP - 1, mine.size()):
+		DirAccess.remove_absolute(mine[i][1])
 
 ## The disk cache file of hf's grid ("" when the disk cache is off): the map, the heights' fingerprint.
 static func disk_path(hf: HeightField) -> String:

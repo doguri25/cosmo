@@ -888,12 +888,21 @@ func test_low_quality_still_skips_what_it_skipped() -> void:
 	assert_eq(w.tools.fx.sparks.amount, 14, "fewer sparks")
 	assert_eq(w.tools.fx.scorch_count(), 0, "no scorch yet")
 	assert_eq(w.tools.fx._scorch.size(), 5, "five scorch marks at low quality")
+	# the warp warm-up first (v4.3, #18: checked before it, this proved nothing)
+	var idle: WarmupIdle = w.warm_idle
+	idle._warp_begin("warp:low")
+	var guard := 0
+	while not idle._warp.is_empty() and guard < 500:
+		idle._warp_step()
+		guard += 1
+	assert_true(Warmup.is_drawn("warp:low"), "the warp warm-up ran at low quality")
 	var ship: Node = load("res://assets/models/ship/arcadia.glb").instantiate()
 	var kept := Warmup._kept.values()
 	for mi in ship.find_children("*", "MeshInstance3D", true, false):
 		for s in (mi as MeshInstance3D).mesh.get_surface_count():
-			if kept.has((mi as MeshInstance3D).mesh.surface_get_material(s)):
-				failures.append("the warp ship's material kept on a phone: " + str(mi.name))
+			var sm: Material = (mi as MeshInstance3D).mesh.surface_get_material(s)
+			if kept.has(sm) and Warmup.holds_texture(sm):   # (a texture-less one holds no texture memory)
+				failures.append("the warp ship's textured material kept on a phone: " + str(mi.name))
 	ship.free()
 	assert_eq(w.get_viewport().scaling_3d_scale, 0.75, "phone 3D resolution")
 	await _free(w)

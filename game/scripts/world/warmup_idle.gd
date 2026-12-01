@@ -399,7 +399,7 @@ func _warp_step() -> void:
 			return
 		last_kind = "warp_list"
 		_warp[6] = false
-		_warp[2] = Warmup.draws(w, _warp[5])
+		_warp[2] = Warmup.warp_draws(w, Warmup.draws(w, _warp[5]), GameState.quality == "low")
 		for e in _warp[2]:
 			for st in Warmup.STATES:   # the warp's effects take base-pass light variants at both qualities (T7)
 				if not Warmup.drawn_in(e["sig"], st):
@@ -410,7 +410,7 @@ func _warp_step() -> void:
 	var todo: Array = _warp[4]
 	if todo.is_empty():
 		# phones let the ship's textures go after each warp (v4.1): its materials are not kept
-		Warmup.retain(w, _warp[2], w._ship if GameState.quality == "low" else null)
+		Warmup.retain(w, _warp[2])
 		Warmup.mark_drawn(_warp[5])
 		vp.queue_free()
 		_warp = []
@@ -426,8 +426,7 @@ func _warp_step() -> void:
 		p.rotation = Warmup.PROXY_TILT
 		rig.add_child(p)
 	Warmup.mark_drawn(e["sig"], next[1])
-	if not (GameState.quality == "low" and w._ship != null and (e["node"] == w._ship or w._ship.is_ancestor_of(e["node"]))):
-		Warmup.keep_drawn(e["mat"])
+	Warmup.keep_drawn(e["mat"])   # (the ship model's textured draws are not in the list on a phone)
 	Warmup._trace(e, next[1], "idle-warp")
 	last_kind = "warp_proxy"
 	Warmup.idle_proxies += 1
