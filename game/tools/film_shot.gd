@@ -4,7 +4,7 @@ extends SceneTree
 ## Loads Nova Terra and freezes one citizen of every kind on the plaza (the rest of the crowd is
 ## moved out of sight), then
 ##   faces   a 4 x 2 sheet: each kind seen from 3 m at eye height (50 deg lens), 1:1 crops
-##   bodies  all kinds side by side, full length, from 10 m
+##   bodies  all kinds side by side, full length, from 10 m (seen from the colony side)
 ##   npcs    Elena and Victor at their stations from 4 m
 ##   crowd   the market street with the whole crowd running (no freezing)
 ## quality: high (default) or low; time: noon (default), dusk, night.
@@ -182,10 +182,10 @@ func _bodies(cam: Camera3D, out: String) -> void:
 		if pick.has(t):
 			ids.append(pick[t])
 	_hide_all_but(ids)
-	var cam_at := SPOT + Vector2(0, 10.0)
+	var cam_at := SPOT + Vector2(0, -10.0)   # from the colony side: the specimen lab (T2) stands on the other
 	for j in ids.size():
 		var at := SPOT + Vector2((j - (ids.size() - 1) * 0.5) * 1.15, 0.0)
-		_pose(ids[j], at, at + Vector2(0, 5))
+		_pose(ids[j], at, at + Vector2(0, -5))
 	w.player.global_position = Vector3(cam_at.x, w.hf.height_at(cam_at.x, cam_at.y) + 0.2, cam_at.y)
 	await _settle(6)
 	var gy: float = w.hf.height_at(SPOT.x, SPOT.y)

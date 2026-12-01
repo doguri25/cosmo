@@ -44,6 +44,17 @@ const MODEL_LOD := "res://assets/models/citizens/citizen_%s_lod.glb"
 const MODEL_FILM := "res://assets/models/citizens/citizen_%s_film.glb"
 const TEX := "res://assets/textures/citizens/%s_%s.png"
 const STRANDS := "res://assets/textures/citizens/strands.png"
+## T10b faces: portrait-kit heads (tools/blender/filmfaces.py) for the human kinds and the city NPCs; the
+## face comes from a shared atlas of tiles (one per person), the face island's rectangle in each kind's
+## atlas is FACE_RECT (UV), the tile is carried in the tint's red (+ 2 x tile).
+const FACE_ALBEDO := "res://assets/textures/citizens/faces_albedo.png"
+const FACE_NORMAL := "res://assets/textures/citizens/faces_normal.png"
+const FACE_KINDS := ["colonist", "trader", "porter", "elena", "victor"]
+const FACE_RECT := Vector4(0.0, 0.83, 0.17, 1.0)
+const FACE_GRID := Vector2(5, 2)
+## The faces a kind's people may have (filmfaces.FACE_SETS): the porters mostly men; Victor and Elena their own tile.
+const FACE_SETS := {"colonist": [0, 1, 2, 3, 4, 5, 6, 7], "trader": [0, 1, 2, 3, 4, 5, 6, 7], "porter": [0, 1, 2, 3, 5, 7]}
+const NPC_FACE := {"victor": 8, "elena": 9}
 const SHADER := preload("res://shaders/crowd.gdshader")
 const FILM_SHADER := preload("res://shaders/crowd_film.gdshader")
 const FILM_SKIN_SHADER := preload("res://shaders/crowd_film_skin.gdshader")
@@ -52,6 +63,8 @@ const CONTACT_SHADER := preload("res://shaders/crowd_contact.gdshader")
 const SKIN_NEAR := 20.0          # skinned within this distance of the camera (m)
 const SKIN_HYST := 1.5
 const SKIN_MAX := 12
+const SKIN_BUILD_PER_FRAME := 1   # T10b: skinned bodies built in one frame at most (each a 10-18k triangle scene)
+const POOL_AT_LANDING := 2       # T10b: skinned bodies of each kind made at landing, behind the loading screen
 const SKIN_FADE := 15.0          # secondary motion fades from here out to SKIN_NEAR
 const SKIN_RAMP := 3.0           # 1/s: secondary motion ramps in after joining, out before leaving
 const CONTACT_RANGE := 45.0      # contact shadows drawn within this distance
@@ -128,24 +141,31 @@ const FUR := {
 const SKINS := ["#f6d1b5", "#eebb99", "#e0ac69", "#c68642", "#a5683f", "#8d5524", "#6b3e26", "#f1c27d", "#d9a47a"]
 const ALIEN_SKINS := ["#a7f3d0", "#c4b5fd", "#93c5fd", "#fca5a5", "#fde68a", "#99f6e4"]
 ## Clothing palettes per type: A = the main garment ("Cloth"), B = the second one ("ClothB").
+## T10b: the colours of real workwear that has been worn and washed (WORKWEAR: the ranges they keep to):
+## faded cotton and drill (khaki, olive, sage, slate, faded navy), denim and chambray, waxed and duck
+## canvas (tan, brown, ochre), wool and leather browns, the porters' hi-vis gone dull with dirt. No
+## saturated primaries: the weave, fading, dirt and folds of the film textures do the rest.
 const CLOTH_A := {
-	"colonist": ["#2f6f8f", "#3b7d5a", "#8a5a2b", "#5a5f8f", "#9b3b3b", "#2f7f7a", "#6b6b6b", "#b07a2a"],
-	"trader": ["#7a2a30", "#5a3a6a", "#2f4f6f", "#6b4a2a", "#3f5f3a", "#8a6a2a", "#4a2a3a", "#2a4a4a"],
-	"alien": ["#4a4a7a", "#3a6a6a", "#6a3a6a", "#2f4f7f", "#5a6a3a", "#7a5a3a", "#3a3a5a", "#6a4a8a"],
-	"porter": ["#f97316", "#facc15", "#a3e635", "#fb923c", "#fde047", "#f59e0b", "#84cc16", "#ef4444"],
-	"raccoon": ["#52603a", "#6b5a3a", "#3a5a6b", "#7a3a2a", "#5a5a5a", "#3a6b4a", "#8a6a3a", "#4a4a6b"],
-	"fox": ["#29576a", "#6a2f2f", "#3f3f6a", "#2f6a4a", "#6a5a2f", "#4a2f5a", "#2f4a6a", "#5a3a2a"],
-	"rabbit": ["#3b82f6", "#ef4444", "#10b981", "#f59e0b", "#8b5cf6", "#ec4899", "#14b8a6", "#64748b"],
+	"colonist": ["#5d6145", "#6f7a60", "#3e4b5f", "#8f8466", "#6e5536", "#56657a", "#7f4a33", "#4a4b4e"],
+	"trader": ["#5e2f2c", "#8a6f47", "#6a4b30", "#4b4e36", "#34405a", "#7a4030", "#4e3640", "#3d5a58"],
+	"alien": ["#4f4a66", "#3f5a5c", "#6a5262", "#4a5668", "#5a5f44", "#6a5440", "#383848", "#5c4a6e"],
+	"porter": ["#c8642e", "#bdb03e", "#d27a34", "#a9b244", "#b9582c", "#c69a36", "#9aa846", "#b44a30"],
+	"raccoon": ["#52583e", "#6a5236", "#8a7350", "#3a4658", "#74402e", "#5a5a58", "#66705a", "#5a4a38"],
+	"fox": ["#2f5560", "#5e2c2c", "#3a4060", "#2f5244", "#6a5a30", "#4a3048", "#2f4460", "#5a3626"],
+	"rabbit": ["#3f5f8f", "#8e3f34", "#3f6a4e", "#a8803a", "#5e4a78", "#8a4058", "#3e7a74", "#5d6a7a"],
 }
 const CLOTH_B := {
-	"colonist": ["#3a3d44", "#4a4238", "#2f3a4a", "#5a5248", "#2a2d33", "#4a4a40", "#3a4a3f", "#544a5a"],
-	"trader": ["#c8a050", "#a85a3a", "#d8c8a0", "#6a8a9a", "#9a6aa0", "#c87a3a", "#7aa070", "#e0d0b0"],
-	"alien": ["#9a80d8", "#80d0c0", "#d8a0c0", "#a0c0e8", "#e0c080", "#c0e090", "#d090a0", "#90a0d0"],
-	"porter": ["#3a3f46", "#2f3540", "#4a4438", "#33403a", "#45404a", "#2a2a2e", "#504840", "#3a4450"],
-	"raccoon": ["#5c4d38", "#4a4a40", "#3d4a5a", "#6a5a48", "#45403a", "#5a4a3a", "#3a3a3a", "#6a6050"],
-	"fox": ["#f2b33a", "#e05a3a", "#e8d8b0", "#6ac0c0", "#c06ad0", "#f0e060", "#80c060", "#f08aa0"],
+	"colonist": ["#3f4f66", "#3b3c3e", "#7d745c", "#4e5240", "#2c2c2e", "#4f3f30", "#5a5b5c", "#34405a"],
+	"trader": ["#cfc4a8", "#a8843a", "#a0583a", "#b9ab8c", "#8e4a3e", "#6b6a48", "#7a8794", "#b88b3e"],
+	"alien": ["#9a8fb8", "#8ab0a8", "#b89aa8", "#9cb0c8", "#c0ad84", "#a8b88c", "#b48e96", "#8e98b8"],
+	"porter": ["#6e7f94", "#44546b", "#6b6b68", "#3e4044", "#7b735c", "#343f52", "#555a44", "#5a4838"],
+	"raccoon": ["#5a4c3a", "#4a4a42", "#3d4758", "#66574a", "#45403a", "#574838", "#3a3a3a", "#6a6050"],
+	"fox": ["#c08a30", "#a8503a", "#d8ccb0", "#5a9a98", "#8a4a66", "#c8a840", "#7a9050", "#b87a82"],
 	"rabbit": ["#333a4d", "#2a2a2a", "#4a3a5a", "#3a4a3a", "#5a4040", "#404a5a", "#3a3a4a", "#4a4a4a"],
 }
+## The workwear ranges (HSV of the sRGB colour) the palettes keep to: hue free, saturation at most
+## sat_max, value between val_min and val_max; the porters' hi-vis may be more saturated.
+const WORKWEAR := {"sat_max": 0.62, "val_min": 0.12, "val_max": 0.85, "hivis_sat_max": 0.8}
 const HAIR := ["#1a120d", "#3b2414", "#5a3a1e", "#8a6a3a", "#b0905a", "#2a2a2a", "#6a6a6a", "#8a3a1e"]
 
 var paths: Array = []            # Array of PackedVector2Array (closed loops; v4 loop mode and lane weights)
@@ -296,6 +316,8 @@ func setup(loops: Array, n: int, field, pl: Node3D, stops: Array = [], seed_valu
 			"blink": float(posmod(i * 7919 + seed_value * 31, 997)) / 997.0 * 5.0, "gz": Vector2.ZERO}
 		var c: Color = (p["color"] as Color).srgb_to_linear()
 		p["cd"] = Color(c.r, c.g, c.b, float(p["dress"]))
+		p["face"] = face_for(t, i, seed_value)
+		p["cdf"] = with_face(p["cd"], p["face"])
 		if _sched:
 			var r := RandomNumberGenerator.new()
 			r.seed = seed_value * 7919 + i * 104729 + 13
@@ -316,6 +338,9 @@ func setup(loops: Array, n: int, field, pl: Node3D, stops: Array = [], seed_valu
 		_build_type(t, int(per_type[t]))
 	if _film:
 		_build_contact()
+		_fill_pool(per_type)
+	if _sched:   # T10b: the benches and the carried crates exist at landing (the warm-up sees their materials)
+		_build_props()
 	for i in people.size():
 		if _sets.has(people[i]["type"]):
 			_assign(i, 1 if _lod_only or (_sets[people[i]["type"]] as Array)[0] == null else 0)
@@ -336,6 +361,24 @@ static func skin_palette(t: String) -> Array:
 	if FUR.has(t):
 		return FUR[t]
 	return ALIEN_SKINS if t == "alien" else SKINS
+
+## The face tile of citizen i of kind t (T10b): from its own seeded generator, so the crowd's other
+## random picks (types, colours, errands) stay as they were; -1 for the kinds without face tiles.
+static func face_for(t: String, i: int, seed_value: int) -> int:
+	var fs: Array = FACE_SETS.get(t, [])
+	if fs.is_empty():
+		return -1
+	var r := RandomNumberGenerator.new()
+	r.seed = seed_value * 7919 + i * 31 + 5
+	return fs[r.randi() % fs.size()]
+
+## The tint with the face tile in its red (+ 2 x tile; the skin's red is under 2).
+static func with_face(cd: Color, face: int) -> Color:
+	return Color(cd.r + 2.0 * float(maxi(face, 0)), cd.g, cd.b, cd.a)
+
+## The tint a slot of set `lod` (0 near, 1 far) gets: the face tile only where the film shader draws.
+func _custom(p: Dictionary, lod: int) -> Color:
+	return p["cdf"] if lod == 0 and _film else p["cd"]
 
 # ------------------------------------------------------------------ models and draw sets
 ## Loads a citizen model (and its LOD) and makes a MultiMesh per part with `n` instances each.
@@ -365,6 +408,11 @@ static func film_material(t: String, shader: Shader) -> ShaderMaterial:
 	m.set_shader_parameter("normal_tex", load(TEX % [t, "normal"]))
 	m.set_shader_parameter("orm_tex", load(TEX % [t, "orm"]))
 	m.set_shader_parameter("fur", 1.0 if FUR.has(t) else 0.0)
+	if FACE_KINDS.has(t) and ResourceLoader.exists(FACE_ALBEDO):
+		m.set_shader_parameter("face_albedo", load(FACE_ALBEDO))
+		m.set_shader_parameter("face_normal", load(FACE_NORMAL))
+		m.set_shader_parameter("face_rect", FACE_RECT)
+		m.set_shader_parameter("face_grid", FACE_GRID)
 	_palettes(m, t)
 	return m
 
@@ -406,9 +454,9 @@ func _load_film(t: String) -> void:
 
 ## A market vendor (a parts model of kind t) in the film look: every part one surface with the
 ## material classes in its vertex colours and the kind's film material, the vendor's skin and
-## palette picks (`dress`, packed like a citizen's) as the instance tint. False (nothing changed)
-## at low quality or when the model or textures are not the film ones.
-static func dress_film(body: Node3D, t: String, skin: Color, dress: int) -> bool:
+## palette picks (`dress`, packed like a citizen's) and face tile (T10b, -1: none) as the instance
+## tint. False (nothing changed) at low quality or when the model or textures are not the film ones.
+static func dress_film(body: Node3D, t: String, skin: Color, dress: int, face: int = -1) -> bool:
 	if GameState.quality == "low" or not ResourceLoader.exists(TEX % [t, "albedo"]):
 		return false
 	var mis := body.find_children("*", "MeshInstance3D", true, false)
@@ -421,11 +469,12 @@ static func dress_film(body: Node3D, t: String, skin: Color, dress: int) -> bool
 		merged.append(m)
 	var mat := film_material(t, FILM_SKIN_SHADER)
 	var c := skin.srgb_to_linear()
+	var cd := with_face(Color(c.r, c.g, c.b, float(dress)), face if FACE_SETS.has(t) else -1)
 	for k in mis.size():
 		var mi: MeshInstance3D = mis[k]
 		mi.mesh = merged[k]
 		mi.material_override = mat
-		mi.set_instance_shader_parameter("tint_cd", Color(c.r, c.g, c.b, float(dress)))
+		mi.set_instance_shader_parameter("tint_cd", cd)
 	return true
 
 static func is_card(nm: String) -> bool:
@@ -543,9 +592,10 @@ func _assign(i: int, lod: int) -> void:
 	p["lod"] = lod
 	p["mi"] = own.size()
 	own.append(i)
+	var cd := _custom(p, lod)
 	for part in _sets[t][lod]:
 		var mm: MultiMesh = _sets[t][lod][part]
-		mm.set_instance_custom_data(p["mi"], p["cd"])
+		mm.set_instance_custom_data(p["mi"], cd)
 		mm.visible_instance_count = own.size()
 
 ## Frees person i's slot: the last person of the set moves into it (it is drawn again this frame).
@@ -558,10 +608,11 @@ func _unassign(i: int) -> void:
 	own[k] = last
 	people[last]["mi"] = k
 	own.pop_back()
+	var cd := _custom(people[last], p["lod"])
 	for part in _sets[t][p["lod"]]:
 		var mm: MultiMesh = _sets[t][p["lod"]][part]
 		if last != i:
-			mm.set_instance_custom_data(k, people[last]["cd"])
+			mm.set_instance_custom_data(k, cd)
 			mm.set_instance_transform(k, mm.get_instance_transform(own.size()))
 		mm.visible_instance_count = own.size()
 	p["mi"] = -1
@@ -611,8 +662,17 @@ func _skin_pass() -> void:
 		people[i]["leave"] = not want.has(i)
 		if people[i]["leave"] and float(people[i]["sk"]) <= 0.0:
 			_unskin(i)
+	# newcomers, nearest first; a body that has to be built is built SKIN_BUILD_PER_FRAME a frame at
+	# most (T10b: twelve at once was a hitch at the market) - the others stay on the MultiMesh, in the
+	# same pose, and join on the next frames
+	cand.sort_custom(func(a: int, b: int) -> bool: return _skin_key(a) < _skin_key(b))
+	var built := 0
 	for i in cand:
 		if int(people[i]["skin"]) < 0 and _skinned.size() < SKIN_MAX:
+			if (_pool[people[i]["type"]] as Array).is_empty():
+				if built >= SKIN_BUILD_PER_FRAME:
+					continue
+				built += 1
 			_skin(i)
 
 func _skin_key(i: int) -> float:
@@ -630,7 +690,7 @@ func _skin(i: int) -> void:
 	else:
 		e = _new_skinned(t)
 	e["node"].visible = true
-	(e["mi"] as MeshInstance3D).set_instance_shader_parameter("tint_cd", p["cd"])
+	(e["mi"] as MeshInstance3D).set_instance_shader_parameter("tint_cd", p["cdf"])
 	p["skin"] = 1
 	p["entry"] = e
 	p["sk"] = 0.0
@@ -696,6 +756,16 @@ func part_transforms(i: int) -> Dictionary:
 	if (_parts[p["type"]] as Dictionary).has("Tail"):
 		out["Tail"] = rb * Transform3D(Basis(Vector3.UP, p["tail"]), r["tail"])
 	return out
+
+## Skinned bodies made at landing (T10b): POOL_AT_LANDING of each kind in the crowd, hidden in the pool,
+## so walking up to the market takes them instead of building them, and the warm-up finds their
+## materials (it looks at hidden nodes too).
+func _fill_pool(per_type: Dictionary) -> void:
+	for t in _film_src:
+		for k in mini(POOL_AT_LANDING, int(per_type.get(t, 0))):
+			var e := _new_skinned(t)
+			e["node"].visible = false
+			(_pool[t] as Array).append(e)
 
 ## A new skinned body of kind t: the film scene with the merged mesh and the film materials.
 func _new_skinned(t: String) -> Dictionary:
@@ -980,7 +1050,6 @@ func _init_errands() -> void:
 		_rects.append(r)
 	_build_nav()
 	_build_slots()
-	_build_props()
 	for i in people.size():
 		_spawn(i)
 	_draw_all()

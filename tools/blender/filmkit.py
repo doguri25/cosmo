@@ -55,7 +55,10 @@ class Film:
     hems = []         # (z, cx, cy, hw, hd) hem bands: topstitching round them
     land = {}         # landmarks: eye_l/r, nose, mouth, ear_l/r, chin, head_c, hands ...
     cards = {}        # part name -> MB with the cards of that part (film mode only)
-    fur_flow = None   # callable(p) -> flow direction for fur (animal kinds)
+    fur_flow = None   # callable(P (N, 3) game frame) -> fur directions (animal kinds, T10b: the head's coat)
+    marks = None      # callable(P) -> (weight (N,), colour (N, 3) linear): the coat's markings (T10b)
+    hires = {}        # part -> (verts, quads): a high-res source for the bake instead of a subdivided copy (T10b)
+    eye_slit = 0.0    # a slit pupil (the fox), 0 round
     eyes = []         # (centre, forward, radius, iris colour) per eye
     tags = {}         # vertex tags by material name: "SkinLid" ...
     res = 1024
@@ -64,7 +67,7 @@ class Film:
     def reset(kind, mode, animal=False):
         Film.mode, Film.kind, Film.animal = mode, kind, animal
         Film.seams, Film.hems, Film.land, Film.cards, Film.eyes = [], [], {}, {}, []
-        Film.fur_flow = None
+        Film.fur_flow, Film.marks, Film.hires, Film.eye_slit = None, None, {}, 0.0
 
 
 def film():
@@ -87,7 +90,12 @@ class FilmFig(K.Fig):
     follow adult anatomy (acromion 0.81 H, elbow 0.63 H, wrist 0.49 H, hip 0.52 H, knee 0.29 H)."""
 
     def __init__(self, H=1.74, heads=6.7, **kw):
-        super().__init__(H=H, heads=HEADS.get(Film.kind, 7.5), **kw)
+        import filmfaces as FF
+        if Film.kind in FF.PK_KINDS:   # T10b: a real head from the portrait kit, the same size for everyone
+            heads = H / FF.HEAD_HH
+        else:
+            heads = HEADS.get(Film.kind, 7.5)
+        super().__init__(H=H, heads=heads, **kw)
 
 
 # ================================================================== human head
@@ -742,7 +750,10 @@ def joints(F, tail_root=None, tail_pts=None):
         if e:
             j["Eye_" + nm] = e[0][0].copy()
             j["Lid_" + nm] = e[0][0].copy()
-    if Film.animal and "c" in Film.land:
+    if Film.animal and "ear_base_l" in Film.land:   # T10b: the sculpted heads' ear roots
+        j["Ear_L"] = Film.land["ear_base_l"].copy()
+        j["Ear_R"] = Film.land["ear_base_r"].copy()
+    elif Film.animal and "c" in Film.land:
         c, R = Film.land["c"], Film.land["head_R"]
         j["Ear_L"] = c + Vector((0.2 * F.hh, 0.02 * F.hh, R.z * 0.85))
         j["Ear_R"] = c + Vector((-0.2 * F.hh, 0.02 * F.hh, R.z * 0.85))
@@ -999,12 +1010,14 @@ def build_cards():
 UV_SCALE = {"Head": 2.4, "Forearm_L": 1.35, "Forearm_R": 1.35}
 
 
-def unwrap(objs):
+def unwrap(objs, face_rect=None):
     """One atlas for all parts: smart projection, the head and the hands enlarged (more texels on
-    the face), packed together."""
+    the face), packed together. face_rect (T10b, the portrait-kit heads): the face island's corners
+    (UV layer "FaceUV", x >= 0) go to that rectangle as an affine map of FaceUV, pinned, and the
+    other islands are packed round it (the face tiles were baked in FaceUV's tangent space)."""
     for o in objs:
-        if not o.data.uv_layers:
-            o.data.uv_layers.new(name="UVMap")
+        uv = o.data.uv_layers.get("UVMap") or o.data.uv_layers.new(name="UVMap")
+        o.data.uv_layers.active = uv
     select(objs)
     bpy.ops.object.mode_set(mode="EDIT")
     bpy.context.scene.tool_settings.use_uv_select_sync = True
@@ -1019,12 +1032,44 @@ def unwrap(objs):
             uv.foreach_get("uv", a)
             a *= k
             uv.foreach_set("uv", a)
+    locked = False
+    if face_rect is not None:
+        x0, y0, x1, y1 = face_rect
+        for o in objs:
+            fl = o.data.uv_layers.get("FaceUV")
+            if fl is None:
+                continue
+            uv = o.data.uv_layers["UVMap"]
+            n = len(o.data.loops)
+            f = np.zeros(n * 2, dtype=np.float32)
+            fl.data.foreach_get("uv", f)
+            f = f.reshape(n, 2)
+            a = np.zeros(n * 2, dtype=np.float32)
+            uv.data.foreach_get("uv", a)
+            a = a.reshape(n, 2)
+            isl = f[:, 0] >= 0.0
+            a[isl, 0] = x0 + f[isl, 0] * (x1 - x0)
+            a[isl, 1] = y0 + f[isl, 1] * (y1 - y0)
+            uv.data.foreach_set("uv", a.ravel())
+            pins = uv.pin_ensure()
+            pins.data.foreach_set("value", isl.tolist())
+            o.data.uv_layers.remove(fl)
+            o.data.uv_layers.active = o.data.uv_layers["UVMap"]
+            locked = True
     select(objs)
     bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.mesh.select_all(action="SELECT")
     bpy.ops.uv.select_all(action="SELECT")
-    bpy.ops.uv.pack_islands(rotate=True, scale=True, margin=0.0065, shape_method="CONCAVE")
+    if locked:
+        bpy.ops.uv.pack_islands(rotate=True, scale=True, margin=0.0065, shape_method="CONCAVE", pin=True, pin_method="LOCKED")
+    else:
+        bpy.ops.uv.pack_islands(rotate=True, scale=True, margin=0.0065, shape_method="CONCAVE")
     bpy.ops.object.mode_set(mode="OBJECT")
+    if locked:   # the pins are only for the packer
+        for o in objs:
+            pa = o.data.attributes.get(".pn.UVMap")
+            if pa is not None:
+                o.data.attributes.remove(pa)
 
 
 # ================================================================== high-res sculpt
@@ -1084,7 +1129,21 @@ def make_high(objs, F):
     """High-res copy: Catmull-Clark subdivision and the procedural displacement; the face grid of
     the head goes back onto the exact face surface (nose, lips, lids sharper than the game mesh)."""
     high = duplicate(objs, "_hi")
+    for k, o in enumerate(high):   # T10b: a part with a high-res source (a sculpted head) bakes from it
+        part = o.name[:-3].split(".")[0]
+        if part in Film.hires:
+            import portraitkit as PK
+            hv, hq = Film.hires[part]
+            ob = PK.make_mesh(o.name, hv, hq, smooth=True)
+            for m in o.data.materials:
+                ob.data.materials.append(m)
+            bpy.data.objects.remove(o, do_unlink=True)
+            ob.name = part + "_hi"
+            ob["hires"] = 1
+            high[k] = ob
     for o in high:
+        if o.get("hires"):
+            continue
         if o.name.startswith("Head") and "face_rng" in Film.land:
             a, n = Film.land["face_rng"]
             att = o.data.attributes.new("face", "FLOAT", "POINT")
@@ -1355,8 +1414,25 @@ LOOK = {
 }
 
 
+# T10b: what the tinted garments are made of, per kind (the builders call them Cloth / ClothB):
+# cotton drill or canvas jackets, denim and twill trousers, knitted scarves and leggings
+KIND_LOOK = {
+    "colonist": {"Cloth": "canvas", "ClothDark": "canvas", "ClothB": "denim", "ClothBDark": "denim"},
+    "trader": {"Cloth": "wool", "ClothDark": "wool", "ClothB": "knit"},
+    "porter": {"Cloth": "cloth", "ClothDark": "cloth", "ClothB": "cloth", "ClothBDark": "cloth"},
+    "raccoon": {"Cloth": "canvas", "ClothDark": "canvas", "ClothB": "twill", "ClothBDark": "twill"},
+    "fox": {"Cloth": "wool", "ClothDark": "wool", "ClothB": "knit"},
+    "rabbit": {"Cloth": "canvas", "ClothDark": "canvas", "ClothB": "knit", "ClothBDark": "knit"},
+    "victor": {"ClothB": "cloth", "ClothBDark": "cloth", "Cloth": "twill", "ClothDark": "twill", "Hat": "wool"},
+    "elena": {"Cloth": "wool", "ClothDark": "wool", "Trousers": "twill"},
+}
+
+
 def look_of(name):
     base = name.split(".")[0]
+    kl = KIND_LOOK.get(Film.kind, {})
+    if base in kl:
+        return kl[base]
     lk = LOOK.get(base)
     if lk is None:
         for k, v in LOOK.items():
@@ -1386,6 +1462,21 @@ def tinted_white(name, mat, skin_ref):
     if base.startswith("Cloth"):
         return np.ones(3, np.float32) * (0.62 if "Dark" in base else 0.95), rough, 0.0
     return col, rough, metal
+
+
+def _cavity(ng, valid):
+    """Concavity of the baked normal map (divergence of its x/y over the texels): > 0 in the inside of a
+    fold or a crease, < 0 on a ridge or an edge (T10b: the folds' occlusion, worn edges)."""
+    n = ng * 2.0 - 1.0
+    dx = (np.roll(n[..., 0], -1, 1) - np.roll(n[..., 0], 1, 1)) * 0.5
+    dy = (np.roll(n[..., 1], -1, 0) - np.roll(n[..., 1], 1, 0)) * 0.5
+    c = -(dx + dy)
+    c = np.where(valid, c, 0.0)
+    acc = np.zeros_like(c)
+    for oy in (-1, 0, 1):
+        for ox in (-1, 0, 1):
+            acc += np.roll(np.roll(c, oy, 0), ox, 1)
+    return acc / 9.0
 
 
 def synth(G, mats, F, seed=7):
@@ -1515,29 +1606,46 @@ def synth(G, mats, F, seed=7):
             rough[sel] = 0.32
             height_fns[lk] = (lambda qq, s=seed: 0.00006 * np.sin(qq[:, 0] * 900.0), sel, bl(0.007, sel))
         alb[sel] = a
-    # cloth family
-    for lk, per, amp in (("cloth", 0.0022, 0.06), ("twill", 0.0026, 0.08), ("knit", 0.003, 0.07), ("canvas", 0.003, 0.09)):
+    # cloth family (T10b: workwear). The weave's period is set by the texel size (four texels at least,
+    # so it shows instead of fading out: a coarse canvas, a denim twill, knit ribs), per material:
+    # cotton drill, waxed canvas, denim, wool, knit; faded where the sun and the wear reach (shoulders,
+    # thighs and knees of denim, the edges), dirt at the hems, and the folds' occlusion deepened.
+    curv = _cavity(G["NG"], valid)
+    for lk, mult, amp in (("cloth", 4.0, 0.07), ("twill", 4.5, 0.1), ("denim", 4.5, 0.14), ("knit", 5.5, 0.1), ("canvas", 4.0, 0.12),
+                          ("wool", 4.0, 0.05)):
         sel = region(lk)
         if not sel.any():
             continue
         q = p[sel]
         n = N[sel]
         a = alb[sel]
+        per = float(np.median(ts[sel])) * mult
         slub = fbm(q * np.array([1.0, 1.0, 3.0]), 0.03, 3, seed + 20)
-        a = a * (1.0 + 0.05 * slub[:, None])
-        if lk == "twill":
+        a = a * (1.0 + (0.09 if lk in ("denim", "canvas") else 0.05) * slub[:, None])
+        if lk in ("twill", "denim"):
             w = np.sin((q[:, 0] + q[:, 2] * 1.0 + q[:, 1]) / per * TAU)
         elif lk == "knit":
             w = np.sin(q[:, 2] / per * TAU) * np.sin((q[:, 0] + q[:, 1]) / (per * 1.5) * TAU)
+        elif lk == "wool":
+            w = fbm(q, per * 1.5, 2, seed + 24)
         else:
             w = np.sin(q[:, 2] / per * TAU) * np.sin((q[:, 0] - q[:, 1]) / per * TAU)
-        a = a * (1.0 + amp * 0.5 * (w * bl(per, sel))[:, None])
+        a = a * (1.0 + amp * 0.5 * w[:, None])
         fade = _smooth(n[:, 2], 0.3, 0.9) * _smooth(q[:, 2], F.H * 0.55, F.H * 0.8)   # sun-faded shoulders
-        a = a * (1.0 + 0.08 * fade[:, None])
+        a = a * (1.0 + 0.12 * fade[:, None])
+        if lk == "denim":   # worn lighter on the thigh fronts and the knees, whiskers at the hips
+            front = _smooth(-n[:, 1], 0.2, 0.8)
+            legs = _smooth(q[:, 2], F.H * 0.12, F.H * 0.22) * (1.0 - _smooth(q[:, 2], F.H * 0.42, F.H * 0.5))
+            wear = front * legs * (0.6 + 0.4 * fbm(q, 0.04, 2, seed + 25))
+            a = a * (1.0 + 0.35 * wear[:, None] * np.array([1.0, 1.05, 1.1]))
+        edge = np.clip(-curv[sel] * 3.0, 0.0, 1.0)   # convex edges and seams rubbed lighter
+        a = a * (1.0 + 0.18 * edge[:, None])
         dirt = _smooth(-q[:, 2], -0.45, -0.05) * (0.6 + 0.4 * fbm(q, 0.05, 3, seed + 21))
         a = a * (1.0 - 0.32 * dirt[:, None] * np.array([1.0, 1.02, 1.1]))
+        fold = np.clip(curv[sel] * 4.0, 0.0, 1.0)     # the inside of a fold
+        ao[sel] = ao[sel] ** 1.6 * (1.0 - 0.35 * fold)
         grime = 1.0 - ao[sel]
-        a = a * (1.0 - 0.25 * grime[:, None])
+        a = a * (1.0 - 0.3 * grime[:, None])
         stain = (fbm(q, 0.06, 3, seed + 22) > 0.45) * 0.12
         a = a * (1.0 - stain[:, None] * np.array([0.8, 0.9, 1.1]))
         # stitching along the recorded seams and round the hems
@@ -1565,9 +1673,19 @@ def synth(G, mats, F, seed=7):
         a = a * (1.0 - 0.18 * st[:, None])
         alb[sel] = a
         r = rough[sel] * (1.0 + 0.08 * slub)
-        rough[sel] = np.clip(r + 0.1 * dirt, 0.55, 0.98)
-        height_fns[lk] = (lambda qq, lk=lk, per=per, s=seed: (0.00009 * (np.sin(qq[:, 2] / per * TAU) * np.sin((qq[:, 0] - qq[:, 1]) / per * TAU))), sel,
-                          bl(per, sel))
+        if lk == "canvas":   # waxed: smoother, a little sheen where it is not worn
+            r = r * (0.82 + 0.18 * edge)
+        rough[sel] = np.clip(r + 0.1 * dirt, 0.5 if lk == "canvas" else 0.55, 0.98)
+        h_amp = {"denim": 0.00016, "twill": 0.00013, "canvas": 0.00014, "knit": 0.00018, "cloth": 0.0001, "wool": 0.00008}[lk]
+        if lk in ("twill", "denim"):
+            hf = (lambda qq, per=per, h_amp=h_amp: h_amp * np.abs(np.sin((qq[:, 0] + qq[:, 2] + qq[:, 1]) / per * math.pi)))
+        elif lk == "knit":
+            hf = (lambda qq, per=per, h_amp=h_amp: h_amp * np.abs(np.sin(qq[:, 2] / per * math.pi)) * np.abs(np.sin((qq[:, 0] + qq[:, 1]) / (per * 1.5) * TAU)))
+        elif lk == "wool":
+            hf = (lambda qq, per=per, h_amp=h_amp, s=seed: h_amp * fbm(qq, per * 1.5, 2, s + 24))
+        else:
+            hf = (lambda qq, per=per, h_amp=h_amp: h_amp * np.sin(qq[:, 2] / per * TAU) * np.sin((qq[:, 0] - qq[:, 1]) / per * TAU))
+        height_fns[lk] = (hf, sel, 1.0)
         height_fns[lk + "_slub"] = (lambda qq, s=seed: 0.00015 * fbm(qq * np.array([1.0, 1.0, 3.0]), 0.03, 2, s + 20), sel, 1.0)
     # leather
     sel = region("leather")
@@ -1625,6 +1743,8 @@ def synth(G, mats, F, seed=7):
         if lk == "hair" and "c" in L:
             crown = np.array(L["c"], np.float32) + np.array([0, 0, float(L["head_R"].z)], np.float32)
             flow = q - crown
+        elif lk == "fur" and Film.fur_flow is not None:   # T10b: the head's coat grows its own way
+            flow = np.asarray(Film.fur_flow(q), np.float32)
         else:
             flow = np.tile(np.array([0.0, 0.6, -1.0], np.float32), (len(q), 1))
         flow = flow - n * (flow * n).sum(-1, keepdims=True)
@@ -1641,6 +1761,22 @@ def synth(G, mats, F, seed=7):
         alb[sel] = a
         rough[sel] = 0.42 if lk == "hair" else 0.78
 
+        # T10b: the coat's markings on the tinted fur (the shader keeps them untinted: ORM blue)
+        if lk == "fur" and Film.marks is not None:
+            tinted = np.zeros(len(q), bool)
+            for i, l in looks.items():
+                if l == "fur" and names[i].split(".")[0] in ("Skin", "SkinEar"):
+                    tinted |= (mid[sel] == i)
+            if tinted.any():
+                w_, col = Film.marks(q[tinted])
+                det = (0.82 + 0.18 * strands[tinted])[:, None] * (1.0 - 0.35 * (1.0 - ao[sel][tinted]))[:, None]
+                aa = a[tinted]
+                aa = aa * (1.0 - w_[:, None]) + col * det * w_[:, None]
+                a[tinted] = aa
+                alb[sel] = a
+                mm = metal[sel]
+                mm[tinted] = w_
+                metal[sel] = mm
         # fur strands need their direction: store for the normal pass
         if lk == "fur":
             fur_n = np.stack([(across * T[sel]).sum(-1), (across * B[sel]).sum(-1)], -1)
@@ -1690,8 +1826,15 @@ def synth(G, mats, F, seed=7):
         col = col * (1 - pupil[:, None]) + np.array([0.015, 0.012, 0.012], np.float32) * pupil[:, None]
         if lk == "eye" or not Film.animal:
             a = col / np.maximum(alb[sel], 0.05) * alb[sel] if lk != "eye" else col
-        else:
-            a = alb[sel] * fib[:, None]
+        else:   # T10b: the animal eye is iris all over, with its pupil (a fox's is a vertical slit)
+            sl = Film.eye_slit
+            px = th * np.cos(ph) / max(1.0 - sl, 0.15)
+            pz = th * np.sin(ph)
+            pr = 0.42 if sl > 0 else 0.5
+            pup = 1.0 - _smooth(np.sqrt(px * px + pz * pz), pr * 0.88, pr)
+            limb = _smooth(th, 1.05, 1.35)
+            a = alb[sel] * fib[:, None] * (1.0 - 0.55 * limb[:, None])
+            a = a * (1 - pup[:, None]) + np.array([0.012, 0.01, 0.01], np.float32)[None, :] * pup[:, None]
         alb[sel] = a
         rough[sel] = 0.04
     # dark shadow parts, glow, wet nose
