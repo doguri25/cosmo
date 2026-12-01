@@ -95,10 +95,12 @@ static func signature(m: Material) -> String:
 static var _key_props := {}      # material class -> property names that make up its shader key
 
 ## The stored flags and modes of a BaseMaterial3D class (the engine builds its shader key from those)
-## and its texture slots (whether one is set).
+## and its texture slots (whether one is set) — from the class, not from one material: a material's own
+## property list hides what its modes leave unused (an unshaded one has no emission, normal map, rim
+## ...), and signatures made with that shorter list let shaded materials of different shaders collide.
 static func _key_props_of(m: Material) -> PackedStringArray:
 	var out := PackedStringArray()
-	for p in m.get_property_list():
+	for p in ClassDB.class_get_property_list(m.get_class()):
 		if p["usage"] & PROPERTY_USAGE_STORAGE == 0 or p["name"] == "render_priority" or String(p["name"]).begins_with("resource_"):
 			continue
 		if p["type"] == TYPE_BOOL or p["type"] == TYPE_INT or (p["type"] == TYPE_OBJECT and String(p["hint_string"]).contains("Texture")):
@@ -259,9 +261,10 @@ static func mark_drawn(sig: String, state: String = "") -> void:
 ## draw); the title screen warms the ground cover first, the background warm-up next. A particle
 ## system that is not emitting draws nothing.
 ## `shadow_dist` 0: no sun shadows; `sun_dir`: the way the sunlight travels.
-static func seen(cam: Camera3D, entries: Array, shadow_dist: float = 0.0, sun_dir := Vector3.DOWN) -> Dictionary:
+static func seen(cam: Camera3D, entries: Array, sun: DirectionalLight3D = null) -> Dictionary:
 	var out := {}
 	var planes: Array[Plane] = cam.get_frustum()
+	var volumes := shadow_volumes(cam, sun)
 	var eye := cam.global_position
 	for e in entries:
 		var shown := []
@@ -277,20 +280,51 @@ static func seen(cam: Camera3D, entries: Array, shadow_dist: float = 0.0, sun_di
 			var d := _distance_to(box, eye)
 			if d > cam.far or not _in_range(n, box, eye):
 				continue
-			if _in_frustum(box, planes):
+			var cast: int = (n as GeometryInstance3D).cast_shadow
+			if cast != GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY and _in_frustum(box, planes):
 				shown.append(n)
-			elif not shadow and shadow_dist > 0.0 and e["cast"] != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF and d < shadow_dist:
-				shadow = _casts_into(box, planes, sun_dir)
+			elif not shadow and cast != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+				for v in volumes:
+					if _in_frustum(box, v):
+						shadow = true
+						break
 		if not shown.is_empty() or shadow:
 			out[e["sig"]] = shown
 	return out
 
-## Whether a caster's shadow can fall into the view: the box moved along the sunlight meets the frustum.
-static func _casts_into(box: AABB, planes: Array[Plane], sun_dir: Vector3) -> bool:
-	for k in [8.0, 20.0, 45.0, 90.0]:
-		if _in_frustum(AABB(box.position + sun_dir.normalized() * k, box.size), planes):
-			return true
-	return false
+## The sun's shadow volumes for this view, culled as the engine culls a directional light's casters:
+## per split, the box in light space around that slice of the view (its eight corners), open toward the
+## sun. A caster inside one is drawn into the shadow map whether or not its shadow falls into the view
+## (beside it, behind the explorer). [] when the sun casts no shadows.
+static func shadow_volumes(cam: Camera3D, sun: DirectionalLight3D) -> Array:
+	if sun == null or not is_instance_valid(sun) or not sun.shadow_enabled or not sun.is_visible_in_tree():
+		return []
+	var max_d := minf(sun.directional_shadow_max_distance, cam.far)
+	var dist := [cam.near]
+	match sun.directional_shadow_mode:
+		DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS:
+			dist.append(max_d * sun.directional_shadow_split_1)
+		DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS:
+			for f in [sun.directional_shadow_split_1, sun.directional_shadow_split_2, sun.directional_shadow_split_3]:
+				dist.append(max_d * f)
+	dist.append(max_d)
+	var b := sun.global_transform.basis.orthonormalized()
+	var size := cam.get_viewport().get_visible_rect().size
+	var corners := [Vector2.ZERO, Vector2(size.x, 0), Vector2(0, size.y), size]
+	var out := []
+	for i in dist.size() - 1:
+		var near_d: float = dist[i - 1] if i > 0 and sun.directional_shadow_blend_splits else dist[i]
+		var lo := Vector3(INF, INF, INF)
+		var hi := -lo
+		for depth in [near_d, dist[i + 1]]:
+			for c in corners:
+				var p := cam.project_position(c, depth)
+				var q := Vector3(b.x.dot(p), b.y.dot(p), b.z.dot(p))
+				lo = Vector3(minf(lo.x, q.x), minf(lo.y, q.y), minf(lo.z, q.z))
+				hi = Vector3(maxf(hi.x, q.x), maxf(hi.y, q.y), maxf(hi.z, q.z))
+		var v: Array[Plane] = [Plane(b.x, hi.x), Plane(-b.x, -lo.x), Plane(b.y, hi.y), Plane(-b.y, -lo.y), Plane(-b.z, -lo.z)]
+		out.append(v)
+	return out
 
 ## The light states the draw is in where `nodes` are (each node: which of `lights` reach it): a list
 ## of distinct states, "" (unlit) first.
@@ -317,16 +351,28 @@ static func lit_state(nodes: Array, lights: Array) -> String:
 				continue
 			if (l as Light3D).light_cull_mask & layers == 0:
 				continue   # its cull mask leaves this draw out
-			var p: Vector3 = (l as Node3D).global_position
-			if l is OmniLight3D:
-				omni = omni or _distance_to(box, p) <= (l as OmniLight3D).omni_range
-			elif l is SpotLight3D:
-				if _distance_to(box, p) <= (l as SpotLight3D).spot_range:
-					var to := box.get_center() - p
-					var ang := rad_to_deg((-(l as Node3D).global_transform.basis.z).angle_to(to)) if to.length() > 0.01 else 0.0
-					var half := rad_to_deg(atan2(box.size.length() * 0.5, maxf(to.length(), 0.01)))
-					spot = spot or ang <= (l as SpotLight3D).spot_angle + half
+			if light_box(l).intersects(box):   # as the engine pairs lights with draws
+				omni = omni or l is OmniLight3D
+				spot = spot or l is SpotLight3D
 	return ("o" if omni else "") + ("s" if spot else "")
+
+## A positional light's bounds as the engine pairs it with draws: a cube around an omni light, the box
+## around a spot light's cone (wider than the light's reach: the engine lights what overlaps them).
+static func light_box(l: Light3D) -> AABB:
+	var local := AABB()
+	if l is OmniLight3D:
+		var r := (l as OmniLight3D).omni_range
+		local = AABB(-Vector3.ONE * r, Vector3.ONE * r * 2.0)
+	elif l is SpotLight3D:
+		var length := (l as SpotLight3D).spot_range
+		var size := tan(deg_to_rad(minf((l as SpotLight3D).spot_angle, 89.0))) * length
+		local = AABB(Vector3(-size, -size, -length), Vector3(size * 2.0, size * 2.0, length))
+	return l.global_transform * local
+
+## The lights that can light anything in this camera's view (the engine culls the others for the frame).
+static func lights_in_view(cam: Camera3D, lights: Array) -> Array:
+	var planes: Array[Plane] = cam.get_frustum()
+	return lights.filter(func(l): return is_instance_valid(l) and (l as Node3D).is_visible_in_tree() and _in_frustum(light_box(l), planes))
 
 ## The positional lights under root that light the world (not the warm-up's own).
 static func lights_under(root: Node) -> Array:
@@ -353,8 +399,14 @@ static func distance_of(e: Dictionary, p: Vector3) -> float:
 static func _world_aabb(n: Node) -> AABB:
 	var g := n as GeometryInstance3D
 	var box: AABB = g.get_aabb() if g.has_method("get_aabb") else AABB()
+	if n is MultiMeshInstance3D and (n as MultiMeshInstance3D).multimesh != null and (n as MultiMeshInstance3D).multimesh.custom_aabb.size != Vector3.ZERO:
+		box = (n as MultiMeshInstance3D).multimesh.custom_aabb   # (set bounds: what the engine culls with, on any renderer)
+	if g.custom_aabb.size != Vector3.ZERO:
+		box = g.custom_aabb
 	if n is CPUParticles3D:
 		box = AABB(Vector3(-4, -4, -4), Vector3(8, 8, 8))
+	if g.extra_cull_margin > 0.0:
+		box = box.grow(g.extra_cull_margin)   # the engine culls and pairs lights with the grown bounds
 	return g.global_transform * box
 
 static func _distance_to(box: AABB, p: Vector3) -> float:

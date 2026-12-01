@@ -41,9 +41,9 @@ func _initialize() -> void:
 					by[r["sig"]] = r
 					order.append(r["sig"])
 				var d: float = wu.distance_of(e, eye)
-				var fills := false   # ground cover: no instances until the explorer is there
-				for n in e["nodes"]:
-					fills = fills or (n is MultiMeshInstance3D and (n as MultiMeshInstance3D).get_aabb().size.length() < 0.01)
+				var fills := false   # ground cover: no instances until the explorer is there (only it: a city
+				for n in e["nodes"]:  # crowd with none placed yet is not in the first frame)
+					fills = fills or (w.ground_cover != null and w.ground_cover.is_ancestor_of(n) and (n as MultiMeshInstance3D).get_aabb().size.length() < 0.01)
 				by[r["sig"]]["planets"][id] = 0.0 if fills else snappedf(minf(d, 9999.0), 5.0)
 				var states := []
 				for st in first:
