@@ -1,6 +1,6 @@
 # EXO-LENS ARCADIA — 기술 문서
 
-이 문서는 게임의 실제 구조를 설명한다(설계 문서는 `docs/superpowers/specs/`의 v1·v2·v3·v3.1). 코드는 Godot 4.7.2 GDScript, 렌더러는 **Compatibility(WebGL 2)**, 배포 대상은 웹 브라우저(데스크톱·휴대폰)다.
+이 문서는 게임의 실제 구조를 설명한다(설계 문서는 `docs/superpowers/specs/`의 v1·v2·v3·v3.1·v3.2·v4·v4.1·v4.2). 코드는 Godot 4.7.2 GDScript, 렌더러는 **Compatibility(WebGL 2)**, 배포 대상은 웹 브라우저(데스크톱·휴대폰)다.
 
 ## 1. 한눈에 보기
 ```
@@ -8,7 +8,7 @@ boot.tscn ─ boot.gd (저장 불러오기 · URL 파라미터 · 휴대폰 UI �
    ├─ intro.tscn (처음 실행) → title.tscn (역할·시작 행성·학습 수준)
    └─ world.tscn ─ planet_world.gd ──┬─ HeightField · TerrainChunks · 바다/강 · 하늘(SkyWeather)
                                       ├─ PropsScatter · CreatureSpawner · Player · ExplorerTools
-                                      ├─ 월드 훅: RiverSystem · HazardDirector · NovaTerra(시장) · Ruins
+                                      ├─ 월드 훅: RiverSystem · HazardDirector · NovaTerra(시장) · Ruins · RegionLog · Underwater
                                       └─ UI: HUD · Terminal · WorldMap · HelpPanel · TouchControls
       cave.tscn ─ cave_world.gd (동굴 던전: CaveGenerator로 방·통로, 코어 제단)
 오토로드: GameState(상태·저장) · Events(신호) · Story(장 진행·보상) · Audio
@@ -27,13 +27,14 @@ boot.tscn ─ boot.gd (저장 불러오기 · URL 파라미터 · 휴대폰 UI �
 ## 3. 데이터
 | 파일 | 내용 | 확장 |
 |---|---|---|
-| `planets.gd` | 행성 11개: 중력, 대기, 날씨 4종(하늘 색·빛·안개·기온), 하늘 천체(`sky`), 강·동굴 이름, 위험, 도착 대사, `times`(시간 고정), `landing_note` | `ALL`에 추가하고 `ORDER`에 넣음 |
+| `planets.gd` | 행성 14개: 중력, 대기, 날씨 4종(하늘 색·빛·안개·기온), 하늘(`sky`: 천체 2~4개와 지도 `map`, 파노라마 `pano_*`, 구름 `clouds`·`cirrus`), 강·동굴 이름, 위험, 도착 대사, `times`(시간 고정), `landing_note` | `ALL`에 추가하고 `ORDER`에 넣음 |
 | `sectors.gd` | 성계(보레아스·코르비스·리라): 관문 행성, 상태(open/signal). `open_planets()`, `start_planets()`, `is_open()` | 새 성계 추가 |
-| `species.gd` | 생물 36종(행성·서식지·모형 원형·크기·공격성·`note`) | |
+| `species.gd` | 생물 91종: 일반 88종 + 거대 생물 3종. v4.2에서 40종(육상 21·수중 19)이 늘었다. 행성·서식지·모형 원형(`ARCHETYPES` 39개)·크기·공격성·`note`. v4.2 필드: 호전 종의 `attack`·`territory`, 수중 종의 `swim`·`depth`·`temper`·`school` | |
+| `globes.gd` | v4.2: 우주에서 본 14개 행성의 지도 경로와 모습(`LOOK`: 구름 양·구름 채널·발광·반짝임·조석 고정) | |
 | `hazards.gd` | 재해 정의(범위·피해 종류·주기·경보·플레어·날씨·바람·흔들림 등 공통 필드, 파일 머리 설명) | |
 | `items.gd` · `roles.gd` · `quests.gd` | 상점 장비, 역할 6종(배율), 장 문구 | |
 | `science_notes.gd` | 과학 노트(중등 본문 + 초등·고등 `levels`), `text(id, level)` | |
-| `education.gd` | 개념 카드 18 · 퀴즈 · 용어 사전 · 퀴즈 훅(`hazard:<id>`, `planet:<id>`, `species_first`, `time:night`) | |
+| `education.gd` | 개념 카드 26 · 퀴즈 · 용어 사전 · 퀴즈 훅(`hazard:<id>`, `planet:<id>`, `species_first`, `time:night`) | |
 | `layout.gd` + `world_layout.json` | 행성별 착륙지·강·건널목·동굴·재해 구역·유적 후보 | `tools/terrain/make_layout.py` |
 
 새 행성은 데이터만으로 동작한다(장·코어 수·관문·워프가 따라옴). 행성별 모양 표(소품 종류·색 `PropsScatter.SETS/STYLE`, 동굴 바위 색, 동굴 재해 테마, 벽화 배정)는 코드에 있고 **선택적 덮어쓰기**다 — 없으면 기본값을 쓴다.
@@ -96,7 +97,7 @@ boot.tscn ─ boot.gd (저장 불러오기 · URL 파라미터 · 휴대폰 UI �
   - 지면 융기·가스·미진 전조 → 분연주(입자) → 화산재 낙하(시야↓·슈트 피해) → 화산탄.
   - 64×64 셀 **용암류**가 칼데라 중심에서 경사를 따라 흐른다. 동굴 입구 40 m, 탐사정 30 m, `flow_len` 밖으로는 흐르지 않는다.
   - 낮음 품질은 32×32 셀로 같은 땅을 덮고(셀 수 1/4), 메시는 2단계마다 다시 만든다(`LavaFlow.N`, `rebuild_every`).
-  - 모습(v4.1): 두께를 셀 모서리에 보간한 부드러운 면이 둥글게 땅까지 떨어진다(높음 셀당 노드 2, 낮음 1). 정점 색 RG = 흐름 방향×상대 속도, B = 식은 둑(가장자리), A = 두께. 진행하는 선단에 연기·수증기와 아지랑이(높음만).
+  - 모습(v4.1): 두께를 셀 모서리에 보간한 부드러운 면이 둥글게 땅까지 떨어진다(셀당 노드 2. v4.1의 낮음 품질은 1이었다, v4.2 N6은 §4.v42a). 정점 색 RG = 흐름 방향×상대 속도, B = 식은 둑(가장자리), A = 두께. 진행하는 선단에 연기·수증기와 아지랑이(높음만).
 - **지진**:
   - 경보 시간이 무작위 진앙(45~110 km)의 P–S 시간 차(5.4~13초)다.
   - S파 흔들림, 지면 균열, 낙석 바위, 동굴 입구 일시 붕괴.
@@ -105,7 +106,7 @@ boot.tscn ─ boot.gd (저장 불러오기 · URL 파라미터 · 휴대폰 UI �
   - 리라 행성의 재해는 모듈과 같은 노트(`ps_waves`·`tsunami_recede`·`meteor_terms`)를 연다. 비슷한 노트가 두 번 뜨지 않는다.
 - **운석**:
   - 화구 꼬리 → 충돌 섬광·충격파 → 충돌구 표시와 먼지.
-  - 유성우는 무리로 떨어진다(v4.1): 무리 중심 둘레에 가우스 분포(σ = 2×`strike_radius`), 중심은 1.2 m/s로 떠돌다 플레이어에게서 45 m를 넘으면 돌아온다. 안전 구역 규칙(`safe_site`)은 그대로다.
+  - 유성우는 무리로 떨어진다(v4.1): 무리 중심 둘레에 가우스 분포(σ = 2×`strike_radius`), 중심은 1.2 m/s로 떠돌다 플레이어에게서 45 m를 넘으면 돌아온다. 안전 구역 규칙(`safe_site`)은 그대로다. v4.2 N9: 중심이 달리는 플레이어를 따라간다(§4.v42a).
   - 폭음은 거리 ÷ 343 m/s만큼 늦게 온다(`Audio.boom_at`).
 - 시각 효과: 입자는 `billboard_keep_scale`과 부드러운 텍스처를 쓴다(Compatibility에서는 입자 크기 지정이 무시되기 때문). 해일 파도 메시의 정점 색은 높이와 무관하게 0..1 안에 있고 거품 띠는 마루에 있다(v4.1).
 - **용암 모습**(v4.1, `LavaLook` = `scripts/fx/lava_look.gd`, `shaders/lava.gdshader`):
@@ -152,6 +153,59 @@ boot.tscn ─ boot.gd (저장 불러오기 · URL 파라미터 · 휴대폰 UI �
   - 타이틀·워프 탭·행성 탭·워프 화면·지도에 쓴다. 파일이 없으면 색 원을 그린다.
   - 행성 데이터를 바꾸면 다시 렌더한다.
 
+### 4.v42a 미룬 문제 (v4.2 N1~N11)
+- **N1·N2**: `GameState._init`이 `audio_changed`를 `save_settings`에 잇는다(테스트 러너가 오토로드의 `_ready`보다 먼저 돌아도 저장된다). 워프 소리 테스트는 워프 자체 시계(`_t`)로 비교하고 한 프레임을 허용한다.
+- **N4 스토리 평가**(`StoryDirector`): 장면·임무마다 조건이 읽는 상태 키(`StoryCond.state_keys`: planet·visited·cores·discovered·items·`var:<이름>` 등)와 `done:<id>`·`state:<id>`를 색인한다(`_build_index`). `evaluate()`는 값의 해시가 바뀐 키를 읽는 장면만 다시 본다(`_stale_nodes`). 모르는 조건 키는 `"*"`(전체 `state_signature`)로 본다.
+- **N5 용암 메시 나눠 짓기**(`LavaFlow`): `request_rebuild()` 뒤 `rebuild_tick()`이 프레임마다 `SLICE_USEC`(1,200 µs)만큼 용암 스냅샷 위에서 짓는다. 테스트: 프레임 중앙값 2 ms 미만(한 번에 지으면 기준 데스크톱 높음 약 12 ms).
+- **N6 낮음 품질 용암**: 셀당 노드를 2로 늘리고(`SUB_LOW`, 9.6 m 간격), 간격이 `LIFT_MIN_ST`(8 m) 이상이면 노드를 그 사이에 솟은 지형만큼 올린다(최대 `LIFT_MAX` 1.2 m). 지형이 비치는 곳 1% 이하(v4.1 약 7%).
+- **N7 강 가장자리**: `River.set_ribbon()`이 그려진 리본 단면을 받고, `in_edge`는 `ribbon_surface()`(리본 삼각형 높이 + 해일)를 수면으로 쓴다. 리본이 없는 곳(선 끝 너머, 기슭 밖)은 가장자리가 아니다.
+- **N9 운석 무리**(`MeteorShower.drift_cluster`): 중심이 플레이어의 `LEAD`(2.5초) 뒤 위치를 겨냥하고, `SLACK`(12 m)을 넘은 거리 × `PULL`(0.6/s)로 끌린다(최대 `CHASE` 16 m/s).
+- **N10**: `Eruption.lava_dist_at()`이 0.5초마다 한 번 재고 HUD 거리와 대피 판정이 같은 값을 쓴다. 낮음 품질 `lava.gdshader`는 원경(×`MACRO`) 층을 건너뛴다.
+- **N11**: 리본 가장자리(파이로 산 개울, 아에테르 조석 강과 해일)와 여울 건너기(깊은 가장자리 최대 3 m에서 익사·갇힘 없음) 테스트.
+- N3·N8은 §5.v42a.
+
+### 4.v42b 지형 형태 (v4.2)
+- **종류**(`tools/terrain/landforms.py`의 `DEFAULTS`): `mesas`(메사·뷰트), `canyons`(협곡), `terraces`(계단식 단구), `sinkholes`(싱크홀·세노테), `karst`(카르스트 탑), `dune_sea`(사구 바다), `columns`(주상절리 단, `basalt_columns` 소품).
+- **배정**: `make_layout.py`의 `LANDFORMS_MAIN`(main 14곳, 각 2종)과 `make_regions.py`의 `LANDFORMS`(지역 27곳)가 지질에 맞게 고른다(솔라리스 사구 바다·메사, 파이로 주상절리, 베르단트 카르스트·세노테 등). `generate()`가 지도 시드로 자리를 고르고 착륙지·동굴·강·바다·충돌구·유적·재해 구역을 비킨다.
+- **굽기**(`bake_planets.landforms`): 평활화 뒤 사구 → 단구 → 메사 → 카르스트 → 주상절리 → 협곡 → 싱크홀 순서. `protect_mask`가 보호 구역을 지키고 `relax_seams`가 이음매를 푼다.
+- **드나들기**: 협곡 바닥은 `CANYON_GRADE`(0.2)보다 가파르지 않고 양 끝이 열린다. 싱크홀은 한쪽에 `SINK_GRADE`(0.24) 경사로가 있고, 젖은 것은 바닥이 바다 수면 2.5 m 아래라 물이 찬다.
+- **다시 굽기**: 지도 41곳(main 14 + 지역 27). `auto_ramps.json`에 파이로 ashfield 경사로가 하나 늘었다.
+
+### 4.v42c 구조물 접지 (v4.2)
+- **문제**: 구조물을 중심 높이에 놓아 비탈에서 아래쪽 발이 떴다(메테오라 아치의 기둥 하나가 8 m).
+- **`Placement.ground_y(hf, center, radius)`**: 발자국의 가장 낮은 땅(중심, 반지름 절반의 8점, 테두리 16점).
+- **`Placement.ground_structure(...)`**: 발(`{c, r}`)마다 가장 낮은 땅을 잰다. 바닥은 중심 땅 − `sink`(0.3 m)를 발들의 가장 낮은 땅과 가장 높은 땅 사이로 묶은 값이고, 모델의 가장 낮은 점이 거기 닿는다. 땅이 바닥보다 `FOOT_GAP`(0.05 m) 넘게 낮은 발 밑에는 `add_footing`이 받침(돌 상자·팔각 기둥, 화석은 흙더미)을 그 땅 `FOOT_SINK`(0.4 m) 아래까지 내린다.
+- **쓰는 곳**: 설계자 유적 POI(`_build_pois`, 충돌 상자도 바닥 기준), `Ruins._prop`(`FEET`: 벽화 벽·좌상·오벨리스크·관측석·수도교·갈비뼈 화석). 소품은 `PropsScatter`가 발자국(`FOOT` × 크기)의 가장 낮은 땅에 놓는다.
+- **테스트**: 노바 테라를 뺀 모든 지도에서 발 밑 빈틈 0.15 m 이하.
+
+### 4.v42d 생물: 새 종·호전 생물·수중 생물 (v4.2)
+- **새 종**(`"added": "v4.2"`): 육상 21종(노바 테라 말고 행성마다 1~2종), 수중 19종(물이 있는 11개 행성마다 1~3종). 새 과학 노트 9개, 개념 카드 2개(`animal_behavior`·`ocean_life`), 퀴즈 29개.
+- **새 원형 9개**(`tools/blender/gen_v42_species.py`): 육상 `thorn_boar`·`bloat_spitter`·`crest_grazer`, 수중 `shoal_fish`·`ribbon_eel`·`veil_ray`·`lantern_drifter`·`reef_fan`·`fang_pike`. 2.6k~6.0k 삼각형, 먼 모델 0.5k~1.4k.
+- **호전 생물**(`creatures/hostile_brain.gd`; v4.2 종 13종, 노바 테라 말고 행성마다 1종 이상):
+  - 배회 → 경계(영역 `territory` 안: 웅크림·울음·발광) → `ALERT_SEC`(1.5초) 뒤 추격 → 물러남(6초) → 8초 동안 무시.
+  - 공격 `bite`·`charge`·`spit`(날짐승 기본 `dive`): 예고 0.7~0.9초(최소 `MIN_TELEGRAPH` 0.6초) → 타격 → 회복. 피해는 타격 때만 난다(물기 8, 돌진 12, 침 6, 급강하 8). 침(`creature_spit.gd`)은 발사 순간의 플레이어 자리로 날아가므로 비키면 피한다.
+  - 물러남: 체력 35% 미만, 레이저(맞거나 3 m 안을 스침), 탐사정 10 m·동굴 입구 9 m 안, 영역 반지름 2.2배 밖. 동굴 안에서는 위협만 한다. 체력이 절반을 넘으면 포획에 저항한다.
+- **수중 생물**(`"move": "swim"`; `swim`·`depth`·`temper`·`school`): 수면 아래 1~30 m에서만 움직인다. 헤엄치는 플레이어에게 curious는 다가오고, shy는 달아나고, hostile은 경고 후 문다.
+  - `CreatureSpawner._spawn_swimmers`가 육상 생물 뒤에 자기 시드로 바다·호수에 둔다(지도당 최대 4종, 해저 정원은 한 자리에 3~5마리).
+  - `SwimSchool`(`creatures/swim_school.gd`): 떼 하나를 MultiMesh로 그리고 분리·정렬·응집 규칙을 12 Hz(먼 떼 4 Hz)로 돌린다. 포획기는 한 마리씩 잡는다. 레이저는 물을 `LASER_WATER_REACH`(10 m)까지만 지난다.
+- **물속 화면**(`fx/underwater.gd` + `shaders/underwater.gdshader`, `planet_world.gd`의 `HOOKS`에 추가): 머리가 바다·호수·강 가장자리 아래이면 액체 색 안개·색조(깊을수록 짙음), 빛줄기·물결 반짝임 덮개, 떠다니는 입자(높음 140·낮음 50), SFX·Ambience 650 Hz 저역 통과(웹은 버스 효과가 없어 −7 dB만).
+- **잠수**: 헤엄치며 앞으로 가면서 `Player.DIVE_PITCH`(20°)보다 아래를 보면 시선 쪽으로 내려간다(위를 보면 오른다).
+
+### 4.v42e 시민의 할 일 (v4.2)
+- **할 일**(`crowd.gd`): 시민은 고리 길을 돌지 않는다. 할 일 자리로 걸어가 그쪽을 보고 멈춰, 몇 초에서 약 40초 동안 일을 보고(`ACT_TIME`: 구경 8~26초, 흥정 10~36초, 앉기 18~42초 등) 다른 자리로 간다.
+- **고르기**: 종류별 선호(`BASE`·`PREFS`: 상인·여우족은 가판대, 짐꾼은 짐 더미)와 시민마다 실행 시드 RNG(`seed_for("novaterra:crowd")`). 최근 `RECENT`(3)곳에는 다시 가지 않는다. 정해진 순환이 없다.
+- **길찾기**: 0.5 m 칸 `AStarGrid2D`. 장애물에서 `NAV_MARGIN`(0.75 m) 떨어진 칸만 걷고 옛 거리 차선을 좋아한다. 경로 찾기는 프레임당 2번(`PLANS_PER_FRAME`).
+- **멈춘 동안**: 무게 옮기기·고개 돌리기·손짓·끄덕임(`GESTURES`), 벤치에 앉기, 쪼그려 일하기·상자 들기. 플레이어는 비켜 가고, `GIVE_UP`(4초) 넘게 막히면 다른 일을 고른다.
+- **자리**(`Market.activity_spots()`): 가판대 앞 12곳, 가판대 짐 상자 6곳, 홀로 간판 4개·분석 드론 구경, 탐사정 정비, 짐 더미 2곳(`CARGO`, 새 `crate_stack`), 이야기 원 8곳(`CHATS`). 벤치 8개(`BENCHES`). 걷는 구역 `NAV_AREA`(42 × 85 m).
+- **비용**: 같은 수의 v4 고리 군중과 번갈아 재서 1.5배(또는 +0.6 ms) 안(`test_crowd_v42`).
+
+### 4.v42f 탐사정과 상점 (v4.2)
+- **탐사정**(`ship/lander.glb`, `tools/blender/gen_v42_lander.py`): 아르카디아호와 같은 디자인 언어의 독자 착륙선(착륙 다리·패드, 엔진, 승무원실, 사다리, 그리블, 데칼). 17,618 삼각형, 노드 `Hull`·`Canopy`·`Windows`·`Lights`·`NavLight_Port`·`NavLight_Starboard`·`Beacon`.
+  - 구운 albedo·normal 2048², orm·emission 1024²(VRAM 압축), 메시 LOD는 가져올 때 만든다. 크기가 예전 CC0 `crew_lander.glb`와 같아(±3.85 m, 높이 6.35 m) 대피·빛기둥·충돌이 그대로다.
+- **시장 소품**(`gen_v42_market.py`): `stall`·`crate_stack`·`fruit_basket`·`holo_sign`을 같은 이름·크기·원점·발자국으로 다시 만들었다(846~6,452 삼각형). 가판대는 시장이 재질별 단색으로 칠하므로(`Cloth*`·`Glow*`) 디테일이 기하에 있고, 나머지는 512² 텍스처를 쓴다.
+- **상점 시설**(`NovaTerra.SHOPS`, `_place_shop`): `mission_board`(엘레나 뒤), `workshop`(빅터 뒤), `specimen_lab`(분석 드론 아래). 군중 길에서 0.8 m 넘게 떨어져 있다.
+- **텍스처 압축**: GLB에서 뽑힌 텍스처는 `tools/blender/vram_textures.py`가 `.import`를 `compress/mode=2`·밉맵으로 바꾼다.
+
 ### 4.0 시장 (v3.2)
 - `market.gd`:
   - **비행체**(`flyers`): 화물 드론 6대는 시장 위 상자(`DRONE_BOX`, 높이 10~21 m) 안의 무작위 목표점을 오간다. 가속 제한, 도착 감속, 35% 확률 정지 비행, 회전 기울임, 속도에 따른 앞숙임.
@@ -175,7 +229,7 @@ boot.tscn ─ boot.gd (저장 불러오기 · URL 파라미터 · 휴대폰 UI �
 - `GameState.run_times`가 행성별 선택을 실행 동안 기억한다. `?time=<slot>`으로 강제(디버그).
 
 ## 5. 렌더링
-- **하늘**(`shaders/sky.gdshader`, `SkyWeather`): 날씨별 3단 그라데이션, 해 원반·후광(`sun_disc`, `sun_size`, `sun_halo`), 별·성운·오로라·고리, 천체 배열 3개(달·가스 행성·**격자 위성**: 빛 방향으로 위상, 고리), 두 번째 태양, 블랙홀(그림자·강착원반·별빛 굴절), 은하 띠, **펄서**(회전하는 두 빛줄기, 루멘). 하늘 균일변수는 15 Hz로 갱신(방사 조도 맵 갱신 비용).
+- **하늘**(`shaders/sky.gdshader`, `SkyWeather`): 날씨별 3단 그라데이션, 해 원반·후광(`sun_disc`, `sun_size`, `sun_halo`), 별·성운·오로라·고리, 천체 배열 최대 4개(달·가스 행성·**격자 위성**: 빛 방향으로 위상, 고리. v4.1까지 3개, v4.2 지도는 §5.v42c), 두 번째 태양, 블랙홀(그림자·강착원반·별빛 굴절), 은하 띠, **펄서**(회전하는 두 빛줄기, 루멘). 하늘 균일변수는 15 Hz로 갱신(방사 조도 맵 갱신 비용).
 - **지형**(`shaders/terrain.gdshader`, v3.2):
   - 재질: `tools/terrain/make_ground_textures.py`(numpy)가 만든 5가지 타일(모래·흙/이끼·자갈·암석·눈, 1024², RGBA = 노멀 xy·높이·알베도). 무손실 `Texture2DArray`(`assets/terrain/ground_materials.png`)로 쓴다.
   - 섞기: 바닥 역할 4개(기본·고지대·해안·눈)를 고도·해안 거리·바이옴·경사로 가중하고, 가장 센 둘만 표본해 재질 높이로 섞는다(셋째 가중치를 먼저 빼 경계가 튀지 않음). 비탈 암석은 위에 삼면 투영으로 얹는다.
@@ -216,11 +270,50 @@ boot.tscn ─ boot.gd (저장 불러오기 · URL 파라미터 · 휴대폰 UI �
   - 짧은 비행(같은 행성 지역 이동): 코일 절반, 아크·버블·궤적 없음, 행성은 아래 수평선.
   - 셰이더: `warp_bubble/arc/trail/exhaust/shock/planet/atmo/sky/hull`. 워프 장면만 필믹 톤매핑과 additive 글로.
   - 낮음 품질: 입자를 줄이고 아크·버블·궤적·선체 오버레이·글로·그림자를 끈다(드로 콜 45~56, 삼각형 약 55k).
-- **군중**(`crowd.gd`, v4):
+- **군중**(`crowd.gd`, v4; v4.2의 할 일은 §4.v42e, 실사풍 모델은 §5.v42d):
   - 시민 7종은 6.3~6.9등신(`tools/blender/charkit.py` + `gen_v4_characters.py`, 3,000~3,500 삼각형)이다.
   - 부위: Body·Head·Thigh·Shin·UpperArm·Forearm(+Tail).
   - 부위마다 한 표면으로 합친 MultiMesh와 `crowd.gdshader`로 그린다. 정점 색 알파가 재질 종류이고, 사람마다 피부·옷·머리 색은 인스턴스 데이터로 넘긴다(60명 약 73 드로 콜, 프레임당 약 1 ms).
   - 걷기: CPU 걷기 주기(무릎 굽힘, 발 들기, 두 마디 팔 흔들기, 고개 끄덕임). 발이 땅에 닿게 몸을 내린다., 사람마다 둥근 모서리의 오프셋 루프를 걷고, 앞에 플레이어가 있으면 옆으로 비켜 지나간 뒤 제 길로 돌아오며, 120 m 밖에서는 갱신을 멈춘다.
+
+### 5.v42a 지층·바위·나무 LOD (v4.2)
+- **지층**(`terrain.gdshader`의 `strata_col`): 경사 0.24~0.5부터 절벽에 약 7.3 m 두께의 지층을 그린다(세 색 `strata_a/b/c`, 얇은 엽층, 어두운 이음). 색은 `GroundLook.strata_colors`(행성 `ground.strata`, 없으면 암석 색에서 만듦). 텍스처를 더 읽지 않아 낮음 품질도 같다.
+- **바위**(`tools/blender/gen_v42_rocks.py`): 아이코스피어를 큰 파단면 7~11개와 작은 깨진 면으로 깎고 층리 홈·빗물 골을 새긴 조각을 줄였다(가까운 모델 약 1.3k~1.7k, LOD 약 200 삼각형). 노멀·AO는 1024² 아틀라스(`textures/rocks/`), 정점 색 RGBA = AO·이끼·먼지·지층.
+  - 모델: `rock_a/b/c`와 변종 `_2`·`_3`(각 `*_lod`), `stepping_stone`(+`_2`·`_3`), `boulder`, `basalt_columns`, 동굴 `cave_pillar`·`cave_stalactites`. 이름과 크기는 예전과 같다.
+- **재질**: `ModelLib.tinted`는 이름이 `RockBaked`로 시작하는 재질에 `RockLook.material()`(`shaders/rock.gdshader`)을 준다. 행성 바위 색에 이끼(`MOSS`)·먼지를 얹고, 높음 품질은 지형 암석 텍스처로 가까운 결을 더한다.
+- **흩뿌리기**(`PropsScatter`): 변종은 `ROCK_VARIANTS`를 자기 RNG로 골라 배치가 그대로다. 높음은 `ROCK_NEAR`(70 m) 안이 상세 모델, 낮음은 LOD만.
+- **LOD 디더(N3)**: 나무(`tree_sway.gdshaderinc`)와 바위는 `LOD_BAND`(10 m) 띠에서 두 모델을 화면 디더(`lod_dropped`)로 섞어 튀지 않는다. 나무 부위는 한 메시로 합쳤고, 낮음 품질은 384 m 구역과 LOD 나무만 쓴다(베르단트 낮음 소품 노드 333개 이하).
+- **N8**: 배치 값을 다 뽑은 뒤 강을 검사해, 강 밖 소품은 v4.0 자리로 돌아왔다.
+
+### 5.v42b 생물 모델 (v4.2)
+- **원형 27개 다시 만듦**: `gen_creatures.py`(15)와 `gen_v4_lyra.py`(12)의 일반 원형을 `tools/blender/creature_kit.py`로 다시 만들었다(거대 생물 3종은 따로). 새 원형 9개(§4.v42d)도 같은 키트다.
+- **키트**: 메타볼·로프트 관·회전체·막 날개·눈·뿔·다리 같은 매끈한 유기 조각으로 부위(`Part`)를 만든다. `finish()`가 부위를 한 아틀라스(512² 또는 1024²)에 펴서 albedo·노멀을 Cycles로 굽고(VRAM 압축 `.import`), AO를 정점 색에 굽고, `creature_<이름>.glb`와 먼 모델 `_lod.glb`(몸 하나로 합침, 날개만 따로, 이미지 없음)를 쓴다.
+- **예산**: 가까운 모델 3.8k~7.4k 삼각형(테스트 2.5k~8k), 먼 모델 약 1.4k(1.5k 이하). 애니메이션 노드 `Head`·`Wing_L/R`·`Leg_0..n`·`Pulse`와 피벗은 그대로다.
+- **재질**(`CreatureLook`): `ModelLib.tinted` 규칙(`Skin*` 종 색, `Glow*` 발광색) 위에 구운 albedo·노멀과 정점 AO를 쓴다. 발광 부위는 아틀라스를 방출 텍스처로 곱한다. 같은 종은 재질을 함께 쓰고, 먼 모델은 가까운 모델의 아틀라스를 빌린다(`atlas_of`).
+- **전환**: `Creature.LOD_NEAR`(32 m, 큰 종은 크기 ÷ 1.5배, 낮음 20 m) 밖은 먼 모델. 거대 종(리바이어던·공허해파리)은 600 m까지 전체 모델.
+
+### 5.v42c 하늘과 행성 (v4.2)
+- **굽기**(`tools/blender/gen_v42_sky.py`): 블렌더 셰이더 노드를 Cycles로 굽고 numpy로 색을 입힌다(고정 시드, 모두 VRAM 압축).
+  - `textures/sky/`: 천체 지도 `body_<이름>.png` 14장(1024×512: 가스 행성 6·위성 7·격자 1, A = 높이 또는 발광), 고리 `rings.png`(4종), 성계 밤하늘 `pano_boreas/corvus/lyra.png`(2048×1024, 낮음 `_low` 1024×512), 구름 `clouds.png`(1024², 낮음 512²).
+  - `textures/planets/`: 행성 지도 `globe_<행성>.png` 14장(1024×512, A = 액체·발광 마스크)과 공용 `globe_clouds.png`.
+- **하늘 셰이더**(`sky.gdshader`, `SkyWeather`): 천체 최대 4개(`MAX_BODIES`), 행성마다 2~4개가 지도(`map`)를 입는다. 천체는 빛 받는 공이다: 밤낮 경계, 범프, 밤 쪽 발광, 대기 테두리, 자전(`spin`), 고리와 고리 그림자. 밤에는 `star_dir`이 지평선 아래 해 쪽에서 비춘다.
+  - 파노라마는 밤에 보이고 낮에는 `pano_day`만큼, 비·안개가 가린다. 구름층(적운·권운)은 날씨가 양과 색을 정한다.
+  - 낮음 품질: 작은 파노라마·구름, 범프 없음, 구름 표본 하나.
+- **우주에서 본 행성**(`data/globes.gd`): 워프 행성(`warp.gd` + `warp_planet.gdshader`)이 지도를 돌리고 구름층·그 그림자·액체 반짝임·밤 쪽 발광을 그린다(조석 고정 행성은 낮 쪽이 해를 봄). 행성 아이콘도 `game/tools/planet_icons.gd`가 같은 지도로 다시 렌더한다.
+
+### 5.v42d 실사풍 도시 캐릭터 (v4.2)
+- **모델**(`tools/blender/filmkit.py` + `gen_v42_film_characters.py`, 시민 7종):
+  - `citizen_<종류>_film.glb`: 스킨드 메시 하나(뼈 = 군중 부위 이름 + 숨쉬기·눈·눈꺼풀·발·옷자락·꼬리·귀·머리카락 뼈)와 머리카락·털·속눈썹 카드. 10.5k~18.0k 삼각형(예산 20k).
+  - `citizen_<종류>.glb`(중간 LOD, 약 4.8k, 예산 5k), `citizen_<종류>_lod.glb`(먼 LOD, 1.4k 안팎, 예산 1.5k).
+  - 7.5등신 몸과 깎은 머리의 고해상 사본에서 노멀·AO·G-버퍼를 굽고, numpy가 피부(모공·홍조·주근깨)·옷감(직조·솔기·먼지·바느질)·가죽·금속·눈 결을 합성한다.
+- **텍스처**: 종류마다(엘레나·빅터 포함) albedo 1024²·normal 1024²·ORM 512²(`textures/citizens/`)와 가닥 아틀라스 `strands.png`(512²). VRAM 압축(S3TC·ETC2). 모두 19.8 MB(예산 24 MB).
+- **그리기**(`crowd.gd`, 높음): 카메라 `SKIN_NEAR`(20 m) 안 최대 `SKIN_MAX`(12)명은 스킨드다. 부위 자세를 같은 이름의 뼈에 옮기고, 숨쉬기·깜박임·시선·골반 흔들림·뒤꿈치 딛기·옷자락·꼬리·귀 흔들림을 더한다.
+  - 2차 동작은 `SKIN_FADE`(15 m)부터 사라져 MultiMesh가 같은 자세를 이어받는다(전환 차이 1 cm 이하). 그 밖은 `LOD_NEAR`(25 m)까지 중간 모델, 더 멀면 먼 모델.
+  - 45 m 안에서 몸과 두 발 밑에 접촉 그림자(`crowd_contact.gdshader`).
+- **셰이더**: `crowd_film.gdshaderinc`(MultiMesh `crowd_film.gdshader`, 스킨드·NPC `crowd_film_skin.gdshader`)는 T5의 분류·팔레트 규칙 위에 피부 wrap 조명과 가장자리 투과광(가짜 SSS), 천 쉰, GGX 반사광을 쓴다. albedo의 sRGB는 셰이더에서 직접 푼다(일부 GL·WebGL 경로가 압축 sRGB를 그대로 읽어 어두운 부위가 하얗게 떴다). `crowd_card.gdshader`는 가닥 카드(alpha scissor, Kajiya-Kay 반사광).
+- **낮음 품질**: 스킨드·텍스처·노멀맵 없이 먼 모델과 T5 `crowd.gdshader`.
+- **NPC**(`world/city_npc.gd`, `CityNpc`): 엘레나(`city_elena.glb`, 17,685 삼각형)와 빅터(`city_victor.glb`, 18,396)는 같은 키트의 스킨드 모델이다. 숨쉬고, 깜박이고, `LOOK_RANGE`(6 m) 안의 플레이어를 보고, 손짓한다. 상호작용 위치·이름표·대피는 그대로다.
+- **프레임 비용**(`test_film_citizens_v42`가 출력, 헤드리스, 이 문서를 쓸 때 잰 값): 높음 1.81 ms 대 T5 1.22 ms(+0.59 ms, 예산 +1 ms, 스킨드 12명), 낮음 0.46 ms 대 0.45 ms.
 
 ## 5.1 사운드 (v3.2)
 - **생성**(`tools/audio/synth.py`): 44.1 kHz, Vorbis q6, 배경음·날씨·워프·음악은 스테레오. 소리마다 고정 시드라 다시 돌려도 같다. 177개 파일, 약 20 MB.
@@ -273,6 +366,22 @@ boot.tscn ─ boot.gd (저장 불러오기 · URL 파라미터 · 휴대폰 UI �
 - `help_panel.gd`: 모든 키.
 - 모든 게임 글자는 폰트 서브셋에 있어야 한다(`test_font_covers_all_game_text`). 새 글자를 쓰면 `tools/font/subset_font.py`를 다시 돌린다.
 
+### 7.v42a 교육 카드 (v4.2)
+- **자리**(`HUD.card_span`): 과학 노트와 그림 카드는 화면 위쪽의 작은 카드 하나다. 넓음은 왼쪽 열과 레이더 사이 가운데(폭은 화면 절반 이하), 나침반 아래 `CARD_TOP`(70 px)부터, 재해 띠가 있으면 그 밑. 4:3은 두 판 사이, 세로는 맨 위에 거의 전체 폭.
+- **모양**: 한 줄에 태그·제목(넘치면 "…")·"닫기 E" 버튼, 본문은 `CARD_LINES`(4줄, 좁은 카드 6줄)까지. 그림 카드는 148×96 그림 옆에 글.
+- **시간**: `NOTE_SEC`(10초) 뒤 닫힌다(`tick_cards`가 매 프레임 셈). 새 노트는 10초를 새로 시작한다. v4.1은 노트 12초·그림 카드 8초였다.
+- **상호작용 키**: `PlanetWorld.interact()`(E, 터치 '상호')가 먼저 `HUD.close_note_by_interact()`를 부른다. 카드가 떠 있으면 닫고 true를 돌려주며, 그 입력은 다른 상호작용에 쓰이지 않는다.
+- 닫히면 기다리던 카드가 이어서 뜬다. 렌즈 퀴즈 알림은 카드 아래에 쌓인다.
+
+### 7.v42b 위협 표시 (v4.2)
+- `HUD.update_threat`가 10 Hz로 `THREAT_R`(60 m) 안의 호전 생물 가운데 가장 급한 것을 고른다(공격 중 > 경고·추격, 같으면 가까운 것; `Creature.threat_level()`).
+- **`ThreatMark`**: 조준선 둘레 96 px 원 위의 화살표가 그 생물 쪽을 가리키고 "이름 · 경고/공격 N m"를 쓴다(도감에 없으면 "미확인 생체 신호"). 경고·추격은 호박색, 공격은 장미색으로 깜박인다.
+- **`AttackEdge`**: 공격 예고 동안 화면 가장자리가 주황빛 빨강으로 빛나고, 타격이 가까울수록 밝고 빠르게 맥동한다(그라데이션 사각형 4개, 셰이더 패스 없음).
+
+### 7.v42c 초상화 (v4.2)
+- 주인공 6명과 조연 4명(`npc_victor`·`npc_hana`·`npc_archivist`·`npc_lyra_analyst`)의 초상화(`assets/portraits/<id>.png`, 512² RGBA, 투명 배경)는 Cycles로 렌더한 사실적 흉상이다(`tools/blender/gen_v42_portraits.py`, 고정 시드). 사람·옷·색은 v4 모델과 같다. 타이틀 역할 카드·대화·결말 화면이 쓴다.
+- 렌더 전용 키트(게임으로 내보내지 않음): `sdfkit.py`(numpy 부호 거리 조각, surface-nets 메싱), `portraitkit.py`(해부학적 머리 `Head`와 메시), `portraitlook.py`(SSS 피부·굴절 각막 눈·천·금속 재질, 3점 조명과 피사계 심도의 스튜디오), `portraithair.py`(머리와 충돌하는 가닥 머리카락, 눈썹·속눈썹·수염·털).
+
 ## 7.v4 스토리 모드 (v4)
 - **타이틀 모드**: 스토리 모드 / 자유 탐사. 저장 칸 2개: 자유는 `save.json`, 스토리는 `save_story.json`. 옛 저장은 자유 칸이 된다.
 - **주인공 6명**(직업):
@@ -284,7 +393,7 @@ boot.tscn ─ boot.gd (저장 불러오기 · URL 파라미터 · 휴대폰 UI �
   - `StoryCond`: 게임 상태를 실행 중에 읽어 조건을 판정한다.
   - `StoryBook`: 장면을 합치고 저장을 정리한다.
   - `StoryCheck`: 모든 직업이 결말까지 갈 수 있는지 검사한다.
-  - `StoryDirector`(`Story` 오토로드 안): 재해·메뉴·위기가 없을 때만 장면을 띄운다. 조건이 읽는 상태 전체의 내용 해시(`state_signature`)가 그대로면 장면 그래프를 다시 돌지 않는다(v4.1; 한 번 도는 중 상태가 바뀌면 최대 4회 다시 돈다).
+  - `StoryDirector`(`Story` 오토로드 안): 재해·메뉴·위기가 없을 때만 장면을 띄운다. 조건이 읽는 상태 전체의 내용 해시(`state_signature`)가 그대로면 장면 그래프를 다시 돌지 않는다(v4.1; 한 번 도는 중 상태가 바뀌면 최대 4회 다시 돈다). v4.2(N4)는 값이 바뀐 상태 키를 읽는 장면만 다시 본다(§4.v42a).
   - 등장인물 목록은 `data/story/common.gd` 한 곳에서 정의하고, `data/characters.gd`는 그로부터 HEROES/NPCS를 만들며 초상화 정보(`LOOKS`)만 따로 가진다(v4.1).
 - **화면**:
   - `DialoguePanel`: 초상화 또는 이니셜 원, 1~3·Enter로 고른다. 열린 동안 월드 노드를 멈춘다.
@@ -308,6 +417,17 @@ boot.tscn ─ boot.gd (저장 불러오기 · URL 파라미터 · 휴대폰 UI �
 | `game/tools/fx_shot.gd` | 워프·레이저·포획·스캔 연출 스크린샷(`FX_QUALITY=low`). `ship <out> <yaw> <pitch> <dist>`는 함선 스튜디오 렌더, `FX_STATS=1`은 드로 콜·삼각형 출력(v4.1) |
 | `tools/blender/gen_v41_lava.py` · `gen_v41_water.py` · `gen_v41_trees.py` · `gen_v41_ship.py` | v4.1 용암 텍스처, 물결·거품 텍스처와 기슭 돌·갈대, 나무·고사리와 껍질·잎 텍스처, 워프 함선(고정 시드, 다시 돌려도 같음) |
 | `tools/terrain/auto_ramps.py` | 함정 웅덩이 판정과 탈출 경사로 찾기(`check`/`find`, 결과 `auto_ramps.json`) |
+| `tools/terrain/landforms.py` | v4.2 지형 형태 배치(`make_layout.py`·`make_regions.py`가 부름, §4.v42b), pytest `test_landforms.py` |
+| `tools/blender/gen_v42_portraits.py` (+ `sdfkit.py`·`portraitkit.py`·`portraitlook.py`·`portraithair.py`) | v4.2 초상화 10장, 512² RGBA(§7.v42c) |
+| `tools/blender/gen_v42_lander.py` · `gen_v42_market.py` | 탐사정 `ship/lander.glb`, 시장 소품과 상점 시설 `market/*.glb`(§4.v42f) |
+| `tools/blender/vram_textures.py` | Godot가 GLB에서 뽑은 텍스처의 `.import`를 VRAM 압축·밉맵으로 바꿈(가져오기 → 이 스크립트 → 다시 가져오기) |
+| `tools/blender/gen_v42_rocks.py` | 바위·징검돌·굴러떨어지는 바위·주상절리·동굴 바위와 노멀·AO 아틀라스(§5.v42a) |
+| `tools/blender/creature_kit.py` (`gen_creatures.py`·`gen_v4_lyra.py`·`gen_v42_species.py`) | 생물 원형 36개의 모델·먼 모델·아틀라스(§5.v42b, 새 원형 §4.v42d) |
+| `tools/blender/gen_v42_sky.py` | 하늘 천체·고리·밤하늘 파노라마·구름·행성 지도(§5.v42c). 그다음 `game/tools/planet_icons.gd`로 아이콘을 다시 렌더 |
+| `tools/blender/filmkit.py` + `gen_v42_film_characters.py` | 실사풍 시민 7종(스킨드·중간·먼 모델)·엘레나·빅터·텍스처(§5.v42d). `charkit.py`·`gen_v4_characters.py`(시민 옷) 다음에 돌린다 |
+| `game/tools/creature_sheet.gd` · `creature_world_shot.gd` | 생물 원형 모델 판(게임과 같은 색·빛), 행성 안에서 생물 근접 샷 |
+| `game/tools/t6_shot.gd` | `under`(물속 화면과 수중 생물, `UNDER_OFF=1`은 v4.1 모습) · `hostile`(호전 생물의 공격 예고와 HUD) 샷 |
+| `game/tools/crowd_shot.gd` · `film_shot.gd` | 시장 군중 샷, 도시 캐릭터 샷(`faces`·`bodies`·`npcs`·`crowd`, 품질·시간대) |
 | `tools/web_shot.mjs` | 웹 빌드 스크린샷(`node tools/web_shot.mjs "<쿼리>" out.png [대기ms]`) |
 | `tools/assets/fetch_3dassets.py` | 3dassets.dev CC0 모델 내려받기·변환(거점 도시) |
 | `tools/font/subset_font.py` | 게임 글자에 맞춘 Pretendard 서브셋 |
@@ -315,7 +435,19 @@ boot.tscn ─ boot.gd (저장 불러오기 · URL 파라미터 · 휴대폰 UI �
 
 ## 10. 테스트
 - **Godot 헤드리스**: `tools/godot.sh --headless --path game -s res://tests/run_tests.gd [-- 파일[::메서드]]`. 엔진 오류는 실패(`expect_error`는 더미 렌더러 잡음에만). 러너가 `run_seed`를 1234로 고정한다. `fake_world.gd`는 플레이어·높이장만 있는 작은 월드.
-- **pytest**: `python3 -m pytest tools/terrain tools/audio`(베이커·레이아웃·자동 경사로·소리 합성).
+- **v4.2 테스트**(`game/tests/test_*_v42.gd`):
+  - `test_minors_v42`: 교육 카드(10초, 상호작용 키, 위쪽 자리)와 N1·N2·N4·N5·N6·N7·N9·N10·N11.
+  - `test_assets_v42`: 초상화, 탐사정 노드·삼각형·크기·압축, 시장 소품의 크기, 상점과 군중 길.
+  - `test_terrain_v42`: 지형 형태, 지층 색, 바위 변종·LOD, 모든 지도의 구조물 빈틈 0.15 m 이하, N3, N8.
+  - `test_creature_models_v42`: 원형의 노드·삼각형·아틀라스·정점 AO·색 규칙·애니메이션·먼 모델 전환.
+  - `test_species_v42`: 새 종의 도감·노트·퀴즈, 새 원형, 행성마다 호전 종, 수중 종.
+  - `test_hostile_v42`: 경고 → 추격 → 예고 공격, 침 피하기, 레이저 위협, 물러남, 탐사정·동굴 안전, 포획, HUD 위협 표시.
+  - `test_underwater_v42`: 수중 생물이 물 안에만 있음, 떼 간격, 성격, 수중 호전 종, 물속 화면, 물속 장비, 결정성, 잠수.
+  - `test_crowd_v42`: 할 일(멈춤·순환 없음·바라봄·장애물 피함), 갱신 비용, LOD, 모델.
+  - `test_film_citizens_v42`: 삼각형·VRAM 예산(값을 출력), 뼈 이름, 스킨드 세트, 전환 자세, 낮음 품질, 프레임 비용(출력), 결정성, 접촉 그림자, NPC.
+  - `test_sky_v42`: 텍스처 압축, 천체 2~4개, 하늘 재질, 낮음 품질, 워프 행성, 아이콘.
+  - `test_perf_v42`: 아래 성능 측정 항목.
+- **pytest**: `python3 -m pytest tools/terrain tools/audio`(베이커·레이아웃·자동 경사로·지형 형태·소리 합성).
 - **웹 스모크**(Playwright): `node tools/smoke_test.mjs <dir>` — 로딩 셸, 인트로·타이틀, 행성 11곳, 동굴, 시장, 밤·노을(고정 시드), 아카데미(데스크톱·휴대폰), 휴대폰 화면, 셸 오류 카드. `--shell-only`는 셸만.
 - 스크린샷: `tools/shot.gd`(행성·위치·시점·메뉴), `tools/ui_shot.gd`, `tools/gallery.gd`.
 - **성능 측정**(v4.2 §8): `tools/perf_probe.sh load <행성들> <low|high> [반복] <out.jsonl>`(실제 렌더, 셰이더 캐시를 끄고 웹처럼 매번 컴파일), `... use <행성> <품질> <laser|capture|scanner|terminal|warp> <out.jsonl>`(첫 사용 프레임), `HEADLESS=1`은 CPU만. 웹은 `node tools/perf_web.mjs <out.jsonl> <행성들> <품질> [동작]`(`WEB_DIR`로 다른 빌드). 테스트 `test_perf_v42.gd`(캐시 적중, 단계 로딩, 워밍업 범위, 같은 월드, 낮음 품질).
