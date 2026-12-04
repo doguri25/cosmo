@@ -304,7 +304,7 @@ func _spawn_guardians() -> void:
 		if i >= 5:
 			break
 		var c := CaveHeight.cell_center(r)
-		var cr := Creature.new()
+		var cr := CreatureSpawner.new_creature(pool[i % pool.size()])   # v4.4: horrors keep their behaviour
 		cr.player = player
 		cr.leash = 6.5
 		add_child(cr)
