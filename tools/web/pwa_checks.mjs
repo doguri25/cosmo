@@ -4,6 +4,11 @@
 // pack are never answered by the service worker (Chrome ends worker events after 5 minutes); the page
 // stores them. Releases on a bad day: an old worker that cannot store, an index.html that stalls
 // mid-body, a new worker that never finishes installing.
+// v4.4: the engine and the packs ship under content names and stay in exolens-files across releases
+// (a release with the same engine does not download it again; a changed pack replaces the old one); a
+// stale index.html (HTTP cache) whose files are gone reloads once into the new release; a full
+// storage leaves no half-stored parts behind and the save still lands; an ETC2 GPU without ASTC still
+// takes the phone pack (measured: the engine decodes the few ASTC panoramas to RGBA8).
 import fs from "node:fs";
 import path from "node:path";
 
@@ -25,10 +30,22 @@ export const HIDE_S3TC = `(() => {
     p.getSupportedExtensions = function () { return (gs.call(this) || []).filter((n) => !hidden.test(n)); };
   }
 })();`;
+// an Android GPU with ETC2 but without ASTC (or S3TC)
+export const HIDE_S3TC_ASTC = HIDE_S3TC.replace("rgtc))$/", "rgtc)|WEBGL_compressed_texture_astc)$/");
 const PNG_SIZE = (buf) => [buf.readUInt32BE(16), buf.readUInt32BE(20)];
+const FILES = "exolens-files";   // the engine and the pack by content name (web/src/store.ts)
+/** The build info finish_web.py wrote into index.html: version, engine and pack files. */
+export function buildInfo(webDir) {
+  const html = fs.readFileSync(path.join(webDir, "index.html"), "utf8");
+  return JSON.parse(html.match(/<script id="exo-build" type="application\/json">(.*?)<\/script>/s)[1]);
+}
 
 export async function pwaChecks(browser, { base, outDir, failures, overlay, benign, webDir }) {
   const origin = new URL(base).origin;
+  const info = buildInfo(webDir);
+  const ENGINE = info.engine.file;
+  const DESKTOP = info.packs.desktop.file;
+  const MOBILE = info.packs.mobile.file;
   const ok = (name, t0) => console.log(`ok   ${name}  (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   const fail = (name, e) => {
     failures.push(`${name}: ${String(e && e.message ? e.message : e).split("\n")[0]}`);
@@ -51,15 +68,16 @@ export async function pwaChecks(browser, { base, outDir, failures, overlay, beni
   // 1) pack choice: by GPU texture formats and touch, never by the user agent alone (fast: the pack
   //    request is recorded and aborted; ?sw=0 keeps the service worker out of the way)
   const choices = [
-    ["desktop Chromium", DEVICES.desktop, false, "index.pck"],
-    ["iPhone without S3TC", DEVICES.iphone, true, "index.mobile.pck"],
-    ["iPad with a Mac user agent, without S3TC", DEVICES.ipad, true, "index.mobile.pck"],
-    ["iPad with a Mac user agent and S3TC (M chip)", DEVICES.ipad, false, "index.mobile.pck"],
+    ["desktop Chromium", DEVICES.desktop, false, DESKTOP],
+    ["iPhone without S3TC", DEVICES.iphone, true, MOBILE],
+    ["iPad with a Mac user agent, without S3TC", DEVICES.ipad, true, MOBILE],
+    ["iPad with a Mac user agent and S3TC (M chip)", DEVICES.ipad, false, MOBILE],
+    ["Android with ETC2 but no ASTC (decoded to RGBA8)", DEVICES.iphone, HIDE_S3TC_ASTC, MOBILE],
   ];
   for (const [label, device, hide, want] of choices) {
     const t0 = Date.now();
     const ctx = await browser.newContext(device);
-    if (hide) await ctx.addInitScript(HIDE_S3TC);
+    if (hide) await ctx.addInitScript(typeof hide === "string" ? hide : HIDE_S3TC);
     const page = await ctx.newPage();
     const asked = [];
     await page.route("**/*.pck", (r) => { asked.push(new URL(r.request().url()).pathname.split("/").pop()); r.abort(); });
@@ -99,7 +117,7 @@ export async function pwaChecks(browser, { base, outDir, failures, overlay, beni
       await page.waitForTimeout(4000);
       await page.screenshot({ path: path.join(outDir, "pwa-mobile-pack-aether.png") });
       const sh = await shellState(page);
-      if (sh.packFile !== "index.mobile.pck" || packs.join() !== "index.mobile.pck") throw new Error(`loaded ${packs.join(", ")}`);
+      if (sh.packFile !== MOBILE || packs.join() !== MOBILE) throw new Error(`loaded ${packs.join(", ")}`);
       const c = await page.evaluate(() => { const el = document.getElementById("canvas"); const r = el.getBoundingClientRect(); return { top: r.top, left: r.left, w: r.width, h: r.height, bw: el.width, bh: el.height, dpr: devicePixelRatio, iw: innerWidth, ih: innerHeight }; });
       const wantH = c.ih - inset.top - inset.bottom;
       if (c.top !== inset.top || c.left !== 0 || c.w !== c.iw || c.h !== wantH) throw new Error(`canvas at ${c.left},${c.top} ${c.w}x${c.h}, want 0,${inset.top} ${c.iw}x${wantH}`);
@@ -171,7 +189,7 @@ export async function pwaChecks(browser, { base, outDir, failures, overlay, beni
     return { big, cacheList, until, waitCached, waitController, storedShell, userFiles };
   };
   // where the shell says the engine and the desktop pack came from (store.ts): "cache" or "network"
-  const sameSources = (got, where) => !!got && Object.keys(got).sort().join() === "index.pck,index.wasm" && got["index.pck"] === where && got["index.wasm"] === where;
+  const sameSources = (got, where, pack = DESKTOP) => !!got && Object.keys(got).sort().join() === [pack, ENGINE].sort().join() && got[pack] === where && got[ENGINE] === where;
   // the big downloads since `from` must never be answered by a service worker: Chrome ends a worker's
   // event after 5 minutes, which kills a slow pack download that a worker is streaming (and storing)
   const noWorkerDownloads = (big, from, what) => {
@@ -180,10 +198,15 @@ export async function pwaChecks(browser, { base, outDir, failures, overlay, beni
   };
   // a "new release" on the same origin: index.html and sw.js with the version bumped, and an engine
   // loader that names it (index.js is a plain <script> that runs before anything can wait for a worker)
-  const publish = (version, next, swPrefix = "") => {
+  const publish = (version, next, swPrefix = "", newPack = "") => {
     for (const f of ["index.html", "sw.js"]) {
-      const text = fs.readFileSync(path.join(webDir, f), "utf8");
+      let text = fs.readFileSync(path.join(webDir, f), "utf8");
       if (!text.includes(version)) throw new Error(`${f} does not name the build version`);
+      if (newPack && f === "index.html") {
+        // the desktop pack changed: its new content name (the same bytes, linked, stand in for it)
+        text = text.split(DESKTOP).join(newPack);
+        fs.symlinkSync(path.join(webDir, DESKTOP), path.join(overlay, newPack));
+      }
       fs.writeFileSync(path.join(overlay, f), (f === "sw.js" ? swPrefix : "") + text.split(version).join(next));
     }
     fs.writeFileSync(path.join(overlay, "index.js"), fs.readFileSync(path.join(webDir, "index.js"), "utf8") + `\nwindow.__engineBuild = ${JSON.stringify(next)};\n`);
@@ -246,15 +269,18 @@ export async function pwaChecks(browser, { base, outDir, failures, overlay, beni
     // the page stores the engine and the chosen pack as it downloads them (one download each)
     t0 = Date.now();
     await waitScene(page, "world");
-    await h.waitCached("index.pck", `exolens-${version}`);
-    await h.waitCached("index.wasm", `exolens-${version}`);
+    await h.waitCached(DESKTOP, FILES);
+    await h.waitCached(ENGINE, FILES);
     let c = await h.cacheList();
-    if (JSON.stringify(Object.keys(c)) !== JSON.stringify([`exolens-${version}`])) throw new Error(`caches ${JSON.stringify(c)}`);
-    if (c[`exolens-${version}`].some((n) => n === "index.mobile.pck")) throw new Error("the desktop profile stored the phone pack");
+    if (JSON.stringify(Object.keys(c).sort()) !== JSON.stringify([`exolens-${version}`, FILES].sort())) throw new Error(`caches ${JSON.stringify(c)}`);
+    if (c[FILES].some((n) => n === MOBILE)) throw new Error("the desktop profile stored the phone pack");
+    if (c[`exolens-${version}`].some((n) => /\.(pck|wasm)$/.test(n))) throw new Error("the shell cache holds the engine or a pack");
     sh = await shellState(page);
+    if (sh.engineFile !== ENGINE) throw new Error(`engine ${sh.engineFile}, want the content name ${ENGINE}`);
     if (!sameSources(sh.sources, "network")) throw new Error(`first visit sources ${JSON.stringify(sh.sources)}`);
-    for (const n of ["index.wasm", "index.pck"]) if (h.big.filter((r) => r.name === n).length !== 1) throw new Error(`${n} downloaded ${h.big.filter((r) => r.name === n).length} times`);
-    ok("engine and pack stored by the page on first use (one download each)", t0);
+    for (const n of [ENGINE, DESKTOP]) if (h.big.filter((r) => r.name === n).length !== 1) throw new Error(`${n} downloaded ${h.big.filter((r) => r.name === n).length} times`);
+    if (h.big.some((r) => /^index\.(wasm|pck|mobile\.pck)$/.test(r.name))) throw new Error("a plain-named engine or pack was asked for");
+    ok("engine and pack (content names) stored by the page on first use (one download each)", t0);
 
     // offline: the shell and the engine start from the cache, the save from the planet stays
     t0 = Date.now();
@@ -287,20 +313,43 @@ export async function pwaChecks(browser, { base, outDir, failures, overlay, beni
     const engineBuild = await page.evaluate(() => window.__engineBuild);
     if (engineBuild !== next) throw new Error(`after one reload the engine loader is the old release's (${engineBuild})`);
     noWorkerDownloads(h.big, from, "new release");
-    await h.waitCached("index.pck", `exolens-${next}`);
-    await h.until("only the new release's cache", async () => JSON.stringify(Object.keys(await h.cacheList())) === JSON.stringify([`exolens-${next}`]), 30000);
-    ok("new release after one reload, old cache deleted", t0);
+    // v4.4 #6: the same engine and pack under the same names: nothing downloaded again
+    if (!sameSources(sh.sources, "cache")) throw new Error(`new release with the same files took ${JSON.stringify(sh.sources)}`);
+    if (h.big.length !== from) throw new Error(`new release downloaded ${h.big.slice(from).map((r) => r.name).join(", ")}`);
+    await h.until("only the new release's shell cache and the files", async () => JSON.stringify(Object.keys(await h.cacheList()).sort()) === JSON.stringify([`exolens-${next}`, FILES].sort()), 30000);
+    ok("new release after one reload (same engine and pack: no download), old shell cache deleted", t0);
+
+    // a release with a changed pack: the new pack is downloaded, the stored engine stays, the old pack goes
+    t0 = Date.now();
+    clearOverlay();
+    const next2 = `${version}-pack`;
+    const newPack = DESKTOP.replace(/\.[0-9a-f]{10}\.pck$/, ".0123456789.pck");
+    publish(version, next2, "", newPack);
+    const from3 = h.big.length;
+    await page.reload();
+    await waitReady(page);
+    sh = await shellState(page);
+    if (sh.version !== next2 || sh.packFile !== newPack) throw new Error(`after one reload: ${sh.version} ${sh.packFile}`);
+    if (sh.sources[ENGINE] !== "cache" || sh.sources[newPack] !== "network") throw new Error(`changed pack: sources ${JSON.stringify(sh.sources)}`);
+    noWorkerDownloads(h.big, from3, "changed pack");
+    await h.waitCached(newPack, FILES);
+    await h.until("one pack and one engine in exolens-files", async () => {
+      const files = [...new Set((await h.cacheList())[FILES] || [])];
+      return files.sort().join() === [ENGINE, newPack].sort().join();
+    }, 30000);
+    ok("release with a changed pack: new pack downloaded, engine kept, old pack dropped", t0);
 
     // the phone pack on the same device replaces the desktop pack: never both in Cache Storage
     t0 = Date.now();
     const from2 = h.big.length;
     await page.goto(`${base}?pack=mobile&skip_intro=1`);
     await waitReady(page);
-    await h.waitCached("index.mobile.pck");
+    await h.waitCached(MOBILE);
     noWorkerDownloads(h.big, from2, "phone pack under the worker");
-    c = await h.cacheList();
-    const stored = [...new Set(Object.values(c).flat().filter((n) => n.endsWith(".pck")))];   // a file is stored in parts
-    if (stored.join() !== "index.mobile.pck") throw new Error(`packs in Cache Storage: ${stored.join(", ")}`);
+    await h.until("the phone pack alone", async () => {
+      const all = await h.cacheList();
+      return [...new Set(Object.values(all).flat().filter((n) => n.endsWith(".pck")))].join() === MOBILE;   // a file is stored in parts
+    }, 30000);
     ok("one pack in Cache Storage", t0);
   } catch (e) {
     fail("installable app", e);
@@ -380,7 +429,7 @@ export async function pwaChecks(browser, { base, outDir, failures, overlay, beni
     const run = await startOnce("stuck-install release");
     let err = null;
     try {
-      await run.h2.waitCached("index.pck", `exolens-${run.v}`);
+      await run.h2.waitCached(DESKTOP, FILES);
       const next = `${run.v}-c`;
       publish(run.v, next, 'self.addEventListener("install", (e) => e.waitUntil(new Promise(() => {})));\n');
       const from = run.h2.big.length;
@@ -389,12 +438,129 @@ export async function pwaChecks(browser, { base, outDir, failures, overlay, beni
       const sh = await shellState(run.p2);
       if (sh.version !== next) throw new Error(`after one reload: ${sh.version}`);
       noWorkerDownloads(run.h2.big, from, "new shell under the old worker");
-      if (!sameSources(sh.sources, "network")) throw new Error(`new shell took ${JSON.stringify(sh.sources)}`);
+      // v4.4 #6: the new shell names the same content-named files: the stored ones are the right ones
+      if (!sameSources(sh.sources, "cache")) throw new Error(`new shell took ${JSON.stringify(sh.sources)}`);
       const oldShell = await run.h2.storedShell(`exolens-${run.v}`);
       if (!oldShell.includes(`"version":"${run.v}"`)) throw new Error("the old worker stored the new release's index.html in its cache");
       ok("new release with a worker that cannot install: no old engine or pack", t0);
     } catch (e) { err = e; }
     await finishCase(run, err);
+  }
+  // d) v4.4 #6: a stale index.html (from the HTTP cache, max-age=600, on a load no worker controls)
+  //    names an engine the new release no longer has: it reloads once into the new release and never
+  //    starts the old shell on the new engine
+  {
+    const t0 = Date.now();
+    const ctx2 = await browser.newContext(DEVICES.desktop);
+    const p2 = await ctx2.newPage();
+    const errs = [];
+    watch(p2, errs);
+    const gone = [];
+    try {
+      const oldHtml = fs.readFileSync(path.join(webDir, "index.html"), "utf8");
+      const next = `${info.version}-stale`;
+      const newEngine = ENGINE.replace(/\.[0-9a-f]{10}\.wasm$/, ".abcdef0123.wasm");
+      fs.writeFileSync(path.join(overlay, "index.html"), oldHtml.split(ENGINE).join(newEngine).split(info.version).join(next));
+      fs.symlinkSync(path.join(webDir, ENGINE), path.join(overlay, newEngine));
+      let served = 0;
+      await p2.route(/\/index\.html(\?|$)/, (r) => (served++ === 0 ? r.fulfill({ status: 200, contentType: "text/html", body: oldHtml }) : r.fallback()));
+      await p2.route(new RegExp(ENGINE.replace(/\./g, "\\.")), (r) => { gone.push(r.request().url()); r.fulfill({ status: 404, body: "gone" }); });
+      await p2.goto(`${base}?sw=0&skip_intro=1`);
+      await p2.waitForFunction((v) => window.__shell && window.__shell.state === "ready" && window.__shell.version === v, next, { timeout: 180000, polling: 250 });
+      const sh = await shellState(p2);
+      if (sh.engineFile !== newEngine) throw new Error(`stale page ran ${sh.engineFile}`);
+      if (gone.length < 1) throw new Error("the stale page never asked for its engine");
+      ok("stale index.html: one reload into the new release (never the old shell on the new engine)", t0);
+    } catch (e) {
+      fail("stale page", e);
+      await p2.screenshot({ path: path.join(outDir, "pwa-stale-FAILED.png") }).catch(() => {});
+    }
+    clearOverlay();
+    // the 404 itself is the scenario; anything else is an error
+    const other = errs.filter((m) => !/404|Failed to load resource/.test(m));
+    if (other.length) failures.push(`stale page: console errors:\n    ${other.slice(0, 8).join("\n    ")}`);
+    await ctx2.close();
+  }
+
+  // e) v4.4: storage too small for the pack (a full phone; the quota is shared with the saves): the
+  //    game still starts, no half-stored parts stay behind, and the landing save is written
+  {
+    const t0 = Date.now();
+    const ctx3 = await browser.newContext(DEVICES.desktop);
+    const p3 = await ctx3.newPage();
+    const errs = [];
+    watch(p3, errs);
+    const h3 = helpers(p3);
+    try {
+      const cdp = await ctx3.newCDPSession(p3);
+      await cdp.send("Storage.overrideQuotaForOrigin", { origin, quotaSize: 80 * 1024 * 1024 });
+      await p3.goto(`${base}?sw=0&planet=novaterra&skip_intro=1&quality=low`);
+      await waitScene(p3, "world");
+      // the engine (40 MB) fits, the 250 MB pack cannot: its parts must be gone again
+      await h3.until("the stored engine", () => p3.evaluate(async (f) => {
+        for (const k of await caches.keys()) if (await (await caches.open(k)).match(f)) return true;
+        return false;
+      }, ENGINE), 60000);
+      const leftovers = async () => p3.evaluate(async () => {
+        const out = [];
+        for (const k of await caches.keys()) {
+          const c = await caches.open(k);
+          const keys = (await c.keys()).map((r) => new URL(r.url));
+          const indexed = new Set(keys.filter((u) => !u.search).map((u) => u.pathname));
+          for (const u of keys) if (u.search.startsWith("?part=") && !indexed.has(u.pathname)) out.push(u.pathname.split("/").pop() + u.search);
+        }
+        return out;
+      });
+      await h3.until("no half-stored parts", async () => (await leftovers()).length === 0, 30000);
+      const saved = (files) => Object.keys(files).filter((k) => /\/(save|settings)[^/]*\.json$/.test(k));
+      await h3.until("the landing save in IndexedDB", async () => saved(await h3.userFiles()).length > 0, 60000);
+      ok(`full storage: game runs, no half-stored parts, save written (${((await p3.evaluate(() => navigator.storage.estimate())).usage / 1e6).toFixed(0)} MB used of 80)`, t0);
+    } catch (e) {
+      fail("full storage", e);
+    }
+    const other = errs.filter((m) => !/QuotaExceeded|not stored|quota/i.test(m));
+    if (other.length) failures.push(`full storage: console errors:\n    ${other.slice(0, 8).join("\n    ")}`);
+    await ctx3.close();
+  }
+  // f) v4.4: the page goes to the background (another app, the iOS home screen, closing the tab) on a
+  //    phone played by touch alone (the canvas never had focus): the game saves (the web engine only
+  //    reports the canvas's focus; WebHooks.watch_page turns visibilitychange into a focus loss)
+  {
+    const t0 = Date.now();
+    const ctx4 = await browser.newContext(DEVICES.iphone);
+    await ctx4.addInitScript(HIDE_S3TC);
+    const p4 = await ctx4.newPage();
+    const errs = [];
+    watch(p4, errs);
+    const h4 = helpers(p4);
+    try {
+      await p4.goto(`${base}?sw=0&planet=novaterra&skip_intro=1&quality=low`);
+      await waitScene(p4, "world");
+      await p4.evaluate(() => document.activeElement && document.activeElement.blur && document.activeElement.blur());
+      const saves = async () => {
+        const f = await h4.userFiles();
+        return JSON.stringify(Object.keys(f).filter((k) => /\/save[^/]*\.json$/.test(k)).sort().map((k) => [k, f[k]]));
+      };
+      // the landing's own saves (and an autosave) settle first: the same save for 6 s
+      let before = await saves();
+      for (let quiet = Date.now(), end = Date.now() + 60000; Date.now() - quiet < 6000; ) {
+        if (Date.now() > end) throw new Error("the save never settled");
+        await p4.waitForTimeout(1000);
+        const now = await saves();
+        if (now !== before) { before = now; quiet = Date.now(); }
+      }
+      await p4.evaluate(() => {
+        Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+        Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await h4.until("a save once the page is hidden", async () => (await saves()) !== before, 8000);
+      ok("page hidden (no canvas focus): the game saves", t0);
+    } catch (e) {
+      fail("hidden page save", e);
+    }
+    if (errs.length) failures.push(`hidden page save: console errors:\n    ${errs.slice(0, 8).join("\n    ")}`);
+    await ctx4.close();
   }
   return { origin, version };
 }

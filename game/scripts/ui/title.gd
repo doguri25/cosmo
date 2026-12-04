@@ -273,7 +273,11 @@ func _build() -> void:
 		lv_row.add_child(b)
 		level_buttons[lv] = b
 	_section(v if narrow else left, lv_row)
-	_section(v if narrow else left, UIStyle.para("조작: WASD 이동 · 화살표 시점 (C 마우스 고정) · 좌클릭/Q 장비 사용 · E 상호작용 · 1/2/3 장비 · M 지도 · T 터미널 · F 손전등 · H 조작법", 16, UIStyle.MUTED))
+	var keys := UIStyle.para("조작: WASD 이동 · 화살표 시점 (C 마우스 고정) · 좌클릭/Q 장비 사용 · E 상호작용 · 1/2/3 장비 · M 지도 · T 터미널 · F 손전등 · H 조작법", 16, UIStyle.MUTED)
+	if InputMode.is_mobile_device():   # v4.4: a phone or tablet: its touch controls instead of the keys
+		keys.text = "조작: 왼쪽 아래를 끌어 이동 · 오른쪽을 끌어 시점 · 사용·상호·점프 버튼 · 지도·터미널은 레이더 아래 버튼"
+	_section(v if narrow else left, keys)
+	UIStyle.fit_tree(self)   # v4.4: finger-sized on a phone
 	_refresh()
 	UIStyle.stagger(_sections, 0.05, UIStyle.STAGGER)
 
@@ -313,8 +317,8 @@ func _card_button(min_size: Vector2, col: Color = UIStyle.PRIMARY) -> Button:
 	var b := UIStyle.style_button(Button.new(), col)
 	b.toggle_mode = true
 	b.focus_mode = Control.FOCUS_NONE
-	b.custom_minimum_size = min_size
-	b.set_meta("base_h", min_size.y)
+	b.custom_minimum_size = Vector2(min_size.x, maxf(min_size.y, UIStyle.finger))   # v4.4: finger-sized on a phone
+	b.set_meta("base_h", b.custom_minimum_size.y)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var normal := UIStyle.slant(Color(UIStyle.PANEL, 0.86), Color(col, 0.45), 2, 26.0, 10.0)
 	var hover := UIStyle.slant(Color(UIStyle.PANEL, 0.95), col, 2, 26.0, 10.0)

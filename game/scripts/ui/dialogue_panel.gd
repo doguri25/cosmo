@@ -138,7 +138,7 @@ func _show_choices() -> void:
 		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.custom_minimum_size = Vector2(0, 52)
+		b.custom_minimum_size = Vector2(0, maxf(52.0, UIStyle.finger))   # v4.4: finger-sized on a phone
 		var idx := i
 		b.pressed.connect(func(): choose(idx))
 		choice_row.add_child(b)

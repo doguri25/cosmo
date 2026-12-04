@@ -10,6 +10,7 @@ const Items = preload("res://data/items.gd")
 const ScienceNotes = preload("res://data/science_notes.gd")
 const Minimap = preload("res://scripts/ui/minimap.gd")
 const Compass = preload("res://scripts/ui/compass.gd")
+const TouchControls = preload("res://scripts/player/touch_controls.gd")
 
 const TOOLS := [["1", "스캐너", "scanner"], ["2", "포획기", "capture"], ["3", "레이저", "laser"]]
 const TOAST_W := 380.0
@@ -24,6 +25,8 @@ const CARD_GAP := 12.0
 const CARD_LINES := 4          # body lines shown; a longer note ends in "…" (the terminal keeps it whole)
 const CARD_LINES_NARROW := 6   # in the narrow gap between the panels of a 4:3 screen
 const INFO_IMG := Vector2(148, 96)   # the picture card's image, beside its text
+const MENU_W := 104.0          # v4.4: a radar menu button with touch (two to a row in the radar panel)
+const MAP_MIN := 120.0         # v4.4: the radar map never shrinks below this
 
 var world: Node = null
 var root: Control
@@ -104,6 +107,14 @@ var _target_on := false
 var _target_prog := 0.0
 var _bar_fills := {}
 var _dialogue_hidden: Array = []   # [control, was visible] tucked away under a story dialogue
+## v4.4: the touch controls once they are on screen (attach_touch): the HUD places their buttons clear
+## of its panels and makes its own buttons finger-sized (UIStyle.TOUCH_CSS CSS px on the screen).
+var touch: CanvasLayer = null
+var touch_rects := {}              # where the touch buttons are (TouchControls.layout)
+var _menu_buttons: Array = []      # 지도 · 터미널 · 손전등 · 조작 (radar panel)
+var _card_buttons: Array = []      # close keys of the education cards, the quiz notice's button
+var _css := 1.0                    # CSS px per logical px (UIStyle.css_per_px), at the last layout
+var _map_px := 200.0               # radar map side (smaller on a phone in landscape with touch)
 
 func _ready() -> void:
 	layer = 10
@@ -114,7 +125,7 @@ func _ready() -> void:
 	Events.lens_say.connect(func(t): lens_label.text = "렌즈 · " + t)
 	Events.hazard_warning.connect(_on_warning)
 	Events.hazard_started.connect(func(_id): pass)
-	Events.interact_prompt.connect(func(t): interact_label.text = t; interact_label.visible = t != "")
+	Events.interact_prompt.connect(func(t): interact_label.text = prompt_text(t, touch != null); interact_label.visible = t != "")
 	Events.target_info.connect(_on_target)
 	Events.science_note.connect(_on_note)
 	Events.screen_flash.connect(_on_flash)
@@ -141,6 +152,8 @@ static func mode_for(sz: Vector2) -> String:
 func apply_layout(sz: Vector2) -> void:
 	_mode = mode_for(sz)
 	compass.visible = _mode == "wide"
+	_css = UIStyle.css_per_px(get_viewport())
+	_size_for_touch(sz)
 	var centre_w := sz.x - LEFT_W - RIGHT_W
 	# hazard band
 	warn_band.anchor_left = 0.0
@@ -165,6 +178,12 @@ func apply_layout(sz: Vector2) -> void:
 	toast_box.anchor_top = 0.0
 	toast_box.anchor_bottom = 1.0
 	match _mode:
+		"wide" when touch != null:   # v4.4: the touch buttons take the radar column's foot: centre column
+			_toast_w = minf(TOAST_W, centre_w - 24.0)
+			toast_box.anchor_left = 0.0
+			toast_box.anchor_right = 0.0
+			toast_box.offset_left = LEFT_W + (centre_w - _toast_w) * 0.5
+			toast_box.offset_right = toast_box.offset_left + _toast_w
 		"wide":
 			_toast_w = TOAST_W
 			toast_box.anchor_left = 1.0
@@ -208,6 +227,10 @@ func _layout_dynamic() -> void:
 	var left_end := _left.position.y + _left.size.y
 	var radar_end := _radar.position.y + _radar.size.y
 	match _mode:
+		"wide" when touch != null:   # v4.4: toasts in the centre column, under the band, above the reticle
+			warn_band.offset_top = CARD_TOP
+			toast_box.offset_top = (warn_band.position.y + warn_band.size.y + 12.0) if warn_band.visible else CARD_TOP
+			toast_box.offset_bottom = -(h * 0.5 + 40.0)
 		"wide":
 			warn_band.offset_top = CARD_TOP
 			toast_box.offset_top = radar_end + 12.0
@@ -222,10 +245,88 @@ func _layout_dynamic() -> void:
 			toast_box.offset_top = (below + warn_band.size.y + 12.0) if warn_band.visible else below
 			toast_box.offset_bottom = -BOTTOM_CLEAR
 	var card_end := _place_edu_card()
-	if card_end > 0.0 and _mode == "cramped":   # the card heads the centre column; the rest stacks under it
+	if card_end > 0.0 and _centre_toasts():   # the card heads the centre column; the rest stacks under it
 		toast_box.offset_top = maxf(toast_box.offset_top, card_end)
-	_place_quiz_toast(get_viewport().get_visible_rect().size, card_end)
-	_place_capture_card(get_viewport().get_visible_rect().size)
+	var sz := get_viewport().get_visible_rect().size
+	_place_quiz_toast(sz, card_end)
+	_place_capture_card(sz)
+	if touch != null:
+		_place_touch(sz)
+
+## The toasts stack in the centre column (under the band and the education card): a 4:3 screen, and
+## v4.4 a wide one with the touch buttons (they take the foot of the radar column).
+func _centre_toasts() -> bool:
+	return _mode == "cramped" or (_mode == "wide" and touch != null)
+
+## v4.4: the touch controls are on screen (TouchControls.show_controls): the HUD places their buttons
+## clear of its panels and makes its own buttons finger-sized.
+func attach_touch(tc: CanvasLayer) -> void:
+	touch = tc
+	tc.set("hud", self)
+	apply_layout(get_viewport().get_visible_rect().size)
+
+## A finger target on this screen: `design` logical px, or more where that is under UIStyle.TOUCH_CSS
+## CSS px (a phone shows the 720 px canvas at about half size).
+func _finger(design: float) -> float:
+	return maxf(design, ceilf(UIStyle.TOUCH_CSS / maxf(_css, 0.01)))
+
+## v4.4: with touch controls up the HUD's buttons are finger-sized — the radar's menu buttons two to a
+## row (104 px wide each: still two to a row on the smallest phone), the cards' close keys and the quiz
+## notice's button. On a phone in landscape the radar map gives up height so the radar ends above the
+## touch buttons (two rows at the foot of the radar column).
+func _size_for_touch(sz: Vector2) -> void:
+	var on := touch != null
+	var h := _finger(UIStyle.TOUCH) if on else UIStyle.finger
+	for b in _menu_buttons:
+		b.custom_minimum_size = Vector2(MENU_W if on else UIStyle.finger_size().x, h)
+		b.add_theme_font_size_override("font_size", int(roundf(16.0 * clampf(h / UIStyle.TOUCH, 1.0, 1.4))))
+	for b in _card_buttons:
+		b.custom_minimum_size = Vector2(h, h)
+	_map_px = 200.0
+	if on and _mode != "portrait":
+		var btn := Vector2(_finger(TouchControls.DESIGN.x), _finger(TouchControls.DESIGN.y))
+		var col_top := sz.y - TouchControls.MARGIN - btn.y * 3.0 - TouchControls.GAP * 2.0
+		var rows_top := sz.y - TouchControls.MARGIN - btn.y * 2.0 - TouchControls.GAP
+		var rest := _radar_height_without_map(h)
+		if 16.0 + rest + 200.0 + 12.0 > col_top:   # no room for a column: two rows; the map makes room
+			_map_px = clampf(rows_top - 12.0 - 16.0 - rest, MAP_MIN, 200.0)
+	minimap.custom_minimum_size = Vector2(_map_px, _map_px)
+
+## The radar panel's height without its map: margins, the RADAR tag, two lines of counters and two
+## rows of menu buttons `btn_h` tall (the map's height comes on top).
+func _radar_height_without_map(btn_h: float) -> float:
+	var sb: StyleBox = _radar.get_theme_stylebox("panel")
+	var sep := 6.0 * 3.0
+	var kick: float = _radar.get_child(0).get_child(0).get_combined_minimum_size().y
+	var lines: float = counters.get_theme_font("font").get_height(counters.get_theme_font_size("font_size")) * 2.0
+	return sb.get_minimum_size().y + kick + sep + lines + btn_h * 2.0 + 8.0
+
+## Places the touch buttons (TouchControls.layout) and keeps the hotbar and the interact prompt clear of
+## them: on a 4:3 screen the hotbar moves left; the prompt row narrows on both sides (still centred).
+func _place_touch(sz: Vector2) -> void:
+	var btn := Vector2(_finger(TouchControls.DESIGN.x), _finger(TouchControls.DESIGN.y))
+	var radar_end := _radar.position.y + _radar.get_combined_minimum_size().y
+	var full_end := radar_end + (200.0 - _map_px)   # the radar with its full map decides the arrangement
+	var hotbar_top := sz.y - 124.0
+	var rects := TouchControls.layout(sz, _mode == "portrait", btn, full_end, hotbar_top)
+	if rects != touch_rects:
+		touch_rects = rects
+		touch.place(rects)
+	var b: Rect2 = rects["bounds"]
+	if _mode != "portrait":   # two rows: the map gives up (or takes back) what the radar needs to end above them
+		var over := radar_end + 12.0 - b.position.y
+		var want := clampf(_map_px - over, MAP_MIN, 200.0) if over > 0.5 or _map_px < 200.0 else _map_px
+		if absf(want - _map_px) > 0.5:
+			_map_px = want
+			minimap.custom_minimum_size = Vector2(_map_px, _map_px)
+	var hb := Rect2(sz.x * 0.5 - 230.0, hotbar_top, 460.0, 108.0)
+	var shift := minf(0.0, b.position.x - 12.0 - hb.end.x) if hb.intersects(b.grow(12.0)) else 0.0
+	hotbar.offset_left = -230.0 + shift
+	hotbar.offset_right = 230.0 + shift
+	var prompt := interact_label.get_parent() as Control
+	var m := (sz.x - b.position.x + 12.0) if Rect2(0.0, sz.y - 182.0, sz.x, 44.0).intersects(b) else 0.0
+	prompt.offset_left = m
+	prompt.offset_right = -m
 
 ## Where the education card goes across the screen: (x, width). Wide: centred in the free space
 ## between the left column and the radar, at most half the screen wide; cramped (4:3): the gap
@@ -292,6 +393,7 @@ func _card_close(col: Color, cb: Callable) -> Button:
 	b.focus_mode = Control.FOCUS_NONE
 	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	b.pressed.connect(cb)
+	_card_buttons.append(b)
 	return b
 
 ## The lens-quiz notice (v3.1 review: at a fixed top-centre spot it covered the status panel on
@@ -303,7 +405,7 @@ func _place_quiz_toast(sz: Vector2, card_end: float = 0.0) -> void:
 		return
 	var w := _toast_w
 	var at := Vector2(toast_box.offset_left, toast_box.offset_top)
-	if _mode == "wide":   # under the band, and under an open education card (v4.2: both at the top)
+	if _mode == "wide" and touch == null:   # under the band, and under an open education card (v4.2: both at the top)
 		var centre_w := sz.x - LEFT_W - RIGHT_W
 		w = minf(TOAST_W, centre_w - 24.0)
 		at = Vector2(LEFT_W + (centre_w - w) * 0.5, maxf(warn_band.offset_top + (warn_band.size.y + 12.0 if warn_band.visible else 0.0), card_end))
@@ -311,8 +413,12 @@ func _place_quiz_toast(sz: Vector2, card_end: float = 0.0) -> void:
 	var qh := quiz_toast.get_combined_minimum_size().y
 	quiz_toast.position = at
 	quiz_toast.size = Vector2(w, qh)
-	if quiz_toast.visible and _mode != "wide":
+	if quiz_toast.visible and _centre_or_portrait():
 		toast_box.offset_top += qh + 8.0
+
+## The quiz notice heads the toast column (everywhere but the wide layout without touch).
+func _centre_or_portrait() -> bool:
+	return not (_mode == "wide" and touch == null)
 
 ## The capture card takes the head of the toast column (below the quiz notice outside the wide
 ## layout); the toasts glide down under it. The column is kept clear of every panel by layout.
@@ -320,7 +426,7 @@ func _place_capture_card(sz: Vector2) -> void:
 	if capture_card == null or not capture_card.visible:
 		return
 	var w := _toast_w
-	var x := sz.x - 16.0 - TOAST_W if _mode == "wide" else toast_box.offset_left
+	var x := sz.x - 16.0 - TOAST_W if (_mode == "wide" and touch == null) else toast_box.offset_left
 	capture_card.custom_minimum_size.x = w
 	capture_name.custom_minimum_size.x = w - 84.0
 	capture_hint.custom_minimum_size.x = w - 40.0
@@ -336,7 +442,7 @@ func dialogue_mode(on: bool) -> void:
 	if on:
 		if not _dialogue_hidden.is_empty():
 			return
-		for c in [hotbar, interact_label, toast_box, quiz_toast, capture_card, info_card, science_card, warn_band, lens_label, reticle, target_title.get_parent()]:
+		for c in [hotbar, interact_label, toast_box, quiz_toast, capture_card, info_card, science_card, warn_band, lens_label, reticle, target_title.get_parent(), touch]:   # (v4.4: the touch buttons too)
 			if c != null:
 				_dialogue_hidden.append([c, c.visible])
 				c.visible = false
@@ -496,15 +602,20 @@ func _build_radar() -> void:
 	btns.add_theme_constant_override("h_separation", 8)
 	btns.add_theme_constant_override("v_separation", 8)
 	rv.add_child(btns)
-	var touch := DisplayServer.is_touchscreen_available()
+	var touch_screen := DisplayServer.is_touchscreen_available()
 	for spec in [["지도", "M", "map"], ["터미널", "T", "terminal"], ["손전등", "F", "flashlight"], ["조작", "H", "help"]]:   # keys shown (spec v3.1 §5)
 		var b := UIStyle.style_button(Button.new(), UIStyle.PRIMARY, 16)
-		b.text = button_text(spec[0], spec[1], touch)
+		b.text = button_text(spec[0], spec[1], touch_screen)
 		_tight(b, 12.0)
 		b.focus_mode = Control.FOCUS_NONE
 		var act: String = spec[2]
 		b.pressed.connect(func(): _press_action(act))
 		btns.add_child(b)
+		_menu_buttons.append(b)
+
+## v4.4: the interact prompt ("E · 탐사정 …") names the 상호 button once the touch controls are up.
+static func prompt_text(t: String, touch_on: bool) -> String:
+	return "상호 · " + t.substr(4) if touch_on and t.begins_with("E · ") else t
 
 ## A HUD button's text: the key it stands for, except on touch screens, which have no keys.
 static func button_text(label: String, key: String, touch: bool) -> String:
@@ -903,6 +1014,7 @@ func _build_info_cards() -> void:
 	qb.focus_mode = Control.FOCUS_NONE
 	qb.pressed.connect(_open_quiz)
 	row.add_child(qb)
+	_card_buttons.append(qb)
 	Events.info_card.connect(_on_info_card)
 	Events.quiz_ready.connect(_on_quiz_ready)
 

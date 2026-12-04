@@ -75,6 +75,7 @@ boot.tscn ─ boot.gd (저장 불러오기 · URL 파라미터 · 휴대폰 UI �
   - **MSAA**: 데스크톱 높음만 2×, 휴대폰과 낮음은 끈다(`msaa_for`).
   - **깊이 프리패스**: 엔진은 Apple·Mali·Adreno·PowerVR GPU에서 프리패스를 끄지만 WebGL은 제조사를 "WebKit"으로 알려 휴대폰 브라우저에서도 켜져 있었다. `project.godot`에서 `web_ios`·`web_android`에 끈다. 이 설정은 스크립트보다 먼저 읽혀 페이지에 물을 수 없으므로, 맥 UA를 보내는 아이패드는 프리패스를 그대로 쓴다.
 - **휴대폰의 배경 셰이더 워밍업**(`WarmupIdle`): 탐험가가 1.5 s 동안 걷지도 둘러보지도 않을 때만(이동 패드, 위치, 시선 각도로 판단 — 드래그는 누름이 아니어서 v4.2의 "입력 뒤 쉼"에 걸리지 않았다) 1초에 많아야 한 번 데운다. 데스크톱은 v4.2 그대로.
+  - v4.4(미룬 #5): 메뉴(터미널·지도·도움말·탐사정 메뉴)와 이야기 대화는 멈춘 순간이다. 메뉴가 미끄러져 들어온 뒤(`GRACE` 프레임) 손에 든 것(`setup`의 `at_hand` 아래, 큐 항목 `hand`)과 워프 장면만 데운다(나머지 월드는 플레이를 기다림). 대화는 감독이 월드를 멈추므로 휴대폰의 `WarmupIdle`은 `PROCESS_MODE_ALWAYS`로 돈다. 데스크톱은 메뉴에서 여전히 기다린다. 테스트 `test_warmup_v44`.
 - **휴대폰의 갱신 빈도**(시스템별 CPU를 재서 큰 것부터): 하늘의 날씨 보간 10 Hz·하늘 셰이더 값 5 Hz(값을 바꿀 때마다 반사광 맵을 다시 그림), 발광 맥동(`Lighting`) 10 Hz, 머리가 물속인지 보는 검사(`Underwater`) 물 밖에서 10 Hz.
 - **HUD 섬광**: 전체 화면 섬광 사각형은 섬광 중에만 보인다(투명해도 매 프레임 화면 전체를 섞었다 — 모든 기기).
 - **v4.2에서 미룬 것**:
@@ -469,10 +470,20 @@ v4.2 최종 검토에서 미룬 것. 테스트는 `test_minors_v43.gd`.
 - **커서는 기본 자유**: 화면을 클릭해도 잠그지 않으므로 Esc 없이 언제든 HUD·메뉴를 클릭할 수 있다. UI가 받은 클릭은 월드로 가지 않는다.
 - 메뉴 키: 터미널 Q/E 탭, ↑↓ 버튼 하이라이트(포커스), Enter 누르기, 1~4 답, 사망 화면 Enter, 타이틀 Enter, 렌즈 퀴즈 알림 Y. 메뉴가 열린 동안 월드는 입력을 무시한다(`world.ui_open`).
 - 터치 탭은 에뮬레이션 마우스(device −1)라 장비 사용 액션과 맞지 않는다(액션 이벤트는 device 0).
+- **손가락**(v4.4, `player/touch_controls.gd`): 손가락마다 번호(index)로 따라가므로 이동·시점·버튼이 동시에 된다(Godot 4.7의 버튼은 두 번째 손가락의 터치도 받는다). 손가락은 화면 가운데를 넘어가도 처음 일을 그대로 한다.
+  - 어떤 컨트롤(사용·상호·점프, HUD 메뉴 버튼·장비 바, 열린 메뉴) 위에 닿은 손가락은 그 컨트롤 것이다: 누름은 `_unhandled_input`에서만 조이스틱·시점이 되고(GUI가 먼저 가져감), 떼기와 끌기는 `_input`에서 자기 손가락만 본다. 전에는 오른쪽 절반의 버튼을 누른 손가락이 시점 손가락이 되어 점프를 누른 채 미끄러지면 시점이 돌았고, 다른 손가락으로 둘러볼 수 없었다.
+  - 사용 버튼을 누른 손가락은 미끄러지면 조준한다(누른 채 끌어 조준). 상호·점프는 시점을 돌리지 않는다.
+  - 메뉴(`world.ui_open`)·대화 멈춤(`NOTIFICATION_PAUSED`)·사망·초점 잃음(`APPLICATION_FOCUS_OUT`, 웹은 페이지 숨김도 — §11.v44)·크기와 방향 바뀜이 모든 손가락과 누른 버튼을 놓는다(`release_all`, 감독은 B2의 `release()`). 전에는 터미널 목록을 끌어 넘기면 뒤에서 시점이 돌았고, 앱을 바꾸면 손가락을 뗀 줄 모르고 계속 걸었다.
+  - 떼기가 오기 전에 같은 번호의 손가락이 다시 닿으면 새로 시작한다.
+  - 휴대폰·태블릿(`InputMode.is_mobile_device`)은 버튼을 처음부터 보인다(전에는 첫 터치까지 숨어, 착륙한 플레이어가 이동·점프 버튼을 몰랐고 첫 손가락에 HUD 배치가 바뀌었다). 터치 노트북은 첫 터치를 기다린다.
 
 ## 7. UI
 - `ui_style.gd`: 색 토큰(대비 4.5:1 이상), 글꼴(Russo One · Chakra Petch · Pretendard SemiBold/Black 서브셋), 각진 판 스타일, 버튼(48 px 이상), 슬라이드·순차 등장(`STAGGER` 0.05초). 캔버스 짧은 변은 모든 기기에서 720(휴대폰 1.33배 배율은 세로 HUD가 겹쳐 되돌림).
+  - **손가락 크기**(v4.4): 720 px 캔버스는 휴대폰에서 약 반으로 보여 48 px 버튼이 CSS 25 px였다(최소 44). `css_per_px`(웹은 캔버스의 CSS 높이 ÷ 논리 높이)로 화면 크기를 재고, 휴대폰·태블릿은 부팅 때 `fit_fingers`가 `finger`(CSS 48 px만큼의 논리 px, 아이폰 가로 약 94)를 정한다. `style_button`·`cta_button`은 이 높이와 CSS 44 px 폭(`finger_size`)부터 시작하고, 버튼 크기를 따로 정하는 화면(터미널 탭·상점 버튼, 소리 설정, 대화 선택지, 타이틀 카드)은 `fit_tree`로 올린다. 컴퓨터는 그대로(48).
 - `hud.gd`: 상태·임무·레이더·나침반·장비 바·로켓 연료와 TWR·재해 띠·과학 노트 카드·정보 카드(벽화 그림, 상인 상식 — 과학 노트가 열려 있으면 노트 다음에 보임)·렌즈 퀴즈 알림(넓음: 재해 띠 아래 가운데, 그 밖: 토스트 열 맨 위)·토스트·사망 화면. 넓음/좁음/세로 배치. 글자 정보는 4 Hz로 갱신. 터치 화면에서는 버튼에 키 이름을 붙이지 않는다(`button_text`).
+  - **터치 버튼 자리**(v4.4): 터치 컨트롤이 뜨면(첫 터치, `TouchControls.show_controls` → `HUD.attach_touch`) HUD가 사용·상호·점프를 놓는다(`TouchControls.layout`). 가로: 레이더 아래에 한 줄(사용·상호·점프)이 들어가면 그렇게, 아니면 레이더 열 발치에 두 줄(점프 위에 상호, 점프 왼쪽에 사용). 세로: 장비 바 위 오른쪽에 한 줄. 버튼은 CSS 48 px 이상(아이폰 가로 118×94). 전에는 레이더 판(HUD 층이 위)이 아이폰·아이패드 가로에서 "사용"을 덮었고, 토스트 열이 상호를, 세로에서는 점프가 장비 바를 덮었다.
+    - 그때 HUD는: 넓은 화면의 토스트를 가운데 열(재해 띠·카드 아래, 조준선 위)로 옮기고, 레이더 메뉴 버튼을 한 줄에 둘(104 px, CSS 48 px 높이), 카드 닫기·퀴즈 버튼도 손가락 크기로 한다. 휴대폰 가로에서는 레이더 지도가 잰 만큼(`_place_touch`) 줄어(120~200 px) 레이더가 버튼보다 12 px 위에서 끝난다. 4:3 화면에서 장비 바가 버튼과 겹치면 왼쪽으로 비키고, 상호작용 안내 줄은 양쪽을 좁힌다. 이야기 대화 중에는 장비 바와 함께 숨는다. 안내 문구의 "E ·"는 "상호 ·"가 된다(`prompt_text`).
+  - 메뉴: 터미널 제목은 좁은 화면에서 비킨다(세로 휴대폰에서 "아르카디아 E"로 잘려 크레딧에 붙었다). 휴대폰 가로에서도 손가락 크기 탭이 세로로 들어가지 않으면 탭을 위쪽 한 줄로 둔다. 지도 범례는 닫기 버튼 앞에서 줄을 바꾸고(세로에서 겹침) 지도는 범례 아래에서 시작한다. 도움말 목록은 화면보다 길면 스크롤된다(휴대폰 가로에서 위아래가 잘림). 휴대폰·태블릿은 터치 조작을 먼저 보이고, 터미널·소리 설정·타이틀의 키 안내는 숨긴다.
 - `terminal.gd`: 상점·도감·임무·아카데미(개념·퀴즈·용어·상식 카드·실험)·행성 정보(몸무게·점프 높이)·워프·관문 화면·오벨리스크 퍼즐.
 - `world_map.gd`(`WorldMap`): 베이킹된 지도, 탐사정·동굴·건널목·위험 구역·웨이포인트, 닫기 버튼. 오벨리스크가 있는 행성은 해독 전까지 신전 입구를 지도·범례(`legend_text`)·나침반·레이더 어디에도 표시하지 않는다(`temple_revealed`). v3 저장에서 이미 푼 오벨리스크(`poi:obelisk_<행성>_*`)는 불러올 때 `temple_map:<행성>`으로 옮긴다.
 - 조준선(`hud.gd` `Reticle`, v3.2): 도구별 모드.
@@ -573,6 +584,7 @@ v4.2 최종 검토에서 미룬 것. 테스트는 `test_minors_v43.gd`.
   - `test_sky_v42`: 텍스처 압축, 천체 2~4개, 하늘 재질, 낮음 품질, 워프 행성, 아이콘.
   - `test_perf_v42`: 아래 성능 측정 항목.
 - **v4.3 테스트**: `test_minors_v43`(미룬 게임플레이 문제 #1~#10, §4.v43a).
+- **v4.4 B1**: `test_screens_v44`(휴대폰·태블릿·데스크톱 15가지 화면에서 터치 버튼과 HUD 판이 10 px 넘게 떨어짐·캔버스 안, 손가락 크기 44 CSS px, 메뉴 버튼, 터미널 제목, 지도 범례, 도움말이 화면 안, 손가락: 이동하며 버튼, 버튼 위 손가락, 가운데 넘기, 메뉴, 초점 잃음·회전, 다시 닿기, 페이지 숨김, 대화 중 숨기), `test_warmup_v44`(§4.v43 #5).
 - **v4.4 B2**: `test_flow_v44`(§4.v44b). `test_film_citizens_v42::test_frame_cost_against_t5`(v4.3 미룬 #7: 전체 스위트에서 한 번 +1.01 ms로 실패, 혼자서는 +0.50 ms)는 스레드의 CPU 시간(`/proc/thread-self/schedstat`, 없으면 벽시계)으로 잰다. 한 라운드는 두 군중을 번갈아(필름·T5·T5·필름) 재어 그 차이를 비용으로 삼고, 블록(7라운드)의 중앙값이 튄 라운드를, 세 블록 중 가장 낮은 값이 부하 속 블록을 버린다. 예산은 그대로 +1 ms다.
 - **v4.4 H**: `test_horrors_v44`(동물형 코스믹 호러 15개, §4.v44a). pytest `test_v44_horror_files`(새 소리).
 - **버그 사냥 도구**(`game/tools/bug_hunt.gd`, v4.4): 게임이 도는 그대로(로딩 화면·HUD·워밍업) 돌리며 엔진 오류·경고, NaN 위치, 땅 밑으로 빠짐, 물속 착륙·탐사정, 지도를 지운 뒤 남은 노드를 모은다. 한 지도에 한 줄 `HUNT {json}`.
@@ -580,8 +592,8 @@ v4.2 최종 검토에서 미룬 것. 테스트는 `test_minors_v43.gd`.
   - `caves [행성,..|all] [초]`, `drops [지도,..|all] [횟수]`(무작위 자리에 떨어뜨리기), `deaths [행성,..|all] [초]`(바다·재해마다·호전 생물 옆에서 죽고 부활 지점을 지켜봄).
   - `flow <직업|free> [행성[:지역],..]`: 실제 장면 전환(착륙 → 동굴 → 나옴 → 워프·지역 비행, 방문마다 품질을 바꿈), 이야기 대화는 눌러 넘긴다.
 - **pytest**: `python3 -m pytest tools/terrain tools/audio tools/web tools/test_serve_web.py tools/blender/test_film_face_tiles.py`(베이커·레이아웃·자동 경사로·지형 형태·소리 합성, v4.3 pck 읽기·쓰기·밉 빼기·검사·빌드 마무리, 개발 서버, 얼굴 타일의 흰 자국과 v4.4 정리 도구의 멱등성, v4.4 호러 소리 `test_v44_horror_files`).
-- **웹 스모크**(Playwright): `node tools/smoke_test.mjs <dir>` — 로딩 셸, 인트로·타이틀, 행성 14곳, 동굴, 시장, 밤·노을(고정 시드), 아카데미(데스크톱·휴대폰), 휴대폰 화면, 셸 오류 카드. `--shell-only`는 셸만. v4.3(`tools/web/pwa_checks.mjs`, `--shell-only`에서도): 기기별 pck, 휴대폰 pck로 착륙(안전 영역), 매니페스트·iOS 태그·아이콘, 서비스 워커, 오프라인 시작(저장 유지), 새로 고침 한 번에 새 릴리스, Cache Storage의 pck 하나, 큰 파일을 워커가 받지 않음(페이지가 저장), 궂은 날의 릴리스(옛 워커가 저장 못 함·index.html 본문이 멈춤·새 워커가 설치를 못 끝냄). 서버는 GitHub Pages처럼 max-age=600, 포트는 `SMOKE_PORT`, 오버레이의 `<파일>.stall`은 본문을 붙잡는다.
-- 스크린샷: `tools/shot.gd`(행성·위치·시점·메뉴), `tools/ui_shot.gd`, `tools/gallery.gd`.
+- **웹 스모크**(Playwright): `node tools/smoke_test.mjs <dir>` — 로딩 셸, 인트로·타이틀, 행성 14곳, 동굴, 시장, 밤·노을(고정 시드), 아카데미(데스크톱·휴대폰), 휴대폰 화면, 셸 오류 카드. `--shell-only`는 셸만. v4.3(`tools/web/pwa_checks.mjs`, `--shell-only`에서도): 기기별 pck, 휴대폰 pck로 착륙(안전 영역), 매니페스트·iOS 태그·아이콘, 서비스 워커, 오프라인 시작(저장 유지), 새로 고침 한 번에 새 릴리스, Cache Storage의 pck 하나, 큰 파일을 워커가 받지 않음(페이지가 저장), 궂은 날의 릴리스(옛 워커가 저장 못 함·index.html 본문이 멈춤·새 워커가 설치를 못 끝냄). v4.4: 내용 이름 파일, 같은 파일의 새 릴리스는 받지 않음, pck가 바뀐 릴리스는 pck만 받고 옛 pck를 지움, 낡은 index.html이 한 번 다시 불러옴, 저장 공간이 꽉 찬 휴대폰(쿼터 80 MB: 반쯤 저장된 조각이 남지 않고 저장 파일이 쓰임), ASTC 없는 ETC2 GPU의 휴대폰 pck, 숨긴 휴대폰 페이지의 저장. 서버는 GitHub Pages처럼 max-age=600, 포트는 `SMOKE_PORT`, 오버레이의 `<파일>.stall`은 본문을 붙잡는다.
+- 스크린샷: `tools/shot.gd`(행성·위치·시점·메뉴), `tools/ui_shot.gd`(v4.4: `touch`·`css=` 플래그, intro·note·quiz·map·help·cave·warp 화면), `tools/gallery.gd`. 웹 빌드: `node tools/web/ui_survey.mjs <dir> [기기,..]`(v4.4: 아이폰 SE·14·프로 맥스, 아이패드, 안드로이드 가로·세로와 데스크톱 1280·1920·4:3을 홈 화면 앱처럼 안전 영역과 함께 열고 HUD·터치·터미널 탭 전부·지도·도움말·동굴·타이틀을 찍으며 콘솔 오류·경고를 `console.json`에 모음).
 - **성능 측정**(v4.2 §8): `tools/perf_probe.sh load <행성들> <low|high> [반복] <out.jsonl>`(실제 렌더, 셰이더 캐시를 끄고 웹처럼 매번 컴파일), `... use <행성> <품질> <laser|capture|scanner|terminal|warp> <out.jsonl>`(첫 사용 프레임), `HEADLESS=1`은 CPU만. 웹은 `node tools/perf_web.mjs <out.jsonl> <행성들> <품질> [동작]`(`WEB_DIR`로 다른 빌드). 테스트 `test_perf_v42.gd`(캐시 적중, 단계 로딩, 워밍업 범위, 같은 월드, 낮음 품질).
 
 ## 11. 빌드·CI·릴리스
@@ -595,7 +607,7 @@ v4.2 최종 검토에서 미룬 것. 테스트는 `test_minors_v43.gd`.
   - 크기: 데스크톱 251.6 MB, 휴대폰 173.5 MB(v4.2.0은 하나 357.5 MB), Pages 전체 465.8 MB. 측정과 큰 것 목록은 `docs/perf/v4.3-mobile.md`.
 - **셸이 고르는 pck**(`web/src/packs.ts`): 버리는 WebGL2 캔버스의 압축 확장을 본다. `WEBGL_compressed_texture_etc`가 없으면 데스크톱, ETC는 있고 `_s3tc`가 없으면 휴대폰, 둘 다 있으면 굵은 포인터 + 터치 점 2개 이상(또는 `userAgentData.mobile`)일 때 휴대폰. UA만으로는 고르지 않는다(iPadOS 사파리는 Mac UA). 웹의 Godot는 ETC2를 늘 지원한다고 보므로 ETC가 없는 GPU에 휴대폰 pck를 주면 텍스처가 깨지고, S3TC가 없는 기기의 데스크톱 pck는 CPU 해제로 돈다. `mainPack`과 진행 막대 크기는 `<script id="exo-build">`(버전, 두 pck의 파일·크기)에서 온다. `&pack=desktop|mobile`로 강제.
 - **안전 영역**(`viewport.ts`): `canvas_resize_policy=0`이고 셸이 캔버스를 `env(safe-area-inset-*)` 안쪽에 놓아 CSS 크기 × `devicePixelRatio`로 맞춘다(크기·회전이 바뀔 때마다, Godot가 따라감). 휴대폰·태블릿(터치 + coarse pointer)은 배율을 `PHONE_MAX_DPR`(2)까지만 쓴다(`canvasScale`): 3배 아이폰은 3D 확대·HUD·합성이 4/9 픽셀이고, 글자는 2배로 선명하다. 노치·상태 표시줄·홈 표시줄 자리는 배경색이고 HUD가 그 밑에 가지 않는다.
-- **오프라인 저장**(v4.3 검토 뒤 고침): 캐시 `exolens-<빌드 버전>`(VERSION + 출하 파일 해시, `EXO_BUILD_VERSION`으로 덮어씀) 하나에 그 빌드의 파일만 든다.
+- **오프라인 저장**(v4.3 검토 뒤 고침): 캐시 `exolens-<빌드 버전>`(VERSION + 출하 파일 해시, `EXO_BUILD_VERSION`으로 덮어씀) 하나에 그 빌드의 파일만 든다. (v4.4: 엔진과 pck는 내용 이름으로 `exolens-files`에 — §11.v44.)
   - **엔진과 pck는 페이지의 로더 워커가 받고 저장한다**(`web/src/store.ts`, `loader.worker.ts`, 셸에 인라인된 전용 워커): 이 빌드의 캐시에 완전히 저장돼 있으면 읽고(오프라인 시작), 없으면 한 번 받아 메모리 버퍼에 모으면서 8 MB 조각(`<파일>?part=<i>`)으로 하나씩 `cache.put`한다. 조각이 다 들어가면 마지막에 파일 자신의 URL에 색인(조각 수·크기)을 쓴다: 색인이 없으면 저장되지 않은 것이다. 한 번에 170 MB 본문을 `put`하면 쓰는 동안 렌더러가 한 벌을 더 들었다(최대 RSS +167 MB). 받은 뒤 저장이 15 s 안에 못 끝나면 저장만 포기, 네트워크 오류는 4번까지 다시. 파일마다 ArrayBuffer 하나를 페이지로 넘긴다(복사 없음). 셸은 `startGame` 대신 `init` + `preloadFile(pck 버퍼)` + `start(--main-pack)`로 시작하고, Godot가 받는 wasm 요청에는 그 버퍼로 답한다. 진행 막대는 워커가 알려 주는 두 파일의 바이트 합이다. pck를 저장할 때 다른 pck를 모든 캐시에서 지운다(한 기기에 pck 하나). `&store=0`이면 저장 없이 Godot가 직접 받는다(메모리 비교용).
   - 서비스 워커가 아닌 이유: Chrome은 워커 이벤트를 5분에 끊어, 워커가 흘려 저장하던 큰 다운로드가 느린 망(휴대폰 pck+wasm은 약 5.7 Mbit/s 아래)에서 매번 죽었다. 페이지의 메인 스레드도 아닌 이유: 게임 루프가 돌면 저장이 굶었다(측정: 엔진이 도는 동안 `cache.put`이 끝나지 않음, 메인 스레드에서 흘린 pck는 받는 데 60 s).
   - 페이지는 자기 빌드의 캐시만 읽으므로, 어떤 서비스 워커가 제어하든 새 셸이 옛 엔진·pck를 쓰지 않는다. 엔진은 서비스 워커를 기다리지 않고 바로 받기 시작한다.
@@ -606,6 +618,17 @@ v4.2 최종 검토에서 미룬 것. 테스트는 `test_minors_v43.gd`.
 - **매니페스트·iOS**: `web/pwa/manifest.webmanifest`(`start_url`·`scope`·`id`는 상대 `./`라 Pages 프로젝트 경로에서 동작, `display: fullscreen` + `display_override` [fullscreen, standalone], 색 #0B0F1A, 아이콘 192·512·maskable 512), `apple-mobile-web-app-capable`·`-status-bar-style`(black-translucent)·`-title`, `apple-touch-icon` 180.
 - **아이콘**: `tools/blender/render_app_icon.py`가 Cycles로 1024 px 한 장(빛 받는 행성, 시안 렌즈 고리, 로즈 반짝임, #0B0F1A 우주)을 렌더하고 numpy로 블룸·둥근 타일·면적 평균 축소를 해 `web/pwa/icons/`에 쓴다(maskable은 가운데 80% 원 안).
 - **미룬 문제**: #14 탐사정 2048² — 4 m(가장 가까운 자리)에서 1024가 분명히 흐려 데스크톱은 2048, 휴대폰은 pck 규칙으로 1024. #15 파노라마 — 4 bpp(DXT1·ETC2)가 별·성운을 깨뜨려 `high_quality`(BPTC·ASTC 8 bpp) 유지. 수치는 `docs/perf/v4.3-mobile.md`.
+
+### 11.v44 웹 (v4.4 B1)
+- **내용 이름 파일**(미룬 #6): `finish_web.py`가 엔진과 두 pck를 내용의 SHA-256 앞 10자리로 이름 짓는다(`index.<해시>.wasm`, `index.<해시>.pck`, `index.mobile.<해시>.pck`, `check_packs.content_name`)·빌드 정보(`<script id="exo-build">`의 `engine`·`packs`)에 적는다. 마무리된 빌드에 다시 돌리면 먼저 내보낸 이름으로 되돌린다(멱등).
+  - 페이지는 자기 index.html이 적은 이름만 요청한다. Godot 로더가 묻는 `index.wasm`에는 셸이 내용 이름의 엔진으로 답한다(로더 워커의 버퍼, 워커가 없으면 그 파일). 그래서 서비스 워커가 없는 방문에서 HTTP 캐시(Pages max-age=600)가 다른 빌드의 엔진이나 pck를 섞을 수 없다(전에는 10분 지난 index.html + 새 wasm, 또는 `&store=0`의 옛 pck가 가능했다).
+  - 로더 워커는 엔진과 pck를 `exolens-files` 캐시 하나에 릴리스를 넘어 둔다(서비스 워커의 활성화는 이 캐시를 지우지 않음). 한 파일이 저장되거나 캐시에서 읽히면 같은 종류(wasm·pck)의 다른 파일을 모든 `exolens-*` 캐시에서 지운다(엔진 하나, pck 하나). 엔진이 그대로인 릴리스는 40 MB를 다시 받지 않는다(스모크: 같은 파일의 새 릴리스는 아무것도 받지 않고, pck가 바뀌면 pck만 받는다).
+  - 낡은 페이지: HTTP 캐시의 index.html이 이제 없는 파일을 가리키면(404) 탭마다 한 번 다시 불러온다(다시 불러오기는 페이지를 재검증한다). 두 번째도 404면 오류 카드.
+  - v4.3의 보장(새로 고침 한 번에 새 릴리스, 빌드 섞임 없음, 오프라인 시작)은 그대로이고 스모크가 확인한다.
+- **꽉 찬 저장 공간**: `cache.put`이 도중에 실패하면(QuotaExceededError) 이미 쓴 조각을 바로 지운다. 전에는 색인 없는 조각이 남았다(쿼터 80 MB에서 40 MB 남음, 82 MB 사용 — 게임 저장(IndexedDB)과 같은 쿼터). 이제 40 MB(엔진만)이고 저장 파일이 쓰인다. 저장할 파일 크기는 빌드 정보의 크기를 쓴다(gzip 응답의 Content-Length는 압축 크기).
+- **ASTC 없는 ETC2 GPU**(미룬 #4, 측정, 고르기 규칙은 그대로): 휴대폰 pck의 ASTC 파노라마는 엔진이 RGBA8로 풀어 그린다(경고 "Image format ASTC_4x4 not supported by hardware, converting to RGBA8" 한 번). 하늘은 ASTC로 그린 것과 평균 0.2~0.5/255, 99% 2/255 안에서 같다(SwiftShader에서 ASTC 확장을 숨겨 잼). 대가: 쓰는 파노라마 하나가 RGBA8(낮음 2 MB, 높음 8 MB)과 불러올 때 CPU 풀기. 데스크톱 pck로 보내면 78 MB 더 받고 모든 텍스처를 CPU로 풀어 더 나쁘다.
+- **페이지 숨김 = 초점 잃음**(`WebHooks.watch_page`, 부팅 때): 웹 엔진은 캔버스 자신의 초점(`WM_WINDOW_FOCUS_OUT`)만 알리고 페이지 가시성은 알리지 않는다. 터치로만 하는 휴대폰은 캔버스에 초점을 주지 않으므로 앱 전환·iOS 홈 화면·탭 닫기에서 월드의 초점 잃음 저장(v4.4 B2)과 터치의 손가락 놓기가 돌지 않았다(측정: 숨긴 페이지가 아무것도 쓰지 않음). `visibilitychange`·`pagehide`를 `NOTIFICATION_APPLICATION_FOCUS_OUT`(돌아오면 `_IN`)으로 트리 전체에 보낸다. `visibilitychange`는 `pagehide`보다 먼저 와서 저장을 쓸 시간이 있다.
+- 화면 조사(`tools/web/ui_survey.mjs`, 13가지 기기): 콘솔 오류·경고 0건(바꾸기 전과 뒤 모두).
 
 ## 12. URL 디버그 파라미터
 `?planet=<id>` `&skip_intro=1` `&cave=1` `&quality=low|high` `&role=<id>` `&terminal=<탭>` `&seed=<정수>` `&time=<dawn|morning|noon|afternoon|dusk|night>` `&pose=x,z,yaw,pitch` `&region=<id>` `&hud=0`(HUD 숨김, 스크린샷용) `&perf=<laser|capture|scanner|terminal|warp>`(v4.2: 착륙 뒤 그것을 처음 쓰고 프레임 시간을 `window.__exolens_perf_use`에 남김, `tools/perf_web.mjs`) `&pack=desktop|mobile`(v4.3: pck 강제) `&sw=0`(v4.3: 서비스 워커 없이, 셸이 읽음) `&store=0`(v4.3: 엔진·pck를 저장하지 않고 Godot가 직접 받음)

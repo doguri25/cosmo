@@ -4,6 +4,8 @@
 
 export interface BuildInfo {
   version: string;
+  /** v4.4 (#6): the engine under its content name (index.<hash>.wasm); missing in older builds */
+  engine?: { file: string; size: number };
   packs: Record<"desktop" | "mobile", { file: string; size: number }>;
 }
 

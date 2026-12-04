@@ -35,6 +35,22 @@ _REMAP = re.compile(r'^path(?:\.(\w+))?="res://([^"]+)"', re.M)
 MB = 1e6
 
 
+def content_name(plain: str, digest: str) -> str:
+    """v4.4 #6: the shipped name of a large file: index.pck -> index.<digest>.pck (finish_web.py)."""
+    stem, ext = plain.rsplit(".", 1)
+    return f"{stem}.{digest}.{ext}"
+
+
+def find_file(web_dir, plain: str) -> pathlib.Path:
+    """The file as exported (plain name) or as shipped (content name, finish_web.py)."""
+    web_dir = pathlib.Path(web_dir)
+    if (web_dir / plain).is_file():
+        return web_dir / plain
+    stem, ext = plain.rsplit(".", 1)
+    found = sorted(p for p in web_dir.glob(f"{stem}.*.{ext}") if re.fullmatch(re.escape(stem) + r"\.[0-9a-f]{10}\." + re.escape(ext), p.name))
+    return found[0] if len(found) == 1 else web_dir / plain
+
+
 def _is_texture(path: str) -> bool:
     return path.startswith(".godot/imported/") and path.endswith((".ctex", ".ctexarray"))
 
@@ -45,7 +61,7 @@ def check(web_dir, imported_dir, mobile_budget_mb: float = MOBILE_BUDGET_MB, sit
     packs = {}
     for kind, name in (("desktop", DESKTOP_PACK), ("mobile", MOBILE_PACK)):
         try:
-            packs[kind] = pck.read_pack(web_dir / name)
+            packs[kind] = pck.read_pack(find_file(web_dir, name))
         except (OSError, ValueError) as e:
             bad.append(f"{kind} pack {name}: {e}")
     if len(packs) < 2:

@@ -15,6 +15,8 @@ const TOUCH := "휴대폰: 왼쪽 조이스틱으로 이동, 화면 오른쪽을
 
 var world: Node = null
 var _panel: PanelContainer
+var _scroll: ScrollContainer
+var _body: VBoxContainer
 
 func _ready() -> void:
 	layer = 21
@@ -38,18 +40,46 @@ func _ready() -> void:
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(title)
 	var close := UIStyle.style_button(Button.new(), UIStyle.ACCENT)
-	close.text = "닫기 H"
+	var handheld := InputMode.is_mobile_device()
+	close.text = "닫기" if handheld else "닫기 H"
 	close.focus_mode = Control.FOCUS_NONE
 	close.pressed.connect(close_panel)
 	head.add_child(close)
 	v.add_child(head)
-	v.add_child(_grid(KEYS))
-	v.add_child(UIStyle.kicker("메뉴 안에서", UIStyle.GREEN))
-	v.add_child(_grid(MENU_KEYS))
-	var t := UIStyle.para(TOUCH, 16, UIStyle.MUTED)
+	# v4.4: the list scrolls when it is taller than the screen (a phone in landscape, finger-sized
+	# close button), and a phone or tablet reads its touch controls first
+	_scroll = ScrollContainer.new()
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	v.add_child(_scroll)
+	_body = VBoxContainer.new()
+	_body.add_theme_constant_override("separation", 10)
+	_scroll.add_child(_body)
+	var t := UIStyle.para(TOUCH, 18 if handheld else 16, UIStyle.HIGHLIGHT if handheld else UIStyle.MUTED)
 	t.custom_minimum_size.x = 560
-	v.add_child(t)
+	if handheld:
+		_body.add_child(t)
+	_body.add_child(_grid(KEYS))
+	_body.add_child(UIStyle.kicker("메뉴 안에서", UIStyle.GREEN))
+	_body.add_child(_grid(MENU_KEYS))
+	if not handheld:
+		_body.add_child(t)
 	Events.open_help.connect(open)
+	get_viewport().size_changed.connect(_fit)
+	_fit()
+
+## The list as tall as it is, or as the screen leaves room for (then it scrolls).
+func _fit() -> void:
+	var sz := get_viewport().get_visible_rect().size
+	var sb: StyleBox = _panel.get_theme_stylebox("panel")
+	var head_h: float = _panel.get_child(0).get_child(0).get_combined_minimum_size().y
+	var room := sz.y - 32.0 - sb.get_minimum_size().y - head_h - 10.0
+	var want := _body.get_combined_minimum_size()
+	_scroll.custom_minimum_size = Vector2(want.x, minf(want.y, maxf(120.0, room)))
+	var ps := _panel.get_combined_minimum_size()   # centred at its new size
+	_panel.offset_left = -ps.x * 0.5
+	_panel.offset_right = ps.x * 0.5
+	_panel.offset_top = -ps.y * 0.5
+	_panel.offset_bottom = ps.y * 0.5
 
 func _grid(rows: Array) -> GridContainer:
 	var g := GridContainer.new()
@@ -63,6 +93,7 @@ func _grid(rows: Array) -> GridContainer:
 
 func open() -> void:
 	visible = true
+	_fit()
 	if world:
 		world.ui_open = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE

@@ -1,15 +1,38 @@
 extends CanvasLayer
-## Mobile controls: floating joystick (left half), drag-to-look (right half),
-## and buttons for jump / interact / use tool. Shown only on touch devices.
+## Mobile controls: floating joystick (a finger that lands on the left half of the game view),
+## drag-to-look (one that lands on the right half), and the buttons 사용 / 상호 / 점프. Shown only
+## on touch devices, after the first real touch (touch-screen laptops keep mouse play).
+## v4.4 (B1):
+## - Each finger is followed by its index: moving, looking and pressing work at the same time, and a
+##   finger keeps its job when it crosses the middle of the screen.
+## - A touch that lands on any control (these buttons, the HUD's menu buttons and hotbar, an open
+##   menu) belongs to that control and never becomes the joystick or the view finger: the GUI takes
+##   it before _unhandled_input. A finger that starts on 사용 aims while it slides (hold to fire,
+##   slide to aim); 상호 and 점프 never turn the view.
+## - A menu, a pause (story dialogue), death, a lost focus (the browser may never send the lift) and a
+##   size or orientation change let go of every finger and held button.
+## - Phones and tablets show the buttons from the start (InputMode.is_mobile_device); touch-screen
+##   laptops still wait for the first touch.
+## - The HUD places the buttons clear of its panels (HUD.attach_touch / layout()); each is at least
+##   UIStyle.TOUCH_CSS CSS px on the screen.
+
+const RADIUS := 90.0
+const LOOK := 0.0055               # radians per logical px of drag
+const DESIGN := Vector2(118, 74)   # the button's size where that is big enough on the screen
+const GAP := 10.0
+const MARGIN := 16.0
+const SPECS := [["사용", "use", UIStyle.GREEN], ["상호", "interact", UIStyle.AMBER], ["점프", "jump", UIStyle.CYAN]]
 
 var world: Node = null
+var buttons := {}                  # act -> Button
+var hud: Node = null               # the HUD that places the buttons (attach_touch)
 var _move_id := -1
 var _look_id := -1
 var _origin := Vector2.ZERO
 var _knob := Vector2.ZERO
 var _last_look := Vector2.ZERO
+var _held := {}                    # act -> true while its button is down
 var _pad: Control
-const RADIUS := 90.0
 
 func _ready() -> void:
 	layer = 9
@@ -19,31 +42,87 @@ func _ready() -> void:
 	_pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_pad.draw.connect(_draw_pad)
 	add_child(_pad)
-	var box := VBoxContainer.new()
-	box.anchor_left = 1.0
-	box.anchor_right = 1.0
-	box.anchor_top = 1.0
-	box.anchor_bottom = 1.0
-	box.offset_left = -136
-	box.offset_right = -14
-	box.offset_top = -330
-	box.offset_bottom = -84
-	box.add_theme_constant_override("separation", 8)
-	add_child(box)
-	for spec in [["사용", "use", UIStyle.GREEN], ["상호", "interact", UIStyle.AMBER], ["점프", "jump", UIStyle.CYAN]]:
+	for spec in SPECS:
 		var b := UIStyle.style_button(Button.new(), spec[2])
+		var act: String = spec[1]
+		b.name = act
 		b.text = spec[0]
-		b.custom_minimum_size = Vector2(118, 74)
+		b.custom_minimum_size = DESIGN
+		b.size = DESIGN
 		b.add_theme_font_size_override("font_size", 20)
 		b.focus_mode = Control.FOCUS_NONE
-		var act: String = spec[1]
 		b.button_down.connect(func(): _button(act, true))
 		b.button_up.connect(func(): _button(act, false))
-		box.add_child(b)
+		if act == "use":
+			b.gui_input.connect(_aim)
+		add_child(b)
+		buttons[act] = b
+	get_viewport().size_changed.connect(_on_resize)
+	_on_resize()
+	if InputMode.is_mobile_device():   # v4.4: a phone or tablet shows them at once (a laptop waits for a touch)
+		show_controls.call_deferred()
+
+## The size of a button on this screen: DESIGN, or bigger where that is under UIStyle.TOUCH_CSS.
+static func button_size(vp: Viewport) -> Vector2:
+	return Vector2(UIStyle.touch_px(vp, DESIGN.x), UIStyle.touch_px(vp, DESIGN.y))
+
+## Where the buttons go, bottom right: one column (사용, 상호, 점프 top-down) when it fits under the
+## radar, otherwise two rows (상호 over 점프, 사용 left of 점프). Portrait: one column above the hotbar.
+## radar_end: the radar panel's bottom; hotbar_top: the hotbar's top. -> {act: Rect2, "bounds": Rect2}
+static func layout(sz: Vector2, portrait: bool, btn: Vector2, radar_end: float, hotbar_top: float) -> Dictionary:
+	var x := sz.x - MARGIN - btn.x
+	var col_h := btn.y * 3.0 + GAP * 2.0
+	var out := {}
+	var bottom := (hotbar_top - 12.0) if portrait else (sz.y - MARGIN)
+	if portrait or bottom - col_h >= radar_end + 12.0:
+		var y := bottom - col_h
+		for i in 3:
+			out[SPECS[i][1]] = Rect2(x, y + i * (btn.y + GAP), btn.x, btn.y)
+	else:
+		var y2 := bottom - btn.y
+		out["jump"] = Rect2(x, y2, btn.x, btn.y)
+		out["use"] = Rect2(x - GAP - btn.x, y2, btn.x, btn.y)
+		out["interact"] = Rect2(x, y2 - GAP - btn.y, btn.x, btn.y)
+	var bounds: Rect2 = out["jump"]
+	for k in ["use", "interact"]:
+		bounds = bounds.merge(out[k])
+	out["bounds"] = bounds
+	return out
+
+## Puts the buttons where `rects` says (from layout()).
+func place(rects: Dictionary) -> void:
+	for act in buttons:
+		var b: Button = buttons[act]
+		var r: Rect2 = rects[act]
+		b.custom_minimum_size = r.size
+		b.position = r.position
+		b.size = r.size
+		b.add_theme_font_size_override("font_size", int(roundf(20.0 * clampf(r.size.y / DESIGN.y, 1.0, 1.5))))
+
+## The whole cluster on screen (the HUD keeps its panels out of it).
+func bounds() -> Rect2:
+	var r := Rect2()
+	for b in buttons.values():
+		r = (b as Button).get_rect() if r.size == Vector2.ZERO else r.merge((b as Button).get_rect())
+	return r
+
+func _on_resize() -> void:
+	release_all()   # the phone turned or the window changed: the old finger spots mean nothing now
+	if hud == null:   # no HUD to ask (tests): its default radar and hotbar
+		var sz := get_viewport().get_visible_rect().size
+		place(layout(sz, sz.y > sz.x, button_size(get_viewport()), 440.0, sz.y - 124.0))
+
+func show_controls() -> void:
+	if visible:
+		return
+	visible = true
+	if world != null and world.get("hud") != null and world.hud.has_method("attach_touch"):
+		world.hud.attach_touch(self)
 
 func _button(act: String, down: bool) -> void:
 	if world == null:
 		return
+	_held[act] = down
 	match act:
 		"jump":
 			if down:
@@ -55,51 +134,97 @@ func _button(act: String, down: bool) -> void:
 			if down:
 				world.interact()
 
-## v4.4: lets go of the stick, the view finger and the held buttons (a story dialogue pauses the world: the
-## releases made meanwhile never arrive here).
-func release() -> void:
+## Hold 사용 and slide to aim (the finger belongs to the button, the GUI sends its drags here).
+func _aim(event: InputEvent) -> void:
+	if event is InputEventScreenDrag and _held.get("use", false) and _can_steer():
+		world.player.add_look(event.relative.x * LOOK, event.relative.y * LOOK)
+
+## The world takes steering only with no menu open, no pause, alive.
+func _can_steer() -> bool:
+	if world == null or world.get("player") == null:
+		return false
+	if world.get("ui_open") == true or GameState.dead or not is_inside_tree() or get_tree().paused:
+		return false
+	return true
+
+## Lets go of every finger and every held button.
+func release_all() -> void:
+	if _move_id != -1 and world != null and world.get("player") != null:
+		world.player.input_move = Vector2.ZERO
 	_move_id = -1
 	_look_id = -1
-	if world != null and world.player != null:
-		world.player.input_move = Vector2.ZERO
-		world.player.touch_jump_held = false
+	for act in _held.keys():
+		if _held[act]:
+			_button(act, false)
 	if _pad != null:
 		_pad.queue_redraw()
 
+func _notification(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT, NOTIFICATION_PAUSED, NOTIFICATION_APPLICATION_PAUSED]:
+		release_all()
+
+func _process(_dt: float) -> void:
+	if (_move_id != -1 or _look_id != -1 or _held.values().has(true)) and not _can_steer():
+		release_all()
+
+## v4.4 (B2): a story dialogue pauses the world, so the releases made meanwhile never arrive here: the
+## director lets go of the stick, the view finger and the held buttons (release_all, and the player's
+## pad and rocket hold even when no finger is known).
+func release() -> void:
+	release_all()
+	if world != null and world.get("player") != null:
+		world.player.input_move = Vector2.ZERO
+		world.player.touch_jump_held = false
+
+## Lifts and drags of the fingers this owns (whatever is under them now).
 func _input(event: InputEvent) -> void:
-	if world == null or world.player == null:
+	if world == null or world.get("player") == null:
 		return
-	var half := get_viewport().get_visible_rect().size.x * 0.5
-	if event is InputEventScreenTouch and not visible:
-		visible = true
 	if event is InputEventScreenTouch:
 		if event.pressed:
-			if event.position.x < half and _move_id == -1:
-				_move_id = event.index
-				_origin = event.position
-				_knob = event.position
-			elif event.position.x >= half and _look_id == -1:
-				_look_id = event.index
-				_last_look = event.position
-		else:
-			if event.index == _move_id:
-				_move_id = -1
-				world.player.input_move = Vector2.ZERO
-			elif event.index == _look_id:
-				_look_id = -1
-		_pad.queue_redraw()
+			show_controls()
+		elif event.index == _move_id:
+			_move_id = -1
+			world.player.input_move = Vector2.ZERO
+			_pad.queue_redraw()
+		elif event.index == _look_id:
+			_look_id = -1
 	elif event is InputEventScreenDrag:
 		if event.index == _move_id:
 			var d: Vector2 = event.position - _origin
 			if d.length() > RADIUS:
 				d = d.normalized() * RADIUS
 			_knob = _origin + d
-			world.player.input_move = Vector2(d.x, -d.y) / RADIUS
+			if _can_steer():
+				world.player.input_move = Vector2(d.x, -d.y) / RADIUS
 			_pad.queue_redraw()
 		elif event.index == _look_id:
 			var dl: Vector2 = event.position - _last_look
 			_last_look = event.position
-			world.player.add_look(dl.x * 0.0055, dl.y * 0.0055)
+			if _can_steer():
+				world.player.add_look(dl.x * LOOK, dl.y * LOOK)
+
+## A touch that no control took: the joystick on the left half, the view on the right half.
+func _unhandled_input(event: InputEvent) -> void:
+	if not (event is InputEventScreenTouch and event.pressed) or world == null or world.get("player") == null:
+		return
+	# the same index again before its lift arrived: that finger starts fresh
+	if event.index == _move_id:
+		_move_id = -1
+		world.player.input_move = Vector2.ZERO
+	if event.index == _look_id:
+		_look_id = -1
+	if not _can_steer():
+		return
+	var half := get_viewport().get_visible_rect().size.x * 0.5
+	if event.position.x < half and _move_id == -1:
+		_move_id = event.index
+		_origin = event.position
+		_knob = event.position
+	elif event.position.x >= half and _look_id == -1:
+		_look_id = event.index
+		_last_look = event.position
+	_pad.queue_redraw()
 
 func _draw_pad() -> void:
 	if _move_id == -1:
