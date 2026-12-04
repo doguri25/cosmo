@@ -490,7 +490,7 @@ v4.2 최종 검토에서 미룬 것. 테스트는 `test_minors_v43.gd`.
 ## 8. 저장
 - `user://save.json`(웹은 IndexedDB). 형식 버전 3. 불러올 때 모든 값을 검사한다: 알 수 없는 id는 버림, 숫자가 아니면 기본값, v2 장 id(`ch2_core1`…)는 새 id로 이전.
 - 저장하지 않는 것: `run_seed`, `run_times`, `forced_time`, `puzzle_tries`(실행마다 새로움).
-- **언제 저장하나**: 착륙·워프·동굴 출입·코어·상점·장 완료·대화 닫기·구조 비콘 때. v4.4부터 그 사이에도: 월드(행성·동굴)가 프레임마다 `GameState.autosave(dt)`를 부르고, `AUTOSAVE_SEC`(5초)마다 저장 칸에 들어갈 내용(`saved_at` 빼고)이 마지막으로 쓴 것과 다르면 쓴다. 게임이 초점을 잃거나(탭 숨김, 휴대폰 앱 전환: `NOTIFICATION_APPLICATION_FOCUS_OUT`·`WM_WINDOW_FOCUS_OUT`·`APPLICATION_PAUSED`) 창이 닫힐 때(`WM_CLOSE_REQUEST`)는 바로 쓴다. 쓰러진 동안과 이야기 대화가 월드를 멈춘 동안은 쓰지 않는다(선택지는 장면이 끝나기 전에 적용되므로, 그때 쓰면 불러올 때 장면이 다시 나와 두 번 적용된다). 불러오기는 늘 착륙지에서 시작한다(동굴·물속·워프 중이어도).
+- **언제 저장하나**: 착륙·워프·동굴 출입·코어·상점·장 완료·대화 닫기·구조 비콘 때. v4.4부터 그 사이에도: 월드(행성·동굴)가 프레임마다 `GameState.autosave(dt)`를 부르고, `AUTOSAVE_SEC`(5초)마다 저장 칸에 들어갈 내용(`saved_at` 빼고)이 마지막으로 쓴 것과 다르면 쓴다. 게임이 초점을 잃거나(탭 숨김, 휴대폰 앱 전환: `NOTIFICATION_APPLICATION_FOCUS_OUT`·`WM_WINDOW_FOCUS_OUT`·`APPLICATION_PAUSED`) 창이 닫힐 때(`WM_CLOSE_REQUEST`)는 바로 쓴다. 쓰러진 동안과 이야기 대화가 월드를 멈춘 동안은 쓰지 않는다(선택지는 장면이 끝나기 전에 적용되므로, 그때 쓰면 불러올 때 장면이 다시 나와 두 번 적용된다). 불러오기는 늘 착륙지에서 시작한다(동굴·물속·워프 중이어도). 비용(늦은 게임의 상태 15 KB, 헤드리스 데스크톱): 비교 0.2 ms, 쓰기 1 ms(바뀐 때만).
 - 소리 설정(v4.1): `user://settings.json`(`GameState.settings_path()`)에 따로 두어 스토리·자유 두 칸이 함께 쓴다. 바꿀 때마다 바로 저장하고, 파일이 없으면 옛 저장의 `audio`를 한 번 옮긴다(저장 칸에도 사본이 남는다).
 
 ## 9. 에셋 파이프라인
