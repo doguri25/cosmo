@@ -11,6 +11,8 @@ extends CanvasLayer
 ##   slide to aim); 상호 and 점프 never turn the view.
 ## - A menu, a pause (story dialogue), death, a lost focus (the browser may never send the lift) and a
 ##   size or orientation change let go of every finger and held button.
+## - Phones and tablets show the buttons from the start (InputMode.is_mobile_device); touch-screen
+##   laptops still wait for the first touch.
 ## - The HUD places the buttons clear of its panels (HUD.attach_touch / layout()); each is at least
 ##   UIStyle.TOUCH_CSS CSS px on the screen.
 
@@ -57,6 +59,8 @@ func _ready() -> void:
 		buttons[act] = b
 	get_viewport().size_changed.connect(_on_resize)
 	_on_resize()
+	if InputMode.is_mobile_device():   # v4.4: a phone or tablet shows them at once (a laptop waits for a touch)
+		show_controls.call_deferred()
 
 ## The size of a button on this screen: DESIGN, or bigger where that is under UIStyle.TOUCH_CSS.
 static func button_size(vp: Viewport) -> Vector2:

@@ -169,6 +169,7 @@ class StubPlayer extends RefCounted:
 
 class StubWorld extends Node:
 	var player := StubPlayer.new()
+	var hud = null
 	var ui_open := false
 	var tool_on := false
 	var interacts := 0
@@ -545,3 +546,28 @@ func test_touch_buttons_step_aside_for_a_dialogue() -> void:
 	assert_true(tc.visible, "back after it")
 	got[0].queue_free()
 	await tree.process_frame
+
+# On a phone or tablet the touch buttons waited for the first touch: a player landing saw no way to
+# move or jump, and the HUD changed its layout under the first finger. Handheld devices show them at
+# once (touch-screen laptops still wait: they may be played with a mouse).
+func test_phones_show_the_touch_buttons_at_once() -> void:
+	for handheld in [1, 0]:
+		InputMode._handheld = handheld
+		var vp := SubViewport.new()
+		vp.size = Vector2i(1463, 720)
+		tree.root.add_child(vp)
+		var w := StubWorld.new()
+		vp.add_child(w)
+		var hud = HUDScript.new()
+		w.add_child(hud)
+		w.hud = hud
+		var tc = TouchScript.new()
+		tc.world = w
+		w.add_child(tc)
+		await tree.process_frame
+		await tree.process_frame
+		assert_eq(tc.visible, handheld == 1, "handheld %d: touch buttons shown at once" % handheld)
+		assert_eq(hud.touch == tc, handheld == 1, "handheld %d: the HUD lays out for them" % handheld)
+		vp.queue_free()
+		await tree.process_frame
+	InputMode.reset()
