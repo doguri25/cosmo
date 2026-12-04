@@ -89,6 +89,7 @@ func _ship_on_screen(w, vp: SubViewport) -> float:
 ## of the ship off the sides in the charge with a height-locked field of view).
 func test_the_fixed_view_keeps_the_ship_on_a_portrait_screen() -> void:
 	GameState.reset()
+	var q0 := GameState.quality
 	GameState.quality = "low"
 	GameState.current_planet = "novaterra"
 	tree.set_meta("warp_target", "aether")
@@ -107,12 +108,14 @@ func test_the_fixed_view_keeps_the_ship_on_a_portrait_screen() -> void:
 	assert_eq(worst, 1.0, "the whole ship stays on an upright phone screen through the warp")
 	vp.queue_free()
 	await tree.process_frame
+	GameState.quality = q0   # the next test file must not inherit low quality
 
 ## The warp screen on an upright phone: the cards stay off the ship and the skip button stays on screen
 ## (bug hunt: the two cards stacked over the middle hid the ship, and the bottom row pushed the skip
 ## button past the right edge).
 func test_the_warp_screen_fits_an_upright_phone() -> void:
 	GameState.reset()
+	var q0 := GameState.quality
 	GameState.quality = "low"
 	GameState.current_planet = "novaterra"
 	tree.set_meta("warp_target", "aether")
@@ -136,3 +139,4 @@ func test_the_warp_screen_fits_an_upright_phone() -> void:
 		assert_true(skip != null and screen.encloses(skip.get_global_rect()), "at %.1f s the skip button is on screen (%s)" % [t, skip.get_global_rect() if skip else "none"])
 	vp.queue_free()
 	await tree.process_frame
+	GameState.quality = q0   # the next test file must not inherit low quality
