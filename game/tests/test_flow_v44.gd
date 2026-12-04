@@ -219,3 +219,25 @@ func test_a_story_dialogue_lets_go_of_held_inputs() -> void:
 	await _free(w)
 	for m in ["free", "story"]:
 		DirAccess.remove_absolute(GameState.slot_path(m))
+
+# ------------------------------------------------------------------ the breath under water
+## The breath the swim line shows ("숨 N초") — and the dive limit the suit keeps by it — left out the role's
+## oxygen use and the O₂ tank Mk.II that GameState.apply_damage applies: an explorer with the tank (0.65 ×
+## 0.6 of the air) was shown, and let dive on, 39 % of the breath really left. It now follows that drain.
+func test_the_breath_shown_under_water_is_the_air_really_left() -> void:
+	GameState.reset()
+	GameState.role_id = "explorer"
+	GameState.owned["o2_tank_2"] = true
+	var w = load("res://tests/fake_world.gd").new()
+	tree.root.add_child(w)
+	await tree.process_frame
+	w.setup("abyssia")
+	GameState.oxygen = 60.0
+	var shown: float = w.player.breath_seconds()
+	var per_s := PlanetLiquid.DROWN_O2 + float(w.planet["o2_drain"])   # the sea with the head under + the air
+	var t := 0.0
+	while not GameState.dead and t < 600.0:
+		GameState.apply_damage(0.0, per_s * 0.05)
+		t += 0.05
+	assert_near(shown, t, 0.3, "the breath shown is the time the air lasts (shown %.1f s, lasted %.1f s)" % [shown, t])
+	await _free(w)

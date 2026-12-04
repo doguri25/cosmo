@@ -174,13 +174,14 @@ func head_depth() -> float:
 		return maxf(0.0, float(w.liquid_at(camera.global_position).get("depth", 0.0)))
 	return maxf(0.0, liquid_depth - HEAD_DEPTH) if swimming else 0.0
 
-## Seconds of breath with the head under: the tank over drowning plus the planet's own drain.
+## Seconds of breath with the head under: the tank over drowning plus the planet's own drain, at the rate
+## GameState.apply_damage takes it (the role's oxygen use, the O₂ tank Mk.II — v4.4: left out before).
 func breath_seconds() -> float:
 	var drain := 0.0
 	var w := get_parent()
 	if w != null and w.get("planet") is Dictionary:
 		drain = float(w.planet.get("o2_drain", 0.0))
-	return GameState.oxygen / (PlanetLiquid.DROWN_O2 + drain)
+	return GameState.oxygen / ((PlanetLiquid.DROWN_O2 + drain) * maxf(GameState.o2_factor(), 0.01))
 
 ## Swimming straight up (strokes or Space, m/s): Space never rises slower than this, at any gravity.
 func rise_speed() -> float:
