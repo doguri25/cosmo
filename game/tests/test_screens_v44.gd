@@ -46,6 +46,7 @@ func _hud_on(sz: Vector2, css: float) -> Array:
 ## Everything the HUD shows at once on a busy moment: toasts, a hazard warning, a science note, the
 ## lens-quiz notice, an interact prompt and a target readout.
 func _busy(hud) -> void:
+	hud.counters.text = "도감 12/119 · 코어 1/5\n1850 CR · 920 SP · 화물 3"   # two lines, as in a world
 	Events.toast.emit("표본 등록 · 용암 도롱뇽")
 	Events.toast.emit("기상 변화: 산성비 — 바위 그늘에서 기다리세요")
 	Events.hazard_warning.emit("lava_bomb", 6.0, "화산탄 낙하 — 바위 뒤로 대피")
@@ -95,8 +96,8 @@ func test_touch_buttons_clear_of_every_hud_panel() -> void:
 		for b in btns:
 			var r: Rect2 = b.get_global_rect()
 			assert_true(Rect2(Vector2.ZERO, sz).encloses(r), "%s: %s on the canvas (%s in %s)" % [s[0], b.text, r, sz])
-			for k in panels:
-				assert_false(r.intersects(panels[k]), "%s: %s clear of the %s (%s vs %s)" % [s[0], b.text, k, r, panels[k]])
+			for k in panels:   # clear of: at least a 10 px gap (the HUD keeps 12 between its pieces)
+				assert_false(r.grow(10.0).intersects(panels[k]), "%s: %s clear of the %s (%s vs %s)" % [s[0], b.text, k, r, panels[k]])
 			for o in btns:
 				if o != b:
 					assert_false(r.intersects(o.get_global_rect()), "%s: %s clear of %s" % [s[0], b.text, o.text])

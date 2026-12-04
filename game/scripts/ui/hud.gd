@@ -306,12 +306,19 @@ func _radar_height_without_map(btn_h: float) -> float:
 func _place_touch(sz: Vector2) -> void:
 	var btn := Vector2(_finger(TouchControls.DESIGN.x), _finger(TouchControls.DESIGN.y))
 	var radar_end := _radar.position.y + _radar.get_combined_minimum_size().y
+	var full_end := radar_end + (200.0 - _map_px)   # the radar with its full map decides the arrangement
 	var hotbar_top := sz.y - 124.0
-	var rects := TouchControls.layout(sz, _mode == "portrait", btn, radar_end, hotbar_top)
+	var rects := TouchControls.layout(sz, _mode == "portrait", btn, full_end, hotbar_top)
 	if rects != touch_rects:
 		touch_rects = rects
 		touch.place(rects)
 	var b: Rect2 = rects["bounds"]
+	if _mode != "portrait":   # two rows: the map gives up (or takes back) what the radar needs to end above them
+		var over := radar_end + 12.0 - b.position.y
+		var want := clampf(_map_px - over, MAP_MIN, 200.0) if over > 0.5 or _map_px < 200.0 else _map_px
+		if absf(want - _map_px) > 0.5:
+			_map_px = want
+			minimap.custom_minimum_size = Vector2(_map_px, _map_px)
 	var hb := Rect2(sz.x * 0.5 - 230.0, hotbar_top, 460.0, 108.0)
 	var shift := minf(0.0, b.position.x - 12.0 - hb.end.x) if hb.intersects(b.grow(12.0)) else 0.0
 	hotbar.offset_left = -230.0 + shift

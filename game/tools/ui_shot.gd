@@ -12,9 +12,10 @@ func _initialize() -> void:
 	var sz := Vector2i(int(a[2]), int(a[3])) if a.size() > 3 else Vector2i(1280, 720)
 	var flags := (a[4] if a.size() > 4 else "").split(",")
 	for f in flags:
-		if f.begins_with("css="):
-			UIStyle.css_override = float(f.substr(4))
-			UIStyle.fit_fingers(root, true)
+		if f.begins_with("css="):   # UIStyle loaded at run time: class names that use autoloads do not compile in a -s script
+			var us = load("res://scripts/ui/ui_style.gd")
+			us.css_override = float(f.substr(4))
+			us.fit_fingers(root, true)
 	root.size = sz
 	var gs = root.get_node("GameState")
 	gs.reset()
