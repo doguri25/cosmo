@@ -1,6 +1,6 @@
 extends SceneTree
 ## UI screenshots: xvfb-run -a tools/godot.sh --path game --rendering-driver opengl3 -s res://tools/ui_shot.gd -- <screen> <out.png> [width height [flags]]
-## screen: title | title_story | intro | hud | note | terminal:<tab> | quiz | map | help | death | cave |
+## screen: title | title_story | intro | hud | note | terminal:<tab> | quiz | map | help | death | cave | warp |
 ##         dialogue:<role>:<node id> | ending:<role> (story mode, v4)
 ## flags (v4.4, comma separated): touch (the touch controls on screen, as after the first touch),
 ##   css=<CSS px per canvas px> (a phone: e.g. 0.5125 for an iPhone in landscape; sizes finger targets)
@@ -34,6 +34,13 @@ func _initialize() -> void:
 	elif screen == "intro":
 		root.add_child(load("res://scenes/intro.tscn").instantiate())
 		await create_timer(2.5).timeout
+	elif screen == "warp":   # the warp scene a few seconds in (its HUD over the jump)
+		gs.current_planet = "novaterra"
+		set_meta("warp_target", "aether")
+		var wp = load("res://scenes/warp.tscn").instantiate()
+		wp.change_scene = false
+		root.add_child(wp)
+		await create_timer(4.0).timeout
 	elif screen == "cave":
 		var cw = load("res://scripts/cave/cave_world.gd").new()
 		root.add_child(cw)
