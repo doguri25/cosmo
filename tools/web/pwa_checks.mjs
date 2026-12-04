@@ -186,7 +186,27 @@ export async function pwaChecks(browser, { base, outDir, failures, overlay, beni
         };
       };
     }));
-    return { big, cacheList, until, waitCached, waitController, storedShell, userFiles };
+    // v4.4: each save file's saved_at (0 when it has none), to tell a newer save from a lost one
+    const userSavedAt = () => page.evaluate(() => new Promise((resolve) => {
+      const open = indexedDB.open("/userfs");
+      open.onerror = () => resolve({});
+      open.onsuccess = () => {
+        const db = open.result;
+        if (!db.objectStoreNames.contains("FILE_DATA")) { resolve({}); return; }
+        const out = {};
+        const req = db.transaction("FILE_DATA").objectStore("FILE_DATA").openCursor();
+        req.onsuccess = () => {
+          const cur = req.result;
+          if (!cur) { resolve(out); return; }
+          const v = cur.value;
+          if (v && v.contents && /\.json$/.test(String(cur.key))) {
+            try { out[String(cur.key)] = Number(JSON.parse(new TextDecoder().decode(new Uint8Array(v.contents))).saved_at) || 0; } catch (e) { out[String(cur.key)] = 0; }
+          }
+          cur.continue();
+        };
+      };
+    }));
+    return { big, cacheList, until, waitCached, waitController, storedShell, userFiles, userSavedAt };
   };
   // where the shell says the engine and the desktop pack came from (store.ts): "cache" or "network"
   const sameSources = (got, where, pack = DESKTOP) => !!got && Object.keys(got).sort().join() === [pack, ENGINE].sort().join() && got[pack] === where && got[ENGINE] === where;
@@ -288,6 +308,7 @@ export async function pwaChecks(browser, { base, outDir, failures, overlay, beni
     const saved = (files) => Object.keys(files).filter((k) => /\/(save|settings)[^/]*\.json$/.test(k));
     await h.until("the landing save in IndexedDB", async () => saved(await h.userFiles()).length > 0, 60000);
     const before = await h.userFiles();
+    const beforeAt = await h.userSavedAt();
     await ctx.setOffline(true);
     await page.goto(base);
     await waitReady(page);
@@ -295,8 +316,14 @@ export async function pwaChecks(browser, { base, outDir, failures, overlay, beni
     sh = await shellState(page);
     if (sh.version !== version) throw new Error(`offline start ran ${sh.version}`);
     if (!sameSources(sh.sources, "cache")) throw new Error(`offline sources ${JSON.stringify(sh.sources)}`);
+    // v4.4: leaving the page saves again (pagehide) and the boot restores that newer copy, so a save
+    // may be newer offline — never missing, never older; a file without saved_at stays as it was
     const after = await h.userFiles();
-    for (const k of saved(before)) if (after[k] !== before[k]) throw new Error(`${k} changed or went missing offline`);
+    const afterAt = await h.userSavedAt();
+    for (const k of saved(before)) {
+      if (!(k in after)) throw new Error(`${k} went missing offline`);
+      if (beforeAt[k] > 0 ? !(afterAt[k] >= beforeAt[k]) : after[k] !== before[k]) throw new Error(`${k} went back or changed offline (saved_at ${beforeAt[k]} -> ${afterAt[k]})`);
+    }
     await page.screenshot({ path: path.join(outDir, "pwa-offline-title.png") });
     await ctx.setOffline(false);
     ok(`offline start (shell, engine, title; kept ${saved(before).map((k) => k.split("/").pop()).join(", ")})`, t0);
