@@ -222,6 +222,7 @@ static func plate(text: String, col: Color = PRIMARY, size: int = FS_H2, kind: S
 static func bar(col: Color, h: float = 12.0) -> ProgressBar:
 	var pb := ProgressBar.new()
 	pb.show_percentage = false
+	pb.mouse_filter = Control.MOUSE_FILTER_IGNORE   # v4.4: a bar is not a control (it took touches)
 	pb.custom_minimum_size = Vector2(0, h)
 	pb.add_theme_stylebox_override("background", slant(Color(1, 1, 1, 0.07), Color(col, 0.35), 1, 0.0, 0.0))
 	var fg := slant(col, col.lightened(0.35), 0, 0.0, 0.0)

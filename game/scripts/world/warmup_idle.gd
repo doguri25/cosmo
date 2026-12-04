@@ -150,10 +150,11 @@ func _take_added() -> void:
 			for st in steps_e:   # (near the explorer, made just now: first)
 				queue.push_front({"e": e, "state": st, "aside": Warmup.shows_through(e)})
 
-## Input (a key, a button, a touch) rests the warm-up a moment: no stall right after the explorer acts.
+## Input (a key, a button, a touch, v4.4 review M5: a drag — scrolling the terminal, looking around)
+## rests the warm-up a moment: no stall right after the explorer acts.
 func _input(event: InputEvent) -> void:
 	if (event is InputEventKey and event.pressed and not event.echo) or (event is InputEventMouseButton and event.pressed) \
-			or (event is InputEventScreenTouch and event.pressed):
+			or (event is InputEventScreenTouch and event.pressed) or event is InputEventScreenDrag:
 		_rest_until = Time.get_ticks_msec() + INPUT_REST_MS
 
 func is_done() -> bool:
@@ -171,7 +172,12 @@ func _reason() -> String:
 	if menu and not _mobile:
 		return "menu"   # the terminal, the pod menu (where the warp is chosen), the map
 	if menu:
-		return "down" if GameState.dead else ""   # a phone: a still moment (_step keeps to what is at hand)
+		if GameState.dead:
+			return "down"
+		var talk = Story.director.panel if Story.director != null else null
+		if talk != null and is_instance_valid(talk) and not talk._typed():
+			return "typing"   # (review M5) a warm frame would make the typed line jump
+		return ""   # a phone: a still moment (_step keeps to what is at hand)
 	if _mobile and Time.get_ticks_msec() - _moved_ms < STILL_MS:
 		return "moving"   # a phone: a warm frame (hundreds of ms there) would show as a stall in play
 	if GameState.dead:

@@ -16,6 +16,9 @@ const SCREENS := [
 	["iPad portrait", 820, 1136], ["iPad landscape", 1180, 776], ["iPad 10.2 landscape", 1080, 766],
 	["Android portrait", 412, 915], ["Android landscape", 915, 412],
 	["touch laptop 1280", 1280, 720], ["desktop 1920", 1920, 1080], ["4:3 window", 1024, 768],
+	# review I2: near-square screens (h/w 1.0-1.2: foldables, split views) and a Galaxy Z Fold outer screen in landscape
+	["square window", 800, 800], ["near-square 1.03", 700, 720], ["Fold inner, Chrome bar", 673, 731], ["phone split view", 412, 450],
+	["near-square 1.17", 700, 817], ["near-square 1.2", 690, 828], ["Fold outer landscape", 653, 280],
 ]
 const MIN_CSS := 44.0   # the smallest finger target (CSS px)
 
@@ -150,6 +153,10 @@ func test_hud_panels_do_not_overlap_with_touch() -> void:
 				if a.begins_with("toast") and b.begins_with("toast"):
 					continue
 				if hud._mode == "portrait" and "ScienceCard" in [a, b] and (a in ["status", "mission", "radar"] or b in ["status", "mission", "radar"]):
+					continue
+				# near-square screens (review I2): no room under the panels; the notices cover the left column
+				var notice := func(k: String) -> bool: return k.begins_with("toast") or k == "QuizToast"
+				if hud._mode == "portrait" and sz.y < sz.x * 1.25 and ((notice.call(a) and b in ["status", "mission"]) or (notice.call(b) and a in ["status", "mission"])):
 					continue
 				assert_false(panels[a].intersects(panels[b]), "%s: the %s and the %s overlap (%s vs %s)" % [s[0], a, b, panels[a], panels[b]])
 		got[0].queue_free()
@@ -571,3 +578,80 @@ func test_phones_show_the_touch_buttons_at_once() -> void:
 		vp.queue_free()
 		await tree.process_frame
 	InputMode.reset()
+
+# ------------------------------------------------------------------ review fixes (v4.4)
+## A spot inside `r` that no visible button (nor the radar map, which opens the full map) covers.
+func _free_spot(r: Rect2, blockers: Array) -> Vector2:
+	for gy in [0.5, 0.25, 0.75, 0.1, 0.9]:
+		for gx in [0.5, 0.25, 0.75, 0.1, 0.9]:
+			var p := r.position + r.size * Vector2(gx, gy)
+			if not blockers.any(func(b): return (b as Rect2).has_point(p)):
+				return p
+	return Vector2(-1, -1)
+
+# I1: the HUD's cards and bars are not controls: a finger that lands on the quiz notice, an education
+# card, a toast, the hazard band or a status bar still moves or looks (they were MOUSE_FILTER_STOP
+# PanelContainers and ProgressBars, so the GUI took the touch and the joystick never started; the
+# quiz notice sits mid-screen for 10 s after a landing).
+func test_hud_panels_let_fingers_through() -> void:
+	for s in [["iPhone 14 landscape", 750, 369], ["iPhone 14 portrait", 390, 763], ["iPad landscape", 1180, 776]]:
+		var sz := logical(s[1], s[2])
+		UIStyle.css_override = minf(s[1], s[2]) / 720.0
+		_old_size = tree.root.size
+		tree.root.size = Vector2i(sz)
+		await tree.process_frame
+		var w := StubWorld.new()
+		tree.root.add_child(w)
+		var hud = HUDScript.new()
+		w.add_child(hud)
+		w.hud = hud
+		var tc = TouchScript.new()
+		tc.world = w
+		w.add_child(tc)
+		await tree.process_frame
+		tc.visible = true
+		hud.attach_touch(tc)
+		for round in 2:
+			if round == 0:
+				_busy(hud)
+			else:   # the picture card (it waits while a science note is open)
+				hud._close_note()
+				Events.info_card.emit("설계자의 벽화", "별길의 두 번째 관문을 가리키는 그림이다. 네 개의 원은 성계의 코어를 뜻한다.", "")
+			for i in 4:
+				await tree.process_frame
+			await tree.create_timer(0.5).timeout
+			var blockers: Array = []
+			for b in hud.find_children("*", "BaseButton", true, false) + tc.find_children("*", "BaseButton", true, false):
+				if b.is_visible_in_tree():
+					blockers.append(b.get_global_rect())
+			blockers.append(hud.minimap.get_global_rect())
+			var panels := _panels(hud)
+			if hud.info_card.is_visible_in_tree():
+				panels["InfoCard"] = hud.info_card.get_global_rect()
+			for k in panels:
+				if k.begins_with("hotbar") or k == "compass":
+					continue
+				var at := _free_spot(panels[k], blockers)
+				if at.x < 0.0:
+					continue
+				await _touch(7, at, true)
+				var owned: bool = tc._move_id == 7 or tc._look_id == 7
+				assert_true(owned, "%s: a finger on the %s at %s starts the joystick or the view" % [s[0], k, at])
+				await _touch(7, at, false)
+		w.queue_free()
+		await tree.process_frame
+		tree.root.size = _old_size
+		await tree.process_frame
+
+# Review M3: the save made as the page hides is copied to localStorage; at boot a copy newer than the
+# slot file (its saved_at) wins, an older one or garbage never does.
+func test_a_hidden_page_save_copy_wins_only_when_newer() -> void:
+	var older := JSON.stringify({"saved_at": 100.0, "credits": 1})
+	var newer := JSON.stringify({"saved_at": 200.0, "credits": 2})
+	assert_true(WebHooks.mirror_is_newer(newer, older), "the hide-time copy is newer than the last autosave on disk")
+	assert_false(WebHooks.mirror_is_newer(older, newer), "a later save on disk wins over an old copy")
+	assert_false(WebHooks.mirror_is_newer(newer, newer), "the same save: nothing to do")
+	assert_true(WebHooks.mirror_is_newer(newer, ""), "no file yet: the copy")
+	assert_false(WebHooks.mirror_is_newer("", older), "no copy")
+	assert_false(WebHooks.mirror_is_newer("{not json", older), "a broken copy never wins")
+

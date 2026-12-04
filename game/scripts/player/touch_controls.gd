@@ -66,27 +66,52 @@ func _ready() -> void:
 static func button_size(vp: Viewport) -> Vector2:
 	return Vector2(UIStyle.touch_px(vp, DESIGN.x), UIStyle.touch_px(vp, DESIGN.y))
 
-## Where the buttons go, bottom right: one column (사용, 상호, 점프 top-down) when it fits under the
-## radar, otherwise two rows (상호 over 점프, 사용 left of 점프). Portrait: one column above the hotbar.
-## radar_end: the radar panel's bottom; hotbar_top: the hotbar's top. -> {act: Rect2, "bounds": Rect2}
-static func layout(sz: Vector2, portrait: bool, btn: Vector2, radar_end: float, hotbar_top: float) -> Dictionary:
-	var x := sz.x - MARGIN - btn.x
-	var col_h := btn.y * 3.0 + GAP * 2.0
-	var out := {}
-	var bottom := (hotbar_top - 12.0) if portrait else (sz.y - MARGIN)
-	if portrait or bottom - col_h >= radar_end + 12.0:
-		var y := bottom - col_h
-		for i in 3:
-			out[SPECS[i][1]] = Rect2(x, y + i * (btn.y + GAP), btn.x, btn.y)
+## Where the buttons go: the first of these that stays clear of what is above it, at the right edge.
+## Landscape (the radar column's foot): one column (사용, 상호, 점프 top-down) under the radar with its
+## full map (`col_top`); two rows (상호 over 점프, 사용 left of 점프); one row of three (`top`: the radar
+## with its smallest map, a Galaxy Z Fold outer screen in landscape). Portrait: a column, then two rows,
+## above the hotbar and below the panels and the alert strip (`top`); else (v4.4 review I2: near-square
+## screens such as foldables and split views) a column in the bottom corner beside the hotbar, under
+## the radar alone (`side_top`). None fits: the last. -> {act: Rect2, "bounds": Rect2, "shape": String}
+static func layout(sz: Vector2, portrait: bool, btn: Vector2, top: float, hotbar_top: float, col_top: float = -1.0, side_top: float = -1.0) -> Dictionary:
+	var floor_y := sz.y - MARGIN
+	var tries: Array = []   # [shape, bottom, highest top it may reach]
+	if portrait:
+		tries = [["column", hotbar_top - 12.0, top], ["rows", hotbar_top - 12.0, top], ["column", floor_y, side_top if side_top >= 0.0 else top]]
 	else:
-		var y2 := bottom - btn.y
-		out["jump"] = Rect2(x, y2, btn.x, btn.y)
-		out["use"] = Rect2(x - GAP - btn.x, y2, btn.x, btn.y)
-		out["interact"] = Rect2(x, y2 - GAP - btn.y, btn.x, btn.y)
+		tries = [["column", floor_y, col_top if col_top >= 0.0 else top], ["rows", floor_y, top], ["row", floor_y, top]]
+	var pick: Array = tries[tries.size() - 1]
+	for t in tries:
+		if t[1] - _height(t[0], btn) >= t[2]:
+			pick = t
+			break
+	var out := _place(pick[0], sz.x - MARGIN, pick[1], btn)
 	var bounds: Rect2 = out["jump"]
 	for k in ["use", "interact"]:
 		bounds = bounds.merge(out[k])
 	out["bounds"] = bounds
+	out["shape"] = pick[0]
+	return out
+
+static func _height(shape: String, btn: Vector2) -> float:
+	return {"column": btn.y * 3.0 + GAP * 2.0, "rows": btn.y * 2.0 + GAP, "row": btn.y}[shape]
+
+## The buttons of a shape whose right edge is `right` and bottom `bottom`.
+static func _place(shape: String, right: float, bottom: float, btn: Vector2) -> Dictionary:
+	var x := right - btn.x
+	var out := {}
+	match shape:
+		"column":
+			var y := bottom - _height("column", btn)
+			for i in 3:
+				out[SPECS[i][1]] = Rect2(x, y + i * (btn.y + GAP), btn.x, btn.y)
+		"rows":
+			out["jump"] = Rect2(x, bottom - btn.y, btn.x, btn.y)
+			out["use"] = Rect2(x - GAP - btn.x, bottom - btn.y, btn.x, btn.y)
+			out["interact"] = Rect2(x, bottom - 2.0 * btn.y - GAP, btn.x, btn.y)
+		_:   # one row: 사용 · 상호 · 점프
+			for i in 3:
+				out[SPECS[i][1]] = Rect2(right - (3 - i) * btn.x - (2 - i) * GAP, bottom - btn.y, btn.x, btn.y)
 	return out
 
 ## Puts the buttons where `rects` says (from layout()).
@@ -110,7 +135,7 @@ func _on_resize() -> void:
 	release_all()   # the phone turned or the window changed: the old finger spots mean nothing now
 	if hud == null:   # no HUD to ask (tests): its default radar and hotbar
 		var sz := get_viewport().get_visible_rect().size
-		place(layout(sz, sz.y > sz.x, button_size(get_viewport()), 440.0, sz.y - 124.0))
+		place(layout(sz, sz.y > sz.x, button_size(get_viewport()), 452.0, sz.y - 124.0))
 
 func show_controls() -> void:
 	if visible:

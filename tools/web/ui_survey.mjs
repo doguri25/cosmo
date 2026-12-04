@@ -30,6 +30,11 @@ export const SURVEY_DEVICES = {
   "ipad-landscape": phone(1180, 820, 2, IPAD_UA, { top: 24, bottom: 20, left: 0, right: 0 }),
   "android-portrait": phone(412, 915, 2.625, ANDROID_UA, null),
   "android-landscape": phone(915, 412, 2.625, ANDROID_UA, null),
+  // v4.4 review: near-square screens (foldables, split views) and a Galaxy Z Fold outer screen in landscape
+  "fold-inner": phone(673, 731, 2.625, ANDROID_UA, null),
+  "near-square-1.2": phone(690, 828, 2, ANDROID_UA, null),
+  "square-tablet": phone(800, 800, 2, IPAD_UA, null),
+  "fold-outer-landscape": phone(653, 280, 2.625, ANDROID_UA, null),
   "desktop-1280": { context: { viewport: { width: 1280, height: 720 } } },
   "desktop-1920": { context: { viewport: { width: 1920, height: 1080 } } },
   "desktop-narrow": { context: { viewport: { width: 1024, height: 768 } } },

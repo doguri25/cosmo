@@ -10,6 +10,7 @@ func _ready() -> void:
 	Controls.ensure_actions()
 	UIStyle.fit_fingers(get_viewport(), InputMode.is_mobile_device())   # v4.4: finger-sized buttons on phones
 	WebHooks.watch_page(get_tree())   # v4.4: a hidden page is a focus loss (the save, the touch controls)
+	WebHooks.restore_saves()          # v4.4 review: a save made as the page hid, kept in localStorage
 	GameState.load_latest()   # spec v4 §9: the slot (story / free) played last
 	if not GameState.has_save():
 		GameState.quality = default_quality()
