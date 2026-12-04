@@ -39,7 +39,11 @@ const WATCH_R := 60.0
 const WATCH_DEG := 32.0                # the explorer's view within this angle of the animal = watched
 const CREEP_SPEED := 2.4               # m/s (the explorer walks 7)
 const CLICK_EVERY := 0.9               # m crept per knee click
-const FACE_SWING := 0.95               # rad each face half swings when wide open
+const FACE_SWING := 0.45               # rad each face half swings out when wide open (yaw)
+const FACE_ROLL := 0.45                # ... rolls out about the snout axis, jaw edge outward and up
+const FACE_LIFT := 0.25                # ... and tips its snout up, peeling back from the brow hinge
+const INNER_PUSH := 0.11               # m the inner face pushes forward through the opened seam
+const GAZE_TILT := 0.45                # rad the skull tilts, owl-like, when turned far round
 const HERD_SEG := 7.0                  # s per herd plan: walk WALK_FOR s, then stand
 const HERD_WALK_FOR := 4.5
 const HERD_SPEED := 1.25
@@ -55,6 +59,7 @@ const ULTRA_BLACK := Color(0.012, 0.012, 0.014)
 static var clock_override := -1.0      # tests drive the shared clock
 static var _herds := {}                # "<parent id>|<species id>" -> {members, seg, dir, walk}
 static var _black := {}                # Skin material -> its ultra-black copy
+static var _dressed := {}              # [material, colour or boost] -> its copy (hides, brighter glow)
 static var _eyes_now := {}             # species id -> how open its eyes were last set (gaze)
 
 var horror := ""
@@ -68,6 +73,8 @@ var _blink_mats: Array = []
 var _creep := 0.0
 var _face_l: Node3D = null
 var _face_r: Node3D = null
+var _inner: Node3D = null
+var _inner_rest := Vector3.ZERO
 var _open := 0.0
 var _herd_key := ""
 var _heard := 0
@@ -95,12 +102,19 @@ func setup(sp: Dictionary, pos: Vector3, field, wl: float, phase: float) -> void
 	horror = String(sp.get("horror", ""))
 	if sp.get("look", "") == "ultra_black":
 		_ultra_black()
+	elif sp.has("hide"):
+		_dress(Color(sp["hide"]))
+	if float(sp.get("glow_boost", 1.0)) != 1.0:
+		_boost_glow(float(sp["glow_boost"]))
 	match horror:
 		"gaze":
 			_blink_mats = _materials_named("GlowEye")
 		"split":
 			_face_l = _hinge("Face_L")
 			_face_r = _hinge("Face_R")
+			_inner = _hinge("Inner")
+			if _inner:
+				_inner_rest = _inner.position
 		"unison":
 			_join_herd()
 		"mimic":
@@ -230,7 +244,15 @@ func _gaze_head(dt: float, dist_p: float) -> void:
 		var local := global_transform.affine_inverse() * player.global_position - head.position
 		want = clampf(atan2(local.x, local.z), -GAZE_TURN, GAZE_TURN)
 	_gaze_yaw = move_toward(_gaze_yaw, want, GAZE_RATE * dt)
-	head.rotation.y = _gaze_yaw
+	pose_gaze(rad_to_deg(_gaze_yaw))
+
+## The skull turned yaw degrees, tilting over as it passes what a neck allows (also the screenshot tool).
+func pose_gaze(deg: float) -> void:
+	if head == null:
+		return
+	var yaw := deg_to_rad(deg)
+	head.rotation.y = yaw
+	head.rotation.z = -signf(yaw) * GAZE_TILT * smoothstep(deg_to_rad(80.0), deg_to_rad(150.0), absf(yaw))
 
 func _pose_hostile(dt: float) -> void:
 	super._pose_hostile(dt)
@@ -250,9 +272,19 @@ func _pose_hostile(dt: float) -> void:
 			_:
 				want = 0.06
 	var rate := 9.0 if want > _open else 3.0
-	_open = move_toward(_open, want, rate * dt)
-	_face_l.rotation.y = _open * FACE_SWING
-	_face_r.rotation.y = -_open * FACE_SWING
+	pose_open(move_toward(_open, want, rate * dt))
+
+## The face at openness o (0 shut .. 1 wide; also the screenshot tool): each half, hinged at the top of
+## the brow, parts like a jaw (swings out, rolls its jaw edge outward and up, lifts its snout) and the
+## inner face pushes forward into the gap.
+func pose_open(o: float) -> void:
+	_open = o
+	if _face_l == null or _face_r == null:
+		return
+	_face_l.basis = Basis.from_euler(Vector3(-FACE_LIFT * o, FACE_SWING * o, FACE_ROLL * o))
+	_face_r.basis = Basis.from_euler(Vector3(-FACE_LIFT * o, -FACE_SWING * o, -FACE_ROLL * o))
+	if _inner:
+		_inner.position = _inner_rest + Vector3(0.0, 0.0, INNER_PUSH * o)
 
 ## A face half moved from the model root to the Head (it turns with it), keeping its place.
 func _hinge(nm: String) -> Node3D:
@@ -301,6 +333,38 @@ func _blink() -> void:
 		mat.emission_energy_multiplier = float(mat.get_meta("horror_energy")) * o
 		var a: Color = mat.get_meta("horror_albedo")
 		mat.albedo_color = Color(a.r * (0.12 + 0.88 * o), a.g * (0.12 + 0.88 * o), a.b * (0.12 + 0.88 * o), a.a)
+
+# ------------------------------------------------------------------ hides and glow (H2)
+## Skin* materials in the species' hide colour instead of a tint of its glow colour: bone, ash,
+## bruise violet. A copy per material and colour; only uniform values change (same shader).
+func _dress(hide: Color) -> void:
+	for mi in _model.find_children("*", "MeshInstance3D", true, false):
+		for s in mi.mesh.get_surface_count():
+			var base: Material = mi.mesh.surface_get_material(s)
+			var m := mi.get_surface_override_material(s) as StandardMaterial3D
+			if base == null or m == null or not base.resource_name.begins_with("Skin"):
+				continue
+			var key := [m, hide]
+			if not _dressed.has(key):
+				var d := m.duplicate() as StandardMaterial3D
+				d.albedo_color = Color(hide, m.albedo_color.a)
+				_dressed[key] = d
+			mi.set_surface_override_material(s, _dressed[key])
+
+## Glow* materials (but the blinking eyes) burn k times brighter (the herd's chest light).
+func _boost_glow(k: float) -> void:
+	for mi in _model.find_children("*", "MeshInstance3D", true, false):
+		for s in mi.mesh.get_surface_count():
+			var base: Material = mi.mesh.surface_get_material(s)
+			var m := mi.get_surface_override_material(s) as StandardMaterial3D
+			if base == null or m == null or not base.resource_name.begins_with("Glow") or base.resource_name.begins_with("GlowEye"):
+				continue
+			var key := [m, k]
+			if not _dressed.has(key):
+				var d := m.duplicate() as StandardMaterial3D
+				d.emission_energy_multiplier = m.emission_energy_multiplier * k
+				_dressed[key] = d
+			mi.set_surface_override_material(s, _dressed[key])
 
 # ------------------------------------------------------------------ ultra black
 func _ultra_black() -> void:

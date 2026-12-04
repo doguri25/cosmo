@@ -21,7 +21,7 @@ const BEHAVIOURS := ["gaze", "unison", "stalk", "split", "mimic"]
 ## The nodes each new archetype's animation drives.
 const NODES := {
 	"eye_antler": ["Head", "Leg_0", "Leg_1", "Leg_2", "Leg_3"],
-	"split_hound": ["Head", "Face_L", "Face_R", "Leg_0", "Leg_1", "Leg_2", "Leg_3"],
+	"split_hound": ["Head", "Face_L", "Face_R", "Inner", "Leg_0", "Leg_1", "Leg_2", "Leg_3"],
 	"stilt_hare": ["Head", "Leg_0", "Leg_1", "Leg_2", "Leg_3"],
 	"hollow_stag": ["Head", "Pulse", "Leg_0", "Leg_1", "Leg_2", "Leg_3"],
 	"echo_bird": ["Head", "Leg_0", "Leg_1"],
@@ -227,6 +227,7 @@ func test_gaze_head_turns_further_than_a_neck_allows() -> void:
 			early = absf(deer.head.rotation.y)
 	var turn := absf(wrapf(deer.head.rotation.y, -PI, PI))
 	assert_true(turn > deg_to_rad(120.0), "its head turns round to watch from behind (%.0f°)" % rad_to_deg(turn))
+	assert_true(absf(deer.head.rotation.z) > 0.2, "and tilts, owl-like, so the turn reads from behind (%.2f)" % deer.head.rotation.z)
 	assert_true(early < turn * 0.5, "slowly, not at once (%.0f° after 4 frames)" % rad_to_deg(early))
 	assert_true(absf(wrapf(deer.rotation.y - yaw0, -PI, PI)) < 0.05, "the body stays put while it stares")
 	assert_true(_flat(deer.global_position, Vector3(deer.home)) < 0.3, "it stopped grazing to stare")
@@ -527,7 +528,23 @@ func test_split_face_opens_as_its_warning() -> void:
 	assert_true(hit - windup >= 0.6 - 0.001, "%.2f s of windup before the bite" % (hit - windup))
 	assert_true(wide < hit - 0.2, "wide open well before it bites (%.2f s before)" % (hit - wide))
 	assert_true(split_cue > 0.0 and absf(split_cue - windup) < 0.1, "a sound as the face splits")
-	assert_true(fl.rotation.y > 0.3 and fr.rotation.y < -0.3, "the halves swing apart (%.2f, %.2f)" % [fl.rotation.y, fr.rotation.y])
+	# H2: the whole face peels back from a hinge at the brow: snout tips part, jaw edges swing out and up
+	var tip := Vector3(0, -0.12, 0.3)   # the snout end, from the hinge (Godot: +Z forward, +Y up)
+	var jaw := Vector3(0, -0.2, 0.12)   # the lower jaw edge
+	var c2 := _spawn(w, _by_horror("split")[0]["id"], at + Vector2(40, 40))
+	var fl2 := c2._model.find_child("Face_L", true, false) as Node3D
+	var fr2 := c2._model.find_child("Face_R", true, false) as Node3D
+	var gap0: float = (fl2.transform * tip).distance_to(fr2.transform * tip)
+	var gap1: float = (fl.transform * tip).distance_to(fr.transform * tip)
+	assert_true(gap1 - gap0 > 0.15, "the snout splits wide (%.2f -> %.2f m)" % [gap0, gap1])
+	assert_true((fl.transform * jaw).x > (fl2.transform * jaw).x + 0.05 and (fr.transform * jaw).x < (fr2.transform * jaw).x - 0.05,
+		"each jaw half swings out to its own side")
+	assert_true((fl.transform * jaw).y > (fl2.transform * jaw).y, "and up, peeling back from the brow hinge")
+	var in1 := c._model.find_child("Inner", true, false) as Node3D
+	var in2 := c2._model.find_child("Inner", true, false) as Node3D
+	assert_true(in1 != null and in1.get_parent() == c.head, "the inner face turns with the head")
+	if in1 and in2:
+		assert_true(in1.position.z - in2.position.z > 0.06, "the inner face pushes forward through the gap (%.2f m)" % (in1.position.z - in2.position.z))
 	await _free(w)
 
 # ------------------------------------------------------------------ hostile rules (v4.2)
@@ -719,3 +736,43 @@ func test_cave_guardians_keep_their_horror_and_never_attack() -> void:
 	assert_true(GameState.suit >= suit0, "the cave stays safe")
 	cw.queue_free()
 	await tree.process_frame
+
+# ------------------------------------------------------------------ H2: palette
+## The hides are desaturated (bone, ash, bruise violet, void black) and set apart from the glow colour,
+## by uniform values only: the same shader as the creature materials they replace. The herd's chest
+## light burns brighter, and the herd stands a little taller.
+func test_hides_are_desaturated_and_keep_the_shader() -> void:
+	var w = await _world("abyssia")
+	var at := _land(w.hf)
+	var plain := _spawn(w, "dusk_grazer", at + Vector2(0, 30))
+	var sig := {}
+	for mi in plain._model.find_children("*", "MeshInstance3D", true, false):
+		for s in mi.mesh.get_surface_count():
+			sig[Warmup.signature(mi.get_surface_override_material(s))] = true
+	for sp in horrors():
+		if sp.get("look", "") == "ultra_black":
+			continue
+		assert_true(sp.has("hide"), sp["id"] + " has a hide colour")
+		var hide := Color(sp.get("hide", "#ffffff"))
+		assert_true(hide.s < 0.25, "%s hide is desaturated (s %.2f)" % [sp["id"], hide.s])
+		var c := _spawn(w, sp["id"], at + Vector2(randf_range(-20, 20), randf_range(-20, 20)))
+		var skins := 0
+		for mi in c._model.find_children("*", "MeshInstance3D", true, false):
+			for s in mi.mesh.get_surface_count():
+				var base: Material = mi.mesh.surface_get_material(s)
+				var m := mi.get_surface_override_material(s) as StandardMaterial3D
+				assert_true(sig.has(Warmup.signature(m)) or base.resource_name.begins_with("SkinEar") or base.resource_name.begins_with("Glow"),
+					"%s %s: a shader the creatures already use" % [sp["id"], base.resource_name])
+				if base.resource_name.begins_with("Skin"):
+					skins += 1
+					assert_true(Color(m.albedo_color.r, m.albedo_color.g, m.albedo_color.b).is_equal_approx(hide), "%s %s wears its hide colour" % [sp["id"], base.resource_name])
+				elif base.resource_name.begins_with("Glow"):
+					assert_true(m.emission.is_equal_approx(Color(sp["color"])), "%s %s glows in the species colour" % [sp["id"], base.resource_name])
+		assert_true(skins >= 2, sp["id"] + " hide on the near and far model")
+	var hart := _spawn(w, _by_horror("unison")[0]["id"], at + Vector2(-30, 0))
+	assert_true(float(hart.species.get("scale", 1.0)) >= 1.1, "the herd stands taller")
+	for mi in hart._model.find_children("*", "MeshInstance3D", true, false):
+		for s in mi.mesh.get_surface_count():
+			if mi.mesh.surface_get_material(s).resource_name == "GlowCore":
+				assert_true((mi.get_surface_override_material(s) as StandardMaterial3D).emission_energy_multiplier >= 3.0, "the light inside burns bright")
+	await _free(w)
