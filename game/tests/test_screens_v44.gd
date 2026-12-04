@@ -532,3 +532,16 @@ func test_a_hidden_page_is_a_focus_loss() -> void:
 	WebHooks.page_shown(tree, true)
 	await _touch(0, Vector2(200, 420), false)
 	await _done(w)
+
+# A story dialogue takes the bottom of the screen: the touch buttons stepped out from under its top
+# edge on a phone in landscape. They go away with the hotbar while it is up, and come back after.
+func test_touch_buttons_step_aside_for_a_dialogue() -> void:
+	var got: Array = await _hud_on(Vector2(1463, 720), 0.5125)
+	var hud = got[1]
+	var tc = got[2]
+	hud.dialogue_mode(true)
+	assert_false(tc.visible, "no touch buttons under a dialogue")
+	hud.dialogue_mode(false)
+	assert_true(tc.visible, "back after it")
+	got[0].queue_free()
+	await tree.process_frame

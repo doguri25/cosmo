@@ -442,7 +442,7 @@ func dialogue_mode(on: bool) -> void:
 	if on:
 		if not _dialogue_hidden.is_empty():
 			return
-		for c in [hotbar, interact_label, toast_box, quiz_toast, capture_card, info_card, science_card, warn_band, lens_label, reticle, target_title.get_parent()]:
+		for c in [hotbar, interact_label, toast_box, quiz_toast, capture_card, info_card, science_card, warn_band, lens_label, reticle, target_title.get_parent(), touch]:   # (v4.4: the touch buttons too)
 			if c != null:
 				_dialogue_hidden.append([c, c.visible])
 				c.visible = false
