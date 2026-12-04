@@ -13,6 +13,9 @@ extends Node
 ## after a warm frame it waits in proportion to what that frame cost, and at least MIN_GAP_MS (so the
 ## warm-up takes a bounded share of the frames). Proxies and the warm lights are on a render layer of
 ## their own (Warmup.PROXY_LAYER): no world light reaches a proxy, no warm light a world draw.
+## v4.4 (#5): on a phone a menu (terminal, map, help, pod menu, a story dialogue) is a still moment:
+## after its slide-in it warms what is at hand and the warp scene (not the rest of the world, which
+## waits for play), even while the director has stopped the world for a dialogue.
 
 const DEPTH := 1.6          # m: a proxy sits this far beyond the ground along its view ray
 const UNDER := 0.9          # m: and at least this far under the ground
@@ -85,7 +88,7 @@ func setup(w: Node, entries: Array, from: Vector3, at_hand: Array = [], first: D
 		for st in Warmup.steps_left(e["sig"], e["cast"]):
 			# a draw drawn over everything (no depth test) would show through the ground: it is drawn
 			# in a small hidden viewport of this world instead (far above, out of the explorer's view)
-			var item := {"e": e, "state": st, "aside": Warmup.shows_through(e)}
+			var item := {"e": e, "state": st, "aside": Warmup.shows_through(e), "hand": rank[e["sig"]] == 0.0}
 			(queue if rank[e["sig"]] < 100000.0 else rest).append(item)
 	# what this planet draws only once something happens (a hostile's spit), from the record
 	var have := {}
@@ -104,6 +107,8 @@ func setup(w: Node, entries: Array, from: Vector3, at_hand: Array = [], first: D
 	started_ms = Time.get_ticks_msec()
 	_grace = 10   # the first frames on the planet are the explorer's (and give a frame-time median)
 	_mobile = is_mobile()
+	if _mobile:
+		process_mode = Node.PROCESS_MODE_ALWAYS   # a dialogue stops the world, not this (v4.4 #5)
 	_moved_ms = Time.get_ticks_msec()
 	for l in Warmup.lights_under(w):   # the world's lights do not reach the proxies (review B, I2)
 		Warmup.exclude_proxy_layer(l)
@@ -158,12 +163,15 @@ func is_done() -> bool:
 func _reason() -> String:
 	if world == null or not is_instance_valid(world):
 		return "no world"
-	if world.process_mode == Node.PROCESS_MODE_DISABLED or world.get_viewport().disable_3d:
-		return "loading"
+	var menu: bool = world.get("ui_open") == true
+	if world.get_viewport().disable_3d or (world.process_mode == Node.PROCESS_MODE_DISABLED and not (_mobile and menu)):
+		return "loading"   # (a phone's story dialogue stops the world too: a menu moment, below)
 	if world.is_queued_for_deletion():
 		return "leaving"
-	if world.get("ui_open"):
+	if menu and not _mobile:
 		return "menu"   # the terminal, the pod menu (where the warp is chosen), the map
+	if menu:
+		return "down" if GameState.dead else ""   # a phone: a still moment (_step keeps to what is at hand)
 	if _mobile and Time.get_ticks_msec() - _moved_ms < STILL_MS:
 		return "moving"   # a phone: a warm frame (hundreds of ms there) would show as a stall in play
 	if GameState.dead:
@@ -194,9 +202,19 @@ func _watch_motion() -> void:
 		_moved_ms = Time.get_ticks_msec()
 	_pose = pose
 
+var _menu_was := false
+
+## A phone in a menu (v4.4 #5): the moment for what is at hand and the warp scene.
+func _menu_moment() -> bool:
+	return _mobile and world != null and is_instance_valid(world) and world.get("ui_open") == true
+
 func _process(_dt: float) -> void:
 	if _mobile:
 		_watch_motion()
+		var menu := _menu_moment()
+		if menu != _menu_was:
+			_menu_was = menu
+			_grace = GRACE   # the menu slides in (or the play resumes) undisturbed
 	var now := Time.get_ticks_usec()
 	var frame_ms := (now - _last_us) / 1000.0 if _last_us > 0 else 0.0
 	_last_us = now
@@ -255,6 +273,8 @@ func _step() -> bool:
 	if queue.is_empty():
 		return false
 	var item: Dictionary = queue[0]
+	if _menu_moment() and not (item.has("warp") or item.get("hand", false)):
+		return false   # the rest of the world waits for play
 	if item.has("warp"):
 		queue.pop_front()
 		if warp_reached_ms < 0:
