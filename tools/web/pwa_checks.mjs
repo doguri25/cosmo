@@ -522,5 +522,45 @@ export async function pwaChecks(browser, { base, outDir, failures, overlay, beni
     if (other.length) failures.push(`full storage: console errors:\n    ${other.slice(0, 8).join("\n    ")}`);
     await ctx3.close();
   }
+  // f) v4.4: the page goes to the background (another app, the iOS home screen, closing the tab) on a
+  //    phone played by touch alone (the canvas never had focus): the game saves (the web engine only
+  //    reports the canvas's focus; WebHooks.watch_page turns visibilitychange into a focus loss)
+  {
+    const t0 = Date.now();
+    const ctx4 = await browser.newContext(DEVICES.iphone);
+    await ctx4.addInitScript(HIDE_S3TC);
+    const p4 = await ctx4.newPage();
+    const errs = [];
+    watch(p4, errs);
+    const h4 = helpers(p4);
+    try {
+      await p4.goto(`${base}?sw=0&planet=novaterra&skip_intro=1&quality=low`);
+      await waitScene(p4, "world");
+      await p4.evaluate(() => document.activeElement && document.activeElement.blur && document.activeElement.blur());
+      const saves = async () => {
+        const f = await h4.userFiles();
+        return JSON.stringify(Object.keys(f).filter((k) => /\/save[^/]*\.json$/.test(k)).sort().map((k) => [k, f[k]]));
+      };
+      // the landing's own saves (and an autosave) settle first: the same save for 6 s
+      let before = await saves();
+      for (let quiet = Date.now(), end = Date.now() + 60000; Date.now() - quiet < 6000; ) {
+        if (Date.now() > end) throw new Error("the save never settled");
+        await p4.waitForTimeout(1000);
+        const now = await saves();
+        if (now !== before) { before = now; quiet = Date.now(); }
+      }
+      await p4.evaluate(() => {
+        Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+        Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await h4.until("a save once the page is hidden", async () => (await saves()) !== before, 8000);
+      ok("page hidden (no canvas focus): the game saves", t0);
+    } catch (e) {
+      fail("hidden page save", e);
+    }
+    if (errs.length) failures.push(`hidden page save: console errors:\n    ${errs.slice(0, 8).join("\n    ")}`);
+    await ctx4.close();
+  }
   return { origin, version };
 }

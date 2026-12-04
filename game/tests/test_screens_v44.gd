@@ -518,3 +518,17 @@ func test_interact_prompt_names_the_touch_button() -> void:
 	got[0].queue_free()
 	await tree.process_frame
 
+
+# A hidden page (another app, the iOS home screen, closing the tab) is a focus loss for the whole game
+# (the web engine reports only the canvas's focus): the touch controls let go, the worlds save.
+func test_a_hidden_page_is_a_focus_loss() -> void:
+	var got: Array = await _touch_world()
+	var w: StubWorld = got[0]
+	await _touch(0, Vector2(200, 500), true)
+	await _drag(0, Vector2(200, 500), Vector2(200, 420))
+	assert_true(w.player.input_move.length() > 0.5, "walking")
+	WebHooks.page_shown(tree, false)
+	assert_eq(w.player.input_move, Vector2.ZERO, "the page hidden: the joystick lets go")
+	WebHooks.page_shown(tree, true)
+	await _touch(0, Vector2(200, 420), false)
+	await _done(w)

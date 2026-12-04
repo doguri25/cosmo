@@ -9,6 +9,7 @@ const Planets = preload("res://data/planets.gd")
 func _ready() -> void:
 	Controls.ensure_actions()
 	UIStyle.fit_fingers(get_viewport(), InputMode.is_mobile_device())   # v4.4: finger-sized buttons on phones
+	WebHooks.watch_page(get_tree())   # v4.4: a hidden page is a focus loss (the save, the touch controls)
 	GameState.load_latest()   # spec v4 §9: the slot (story / free) played last
 	if not GameState.has_save():
 		GameState.quality = default_quality()
