@@ -568,7 +568,7 @@ func _damage_name() -> String:
 	return {"bite": "의 공격", "charge": "의 돌진", "spit": "의 침", "dive": "의 급강하"}.get(brain.kind, "의 공격")
 
 func _hurt_player(dmg: float, push: Vector3) -> void:
-	GameState.apply_damage(dmg, 0.0, species["name"] + _damage_name())
+	GameState.apply_damage(dmg, 0.0, species["name"] + _damage_name(), true)
 	Events.screen_flash.emit(Color(1, 0.2, 0.2), 0.35)
 	if player != null and player.has_method("add_impulse") and push != Vector3.ZERO:
 		player.add_impulse(push)

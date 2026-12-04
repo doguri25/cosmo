@@ -676,6 +676,7 @@ func _process(dt: float) -> void:
 ## A world freed with a menu open (a warp chosen in the terminal) leaves no shield behind.
 func _exit_tree() -> void:
 	if ui_open:
+		GameState.drop_held_blows()
 		GameState.menu_open = false
 
 ## v4.4: the slot is written at once when the game loses focus (the tab hidden, the phone's app switcher)
@@ -822,7 +823,7 @@ func world_has_river_here() -> bool:
 
 func _on_landed_hard(speed: float) -> void:
 	var dmg := (speed - Player.FALL_SAFE_SPEED) * 3.0
-	GameState.apply_damage(dmg, 0.0, "추락")
+	GameState.apply_damage(dmg, 0.0, "추락", true)
 	Events.screen_flash.emit(Color(1, 0.3, 0.2), 0.4)
 
 # ------------------------------------------------------------------ HUD queries

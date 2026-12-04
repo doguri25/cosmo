@@ -57,7 +57,7 @@ func step(dt: float) -> void:
 			_burst()
 			return
 		hit = true
-		GameState.apply_damage(damage, 0.0, cause)
+		GameState.apply_damage(damage, 0.0, cause, true)
 		Events.screen_flash.emit(Color(1.0, 0.45, 0.15), 0.3)
 		_burst()
 		return

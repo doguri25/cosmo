@@ -77,7 +77,7 @@ func build(id: String) -> void:
 	player.flashlight.visible = true
 	player.flashlight.light_energy = 5.0
 	player.flashlight.spot_range = 55.0
-	player.landed_hard.connect(func(s): GameState.apply_damage((s - Player.FALL_SAFE_SPEED) * 3.0, 0.0, "추락"))
+	player.landed_hard.connect(func(s): GameState.apply_damage((s - Player.FALL_SAFE_SPEED) * 3.0, 0.0, "추락", true))
 	_spawn_guardians()
 	tools = ExplorerTools.new()
 	tools.world = self
@@ -462,6 +462,7 @@ func _process(dt: float) -> void:
 ## A world freed with a menu open (a warp chosen in the terminal) leaves no shield behind.
 func _exit_tree() -> void:
 	if ui_open:
+		GameState.drop_held_blows()
 		GameState.menu_open = false
 
 func _notification(what: int) -> void:

@@ -121,7 +121,7 @@ func _physics_process(dt: float) -> void:
 			var item: String = Items.resist_item_for("impact")
 			if item != "" and GameState.has_item(item):
 				resist = 0.35
-			GameState.apply_damage(h["dmg"] * resist, 0.0, "굴러떨어지는 바위")
+			GameState.apply_damage(h["dmg"] * resist, 0.0, "굴러떨어지는 바위", true)
 			Events.screen_flash.emit(Color(1, 0.35, 0.2), 0.5)
 			var dir: Vector3 = to_pl.normalized()
 			pl.add_impulse(Vector3(dir.x, 0.25, dir.z).normalized() * float(h["push"]))

@@ -342,3 +342,27 @@ func test_a_v43_story_save_loads_and_carries_on() -> void:
 	Story.director.reset_runtime()
 	for m in ["free", "story"]:
 		DirAccess.remove_absolute(GameState.slot_path(m))
+
+## v4.4 review: the menu shield stops what drains over time (air, acid, heat), but a single blow — a fall,
+## a bite, a blast — that lands while a menu is open is held and lands when the menu closes. Before, a
+## menu opened just before landing wiped the fall (40 m/s: suit 100 -> 100).
+func test_a_blow_behind_a_menu_lands_when_it_closes() -> void:
+	var w = await _planet("aether")
+	w.set_process(false)
+	GameState.suit = 100.0
+	GameState.oxygen = 100.0
+	w.ui_open = true   # T pressed in mid-air
+	w._on_landed_hard(Player.FALL_SAFE_SPEED + 10.0)   # a hard landing: 30 suit
+	GameState.apply_damage(0.5, 0.2, "산성비")   # what drains over time stays shielded
+	assert_near(GameState.suit, 100.0, 0.01, "nothing lands while the menu is open")
+	w.ui_open = false
+	var want := 100.0 - 30.0 * float(GameState.role()["suit_mult"])
+	assert_near(GameState.suit, want, 0.01, "the fall lands when the menu closes (%.1f)" % GameState.suit)
+	assert_near(GameState.oxygen, 100.0, 0.01, "the shielded drain does not land later")
+	# a world freed with its menu open (a warp from the terminal) carries no held blow to the next world
+	w.ui_open = true
+	w._on_landed_hard(Player.FALL_SAFE_SPEED + 10.0)
+	await _free(w)
+	assert_near(GameState.suit, want, 0.01, "the held blow is dropped with the world")
+	GameState.apply_damage(5.0, 0.0, "test", true)
+	assert_near(GameState.suit, want - 5.0 * float(GameState.role()["suit_mult"]), 0.01, "blows land at once with no menu open")

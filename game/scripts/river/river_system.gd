@@ -1288,7 +1288,7 @@ func explode(b: Dictionary) -> void:
 	if d < BLAST_R:
 		var item := Items.resist_item_for("heat")
 		var resist := Items.RESIST_FACTOR if item != "" and GameState.has_item(item) else 1.0
-		GameState.apply_damage(BLAST_SUIT * (1.0 - 0.5 * d / BLAST_R) * resist, 0.0, "메탄 폭발")
+		GameState.apply_damage(BLAST_SUIT * (1.0 - 0.5 * d / BLAST_R) * resist, 0.0, "메탄 폭발", true)
 		var away := Vector3(pl.global_position.x - p.x, 0, pl.global_position.z - p.z)
 		away = away.normalized() if away.length() > 0.1 else Vector3.FORWARD
 		pl.add_impulse(away * BLAST_PUSH + Vector3(0, 6.0, 0))

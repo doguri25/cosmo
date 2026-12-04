@@ -521,7 +521,7 @@ func _update_thin_ice(pl: Player, dt: float) -> void:
 		_still = 0.0
 		_dunk = 1.5
 		ice_breaks += 1
-		GameState.apply_damage(15.0 * resist("cold"), 0.0, "얇은 얼음")
+		GameState.apply_damage(15.0 * resist("cold"), 0.0, "얇은 얼음", true)
 		Events.screen_flash.emit(Color(0.7, 0.9, 1.0), 0.5)
 		Events.notify("얼음이 깨져 메탄에 빠졌습니다! 계속 움직이세요")
 
@@ -971,6 +971,6 @@ func _impact(s: Dictionary, ppos: Vector3, sheltered: bool) -> void:
 		return
 	var dmg := strike_damage(d, at, ppos)
 	if dmg > 0.0:
-		GameState.apply_damage(dmg, 0.0, d["name"])
+		GameState.apply_damage(dmg, 0.0, d["name"], true)
 		Events.screen_flash.emit(Color(1, 0.3, 0.2), 0.6)
 		world.player.push(Vector3(ppos.x - at.x, 3.0, ppos.z - at.z).normalized() * 12.0)

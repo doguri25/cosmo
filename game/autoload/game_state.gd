@@ -67,7 +67,17 @@ var dead := false
 ## v4.4: a menu is open in the world (PlanetWorld / CaveWorld ui_open: terminal, map, help, a story
 ## dialogue). It covers the HUD's vitals and hazard banner and stops the explorer's controls, so meanwhile
 ## nothing hurts or drains the explorer (apply_damage) — as hostiles only posture behind a menu (v4.3).
-var menu_open := false
+## What drains over time (air, acid, heat) is skipped; a single blow (a fall, a bite, a blast: apply_damage
+## blow = true) is held and lands when the menu closes, so a menu opened in mid-air does not wipe the fall.
+var menu_open := false:
+	set(v):
+		menu_open = v
+		if not v and not _held_blows.is_empty():
+			var held := _held_blows.duplicate()
+			_held_blows.clear()
+			for h in held:
+				apply_damage(h[0], h[1], h[2], true)
+var _held_blows: Array = []   # [suit, o2, cause] blows that landed behind a menu
 var save_path := SAVE_PATH   # tests redirect this; the free-exploration slot
 ## Spec v4 §9: "free" (free exploration, today's game) or "story" (a role's story). Each mode
 ## has its own save slot (slot_path); a save from before v4 has no mode and is the free slot.
@@ -113,7 +123,7 @@ func reset() -> void:
 	current_region = "main"; visited_regions = {}
 	experiments = {}
 	edu_level = "middle"; quiz_done = {}; quiz_tried = {}; quiz_correct = {}; pending_quiz = []; facts = {}
-	intro_seen = false; dead = false; menu_open = false
+	intro_seen = false; dead = false; _held_blows.clear(); menu_open = false
 	mode = "free"; story = {}; saved_at = 0.0
 	_autosave_t = 0.0; _saved_text = ""
 
@@ -172,14 +182,24 @@ func o2_factor() -> float:
 	return float(role()["o2_mult"]) * (0.6 if has_item("o2_tank_2") else 1.0)
 
 ## Applies per-call damage. suit_dmg and o2_drain are raw amounts (already * dt).
-func apply_damage(suit_dmg: float, o2_drain: float, cause: String = "") -> void:
-	if dead or menu_open:
+## blow: a single hit (a fall, a bite, a blast), held while a menu is open and dealt when it closes;
+## otherwise (a drain over time, already * dt) nothing is taken behind a menu.
+func apply_damage(suit_dmg: float, o2_drain: float, cause: String = "", blow: bool = false) -> void:
+	if dead:
+		return
+	if menu_open:
+		if blow:
+			_held_blows.append([suit_dmg, o2_drain, cause])
 		return
 	suit = clampf(suit - suit_dmg * float(role()["suit_mult"]), 0.0, 100.0)
 	oxygen = clampf(oxygen - o2_drain * o2_factor(), 0.0, 100.0)
 	if suit <= 0.0 or oxygen <= 0.0:
 		dead = true
 		died.emit(cause)
+
+## A world freed with its menu open (a warp from the terminal) drops the blows it held.
+func drop_held_blows() -> void:
+	_held_blows.clear()
 
 func refill(o2: float, suit_amt: float) -> void:
 	oxygen = clampf(oxygen + o2, 0.0, 100.0)

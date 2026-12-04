@@ -244,7 +244,7 @@ func _arrive(pl: Player) -> void:
 	Audio.play("wave_crash", 0.0)
 	if not Disaster.safe("tsunami", shelter_ctx(pl)):
 		hit_count += 1
-		GameState.apply_damage(HIT_SUIT * director.resist("push"), 0.0, def["name"])
+		GameState.apply_damage(HIT_SUIT * director.resist("push"), 0.0, def["name"], true)
 		pl.add_impulse(Vector3(travel.x, 0.25, travel.y).normalized() * HIT_PUSH)
 		Events.screen_flash.emit(Color(0.6, 0.85, 1.0), 0.5)
 
