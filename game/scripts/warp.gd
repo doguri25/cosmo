@@ -77,6 +77,10 @@ var loads := 0                 # scene changes requested (must end at 1)
 var low := false
 var ui: CanvasLayer
 var phase_label: Label
+var _bottom_row: BoxContainer
+var _bottom_gap: Control
+var _skip_b: Button
+var _info_extra: Array = []   # destination facts hidden on an upright phone (gravity, air, breathing, gear)
 var phase_kicker: Label
 var remaining_label: Label
 var progress_bar: SegmentBar
@@ -1333,10 +1337,22 @@ func _animate_camera(ph: String, kc: float, kj: float, kj0: float, ka: float, dt
 			base_shake = 0.018 * (1.0 - ka)
 	_shake = maxf(base_shake, _shake - dt * 0.35)
 	_place_camera(CHASE_POS, CHASE_LOOK, 0.0)
-	_cam.fov = fov
+	_set_fov(fov)
 	_cam.h_offset = _rng.randf_range(-1.0, 1.0) * _shake
 	_cam.v_offset = _rng.randf_range(-1.0, 1.0) * _shake
 	_sky.global_position = _cam.global_position
+
+## The field of view is set for a landscape screen (vertical degrees). On an upright phone the
+## landscape's horizontal view is kept instead, so the whole ship stays on screen (v4.4 review).
+const LANDSCAPE_ASPECT := 16.0 / 9.0
+func _set_fov(vertical_deg: float) -> void:
+	var vs := get_viewport().get_visible_rect().size if is_inside_tree() else Vector2(16, 9)
+	if vs.y > vs.x:
+		_cam.keep_aspect = Camera3D.KEEP_WIDTH
+		_cam.fov = rad_to_deg(2.0 * atan(tan(deg_to_rad(vertical_deg) * 0.5) * LANDSCAPE_ASPECT))
+	else:
+		_cam.keep_aspect = Camera3D.KEEP_HEIGHT
+		_cam.fov = vertical_deg
 
 func _animate_world(ph: String, kc: float, ka: float) -> void:
 	# sky and sun: the departure system, the tunnel, then the destination
@@ -1548,10 +1564,11 @@ func _build_ui() -> void:
 	root.add_child(_bottom)
 	phase_kicker = UIStyle.kicker("", UIStyle.PRIMARY)
 	_bottom.add_child(phase_kicker)
-	var row := HBoxContainer.new()
+	var row := BoxContainer.new()   # a row; stacked on an upright phone (_layout)
 	row.add_theme_constant_override("separation", 12)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_bottom.add_child(row)
+	_bottom_row = row
 	phase_label = UIStyle.plate("", UIStyle.HIGHLIGHT, 26)
 	phase_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(phase_label)
@@ -1559,7 +1576,9 @@ func _build_ui() -> void:
 	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(gap)
+	_bottom_gap = gap
 	var skip_b := UIStyle.style_button(Button.new(), UIStyle.PRIMARY, 17)
+	_skip_b = skip_b
 	skip_b.text = "건너뛰기" if DisplayServer.is_touchscreen_available() else "건너뛰기 Enter"
 	skip_b.focus_mode = Control.FOCUS_NONE
 	skip_b.pressed.connect(func(): if _t - _last_press >= PRESS_GAP: _last_press = _t; skip())
@@ -1649,11 +1668,13 @@ func _fill_info(v: VBoxContainer) -> void:
 		var it: Dictionary = Items.by_id(id)
 		if not it.is_empty():
 			gear.append(it["name"] + (" (보유)" if GameState.has_item(id) else ""))
-	v.add_child(_fact("중력", "%.2f G" % float(_p["gravity_g"])))
-	v.add_child(_fact("대기", _p["atmosphere"]))
-	v.add_child(_fact("호흡", _p["o2_status"]))
+	_info_extra = [_fact("중력", "%.2f G" % float(_p["gravity_g"])), _fact("대기", _p["atmosphere"]), _fact("호흡", _p["o2_status"])]
+	for f in _info_extra:
+		v.add_child(f)
 	v.add_child(_fact("위험", " · ".join(hz) if not hz.is_empty() else "없음", UIStyle.HIGHLIGHT if not hz.is_empty() else UIStyle.TEXT))
-	v.add_child(_fact("추천 장비", ", ".join(gear) if not gear.is_empty() else "없음"))
+	var gear_row := _fact("추천 장비", ", ".join(gear) if not gear.is_empty() else "없음")
+	_info_extra.append(gear_row)
+	v.add_child(gear_row)
 
 func _fact(key: String, value: String, col: Color = UIStyle.TEXT) -> HBoxContainer:
 	var h := HBoxContainer.new()
@@ -1673,6 +1694,14 @@ func _layout(sz: Vector2) -> void:
 	_spacer.visible = not portrait
 	for c in [_route_card, _info_card]:
 		c.custom_minimum_size.x = 0.0 if portrait else 430.0
+	# v4.4 bug hunt: on an upright phone the stacked cards covered the ship and the bottom row pushed the
+	# skip button off the screen — keep the destination's name, kind and hazards, and stack the row
+	for f in _info_extra:
+		(f as Control).visible = not portrait
+	if _bottom_row != null:
+		_bottom_row.vertical = portrait
+		_bottom_gap.visible = not portrait
+		_skip_b.size_flags_horizontal = Control.SIZE_SHRINK_END if portrait else Control.SIZE_FILL
 	var w := minf(640.0, sz.x - 32.0)
 	_bottom.offset_left = -w * 0.5
 	_bottom.offset_right = w * 0.5
