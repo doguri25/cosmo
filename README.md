@@ -8,8 +8,12 @@
 Gemini로 만든 단일 HTML(Three.js) 게임 `legacy/exo_lens_arcadia_v7.html`을 **Godot 4.7 + WebGL 2**로 다시 만든 리마스터입니다.
 3D 에셋은 **Blender(bpy) 스크립트**로 생성하고, 거점 도시 모델은 **3dassets.dev CC0** 모델을 사용합니다.
 
-| **v4.2 · 블렌더 Cycles로 렌더한 사진 같은 초상화** | **v4.2 · 실사 영화풍 노바 테라 시민** |
+| **v4.4 · 동물형 코스믹 호러 — 눈뿔사슴·갈래얼굴개·겹무릎토끼·메아리걸음새** | **v4.4 · 한 몸처럼 움직이는 빈갈비사슴 무리** |
 |---|---|
+| ![horrors](docs/screenshots/v4.4-horror-closeups.jpg) | ![herd](docs/screenshots/v4.4-horror-herd.jpg) |
+| **v4.4 · 고정 시점 워프(세로 휴대폰)** | **v4.4 · 아이폰 가로 HUD — 레이더에 가리지 않는 터치 버튼** |
+| ![warp](docs/screenshots/v4.4-warp-portrait.jpg) | ![hud](docs/screenshots/v4.4-ui-iphone14-landscape-hud-touch-after.jpg) |
+| **v4.2 · 블렌더 Cycles로 렌더한 사진 같은 초상화** | **v4.2 · 실사 영화풍 노바 테라 시민** |
 | ![portraits](docs/screenshots/v4.2-portraits.jpg) | ![citizens](docs/screenshots/v4.2-film-citizens.jpg) |
 | **v4.2 · 협곡과 주상절리 — 다양한 지형** | **v4.2 · 블렌더로 만든 바위와 땅에 붙은 유적** |
 | ![canyon](docs/screenshots/v4.2-terrain-canyon.jpg) | ![rocks](docs/screenshots/v4.2-rocks.jpg) |
@@ -77,8 +81,25 @@ Gemini로 만든 단일 HTML(Three.js) 게임 `legacy/exo_lens_arcadia_v7.html`�
 (v2·v3 스크린샷은 Xvfb의 Godot OpenGL 렌더러로, 나머지는 헤드리스 Chromium의 소프트웨어 WebGL로 찍었습니다.)
 
 - **기술 문서**: [docs/technical.md](docs/technical.md) — 구조·데이터·렌더링·입력·저장·테스트·빌드·확장 방법
-- 설계 문서: [v1 리마스터](docs/superpowers/specs/2026-11-27-exolens-godot-remaster-design.md) · [v2 확장](docs/superpowers/specs/2026-11-27-exolens-v2-design.md) · [v3 코르비스](docs/superpowers/specs/2026-11-27-exolens-v3-design.md) · [v3.1 무작위·조작·마무리](docs/superpowers/specs/2026-11-28-exolens-v3.1-design.md) · [v3.2 그래픽·사운드·연출](docs/superpowers/specs/2026-11-28-exolens-v3.2-design.md) · [v4 물리·재해·리라·스토리](docs/superpowers/specs/2026-11-28-exolens-v4-design.md) · [v4.1 블렌더 용암·물길·나무·워프](docs/superpowers/specs/2026-11-30-exolens-v4.1-design.md) · [v4.2 실사 인물·지형·호전 생물·최적화](docs/superpowers/specs/2026-11-30-exolens-v4.2-design.md)
-- 구현 계획: [v1](docs/superpowers/plans/2026-11-27-exolens-godot-remaster.md) · [v2](docs/superpowers/plans/2026-11-27-exolens-v2.md) · [v3](docs/superpowers/plans/2026-11-27-exolens-v3.md) · [v3.1](docs/superpowers/plans/2026-11-28-exolens-v3.1.md) · [v3.2](docs/superpowers/plans/2026-11-28-exolens-v3.2.md) · [v4](docs/superpowers/plans/2026-11-28-exolens-v4.md) · [v4.1](docs/superpowers/plans/2026-11-30-exolens-v4.1.md) · [v4.2](docs/superpowers/plans/2026-11-30-exolens-v4.2.md)
+- 설계 문서: [v1 리마스터](docs/superpowers/specs/2026-11-27-exolens-godot-remaster-design.md) · [v2 확장](docs/superpowers/specs/2026-11-27-exolens-v2-design.md) · [v3 코르비스](docs/superpowers/specs/2026-11-27-exolens-v3-design.md) · [v3.1 무작위·조작·마무리](docs/superpowers/specs/2026-11-28-exolens-v3.1-design.md) · [v3.2 그래픽·사운드·연출](docs/superpowers/specs/2026-11-28-exolens-v3.2-design.md) · [v4 물리·재해·리라·스토리](docs/superpowers/specs/2026-11-28-exolens-v4-design.md) · [v4.1 블렌더 용암·물길·나무·워프](docs/superpowers/specs/2026-11-30-exolens-v4.1-design.md) · [v4.2 실사 인물·지형·호전 생물·최적화](docs/superpowers/specs/2026-11-30-exolens-v4.2-design.md) · [v4.3 아이폰·PWA](docs/superpowers/specs/2026-12-01-exolens-v4.3-design.md) · [v4.4 고정 카메라·코스믹 호러·버그 사냥](docs/superpowers/specs/2026-12-04-exolens-v4.4-design.md)
+- 구현 계획: [v1](docs/superpowers/plans/2026-11-27-exolens-godot-remaster.md) · [v2](docs/superpowers/plans/2026-11-27-exolens-v2.md) · [v3](docs/superpowers/plans/2026-11-27-exolens-v3.md) · [v3.1](docs/superpowers/plans/2026-11-28-exolens-v3.1.md) · [v3.2](docs/superpowers/plans/2026-11-28-exolens-v3.2.md) · [v4](docs/superpowers/plans/2026-11-28-exolens-v4.md) · [v4.1](docs/superpowers/plans/2026-11-30-exolens-v4.1.md) · [v4.2](docs/superpowers/plans/2026-11-30-exolens-v4.2.md) · [v4.3](docs/superpowers/plans/2026-12-01-exolens-v4.3.md) · [v4.4](docs/superpowers/plans/2026-12-04-exolens-v4.4.md)
+
+## v4.4에서 달라진 것
+| | 내용 |
+|---|---|
+| 워프 카메라 | 행성 사이를 이동하는 동안 카메라가 돌거나 기울지 않고 함선 뒤 한 시점에 고정. 속도감은 시야각과 가벼운 흔들림으로만. 세로 휴대폰에서도 함선 전체가 보이고 카드가 가리지 않음 |
+| 코스믹 호러 | 동물형 6종: 눈뿔사슴(머리를 170° 돌려 바라봄), 빈갈비사슴 무리(한 몸처럼 움직임), 겹무릎토끼(쳐다보면 얼어붙고 등을 돌리면 다가옴), 갈래얼굴개·그림자털개(얼굴이 갈라져 안쪽 가면이 나옴, 빛을 삼키는 털), 메아리걸음새(발소리를 따라 함). 노트 6·퀴즈 18 |
+| 저장 | 탐사 중 진행을 5초마다(바뀐 때) 그리고 탭을 숨길 때 저장. 숨긴 탭을 아이폰이 버려도 남음 |
+| 휴대폰 화면 | 터치 버튼이 레이더·알림·장비 바에 가리지 않음(아이폰·아이패드·안드로이드·폴더블), 손가락 크기 버튼(44 CSS px 이상), 카드 위에서도 이동·시점, 메뉴 뒤에서 시점이 돌지 않음 |
+| 버그 | 메뉴 뒤에서 죽던 문제, 대화 뒤 눌린 채 남던 입력, 산소통 Mk.II의 숨 표시, 재해 중 부활, 쓰러진 채 구조 비콘 등 |
+| 웹 | 엔진·데이터 파일 이름에 내용 해시: 바뀌지 않은 파일은 업데이트 때 다시 받지 않음 |
+
+## v4.3에서 달라진 것
+| | 내용 |
+|---|---|
+| 아이폰 | 휴대폰 전용 데이터(357.5 → 173.5 MB), 3D 픽셀 예산과 동적 해상도, 화면 배율 2까지, 움직이는 동안 셰이더 데우기 쉼 — 아이폰 에뮬레이션에서 프레임 중앙값 약 3배 빠름 |
+| PWA | 홈 화면에 앱으로 설치, 오프라인 시작, 새 버전은 새로 고침 한 번 |
+| 미룬 문제 | v4.2에서 미룬 22건 |
 
 ## v4.2에서 달라진 것
 | | 내용 |
