@@ -16,6 +16,9 @@ const SCREENS := [
 	["iPad portrait", 820, 1136], ["iPad landscape", 1180, 776], ["iPad 10.2 landscape", 1080, 766],
 	["Android portrait", 412, 915], ["Android landscape", 915, 412],
 	["touch laptop 1280", 1280, 720], ["desktop 1920", 1920, 1080], ["4:3 window", 1024, 768],
+	# review I2: near-square screens (h/w 1.0-1.2: foldables, split views) and a Galaxy Z Fold outer screen in landscape
+	["square window", 800, 800], ["near-square 1.03", 700, 720], ["Fold inner, Chrome bar", 673, 731], ["phone split view", 412, 450],
+	["near-square 1.17", 700, 817], ["near-square 1.2", 690, 828], ["Fold outer landscape", 653, 280],
 ]
 const MIN_CSS := 44.0   # the smallest finger target (CSS px)
 
@@ -150,6 +153,10 @@ func test_hud_panels_do_not_overlap_with_touch() -> void:
 				if a.begins_with("toast") and b.begins_with("toast"):
 					continue
 				if hud._mode == "portrait" and "ScienceCard" in [a, b] and (a in ["status", "mission", "radar"] or b in ["status", "mission", "radar"]):
+					continue
+				# near-square screens (review I2): no room under the panels; the notices cover the left column
+				var notice := func(k: String) -> bool: return k.begins_with("toast") or k == "QuizToast"
+				if hud._mode == "portrait" and sz.y < sz.x * 1.25 and ((notice.call(a) and b in ["status", "mission"]) or (notice.call(b) and a in ["status", "mission"])):
 					continue
 				assert_false(panels[a].intersects(panels[b]), "%s: the %s and the %s overlap (%s vs %s)" % [s[0], a, b, panels[a], panels[b]])
 		got[0].queue_free()

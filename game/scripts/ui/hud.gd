@@ -145,7 +145,7 @@ func _ready() -> void:
 ##   band and toasts stacked in the slim centre column, the science card above the hotbar;
 ## - portrait: band and toasts below the panels, the science card over the top panels.
 static func mode_for(sz: Vector2) -> String:
-	if sz.y > sz.x:
+	if sz.y > sz.x or sz.x - LEFT_W - RIGHT_W < 160.0:   # (v4.4: a square screen has no centre column either)
 		return "portrait"
 	return "cramped" if sz.x - LEFT_W - RIGHT_W < 480.0 else "wide"
 
@@ -242,8 +242,17 @@ func _layout_dynamic() -> void:
 		_:
 			var below := maxf(left_end, radar_end) + 16.0
 			warn_band.offset_top = below
-			toast_box.offset_top = (below + warn_band.size.y + 12.0) if warn_band.visible else below
-			toast_box.offset_bottom = -BOTTOM_CLEAR
+			var top := (below + warn_band.size.y + 12.0) if warn_band.visible else below
+			var need := _notices_height()
+			if h - BOTTOM_CLEAR - top < need:
+				# v4.4 review: a near-square screen (a foldable, a split view) has no room for the notices
+				# under the panels: they cover the left column for their few seconds (as the science card
+				# does in portrait), never the alert strip, the prompt or the hotbar
+				toast_box.offset_top = maxf(16.0, below - 12.0 - need)
+				toast_box.offset_bottom = (below - 12.0) - h
+			else:
+				toast_box.offset_top = top
+				toast_box.offset_bottom = -BOTTOM_CLEAR
 	var card_end := _place_edu_card()
 	if card_end > 0.0 and _centre_toasts():   # the card heads the centre column; the rest stacks under it
 		toast_box.offset_top = maxf(toast_box.offset_top, card_end)
@@ -252,6 +261,19 @@ func _layout_dynamic() -> void:
 	_place_capture_card(sz)
 	if touch != null:
 		_place_touch(sz)
+
+## The height the toast column needs now: the quiz notice and the capture card when shown, and the
+## newest toast (gaps included).
+func _notices_height() -> float:
+	var need := 0.0
+	if quiz_toast != null and quiz_toast.visible:
+		need += quiz_toast.get_combined_minimum_size().y + 8.0
+	if capture_card != null and capture_card.visible:
+		need += capture_card.get_combined_minimum_size().y + 8.0
+	var kids := toast_box.get_children()
+	if not kids.is_empty():
+		need += (kids[kids.size() - 1] as Control).size.y + 8.0
+	return need
 
 ## The toasts stack in the centre column (under the band and the education card): a 4:3 screen, and
 ## v4.4 a wide one with the touch buttons (they take the foot of the radar column).
@@ -277,8 +299,15 @@ func _finger(design: float) -> float:
 func _size_for_touch(sz: Vector2) -> void:
 	var on := touch != null
 	var h := _finger(UIStyle.TOUCH) if on else UIStyle.finger
+	# two to a row, each at least 44 CSS px wide: on a very short screen (a Fold's outer screen, 280 CSS
+	# px) the radar panel gives up side margin for it (v4.4 review)
+	var mw := maxf(MENU_W, ceilf(44.0 / maxf(_css, 0.01))) if on else UIStyle.finger_size().x
+	var sb := _radar.get_theme_stylebox("panel") as StyleBoxFlat
+	var spare := 250.0 - (2.0 * mw + 8.0)
+	sb.content_margin_left = clampf(spare * 0.53, 4.0, 18.0)
+	sb.content_margin_right = clampf(spare * 0.47, 4.0, 16.0)
 	for b in _menu_buttons:
-		b.custom_minimum_size = Vector2(MENU_W if on else UIStyle.finger_size().x, h)
+		b.custom_minimum_size = Vector2(mw, h)
 		b.add_theme_font_size_override("font_size", int(roundf(16.0 * clampf(h / UIStyle.TOUCH, 1.0, 1.4))))
 	for b in _card_buttons:
 		b.custom_minimum_size = Vector2(h, h)
@@ -307,26 +336,40 @@ func _place_touch(sz: Vector2) -> void:
 	var btn := Vector2(_finger(TouchControls.DESIGN.x), _finger(TouchControls.DESIGN.y))
 	var radar_end := _radar.position.y + _radar.get_combined_minimum_size().y
 	var full_end := radar_end + (200.0 - _map_px)   # the radar with its full map decides the arrangement
+	var min_end := full_end - (200.0 - MAP_MIN)     # and with its smallest map
 	var hotbar_top := sz.y - 124.0
-	var rects := TouchControls.layout(sz, _mode == "portrait", btn, full_end, hotbar_top)
+	var rects := {}
+	if _mode == "portrait":   # (review I2) below the panels and the alert strip, or beside the hotbar under the radar
+		var left_end := _left.position.y + _left.get_combined_minimum_size().y
+		var band_h := warn_band.get_combined_minimum_size().y
+		var strip_end := maxf(left_end, full_end) + 16.0 + band_h
+		rects = TouchControls.layout(sz, true, btn, strip_end + 12.0, hotbar_top, -1.0, min_end + 12.0)
+	else:
+		rects = TouchControls.layout(sz, false, btn, min_end + 12.0, hotbar_top, full_end + 12.0)
 	if rects != touch_rects:
 		touch_rects = rects
 		touch.place(rects)
 	var b: Rect2 = rects["bounds"]
-	if _mode != "portrait":   # two rows: the map gives up (or takes back) what the radar needs to end above them
-		var over := radar_end + 12.0 - b.position.y
-		var want := clampf(_map_px - over, MAP_MIN, 200.0) if over > 0.5 or _map_px < 200.0 else _map_px
-		if absf(want - _map_px) > 0.5:
-			_map_px = want
-			minimap.custom_minimum_size = Vector2(_map_px, _map_px)
+	# the alert strip runs the full width in portrait: it stops short of buttons beside the hotbar
+	warn_band.offset_right = (-(sz.x - b.position.x + 12.0) if _mode == "portrait" and b.end.y > hotbar_top else (0.0 if _mode == "portrait" else -RIGHT_W))
+	# under the radar: the map gives up (or takes back) what the radar needs to end above them
+	var over := radar_end + 12.0 - b.position.y
+	var want := clampf(_map_px - over, MAP_MIN, 200.0) if over > 0.5 or _map_px < 200.0 else _map_px
+	if absf(want - _map_px) > 0.5:
+		_map_px = want
+		minimap.custom_minimum_size = Vector2(_map_px, _map_px)
 	var hb := Rect2(sz.x * 0.5 - 230.0, hotbar_top, 460.0, 108.0)
 	var shift := minf(0.0, b.position.x - 12.0 - hb.end.x) if hb.intersects(b.grow(12.0)) else 0.0
 	hotbar.offset_left = -230.0 + shift
 	hotbar.offset_right = 230.0 + shift
 	var prompt := interact_label.get_parent() as Control
 	var m := (sz.x - b.position.x + 12.0) if Rect2(0.0, sz.y - 182.0, sz.x, 44.0).intersects(b) else 0.0
-	prompt.offset_left = m
-	prompt.offset_right = -m
+	if sz.x - 2.0 * m < interact_label.get_combined_minimum_size().x + 8.0:
+		prompt.offset_left = 16.0   # no room centred (two rows above the hotbar): left of the buttons
+		prompt.offset_right = -m
+	else:
+		prompt.offset_left = m
+		prompt.offset_right = -m
 
 ## Where the education card goes across the screen: (x, width). Wide: centred in the free space
 ## between the left column and the radar, at most half the screen wide; cramped (4:3): the gap
