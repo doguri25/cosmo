@@ -161,8 +161,8 @@ static func ground_structure(hf: HeightField, parent: Node3D, node: Node3D, feet
 	return base
 
 ## A footing whose top centre is at `pos`, reaching `depth` m down: a stone plinth (box turned by
-## `yaw`, or an eight-sided pier) a little wider at the foot, or an earth mound (a flat cone). It
-## has a collider of its own shape (v4.3).
+## `yaw`, or an eight-sided pier) a little wider at the foot, or an earth mound (a flat cone; mound wins
+## over box). It has a collider of its own shape (v4.3).
 static func add_footing(parent: Node3D, pos: Vector3, radius: float, depth: float, color: Color,
 		yaw: float = 0.0, box: bool = false, mound: bool = false) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
@@ -195,7 +195,7 @@ static func add_footing(parent: Node3D, pos: Vector3, radius: float, depth: floa
 	var body := StaticBody3D.new()
 	body.name = "FootingBody"
 	var cs := CollisionShape3D.new()
-	if box:
+	if mi.mesh is BoxMesh:   # v4.4: the collider follows the mesh built (box and mound together: a mound)
 		var bs := BoxShape3D.new()
 		bs.size = (mi.mesh as BoxMesh).size
 		cs.shape = bs

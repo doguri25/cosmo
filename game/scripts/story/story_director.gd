@@ -414,6 +414,8 @@ func _pause_world(w: Node) -> void:
 	_world = w
 	if w == null:
 		return
+	if w.has_method("release_inputs"):   # v4.4: the releases made during the dialogue never reach the paused world
+		w.release_inputs()
 	w.process_mode = Node.PROCESS_MODE_DISABLED
 	if w.get("mouse_lock") is MouseLock:
 		(w.get("mouse_lock") as MouseLock).sync(0.0, true, Input.mouse_mode)   # remember the look lock, like a menu

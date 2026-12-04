@@ -3,13 +3,15 @@ extends Node3D
 ## tools/blender/gen_v41_ship.py -> assets/models/ship/arcadia.glb) goes through three phases:
 ##   charge  — the warp-coil rings light up from the tail to the nose, the main engines spool up,
 ##             electric arcs crawl over the hull, particles stream into the drive and a shimmering warp
-##             bubble forms while the camera swings from the side to the chase view; nav lights blink
+##             bubble forms; nav lights blink
 ##   jump    — a blinding flash, an expanding shockwave ring and a lens flare, then the star-streak
 ##             tunnel (warp_tunnel.gdshader: parallax layers, nebula clouds, blue shift, colour
-##             fringes) whose light washes over the hull, engine trails and a slight camera roll
+##             fringes) whose light washes over the hull, engine trails
 ##   arrival — an exit flash with the streaks thrown outward, retro thrusters firing as the ship
-##             brakes, and a hero shot over the destination (clouds, scattering rim, day / night
-##             terminator, sun flare)
+##             brakes over the destination (clouds, scattering rim, day / night terminator, sun flare)
+## v4.4: the camera is fixed for the whole trip — one chase view behind the ship (CHASE_POS looking
+## at CHASE_LOOK), no swing, orbit or roll; only the field of view widens with the speed and a light
+## shake runs through the lens (h/v offset, not the view direction).
 ## v4 §7: a trip to another region of the same planet is a short flight with the same ship at low
 ## intensity (a few coils, no arcs or bubble; the planet below all the way). Low quality: fewer
 ## particles, no arcs, bubble, engine trails or hull light overlay.
@@ -47,8 +49,6 @@ const SUN_ORIGIN := Vector3(-0.30, 0.45, -0.84)     # lights the departure world
 const SUN_ARRIVE := Vector3(-0.42, 0.28, -0.86)     # toward the destination's sun, just above its horizon
 const CHASE_POS := Vector3(0, 5.6, 27.0)
 const CHASE_LOOK := Vector3(0, 1.2, -14.0)
-const HERO_POS := Vector3(21.0, 3.6, 13.0)           # arrival hero shot: low, from the starboard quarter
-const HERO_LOOK := Vector3(3.4, 1.0, -11.2)
 const PLANET_HERO := Vector3(-154, -336, -525)      # destination centre in the hero shot (lower right)
 const PLANET_HERO_R := 300.0
 const PLANET_ORIGIN := Vector3(1000, -900, 250)     # departure world, its horizon under the side view
@@ -412,7 +412,7 @@ func _build_overlay() -> void:
 	_flare = FlareLayer.new()
 	_flare.lite = low
 	fx_layer.add_child(_flare)
-	_place_camera(Vector3(-31.0, 2.2, -5.0), Vector3(0, 0.4, -1.0), 0.0)
+	_place_camera(CHASE_POS, CHASE_LOOK, 0.0)   # v4.4: the fixed chase view from the first frame
 
 static func _aim_light(l: DirectionalLight3D, toward_light: Vector3) -> void:
 	l.basis = Basis.looking_at(-toward_light.normalized(), Vector3.UP if absf(toward_light.normalized().y) < 0.99 else Vector3.FORWARD)
@@ -1317,37 +1317,22 @@ func _place_camera(pos: Vector3, look: Vector3, roll: float) -> void:
 		_cam.rotate_object_local(Vector3(0, 0, 1), roll)
 
 func _animate_camera(ph: String, kc: float, kj: float, kj0: float, ka: float, dt: float) -> void:
-	var pos := CHASE_POS
-	var look := CHASE_LOOK
+	# v4.4 §1: the view never turns, moves or rolls (the user: the camera is fixed while travelling);
+	# the speed shows in the field of view and a light lens shake
 	var fov := 58.0
-	var roll := 0.0
 	var base_shake := 0.0
-	var jump_end := Vector3(0, 4.9, 24.0)
 	match ph:
 		"charge":
-			var e := _ease_io(kc / 0.92)
-			var yaw := lerpf(deg_to_rad(-58.0 if short else -104.0), 0.0, e)   # from the port side to behind
-			var r := lerpf(30.0, CHASE_POS.z, e)
-			pos = Vector3(sin(yaw) * r, lerpf(2.2, CHASE_POS.y, e), cos(yaw) * r)
-			look = Vector3(0, 0.4, -1.0).lerp(CHASE_LOOK, e)
-			fov = lerpf(48.0, 58.0, e)
-			base_shake = 0.006 + 0.03 * kc
+			fov = lerpf(54.0, 58.0, _ease_io(kc / 0.92))
+			base_shake = 0.004 + 0.02 * kc
 		"jump":
-			pos = CHASE_POS.lerp(jump_end, smoothstep(0.0, 1.0, kj))
-			fov = lerpf(58.0, 70.0 if short else 92.0, _ease_out(kj0))
-			roll = (sin(_t * 2.3) * 0.045 + sin(_t * 5.3) * 0.012) * (0.4 if short else 1.0)
-			base_shake = 0.03 if not short else 0.012
+			fov = lerpf(58.0, 66.0 if short else 84.0, _ease_out(kj0))
+			base_shake = 0.02 if not short else 0.008
 		"arrival":
-			var e := _ease_io(ka / 0.95)
-			var yaw := lerpf(0.0, atan2(HERO_POS.x, HERO_POS.z), e)
-			var r := lerpf(jump_end.z, Vector2(HERO_POS.x, HERO_POS.z).length(), e)
-			pos = Vector3(sin(yaw) * r, lerpf(jump_end.y, HERO_POS.y, e), cos(yaw) * r)
-			look = CHASE_LOOK.lerp(HERO_LOOK, e)
-			fov = lerpf(70.0 if short else 92.0, 54.0, _ease_out(ka / 0.6))
-			roll = (sin(_t * 2.3) * 0.045 + sin(_t * 5.3) * 0.012) * (1.0 - e) * (0.4 if short else 1.0)
-			base_shake = 0.025 * (1.0 - ka)
+			fov = lerpf(66.0 if short else 84.0, 56.0, _ease_out(ka / 0.6))
+			base_shake = 0.018 * (1.0 - ka)
 	_shake = maxf(base_shake, _shake - dt * 0.35)
-	_place_camera(pos, look, roll)
+	_place_camera(CHASE_POS, CHASE_LOOK, 0.0)
 	_cam.fov = fov
 	_cam.h_offset = _rng.randf_range(-1.0, 1.0) * _shake
 	_cam.v_offset = _rng.randf_range(-1.0, 1.0) * _shake

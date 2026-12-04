@@ -10,12 +10,19 @@ every tile it bakes; `python3 tools/blender/filmface_clean.py` runs it on the at
     under the jaw instead of a pale band; the normal goes flat (the shader flattens it there too)
 
 Arrays are in Blender's row order (row 0 = the bottom = FaceUV v 0, the neck); albedo linear.
+
+The clean is not idempotent (each pass blurs the corners again and darkens the throat's occlusion once
+more), so the stand-alone run on the atlas (clean_atlas, v4.4) measures every tile first (tile_marks,
+the measure test_film_face_tiles.py asserts) and leaves a tile that is already clean untouched, pixel
+for pixel; bake_tiles cleans every tile it bakes (a fresh bake always has the knobs and the lines).
 """
 import numpy as np
 
 CORNER_R = 0.04        # the cleaned disc round a mouth corner (of the tile's size)
 NECK_V = 0.21          # below this the tile is the chin's band carried down
 BAND_V = 0.26
+CORNER_TILT_MAX = 11.0     # degrees: the normal's mean tilt round a mouth corner (a knob's rim: 12 .. 17)
+NECK_STRAY_MAX = 0.05      # paler than the chin's band under the jaw
 
 
 def _smooth(e0, e1, x):
@@ -63,6 +70,45 @@ def clean_tile(a, n, corners):
     return a, n
 
 
+# ------------------------------------------------------------------ the measure
+def corner_tilts(n, corners):
+    """The normal's mean tilt (degrees) in the disc round each mouth corner (within 4 % of the tile), the
+    mouth's line left out (rows within 4 px of the corner): a knob's rim, which the key light turns white."""
+    T = n.shape[0]
+    yy, xx = np.mgrid[0:T, 0:T]
+    v3 = n * 2 - 1
+    ang = np.degrees(np.arccos(np.clip(v3[..., 2] / np.maximum(np.linalg.norm(v3, axis=-1), 1e-6), -1, 1)))
+    out = []
+    for cy, cx in corners:
+        w = (np.hypot(yy - cy, xx - cx) < CORNER_R * T) & (np.abs(yy - cy) > 4)
+        out.append(float(ang[w].mean()))
+    return out
+
+
+def neck_stray(a):
+    """How much paler than the chin's band (0.21 <= v < 0.26) the tile is under the jaw and down the neck
+    (FaceUV v 0.05 .. 0.18, the middle half of the columns: the part the shader still shows), the most of
+    any pixel; darker is the jaw's shade and fine."""
+    v = (np.arange(a.shape[0]) + 0.5) / a.shape[0]
+    u = (np.arange(a.shape[1]) + 0.5) / a.shape[1]
+    lum = (a[..., :3] @ np.array([0.3, 0.59, 0.11], np.float32)) * a[..., 3]
+    band = lum[(v >= NECK_V) & (v < BAND_V)].mean(axis=0)
+    rows = (v >= 0.05) & (v < 0.18)
+    cols = (u > 0.25) & (u < 0.75)
+    return float((lum[rows][:, cols] - band[cols][None]).max())
+
+
+def tile_marks(a, n, corners):
+    """(the corners' tilts, the neck's stray) of a tile; a and n as clean_tile takes them."""
+    return corner_tilts(n, corners), neck_stray(a)
+
+
+def is_clean(a, n, corners):
+    """True when a tile shows neither mark (the thresholds test_film_face_tiles.py asserts)."""
+    tilts, stray = tile_marks(a, n, corners)
+    return all(t <= CORNER_TILT_MAX for t in tilts) and stray <= NECK_STRAY_MAX
+
+
 # ------------------------------------------------------------------ the atlas in the repository
 def _srgb_to_lin(c):
     return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
@@ -81,24 +127,38 @@ def corners_px(spec_json, k, tile=384):
 
 
 def clean_atlas(tex_dir, spec_json, tile=384, grid=(5, 2)):
-    """Runs clean_tile on every tile of faces_albedo.png / faces_normal.png in tex_dir (in place)."""
+    """Runs clean_tile on every tile of faces_albedo.png / faces_normal.png in tex_dir (in place) that still
+    shows a mark (is_clean); a clean tile keeps its pixels exactly, and with no tile to clean the files are
+    not written at all. Returns the indices of the tiles cleaned."""
     from PIL import Image
     pa, pn = tex_dir / "faces_albedo.png", tex_dir / "faces_normal.png"
-    A = np.asarray(Image.open(pa).convert("RGBA"), np.float32)[::-1] / 255.0      # Blender's row order
-    N = np.asarray(Image.open(pn).convert("RGB"), np.float32)[::-1] / 255.0
+    A8 = np.asarray(Image.open(pa).convert("RGBA"))[::-1].copy()      # Blender's row order
+    N8 = np.asarray(Image.open(pn).convert("RGB"))[::-1].copy()
+    A = A8.astype(np.float32) / 255.0
+    N = N8.astype(np.float32) / 255.0
     A[..., :3] = _srgb_to_lin(A[..., :3])
+    done = []
     for ty in range(grid[1]):
         for tx in range(grid[0]):
+            k = ty * grid[0] + tx
             r0 = (grid[1] - 1 - ty) * tile
             sl = (slice(r0, r0 + tile), slice(tx * tile, (tx + 1) * tile))
-            A[sl], N[sl] = clean_tile(A[sl], N[sl], corners_px(spec_json, ty * grid[0] + tx, tile))
-    A[..., :3] = _lin_to_srgb(A[..., :3])
-    Image.fromarray((np.clip(A[::-1], 0, 1) * 255 + 0.5).astype(np.uint8), "RGBA").save(pa)
-    Image.fromarray((np.clip(N[::-1], 0, 1) * 255 + 0.5).astype(np.uint8), "RGB").save(pn)
+            corners = corners_px(spec_json, k, tile)
+            if is_clean(A[sl], N[sl], corners):
+                continue
+            a, n = clean_tile(A[sl], N[sl], corners)
+            a[..., :3] = _lin_to_srgb(a[..., :3])
+            A8[sl] = (np.clip(a, 0, 1) * 255 + 0.5).astype(np.uint8)
+            N8[sl] = (np.clip(n, 0, 1) * 255 + 0.5).astype(np.uint8)
+            done.append(k)
+    if done:
+        Image.fromarray(np.ascontiguousarray(A8[::-1]), "RGBA").save(pa)
+        Image.fromarray(np.ascontiguousarray(N8[::-1]), "RGB").save(pn)
+    return done
 
 
 if __name__ == "__main__":
     import pathlib
     root = pathlib.Path(__file__).resolve().parents[2] / "game"
-    clean_atlas(root / "assets" / "textures" / "citizens", root / "data" / "city_faces.json")
-    print("cleaned the face tiles")
+    done = clean_atlas(root / "assets" / "textures" / "citizens", root / "data" / "city_faces.json")
+    print("cleaned the face tiles %s" % done if done else "the face tiles are clean already: nothing written")

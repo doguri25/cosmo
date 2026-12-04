@@ -163,6 +163,15 @@ func _process(_dt: float) -> void:
 	if (_move_id != -1 or _look_id != -1 or _held.values().has(true)) and not _can_steer():
 		release_all()
 
+## v4.4 (B2): a story dialogue pauses the world, so the releases made meanwhile never arrive here: the
+## director lets go of the stick, the view finger and the held buttons (release_all, and the player's
+## pad and rocket hold even when no finger is known).
+func release() -> void:
+	release_all()
+	if world != null and world.get("player") != null:
+		world.player.input_move = Vector2.ZERO
+		world.player.touch_jump_held = false
+
 ## Lifts and drags of the fingers this owns (whatever is under them now).
 func _input(event: InputEvent) -> void:
 	if world == null or world.get("player") == null:
