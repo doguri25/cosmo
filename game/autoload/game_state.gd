@@ -69,6 +69,7 @@ var dead := false
 ## nothing hurts or drains the explorer (apply_damage) — as hostiles only posture behind a menu (v4.3).
 ## What drains over time (air, acid, heat) is skipped; a single blow (a fall, a bite, a blast: apply_damage
 ## blow = true) is held and lands when the menu closes, so a menu opened in mid-air does not wipe the fall.
+## Only the worst one is held: blows behind a long menu do not pile up into a death on closing it.
 var menu_open := false:
 	set(v):
 		menu_open = v
@@ -77,7 +78,7 @@ var menu_open := false:
 			_held_blows.clear()
 			for h in held:
 				apply_damage(h[0], h[1], h[2], true)
-var _held_blows: Array = []   # [suit, o2, cause] blows that landed behind a menu
+var _held_blows: Array = []   # [[suit, o2, cause]]: the worst blow that landed behind the open menu
 var save_path := SAVE_PATH   # tests redirect this; the free-exploration slot
 ## Spec v4 §9: "free" (free exploration, today's game) or "story" (a role's story). Each mode
 ## has its own save slot (slot_path); a save from before v4 has no mode and is the free slot.
@@ -188,8 +189,10 @@ func apply_damage(suit_dmg: float, o2_drain: float, cause: String = "", blow: bo
 	if dead:
 		return
 	if menu_open:
-		if blow:
-			_held_blows.append([suit_dmg, o2_drain, cause])
+		# keep the worst single blow only: a meteor shower read through in the terminal must not land as a
+		# pile that kills the explorer the moment the menu closes
+		if blow and (_held_blows.is_empty() or suit_dmg + o2_drain > float(_held_blows[0][0]) + float(_held_blows[0][1])):
+			_held_blows = [[suit_dmg, o2_drain, cause]]
 		return
 	suit = clampf(suit - suit_dmg * float(role()["suit_mult"]), 0.0, 100.0)
 	oxygen = clampf(oxygen - o2_drain * o2_factor(), 0.0, 100.0)

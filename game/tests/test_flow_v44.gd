@@ -366,3 +366,19 @@ func test_a_blow_behind_a_menu_lands_when_it_closes() -> void:
 	assert_near(GameState.suit, want, 0.01, "the held blow is dropped with the world")
 	GameState.apply_damage(5.0, 0.0, "test", true)
 	assert_near(GameState.suit, want - 5.0 * float(GameState.role()["suit_mult"]), 0.01, "blows land at once with no menu open")
+
+## Blows held behind a long menu do not pile up: a meteor shower read through in the terminal must not
+## kill the explorer the moment the menu closes — only the worst single blow lands.
+func test_held_blows_do_not_pile_up_behind_a_long_menu() -> void:
+	var w = await _planet("aether")
+	w.set_process(false)
+	GameState.suit = 100.0
+	GameState.oxygen = 100.0
+	w.ui_open = true
+	for i in 6:   # six meteor strikes of 30 while the terminal is open
+		GameState.apply_damage(30.0, 0.0, "운석", true)
+	GameState.apply_damage(12.0, 0.0, "추락", true)
+	w.ui_open = false
+	assert_false(GameState.dead, "closing the menu does not kill with a pile of held blows")
+	assert_near(GameState.suit, 100.0 - 30.0 * float(GameState.role()["suit_mult"]), 0.01, "only the worst single blow lands (%.1f)" % GameState.suit)
+	await _free(w)
