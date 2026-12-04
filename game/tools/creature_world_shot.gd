@@ -49,11 +49,10 @@ func _initialize() -> void:
 		w.add_child(c)
 		c.setup(sp, pos, w.hf, w.hf.water_level, 0.0)
 		var pose := p[5] if p.size() > 5 else ""
-		if pose == "open" and c.get("_face_l") != null:
-			c._face_l.rotation.y = 0.85
-			c._face_r.rotation.y = -0.85
-		elif pose.begins_with("head") and c.get("head") != null:
-			c.head.rotation.y = deg_to_rad(float(pose.substr(4)))
+		if pose == "open" and c.has_method("pose_open"):
+			c.pose_open(0.9)
+		elif pose.begins_with("head") and c.has_method("pose_gaze"):
+			c.pose_gaze(float(pose.substr(4)))
 		var to_cam := cam - pos
 		c.rotation.y = atan2(to_cam.x, to_cam.z) + (deg_to_rad(float(p[4])) if p.size() > 4 else 0.0)
 		c.process_mode = Node.PROCESS_MODE_DISABLED   # hold the pose where it was set down
