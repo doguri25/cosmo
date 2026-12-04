@@ -665,16 +665,17 @@ func _process(dt: float) -> void:
 			_respawn_queue.erase(item)
 	GameState.autosave(dt)   # v4.4: progress kept without a landing (closing the tab lost it)
 
-## v4.4: the slot is written at once when the game loses focus (the tab hidden, the phone's app switcher)
-## or the window closes: the browser may drop the page without another frame.
 ## A world freed with a menu open (a warp chosen in the terminal) leaves no shield behind.
 func _exit_tree() -> void:
 	if ui_open:
 		GameState.menu_open = false
 
+## v4.4: the slot is written at once when the game loses focus (the tab hidden, the phone's app switcher)
+## or the window closes: the browser may drop the page without another frame. Not while a story dialogue
+## pauses the world: a choice is applied before its scene is done, and a load would apply it twice.
 func _notification(what: int) -> void:
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_CLOSE_REQUEST] \
-			and player != null and not headless_fast and not GameState.dead:
+			and player != null and not headless_fast and not GameState.dead and can_process():
 		GameState.save_game()
 
 var _in_sea := false

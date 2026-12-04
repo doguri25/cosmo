@@ -466,7 +466,7 @@ func _exit_tree() -> void:
 
 func _notification(what: int) -> void:
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_CLOSE_REQUEST] \
-			and player != null and not headless_fast and not GameState.dead:
+			and player != null and not headless_fast and not GameState.dead and can_process():   # not mid-dialogue (planet_world)
 		GameState.save_game()
 
 # ------------------------------------------------------------------ HUD queries

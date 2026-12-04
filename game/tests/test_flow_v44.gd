@@ -201,6 +201,13 @@ func test_a_story_dialogue_lets_go_of_held_inputs() -> void:
 	assert_true(d.queue.has("main_p_arrival"), "the opening scene is due")
 	assert_eq(d.danger(w), "", "a calm moment (%s)" % d.danger(w))
 	assert_true(d.try_show(), "the dialogue opens")
+	# the tab hidden mid-dialogue writes nothing: a choice's variables and reward are applied before the
+	# scene is done, so a load would play it again and apply them twice (the slot is written when it closes)
+	DirAccess.remove_absolute(GameState.slot_path("story"))
+	w.headless_fast = false   # as the game runs
+	w.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	w.headless_fast = true
+	assert_false(FileAccess.file_exists(GameState.slot_path("story")), "no save in the middle of a dialogue")
 	# the finger lifts and the button is let go while the dialogue is up: the paused world never hears it
 	var guard := 0
 	while d.panel != null and guard < 200:
