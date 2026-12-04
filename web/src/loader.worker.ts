@@ -86,9 +86,33 @@ async function readStored(cache: Cache, job: Job): Promise<ArrayBuffer | null> {
   return out.buffer;
 }
 
+// v4.4: files are stored one after another, in the order their responses arrive (the downloads still
+// run together; the engine is asked for first). Interleaved parts of the engine and the pack shared a
+// nearly full phone's quota, so the engine (the one that fits) could be refused for the pack's parts
+// and downloaded again on every visit. A file that does not fit gives up and frees its parts before
+// the next one stores.
+let storeQueue: Promise<void> = Promise.resolve();
+
 async function download(job: Job, cache: Cache | null): Promise<ArrayBuffer> {
   const res = await fetch(job.url, { cache: "no-cache", credentials: "same-origin" });
   if (!res.ok || !res.body) throw new Error(`${job.name}: HTTP ${res.status}`);
+  let release = () => {};
+  let turn: Promise<void> = Promise.resolve();
+  if (cache) {
+    turn = storeQueue;
+    storeQueue = new Promise<void>((r) => (release = r));
+  }
+  let chain: Promise<void> = Promise.resolve();
+  try {
+    return await downloadAndStore(job, cache, res, turn, (c) => (chain = c));
+  } finally {
+    // the next file stores once this one's storing has settled (or was dropped as too slow)
+    Promise.race([chain.catch(() => {}), sleep(STORE_WAIT_MS)]).then(() => release());
+  }
+}
+
+async function downloadAndStore(job: Job, cache: Cache | null, res: Response, turn: Promise<void>, track: (c: Promise<void>) => void): Promise<ArrayBuffer> {
+  if (!res.body) throw new Error(`${job.name}: no body`);
   // the build knows the exact size; Content-Length is the compressed size when the server gzips
   const total = job.size || Number(res.headers.get("content-length")) || 0;
   let out = new Uint8Array(total || 16 * 1024 * 1024);
@@ -96,7 +120,7 @@ async function download(job: Job, cache: Cache | null): Promise<ArrayBuffer> {
   // storing runs one part behind the download, one put at a time
   let storing = !!cache;
   let stored = 0;   // bytes handed to cache.put
-  let chain: Promise<void> = Promise.resolve();
+  let chain: Promise<void> = turn;
   const give_up = (e: unknown) => {
     if (!storing) return;
     storing = false;
@@ -105,10 +129,10 @@ async function download(job: Job, cache: Cache | null): Promise<ArrayBuffer> {
     if (cache) chain = chain.catch(() => {}).then(() => forget(cache, job.url)).catch(() => {});
   };
   if (cache) {
-    chain = (async () => {
+    chain = chain.then(async () => {
       await forget(cache, job.url);
       await dropOthers(job);   // first free the space of the file this one replaces
-    })().catch(give_up);
+    }).catch(give_up);
   }
   const storeUpTo = (end: number) => {
     while (storing && cache && end - stored >= PART) {
@@ -160,6 +184,7 @@ async function download(job: Job, cache: Cache | null): Promise<ArrayBuffer> {
       await Promise.race([chain, sleep(2000)]);
     }
   }
+  track(chain);
   return out.buffer;
 }
 

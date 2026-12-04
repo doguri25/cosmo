@@ -549,12 +549,26 @@ export async function pwaChecks(browser, { base, outDir, failures, overlay, beni
         const now = await saves();
         if (now !== before) { before = now; quiet = Date.now(); }
       }
+      const hiddenAt = await p4.evaluate(() => Date.now() / 1000);
       await p4.evaluate(() => {
         Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
         Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
         document.dispatchEvent(new Event("visibilitychange"));
       });
-      await h4.until("a save once the page is hidden", async () => (await saves()) !== before, 8000);
+      // the hide saves at once and copies the slot into localStorage in the same call (v4.4 review M3: a
+      // hidden page runs no frame, so IndexedDB may get it only later — the copy is what must be there
+      // now; a slow CI runner missed an 8 s window waiting for IndexedDB)
+      const copied = () => p4.evaluate(() => {
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (/^exolens-save:.*\/save[^/]*\.json$/.test(k)) {
+            try { return JSON.parse(localStorage.getItem(k)).saved_at || 0; } catch { return 0; }
+          }
+        }
+        return 0;
+      });
+      await h4.until("the save copied as the page hid", async () => (await copied()) >= hiddenAt - 1, 15000);
+      await h4.until("that save in IndexedDB once a frame runs", async () => (await saves()) !== before, 60000);
       ok("page hidden (no canvas focus): the game saves", t0);
     } catch (e) {
       fail("hidden page save", e);
