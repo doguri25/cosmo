@@ -18,6 +18,7 @@ interface ShellInfo {
   progress: number;
   state: string;
   version?: string;
+  engineFile?: string;
   pack?: string;
   packFile?: string;
   packReason?: string;
@@ -176,20 +177,34 @@ async function boot() {
   const packFile = meta.packFile || "index.pck";
   // &store=0: Godot downloads the files itself and nothing is stored (memory comparisons)
   const storeOff = new URLSearchParams(window.location.search).get("store") === "0";
-  const loader = build && !storeOff ? startLoader(build.version, [build.packs.desktop.file, build.packs.mobile.file], onFileProgress) : null;
+  const loader = build && !storeOff ? startLoader(onFileProgress) : null;
   if (build) {
     // the service worker only serves the small shell files; nothing waits for it
     startServiceWorker(build.version).then((s) => { meta.worker = s; publish(); });
   }
+  const sizes = (cfg.fileSizes || {}) as Record<string, number>;
+  const exe = String(cfg["executable"] || "index");
+  const asked = `${exe}.wasm`;   // the name Godot's loader asks for
+  // v4.4 (#6): the engine ships under its content name; Godot still asks for index.wasm
+  const wasmFile = build?.engine?.file || asked;
+  meta.engineFile = wasmFile;
+  publish();
+  const plain = window.fetch.bind(window);
+  let wasmAnswer: (() => Promise<Response>) | null = wasmFile !== asked ? () => plain(wasmFile) : null;
+  window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+    const raw = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const url = new URL(raw, window.location.href);
+    if (wasmAnswer && url.origin === window.location.origin && !url.search && url.pathname.endsWith(`/${asked}`)) {
+      return wasmAnswer();
+    }
+    return plain(input, init);
+  };
   if (!build || !loader) {
     engine.startGame({ onProgress: setProgress, onExit }).then(finish, fail);
     return;
   }
-  // the engine and the chosen pack: one download each, stored on the way, or this build's cache
-  const sizes = (cfg.fileSizes || {}) as Record<string, number>;
-  const exe = String(cfg["executable"] || "index");
-  const wasmFile = `${exe}.wasm`;
-  totals[wasmFile] = sizes[wasmFile] || 0;
+  // the engine and the chosen pack: one download each, stored on the way, or Cache Storage
+  totals[wasmFile] = build.engine?.size || sizes[asked] || 0;
   totals[packFile] = sizes[packFile] || 0;
   const wasm = loader.get(wasmFile, totals[wasmFile]);
   const pck = loader.get(packFile, totals[packFile]);
@@ -198,15 +213,7 @@ async function boot() {
   wasm.then((l) => { sources[wasmFile] = l.source; publish(); }, () => {});
   pck.then((l) => { sources[packFile] = l.source; publish(); }, () => {});
   // Godot's loader fetches the wasm itself: answer that one request with the worker's buffer
-  const plain = window.fetch.bind(window);
-  window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
-    const raw = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    const url = new URL(raw, window.location.href);
-    if (url.origin === window.location.origin && !url.search && url.pathname.endsWith(`/${wasmFile}`)) {
-      return wasm.then((l) => new Response(l.buffer, { headers: { "Content-Type": "application/wasm" } }));
-    }
-    return plain(input, init);
-  };
+  wasmAnswer = () => wasm.then((l) => new Response(l.buffer, { headers: { "Content-Type": "application/wasm" } }));
   // what startGame does (init, the pack as a file, --main-pack), with the pack from the worker
   // (the wasm promise too: Godot's init never settles if its download fails)
   const [, packData] = await Promise.all([engine.init(exe), pck, wasm]);
@@ -216,5 +223,22 @@ async function boot() {
   finish();
 }
 
+// v4.4 (#6): a page older than the server (an index.html from the HTTP cache, max-age=600, on a load
+// no service worker controls) names engine and pack files the new release no longer has. One reload
+// asks the server again (a reload revalidates the page); a second miss in this tab shows the card.
+function staleShell(err: unknown): boolean {
+  if (!/HTTP 404/.test(err instanceof Error ? err.message : String(err))) return false;
+  const key = `exolens-stale-${meta.version}`;
+  try {
+    if (window.sessionStorage.getItem(key)) return false;
+    window.sessionStorage.setItem(key, "1");
+  } catch {
+    return false;   // no session storage: no way to stop a reload loop, show the card
+  }
+  setStatus("새 버전을 불러오는 중…");
+  window.location.reload();
+  return true;
+}
+
 // anything thrown while starting (a broken engine script, a bad config) ends on the error card
-boot().catch(fail);
+boot().catch((e) => { if (!staleShell(e)) fail(e); });

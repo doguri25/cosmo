@@ -1,11 +1,12 @@
-// The engine (index.wasm) and the pack for offline starts. A dedicated worker (loader.worker.ts)
-// downloads each once, storing the same chunks in this build's Cache Storage (exolens-<version>), or
-// reads them from there, and hands the page one ArrayBuffer per file. Storing a pack first removes
-// every other pack from Cache Storage (one pack per device).
+// The engine (index.<hash>.wasm) and the pack for offline starts. A dedicated worker
+// (loader.worker.ts) downloads each once, storing the same chunks in Cache Storage (exolens-files), or
+// reads them from there, and hands the page one ArrayBuffer per file. Storing a file first removes
+// every other file of its kind (one engine and one pack per device).
 // Not the service worker: Chrome ends its events after 5 minutes, which killed slow pack downloads.
 // Not the page's main thread: the game loop starves the storing there.
-// Only this build's cache is read, so a page of a new release never runs an older engine or pack,
-// whatever service worker controls it (web/pwa/sw.js leaves these files alone).
+// v4.4 (#6): the files are named after their content (tools/web/finish_web.py) and the page asks only
+// for the names its index.html gives, so it never runs another build's engine or pack, whatever
+// service worker or HTTP cache answers; an unchanged engine keeps its stored copy across releases.
 import LoaderWorker from "./loader.worker.ts?worker&inline";
 
 export type Source = "cache" | "network";
@@ -17,10 +18,11 @@ export interface Loader {
   get(name: string, size: number): Promise<Loaded>;
 }
 
-export const cacheName = (version: string) => `exolens-${version}`;
+/** The engine and the pack, by content name, across releases (web/pwa/sw.js keeps this cache). */
+export const FILES_CACHE = "exolens-files";
 
 /** A loader, or null where workers or Cache Storage are missing (the engine then loads as usual). */
-export function startLoader(version: string, packs: string[], onProgress: (name: string, loaded: number, total: number) => void): Loader | null {
+export function startLoader(onProgress: (name: string, loaded: number, total: number) => void): Loader | null {
   if (!("caches" in window) || typeof Worker === "undefined") return null;
   let worker: Worker;
   try {
@@ -55,7 +57,8 @@ export function startLoader(version: string, packs: string[], onProgress: (name:
       const id = next++;
       return new Promise<Loaded>((resolve, reject) => {
         pending.set(id, { name, resolve, reject });
-        worker.postMessage({ id, url: new URL(name, window.location.href).href, cacheName: cacheName(version), name, packs, size });
+        const kind = name.endsWith(".wasm") ? "wasm" : "pck";
+        worker.postMessage({ id, url: new URL(name, window.location.href).href, cacheName: FILES_CACHE, name, kind, size });
       });
     },
   };

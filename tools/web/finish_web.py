@@ -5,10 +5,16 @@ Usage: python3 tools/web/finish_web.py build/web
   1. index.mobile.pck: mipmapped textures of 1024 px and more lose their top level (mobile_pack.py).
   2. Build version: VERSION plus a hash of the shipped files. It names the service worker's cache, so a
      new release replaces the old cache on the next reload. EXO_BUILD_VERSION overrides it.
-  3. index.html gets the version and both packs' sizes (<script id="exo-build">), which the loading
-     shell uses to pick a pack and show progress, and loads the engine as index.js?v=<version>.
+  3. index.html gets the version, the engine's and both packs' files and sizes (<script id="exo-build">),
+     which the loading shell uses to pick a pack and show progress, and loads the engine as
+     index.js?v=<version>.
   4. The PWA files from web/pwa/ (service worker, manifest, icons) are copied next to the game.
   5. check_packs.py must pass, or the build fails.
+  6. v4.4 (#6): the engine and the packs ship under content names (index.<sha256:10>.wasm,
+     index.<..>.pck, index.mobile.<..>.pck). A page only ever asks for the files its own index.html
+     names, so no HTTP cache (GitHub Pages max-age=600) can hand it another build's engine or pack, and
+     an unchanged file keeps its name (and its stored copy) from one release to the next.
+     Run again on a finished build, it first gives the files their exported names back.
 """
 from __future__ import annotations
 
@@ -56,9 +62,21 @@ def _hash(web: pathlib.Path, html: str, pwa: pathlib.Path) -> str:
     return h.hexdigest()[:10]
 
 
+def _digest(f: pathlib.Path) -> str:
+    h = hashlib.sha256()
+    with open(f, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()[:10]
+
+
 def finish(web, pwa, imported, base_version: str, version: str | None = None,
            mobile_budget_mb: float = check_packs.MOBILE_BUDGET_MB) -> dict:
     web, pwa = pathlib.Path(web), pathlib.Path(pwa)
+    for plain in LARGE:   # a finished build: back to the exported names first (idempotent)
+        f = check_packs.find_file(web, plain)
+        if f.name != plain and f.is_file():
+            os.replace(f, web / plain)
     mobile = web / check_packs.MOBILE_PACK
     if pck.read_pack(mobile).get(mobile_pack.MARKER) is None:
         tmp = mobile.with_name(mobile.name + ".tmp")
@@ -69,9 +87,11 @@ def finish(web, pwa, imported, base_version: str, version: str | None = None,
     if not _BUILD_TAG.search(html):
         raise BuildError('index.html has no <script id="exo-build"> (is game/web_shell.html up to date?)')
     version = version or f"{base_version}-{_hash(web, html, pwa)}"
-    info = {"version": version, "packs": {
-        "desktop": {"file": check_packs.DESKTOP_PACK, "size": (web / check_packs.DESKTOP_PACK).stat().st_size},
-        "mobile": {"file": check_packs.MOBILE_PACK, "size": mobile.stat().st_size},
+    shipped = {plain: check_packs.content_name(plain, _digest(web / plain)) for plain in LARGE}
+    entry = lambda plain: {"file": shipped[plain], "size": (web / plain).stat().st_size}  # noqa: E731
+    info = {"version": version, "engine": entry("index.wasm"), "packs": {
+        "desktop": entry(check_packs.DESKTOP_PACK),
+        "mobile": entry(check_packs.MOBILE_PACK),
     }}
     html = _BUILD_TAG.sub(lambda m: m.group(1) + json.dumps(info, separators=(",", ":")) + m.group(3), html)
     # the engine loader runs before the page can wait for this build's worker: a URL per release
@@ -92,6 +112,8 @@ def finish(web, pwa, imported, base_version: str, version: str | None = None,
     found, summary = check_packs.check(web, imported, mobile_budget_mb=mobile_budget_mb)
     if found:
         raise BuildError("pack checks failed:\n  " + "\n  ".join(found))
+    for plain, name in shipped.items():   # last: the content names the build info gives
+        os.replace(web / plain, web / name)
     return {"version": version, **summary}
 
 

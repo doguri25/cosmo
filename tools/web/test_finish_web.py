@@ -53,13 +53,13 @@ def build_info(web):
 def test_finish_reduces_the_mobile_pack_and_writes_the_pwa_files(tmp_path):
     web, pwa, cache = setup(tmp_path)
     finish_web.finish(web, pwa, cache, base_version="4.3.0", mobile_budget_mb=50.0)
-    assert pck.read_pack(web / "index.mobile.pck").get(mobile_pack.MARKER) is not None
     info = build_info(web)
+    assert pck.read_pack(web / info["packs"]["mobile"]["file"]).get(mobile_pack.MARKER) is not None
     assert re.fullmatch(r"4\.3\.0-[0-9a-f]{10}", info["version"])
-    assert info["packs"] == {
-        "desktop": {"file": "index.pck", "size": (web / "index.pck").stat().st_size},
-        "mobile": {"file": "index.mobile.pck", "size": (web / "index.mobile.pck").stat().st_size},
-    }
+    assert set(info["packs"]) == {"desktop", "mobile"}
+    for kind, stem in (("desktop", "index"), ("mobile", "index.mobile")):
+        e = info["packs"][kind]
+        assert re.fullmatch(re.escape(stem) + r"\.[0-9a-f]{10}\.pck", e["file"]) and e["size"] == (web / e["file"]).stat().st_size
     sw = (web / "sw.js").read_text()
     assert "__EXO_" not in sw and f'const BUILD = "{info["version"]}";' in sw
     shell = json.loads(re.search(r"const SHELL = (\[.*?\]);", sw).group(1))
@@ -117,3 +117,37 @@ def test_a_bad_pack_fails_the_build(tmp_path):
         assert "desktop" in str(e)
     else:
         raise AssertionError("finish must fail when the pack checks fail")
+
+
+def _sha10(f):
+    import hashlib
+    return hashlib.sha256(f.read_bytes()).hexdigest()[:10]
+
+
+def test_large_files_ship_under_content_names(tmp_path):
+    # v4.4 #6: the page asks only for the files its index.html names, so a stale HTTP cache (GitHub
+    # Pages max-age=600) cannot mix builds, and an unchanged file keeps its name (and its stored copy)
+    web, pwa, cache = setup(tmp_path)
+    finish_web.finish(web, pwa, cache, base_version="4.4.0", mobile_budget_mb=50.0)
+    info = build_info(web)
+    for plain in ("index.wasm", "index.pck", "index.mobile.pck"):
+        assert not (web / plain).exists(), f"{plain} still ships under its plain name"
+    files = [info["engine"]["file"], info["packs"]["desktop"]["file"], info["packs"]["mobile"]["file"]]
+    assert re.fullmatch(r"index\.[0-9a-f]{10}\.wasm", files[0])
+    for f in files:
+        assert (web / f).is_file() and f.split(".")[-2] == _sha10(web / f), f"{f} is named after its content"
+    assert info["engine"]["size"] == (web / files[0]).stat().st_size
+    # a new release with the same engine and packs (only index.js changed): same names
+    (web / "index.js").write_text("// changed loader")
+    finish_web.finish(web, pwa, cache, base_version="4.4.0", mobile_budget_mb=50.0)
+    info2 = build_info(web)
+    assert info2["version"] != info["version"]
+    assert [info2["engine"]["file"], info2["packs"]["desktop"]["file"], info2["packs"]["mobile"]["file"]] == files
+    assert sorted(p.name for p in web.glob("index*.pck")) == sorted(files[1:]), "one file per pack"
+    # a changed engine gets a new name
+    (web / files[0]).write_bytes(b"\0asm" + b"\1" * 100)
+    finish_web.finish(web, pwa, cache, base_version="4.4.0", mobile_budget_mb=50.0)
+    info3 = build_info(web)
+    assert info3["engine"]["file"] != files[0] and (web / info3["engine"]["file"]).is_file()
+    assert len(list(web.glob("index*.wasm"))) == 1
+

@@ -7,16 +7,19 @@
 //   - fetch, shell files: network first, the stored copy when offline or when the whole answer
 //     (headers and body) takes longer than NET_TIMEOUT_MS. The fresh answer always wins, even when
 //     storage is full.
-//   - the engine (index.wasm) and the packs: not handled here. The page stores them while it
+//   - the engine (index.<hash>.wasm) and the packs: not handled here. The page stores them while it
 //     downloads them (web/src/store.ts): Chrome ends a worker's event after 5 minutes, which would
-//     kill a slow 170-250 MB download the worker is streaming.
-//   - activate: deletes the caches of older builds (the page's stored engine and pack go with them).
+//     kill a slow 170-250 MB download the worker is streaming. v4.4 (#6): they are named after their
+//     content and live in exolens-files across releases (an unchanged engine is not downloaded again).
+//   - activate: deletes the shell caches of older builds; exolens-files stays (the page keeps one
+//     engine and one pack in it, by name, so it never holds another build's file under this one's).
 // Requests revalidate with the server (cache: "no-cache"; unchanged files cost a 304): GitHub Pages
 // sends max-age=600, and the browser's HTTP cache could hold the previous release.
 const BUILD = "__EXO_VERSION__";
 const SHELL = __EXO_SHELL__;
 const PREFIX = "exolens-";
 const CACHE = PREFIX + BUILD;
+const FILES = PREFIX + "files";   // the page's engine and pack (web/src/store.ts), kept across releases
 const NET_TIMEOUT_MS = 5000;
 
 const scope = new URL(self.registration.scope);
@@ -47,7 +50,7 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k.startsWith(PREFIX) && k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith(PREFIX) && k !== CACHE && k !== FILES).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });

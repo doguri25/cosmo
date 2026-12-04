@@ -1,12 +1,16 @@
-// Dedicated worker (web/src/store.ts starts it): downloads the engine (index.wasm) and the pack, or
-// reads them from this build's Cache Storage, and hands each to the page as one transferred
-// ArrayBuffer.
+// Dedicated worker (web/src/store.ts starts it): downloads the engine (index.<hash>.wasm) and the pack,
+// or reads them from Cache Storage, and hands each to the page as one transferred ArrayBuffer.
 // Why a worker of the page: a service worker's events end after 5 minutes in Chrome (a slow link
-// never finishes a 170-250 MB pack), and on the page's main thread the game loop starves the
-// storing (measured: Cache Storage never finished while the engine ran).
+// never finishes a 170-250 MB pack), and on the page's main thread the game loop starves the storing
+// (measured: Cache Storage never finished while the engine ran).
 // Stored in 8 MB parts (<name>?part=<i>) plus, last, an index entry under the file's own URL: one
 // cache.put of a 170 MB body held a second full copy in memory while it was written (measured +167
 // MB peak); a part holds 8 MB. A file without its index entry counts as not stored.
+// v4.4 (#6): the files ship under content names (tools/web/finish_web.py) and live in one cache,
+// exolens-files, across releases: a release with the same engine keeps its stored 40 MB copy. A file
+// that is stored drops every other file of its kind (one engine, one pack per device). When storing
+// fails part way (a full phone: QuotaExceededError) the parts already written are removed at once:
+// they would hold the space the game's saves (IndexedDB, same quota) need.
 /// <reference lib="webworker" />
 
 interface Job {
@@ -14,7 +18,7 @@ interface Job {
   url: string;
   cacheName: string;
   name: string;
-  packs: string[];
+  kind: "wasm" | "pck";
   size: number;
 }
 
@@ -27,15 +31,21 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const partUrl = (url: string, i: number) => `${url}?part=${i}`;
 const sameFile = (a: string, b: string) => new URL(a).pathname === new URL(b).pathname;
 
+/** Removes a file (its index entry and every part) from one cache. */
 async function forget(cache: Cache, url: string): Promise<void> {
   for (const req of await cache.keys()) if (sameFile(req.url, url)) await cache.delete(req);
 }
 
-async function dropOtherPacks(job: Job): Promise<void> {
+/** Every other stored file of this kind (an older engine, another pack) in every exolens-* cache. */
+async function dropOthers(job: Job): Promise<void> {
+  const keep = new URL(job.url).pathname;
   for (const k of await caches.keys()) {
     if (!k.startsWith("exolens-")) continue;
     const c = await caches.open(k);
-    for (const p of job.packs) if (p !== job.name) await forget(c, new URL(p, job.url).href);
+    for (const req of await c.keys()) {
+      const path = new URL(req.url).pathname;
+      if (path !== keep && path.endsWith(`.${job.kind}`)) await c.delete(req);
+    }
   }
 }
 
@@ -79,18 +89,26 @@ async function readStored(cache: Cache, job: Job): Promise<ArrayBuffer | null> {
 async function download(job: Job, cache: Cache | null): Promise<ArrayBuffer> {
   const res = await fetch(job.url, { cache: "no-cache", credentials: "same-origin" });
   if (!res.ok || !res.body) throw new Error(`${job.name}: HTTP ${res.status}`);
-  const total = Number(res.headers.get("content-length")) || job.size || 0;
+  // the build knows the exact size; Content-Length is the compressed size when the server gzips
+  const total = job.size || Number(res.headers.get("content-length")) || 0;
   let out = new Uint8Array(total || 16 * 1024 * 1024);
   let loaded = 0;
   // storing runs one part behind the download, one put at a time
   let storing = !!cache;
   let stored = 0;   // bytes handed to cache.put
   let chain: Promise<void> = Promise.resolve();
+  const give_up = (e: unknown) => {
+    if (!storing) return;
+    storing = false;
+    post({ id: job.id, type: "warn", message: `${job.name} not stored: ${e}` });
+    // the parts written so far would hold the space (and count as nothing without their index)
+    if (cache) chain = chain.catch(() => {}).then(() => forget(cache, job.url)).catch(() => {});
+  };
   if (cache) {
     chain = (async () => {
       await forget(cache, job.url);
-      if (job.packs.includes(job.name)) await dropOtherPacks(job);
-    })().catch((e) => { storing = false; post({ id: job.id, type: "warn", message: `${job.name} not stored: ${e}` }); });
+      await dropOthers(job);   // first free the space of the file this one replaces
+    })().catch(give_up);
   }
   const storeUpTo = (end: number) => {
     while (storing && cache && end - stored >= PART) {
@@ -100,7 +118,7 @@ async function download(job: Job, cache: Cache | null): Promise<ArrayBuffer> {
       chain = chain.then(async () => {
         if (!storing) return;
         await cache.put(partUrl(job.url, i), new Response(out.slice(from, from + PART)));
-      }).catch((e) => { storing = false; post({ id: job.id, type: "warn", message: `${job.name} not stored: ${e}` }); });
+      }).catch(give_up);
     }
   };
   const reader = res.body.getReader();
@@ -120,7 +138,7 @@ async function download(job: Job, cache: Cache | null): Promise<ArrayBuffer> {
     const now = Date.now();
     if (now - lastPost > 100) {
       lastPost = now;
-      post({ id: job.id, type: "progress", loaded, total });
+      post({ id: job.id, type: "progress", loaded, total: Math.max(total, loaded) });
     }
   }
   if (loaded !== out.length) out = out.slice(0, loaded);
@@ -132,13 +150,14 @@ async function download(job: Job, cache: Cache | null): Promise<ArrayBuffer> {
       if (!storing) return;
       if (from < loaded) await cache.put(partUrl(job.url, from / PART), new Response(out.slice(from, loaded)));
       await cache.put(job.url, new Response(JSON.stringify({ parts, size: loaded }), { headers: { "Content-Type": INDEX_TYPE } }));
-    }).catch((e) => { storing = false; post({ id: job.id, type: "warn", message: `${job.name} not stored: ${e}` }); });
-    // the buffer goes to the page next: storing must be done with it first
+    }).catch(give_up);
+  }
+  if (cache) {
+    // the buffer goes to the page next: storing (or cleaning up after it) must be done with it first
     const done = await Promise.race([chain.then(() => true), sleep(STORE_WAIT_MS).then(() => false)]);
     if (!done) {
-      storing = false;
-      post({ id: job.id, type: "warn", message: `${job.name} not stored: Cache Storage too slow` });
-      forget(cache, job.url).catch(() => {});
+      give_up("Cache Storage too slow");
+      await Promise.race([chain, sleep(2000)]);
     }
   }
   return out.buffer;
@@ -153,6 +172,7 @@ self.onmessage = async (e: MessageEvent<Job>) => {
       const buffer = await readStored(cache, job);
       if (buffer) {
         post({ id: job.id, type: "done", source: "cache", buffer }, [buffer]);
+        dropOthers(job).catch(() => {});   // an older engine or another pack left behind
         return;
       }
     } catch (err) {
@@ -165,7 +185,8 @@ self.onmessage = async (e: MessageEvent<Job>) => {
         post({ id: job.id, type: "done", source: "network", buffer }, [buffer]);
         return;
       } catch (err) {
-        if (attempt >= ATTEMPTS) throw err;
+        // a missing file is not a bad link: this page is older than the server (the shell reloads)
+        if (attempt >= ATTEMPTS || /HTTP 404/.test(String(err))) throw err;
         await sleep(1000);
       }
     }
