@@ -441,6 +441,12 @@ func _process(dt: float) -> void:
 		if player.global_position.distance_to(it["pos"]) < it["r"]:
 			near = it["prompt"]
 	Events.interact_prompt.emit(near)
+	GameState.autosave(dt)   # v4.4: as on the surface (the planet is the cave's: a load lands at its pod)
+
+func _notification(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_CLOSE_REQUEST] \
+			and player != null and not headless_fast and not GameState.dead:
+		GameState.save_game()
 
 # ------------------------------------------------------------------ HUD queries
 func telemetry_text() -> String:
