@@ -24,6 +24,7 @@ var _body: BoxContainer
 var _rail: BoxContainer
 var _content: VBoxContainer
 var _badge: Label
+var _title: Label             # "아르카디아 터미널": steps aside on a narrow screen (v4.4: it was cut mid-word)
 var _tab_buttons := {}
 var sound_button: Button          # spec v3.2 §3.3: sound settings over the terminal
 var _planet_sel := ""
@@ -64,10 +65,13 @@ func _build() -> void:
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 14)
 	head.add_child(UIStyle.plate("ARCADIA", UIStyle.PRIMARY, 24, "display"))
-	var title := UIStyle.label("아르카디아 터미널", 26, UIStyle.TEXT, "heavy")
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.clip_text = true
-	head.add_child(title)
+	_title = UIStyle.label("아르카디아 터미널", 26, UIStyle.TEXT, "heavy")
+	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(_title)
+	var gap := Control.new()   # holds the buttons right when the title steps aside (narrow)
+	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	head.add_child(gap)
 	_badge = UIStyle.label("", 22, UIStyle.HIGHLIGHT, "display")
 	head.add_child(_badge)
 	sound_button = UIStyle.style_button(Button.new(), UIStyle.VIOLET)
@@ -85,6 +89,7 @@ func _build() -> void:
 	v.add_child(head)
 	var keys := UIStyle.label("Q ◀ 탭 ▶ E · ↑↓ 고르기 · Enter 누르기 · 1~4 답 고르기 · T 닫기", 16, UIStyle.MUTED)
 	keys.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	keys.visible = not InputMode.is_mobile_device()   # v4.4: no keys on a phone or tablet; the content needs the room
 	v.add_child(keys)   # spec v3.1 §5: the whole terminal works from the keyboard
 	_body = BoxContainer.new()
 	_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -118,10 +123,12 @@ func _build() -> void:
 	scroll.add_child(_content)
 	_apply_layout()
 
-## Wide: tab rail on the left. Narrow (portrait phones): tabs in a row above the content.
+## Wide: tab rail on the left. Narrow (portrait phones, v4.4 also a phone in landscape, where the
+## finger-sized tabs do not fit in a column): tabs in a row above the content.
 func _apply_layout() -> void:
 	var sz := get_viewport().get_visible_rect().size
-	_narrow = sz.x < 1000.0
+	var rail_h := TABS.size() * maxf(58.0, UIStyle.finger) + (TABS.size() - 1) * 8.0
+	_narrow = sz.x < 1000.0 or rail_h > sz.y - 2.0 * 24.0 - 24.0 - UIStyle.finger - 12.0 - 16.0
 	var m := 12.0 if _narrow else 24.0
 	_frame.offset_left = m
 	_frame.offset_top = m
@@ -129,9 +136,11 @@ func _apply_layout() -> void:
 	_frame.offset_bottom = -m
 	_body.vertical = _narrow
 	_rail.vertical = not _narrow
+	_title.visible = not _narrow   # the ARCADIA plate names the terminal; the credits and buttons need the row
 	for id in _tab_buttons:
 		var b: Button = _tab_buttons[id]
-		b.custom_minimum_size = Vector2(UIStyle.TOUCH + 16, UIStyle.TOUCH) if _narrow else Vector2(220, 58)
+		var f := UIStyle.finger_size()
+		b.custom_minimum_size = Vector2(maxf(UIStyle.TOUCH + 16, f.x), f.y) if _narrow else Vector2(220, maxf(58.0, f.y))
 		b.add_theme_font_size_override("font_size", 17 if _narrow else 20)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL if _narrow else Control.SIZE_FILL
 		for st in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
@@ -288,6 +297,7 @@ func show_tab(t: String) -> void:
 		"puzzle": _tab_puzzle()
 	for b in _content.find_children("*", "BaseButton", true, false):
 		b.focus_mode = Control.FOCUS_ALL   # ↑↓ + Enter reach every button
+	UIStyle.fit_tree(_content)   # v4.4: finger-sized on a phone
 	_page = t
 	_page_stamp = _stamp(t)
 	_animate_cards()

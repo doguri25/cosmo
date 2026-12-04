@@ -53,6 +53,7 @@ func _ready() -> void:
 	var hint := UIStyle.label("←→ 조절 · ↑↓ 고르기 · Esc 닫기", 16, UIStyle.MUTED)
 	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.modulate.a = 0.0 if InputMode.is_mobile_device() else 1.0   # v4.4: no keys on a phone (keeps the close key right)
 	foot.add_child(hint)
 	var close_btn := UIStyle.style_button(Button.new(), UIStyle.ACCENT, 20)
 	close_btn.text = "닫기"
@@ -60,6 +61,7 @@ func _ready() -> void:
 	close_btn.pressed.connect(close)
 	foot.add_child(close_btn)
 	v.add_child(foot)
+	UIStyle.fit_tree(_card)   # v4.4: finger-sized on a phone
 	_refresh()
 	Audio.play("ui_open", -14.0)
 	UIStyle.slide_in(_card, 0.0, Vector2(0, 24), 0.28)
@@ -78,7 +80,7 @@ func _row(key: String, title: String) -> HBoxContainer:
 	s.value = float(GameState.audio[key])
 	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	s.custom_minimum_size = Vector2(150, UIStyle.TOUCH)
+	s.custom_minimum_size = Vector2(150, UIStyle.finger)   # v4.4: a finger-high slider on a phone
 	s.add_theme_stylebox_override("slider", UIStyle.slant(Color(1, 1, 1, 0.08), Color(UIStyle.PRIMARY, 0.4), 1, 0.0, 5.0))
 	var fill := UIStyle.slant(UIStyle.PRIMARY, UIStyle.PRIMARY.lightened(0.3), 0, 0.0, 5.0)
 	fill.shadow_color = Color(UIStyle.PRIMARY, 0.4)

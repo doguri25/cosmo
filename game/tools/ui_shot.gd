@@ -1,12 +1,20 @@
 extends SceneTree
-## UI screenshots: xvfb-run -a tools/godot.sh --path game --rendering-driver opengl3 -s res://tools/ui_shot.gd -- <screen> <out.png> [width height]
-## screen: title | title_story | hud | terminal:<tab> | death | dialogue:<role>:<node id> | ending:<role> (story mode, v4)
+## UI screenshots: xvfb-run -a tools/godot.sh --path game --rendering-driver opengl3 -s res://tools/ui_shot.gd -- <screen> <out.png> [width height [flags]]
+## screen: title | title_story | intro | hud | note | terminal:<tab> | quiz | map | help | death | cave |
+##         dialogue:<role>:<node id> | ending:<role> (story mode, v4)
+## flags (v4.4, comma separated): touch (the touch controls on screen, as after the first touch),
+##   css=<CSS px per canvas px> (a phone: e.g. 0.5125 for an iPhone in landscape; sizes finger targets)
 
 func _initialize() -> void:
 	var a := OS.get_cmdline_user_args()
 	var screen := a[0] if a.size() > 0 else "title"
 	var out := a[1] if a.size() > 1 else "user://ui.png"
 	var sz := Vector2i(int(a[2]), int(a[3])) if a.size() > 3 else Vector2i(1280, 720)
+	var flags := (a[4] if a.size() > 4 else "").split(",")
+	for f in flags:
+		if f.begins_with("css="):
+			UIStyle.css_override = float(f.substr(4))
+			UIStyle.fit_fingers(root, true)
 	root.size = sz
 	var gs = root.get_node("GameState")
 	gs.reset()
@@ -22,6 +30,17 @@ func _initialize() -> void:
 		e.setup(role, book.branch(role, gs.story["vars"]))
 		e.advance()
 		await create_timer(3.0).timeout
+	elif screen == "intro":
+		root.add_child(load("res://scenes/intro.tscn").instantiate())
+		await create_timer(2.5).timeout
+	elif screen == "cave":
+		var cw = load("res://scripts/cave/cave_world.gd").new()
+		root.add_child(cw)
+		await process_frame
+		cw.build("glacies")
+		_touch(cw, flags)
+		for i in 60:
+			await process_frame
 	elif screen.begins_with("title"):
 		var t = load("res://scenes/title.tscn").instantiate()
 		t.standalone = true
@@ -34,11 +53,20 @@ func _initialize() -> void:
 		var w = load("res://scripts/world/planet_world.gd").new()
 		root.add_child(w)
 		await process_frame
-		await w.load_planet("novaterra" if screen.begins_with("terminal") or screen.begins_with("dialogue") else "pyro")
+		await w.load_planet("novaterra" if screen.begins_with("terminal") or screen.begins_with("dialogue") or screen == "quiz" else "pyro")
 		w.player.controls_enabled = false
 		w.player.set_physics_process(false)
+		_touch(w, flags)
 		var ev = root.get_node("Events")
-		if screen == "hud":
+		if screen == "map":
+			ev.open_map.emit()
+		elif screen == "help":
+			ev.open_help.emit()
+		elif screen == "quiz":
+			ev.open_terminal.emit("academy:quiz")
+		elif screen == "note":
+			ev.science_note.emit("acid")
+		elif screen == "hud":
 			ev.hazard_warning.emit("lava_bomb", 6.0, "화산탄 낙하 — 바위 뒤로 대피")
 			ev.toast.emit("표본 등록 · 용암 도롱뇽")
 			ev.toast.emit("기상 변화: 산성비")
@@ -64,7 +92,7 @@ func _initialize() -> void:
 				if d.panel.waiting_choice():
 					break
 				d.panel.advance()
-		else:
+		elif screen.begins_with("terminal"):
 			ev.open_terminal.emit(screen.get_slice(":", 1))
 	for i in 30:
 		await process_frame
@@ -82,3 +110,13 @@ func _initialize() -> void:
 	root.get_texture().get_image().save_png(out)
 	print("saved ", out)
 	quit()
+
+## v4.4: the touch controls as a phone shows them after the first touch (flag "touch").
+func _touch(w: Node, flags: PackedStringArray) -> void:
+	if not "touch" in flags:
+		return
+	var tc = load("res://scripts/player/touch_controls.gd").new()
+	tc.world = w
+	w.add_child(tc)
+	w.set("touch", tc)
+	tc.show_controls()

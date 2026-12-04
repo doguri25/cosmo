@@ -12,6 +12,7 @@ var _map: Control
 var _info: Label
 var _tex: Texture2D
 var _icon: Control = null          # v4 §8: planet icon in the map heading
+const CLOSE_W := 126.0             # the close button's room at the top right
 
 func _ready() -> void:
 	layer = 19
@@ -26,13 +27,19 @@ func _ready() -> void:
 	_map.gui_input.connect(_on_input)
 	add_child(_map)
 	_info = UIStyle.label("", 18, UIStyle.TEXT)
-	_info.position = Vector2(92, 16)
+	_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART   # v4.4: wraps short of the close button (phones in portrait)
+	_info.anchor_right = 1.0
+	_info.offset_left = 92.0
+	_info.offset_top = 16.0
+	_info.offset_right = -CLOSE_W - 28.0
 	add_child(_info)
 	var close := UIStyle.style_button(Button.new(), UIStyle.ACCENT)
 	close.text = "닫기 M"
 	close.focus_mode = Control.FOCUS_NONE
 	close.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	close.position = Vector2(-140, 14)
+	close.offset_left = -CLOSE_W - 14.0
+	close.offset_right = -14.0
+	close.offset_top = 14.0
 	close.pressed.connect(toggle)   # touch screens have no M key (spec v1 §4.9)
 	add_child(close)
 	Events.open_map.connect(toggle)
@@ -76,10 +83,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		toggle()
 		get_viewport().set_input_as_handled()
 
+## The map square: centred, below the legend (v4.4: the legend may wrap to more lines on a narrow screen).
 func _rect() -> Rect2:
 	var vs := _map.size
-	var s := minf(vs.x, vs.y) - 110.0
-	return Rect2((vs.x - s) * 0.5, (vs.y - s) * 0.5 + 25.0, s, s)
+	var top := maxf(80.0, _info.position.y + _info.get_combined_minimum_size().y + 12.0)
+	var s := minf(minf(vs.x, vs.y) - 110.0, vs.x - 40.0)
+	s = minf(s, vs.y - top - 16.0)
+	var y := maxf(top, (vs.y - s) * 0.5 + 25.0)
+	return Rect2((vs.x - s) * 0.5, y, s, s)
 
 func _to_screen(x: float, z: float) -> Vector2:
 	var r := _rect()

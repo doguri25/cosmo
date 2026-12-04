@@ -40,6 +40,56 @@ const FALLBACK := {"display": "heavy", "label": "body", "kicker": "body"}
 
 static var _fonts := {}
 
+# --- size on the screen (v4.4)
+## The canvas keeps its short side at 720 logical px on every screen, so a phone (a 360-430 CSS px
+## short side) shows a 48 px button at about 25 CSS px. Finger targets ask for at least TOUCH_CSS
+## CSS px (Apple's 44 pt minimum, Material's 48 dp).
+const TOUCH_CSS := 48.0
+static var css_override := 0.0   # tests: CSS px per logical px
+
+## CSS px per logical canvas px. Web: the canvas's CSS height (the shell sizes it inside the safe
+## area) over the logical height. Elsewhere: window pixels per logical px over the screen's scale.
+static func css_per_px(vp: Viewport) -> float:
+	if css_override > 0.0:
+		return css_override
+	if vp == null:
+		return 1.0
+	var logical := vp.get_visible_rect().size.y
+	if logical <= 0.0:
+		return 1.0
+	if OS.has_feature("web"):
+		var h = JavaScriptBridge.eval("(function () { var c = document.getElementById('canvas'); return c ? c.clientHeight : 0; })()", true)
+		if (h is float or h is int) and float(h) > 0.0:
+			return float(h) / logical
+	var win := float(DisplayServer.window_get_size().y)
+	return win / logical / maxf(DisplayServer.screen_get_scale(), 0.01) if win > 0.0 else 1.0
+
+## Logical px for a finger target of `css` CSS px on this screen, never below `design`.
+static func touch_px(vp: Viewport, design: float, css: float = TOUCH_CSS) -> float:
+	return maxf(design, ceilf(css / maxf(css_per_px(vp), 0.01)))
+
+## v4.4: the smallest button height in logical px: TOUCH (48) on computers; on phones and tablets as
+## many logical px as TOUCH_CSS CSS px (a phone in landscape: about 94). Every style_button and
+## cta_button starts at least this big; set once at boot (fit_fingers), before a screen is built (a
+## phone's short side is the same in both orientations).
+static var finger := float(TOUCH)
+
+static func fit_fingers(vp: Viewport, handheld: bool) -> void:
+	finger = touch_px(vp, TOUCH) if handheld else float(TOUCH)
+
+## The smallest button: finger tall, and 44 CSS px wide (a row of tabs must still fit a phone).
+static func finger_size() -> Vector2:
+	return Vector2(ceilf(finger * 44.0 / TOUCH_CSS), finger) if finger > TOUCH else Vector2(TOUCH, TOUCH)
+
+## Raises every button under `n` to finger_size() (screens that set their own button sizes call it
+## after building). Nothing changes on a computer.
+static func fit_tree(n: Node) -> void:
+	if finger <= TOUCH or n == null:
+		return
+	var m := finger_size()
+	for b in n.find_children("*", "BaseButton", true, false):
+		(b as Control).custom_minimum_size = (b as Control).custom_minimum_size.max(m)
+
 ## display: Russo One (numbers, latin titles) · label/kicker: Chakra Petch · body/heavy: Pretendard.
 ## Latin faces fall back to Pretendard for Hangul.
 static func font(kind: String) -> Font:
@@ -121,7 +171,7 @@ static func style_button(b: Button, col: Color = PRIMARY, size: int = FS_BODY) -
 	b.add_theme_color_override("font_disabled_color", MUTED)
 	b.add_theme_font_override("font", font("heavy"))
 	b.add_theme_font_size_override("font_size", maxi(size, FS_LABEL))
-	b.custom_minimum_size = b.custom_minimum_size.max(Vector2(TOUCH, TOUCH))
+	b.custom_minimum_size = b.custom_minimum_size.max(finger_size())
 	b.pressed.connect(func(): Audio.play("ui_click", -12.0))
 	b.mouse_entered.connect(func(): if not b.disabled: Audio.ui_hover())
 	return b
@@ -141,7 +191,7 @@ static func cta_button(b: Button, col: Color = ACCENT, size: int = 26) -> Button
 	b.add_theme_color_override("font_color", BG)
 	b.add_theme_color_override("font_hover_color", BG)
 	b.add_theme_color_override("font_focus_color", BG)
-	b.custom_minimum_size = b.custom_minimum_size.max(Vector2(TOUCH, 64))
+	b.custom_minimum_size = b.custom_minimum_size.max(Vector2(finger_size().x, maxf(64.0, finger)))
 	return b
 
 static func label(text: String, size: int = FS_BODY, col: Color = TEXT, kind: String = "body") -> Label:
