@@ -776,3 +776,34 @@ func test_hides_are_desaturated_and_keep_the_shader() -> void:
 			if mi.mesh.surface_get_material(s).resource_name == "GlowCore":
 				assert_true((mi.get_surface_override_material(s) as StandardMaterial3D).emission_energy_multiplier >= 3.0, "the light inside burns bright")
 	await _free(w)
+
+## v4.4 review: a glance wavering on the edge of the stalker's watch cone (a touch-look jitter, glancing
+## back while walking away) restarted its windup every few frames: 9 windups and 18 sounds in 3 s, the
+## HUD attack mark flickering. A windup called off because it is watched rests it a moment first.
+func test_a_wavering_glance_does_not_restart_the_windup_every_frame() -> void:
+	var w = await _world("abyssia")
+	var at := _land(w.hf)
+	var c := _spawn(w, _by_horror("stalk")[0]["id"], at)
+	_stalker_to_chase(w, c, Vector2(11, 0))
+	# bring it within reach behind the explorer
+	var t := 0.0
+	while t < 12.0 and c.brain.phase != "windup":
+		var stand := Vector2(c.global_position.x, c.global_position.z) + Vector2(1.6, 0)
+		_put(w, stand)
+		_look(w, c.aim_point(), true)
+		c._process(DT)
+		t += DT
+	assert_eq(c.brain.phase, "windup", "it winds up behind the explorer's back")
+	var stand2 := Vector2(c.global_position.x, c.global_position.z) + Vector2(1.6, 0)
+	var w0: int = c.brain.windups
+	var cues0: int = c.cues.size()
+	for i in 90:   # 3 s, the glance flipping every 0.15 s
+		_put(w, stand2)
+		_look(w, c.aim_point(), (i / 5) % 2 == 0)
+		c._process(DT)
+	var restarts: int = c.brain.windups - w0
+	var sounds: int = c.cues.size() - cues0
+	print("    3 s of a wavering glance: %d windups, %d sounds" % [restarts, sounds])
+	assert_true(restarts <= 3, "a wavering glance restarts the windup at most every ~0.8 s (%d in 3 s)" % restarts)
+	assert_true(sounds <= 4, "the knees do not chatter on every flicker (%d sounds in 3 s)" % sounds)
+	await _free(w)

@@ -14,6 +14,7 @@ extends RefCounted
 ## its leash but never winds up. A laser threat (hit, or a beam passing close) sends it away.
 
 const MIN_TELEGRAPH := 0.6
+const CALLED_OFF_REST := 0.8   # v4.4: a windup called off (a menu, a glance) rests this long before another
 const ALERT_SEC := 1.5           # the warning display before it gives chase
 const TELEGRAPH := {"bite": 0.7, "charge": 0.9, "spit": 0.9, "dive": 0.8}
 const STRIKE_SEC := {"bite": 0.3, "charge": 1.0, "spit": 0.2, "dive": 0.9}
@@ -125,6 +126,7 @@ func _attack(dt: float, d_player: float, no_attack: bool) -> void:
 		"windup":
 			if no_attack:
 				phase = ""
+				cooldown = maxf(cooldown, CALLED_OFF_REST)   # a wavering glance must not restart it every frame
 				return
 			phase_t += dt
 			if phase_t >= maxf(TELEGRAPH[kind], MIN_TELEGRAPH):
