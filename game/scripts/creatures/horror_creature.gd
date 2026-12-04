@@ -130,7 +130,7 @@ func _process(dt: float) -> void:
 
 # ------------------------------------------------------------------ senses
 func _sees_me() -> bool:
-	if player == null or not is_alive():
+	if player == null or not is_alive() or global_position.distance_squared_to(player.global_position) > WATCH_R * WATCH_R:
 		return false
 	var cam = player.get("camera")
 	var eye: Vector3 = cam.global_position if cam is Camera3D else player.global_position
