@@ -89,6 +89,50 @@ func test_computer_still_waits_in_menus() -> void:
 	w.ui_open = false
 	await _free(w)
 
+# Review M5: a warm frame on a phone costs hundreds of ms. While a story dialogue is still typing its
+# line (45 characters a second) it would make the text jump: it waits until the line is typed. A drag
+# (scrolling the terminal, looking around) rests it like a tap does.
+func test_phone_warm_up_waits_for_the_typing_and_after_a_drag() -> void:
+	WarmupIdle.mobile_override = 1
+	Warmup.release()
+	var w = await _world("aether")
+	var idle: WarmupIdle = w.warm_idle
+	w.player.set_look(w.player.yaw, -0.3)
+	for i in 40:
+		await tree.process_frame
+	var hand: Array = idle.queue.filter(func(it): return it.get("hand", false))
+	idle.queue = hand.slice(0, 3)
+	assert_true(idle.queue.size() >= 2, "at-hand steps queued (%d)" % idle.queue.size())
+	var d: StoryDirector = Story.director
+	var panel := DialoguePanel.new()
+	tree.root.add_child(panel)
+	var line := "신호가 잡혔어요. 아주 긴 문장이 한 글자씩 타자기처럼 나타나는 동안에는 화면이 멈추면 안 됩니다. "
+	panel.setup([{"name": "리라", "title": "분석관", "text": line + line + line}])
+	d.panel = panel
+	w.process_mode = Node.PROCESS_MODE_DISABLED   # the director stops the world for the scene
+	w.ui_open = true
+	var steps := idle.steps
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 2200:
+		await tree.process_frame
+	assert_false(panel._typed(), "(the line is still typing)")
+	assert_eq(idle.steps, steps, "no warm frame while the line types")
+	panel._finish_typing()
+	var n: int = await _menu_steps(w, 2.5)
+	assert_true(n >= 1, "it warms once the line is typed (%d)" % n)
+	d.panel = null
+	panel.queue_free()
+	w.process_mode = Node.PROCESS_MODE_INHERIT
+	w.ui_open = false
+	# a drag rests it like a tap
+	var drag := InputEventScreenDrag.new()
+	drag.index = 0
+	drag.position = Vector2(600, 300)
+	drag.relative = Vector2(0, 40)
+	idle._input(drag)
+	assert_true(idle._rest_until > Time.get_ticks_msec() + 500, "a drag rests the warm-up")
+	await _free(w)
+
 func _free(w: Node) -> void:
 	w.queue_free()
 	await tree.process_frame
