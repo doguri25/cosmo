@@ -299,3 +299,46 @@ func test_the_breath_shown_under_water_is_the_air_really_left() -> void:
 		t += 0.05
 	assert_near(shown, t, 0.3, "the breath shown is the time the air lasts (shown %.1f s, lasted %.1f s)" % [shown, t])
 	await _free(w)
+
+# ------------------------------------------------------------------ saves of earlier versions
+## A mid-game story slot as v4.2.0 and v4.3.0 write it (save format 3 since v4.1; no id it holds was
+## removed since — checked against v4.1.0's species). Verification, not a fix: it loads whole, the
+## story picks up where it was (no scene played or paid again) and saving it again writes the same.
+const V43_STORY := '{"analyzed_count":3,"audio":{"ambience":0.8,"master":0.9,"music":0.7,"muted":false,"sfx":1.0},"captured":["helio_lotus"],"claimed":["ch1_ready","boreas_core_1"],"cores":["aether"],"credits":1234,"current_planet":"aether","current_region":"tidal","discovered":["lumina_mycelia","helio_lotus","aether_drifter"],"edu_level":"middle","experiments":{"aether":{"g":7.8,"t":1.6}},"facts":[],"intro_seen":true,"journal":[{"body":"본문","planet":"아에테르-IX","title":"시험"}],"mode":"story","owned":["o2_tank_2"],"pending_quiz":[],"quality":"low","quiz_correct":{},"quiz_done":["q_gravity_e1"],"quiz_tried":[],"role_id":"researcher","saved_at":1796351074.5765,"science":567,"seen_notes":["help_hint","poi_aether_poi_0"],"story":{"captured":{"helio_lotus":true},"choices":{},"done":{"main_p_arrival":true,"r_p1":true},"ending":"","hazards":{"tidal_surge":2},"role":"researcher","state":{},"vars":{"bond_archivist":0,"bond_lyra":0,"path":1,"trust_hana":0,"trust_victor":0}},"version":3,"visited":["novaterra","aether","verdant"],"visited_regions":["novaterra:main","aether:main","aether:tidal","verdant:main"]}'
+
+func test_a_v43_story_save_loads_and_carries_on() -> void:
+	for m in ["free", "story"]:
+		DirAccess.remove_absolute(GameState.slot_path(m))
+	var f := FileAccess.open(GameState.slot_path("story"), FileAccess.WRITE)
+	f.store_string(V43_STORY)
+	f.close()
+	GameState.reset()
+	assert_true(GameState.load_latest(), "the slot loads")
+	assert_eq(GameState.mode, "story", "story mode")
+	assert_eq([GameState.current_planet, GameState.current_region], ["aether", "tidal"], "where it was")
+	assert_eq([GameState.credits, GameState.science, GameState.analyzed_count], [1234, 567, 3], "money, points, analyses")
+	assert_eq(GameState.discovered.size(), 3, "encyclopedia")
+	assert_eq(GameState.captured, ["helio_lotus"], "cargo")
+	assert_true(GameState.cores.has("aether") and GameState.owned.has("o2_tank_2"), "core and gear")
+	assert_true(GameState.claimed.has("boreas_core_1") and GameState.quiz_done.has("q_gravity_e1"), "chapters and quizzes")
+	assert_eq(GameState.visited_regions.size(), 4, "regions")
+	assert_eq(GameState.quality, "low", "quality")
+	assert_eq(int(GameState.story["vars"]["path"]), 1, "story variables")
+	assert_eq(int(GameState.story["hazards"]["tidal_surge"]), 2, "hazards survived")
+	# the story carries on: nothing done plays or pays again
+	Story.director.reset_runtime()
+	var cr := GameState.credits
+	Story.director.evaluate()
+	assert_false(Story.director.queue.has("main_p_arrival") or Story.director.queue.has("r_p1"), "done scenes stay done")
+	assert_eq(GameState.credits, cr, "nothing paid on load")
+	assert_true(Progression.check().is_empty(), "no chapter paid again")
+	# written again it holds the same (but the time it was written)
+	var before: Dictionary = JSON.parse_string(V43_STORY)
+	GameState.save_game()
+	var after := GameState.peek_slot("story")
+	before.erase("saved_at")
+	after.erase("saved_at")
+	assert_eq(JSON.stringify(after, "", true), JSON.stringify(before, "", true), "a save written again is the same")
+	Story.director.reset_runtime()
+	for m in ["free", "story"]:
+		DirAccess.remove_absolute(GameState.slot_path(m))
