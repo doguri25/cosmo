@@ -126,3 +126,41 @@ func test_progress_while_exploring_is_saved_without_a_landing() -> void:
 	await _free(w)
 	for m in ["free", "story"]:
 		DirAccess.remove_absolute(GameState.slot_path(m))
+
+# ------------------------------------------------------------------ nothing hurts behind a menu
+## A menu (terminal, map, help) covers the HUD's vitals and hazard banner and stops the explorer's
+## controls; hostiles only posture meanwhile (v4.3). But the air, the sea, rivers and hazards kept
+## hurting: on a toxic world the explorer died behind the terminal unseen (the death panel lies under
+## it) — and a hazard's first warning offers its lens quiz ("지금 풀기 Y", the academy) just before it
+## strikes. Now nothing drains or hurts the explorer while a menu is open; the world goes on.
+func test_nothing_hurts_the_explorer_behind_a_menu() -> void:
+	var w = await _planet("pyro")
+	w.set_process(false)
+	w.headless_fast = false   # the frame as the game runs it (driven here by hand)
+	var pl: Player = w.player
+	var away: Vector3 = w.pod_position() + Vector3(70, 0, 70)
+	pl.global_position = Vector3(away.x, w.hf.height_at(away.x, away.z) + 1.0, away.z)
+	assert_false(w.player_shelter_at(pl.global_position), "away from the pod's shelter")
+	var hd: HazardDirector = w.get_node("HazardDirector")
+	hd.events["acid_rain"].force_active()
+	w.ui_open = true   # the terminal opens (as Terminal.open does)
+	for k in 120:   # two minutes reading the encyclopedia
+		w._process(1.0)
+		hd._process(1.0)
+		if hd.events["acid_rain"].state != HazardEvent.ACTIVE:
+			hd.events["acid_rain"].force_active()
+	assert_false(GameState.dead, "alive after two minutes behind the menu")
+	assert_near(GameState.oxygen, 100.0, 0.01, "no air drawn behind the menu")
+	assert_near(GameState.suit, 100.0, 0.01, "no acid on the suit behind the menu")
+	w.ui_open = false   # the menu closes: the world bites again
+	w._process(1.0)
+	hd._process(1.0)
+	assert_true(GameState.oxygen < 100.0, "air drawn again (%.1f)" % GameState.oxygen)
+	assert_true(GameState.suit < 100.0, "the acid rain burns again (%.1f)" % GameState.suit)
+	# a world left with its menu open (a warp from the terminal) does not shield the next one
+	w.ui_open = true
+	w.headless_fast = true
+	await _free(w)
+	GameState.oxygen = 50.0
+	GameState.apply_damage(0.0, 10.0, "test")
+	assert_near(GameState.oxygen, 50.0 - 10.0 * GameState.o2_factor(), 0.01, "damage counts again once the world is gone")

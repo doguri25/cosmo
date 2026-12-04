@@ -64,6 +64,10 @@ var audio := AUDIO_DEFAULTS.duplicate()
 var _settings_written := ""   # the settings file's text as last written (skips writing it again)
 var intro_seen := false
 var dead := false
+## v4.4: a menu is open in the world (PlanetWorld / CaveWorld ui_open: terminal, map, help, a story
+## dialogue). It covers the HUD's vitals and hazard banner and stops the explorer's controls, so meanwhile
+## nothing hurts or drains the explorer (apply_damage) — as hostiles only posture behind a menu (v4.3).
+var menu_open := false
 var save_path := SAVE_PATH   # tests redirect this; the free-exploration slot
 ## Spec v4 §9: "free" (free exploration, today's game) or "story" (a role's story). Each mode
 ## has its own save slot (slot_path); a save from before v4 has no mode and is the free slot.
@@ -109,7 +113,7 @@ func reset() -> void:
 	current_region = "main"; visited_regions = {}
 	experiments = {}
 	edu_level = "middle"; quiz_done = {}; quiz_tried = {}; quiz_correct = {}; pending_quiz = []; facts = {}
-	intro_seen = false; dead = false
+	intro_seen = false; dead = false; menu_open = false
 	mode = "free"; story = {}; saved_at = 0.0
 	_autosave_t = 0.0; _saved_text = ""
 
@@ -169,7 +173,7 @@ func o2_factor() -> float:
 
 ## Applies per-call damage. suit_dmg and o2_drain are raw amounts (already * dt).
 func apply_damage(suit_dmg: float, o2_drain: float, cause: String = "") -> void:
-	if dead:
+	if dead or menu_open:
 		return
 	suit = clampf(suit - suit_dmg * float(role()["suit_mult"]), 0.0, 100.0)
 	oxygen = clampf(oxygen - o2_drain * o2_factor(), 0.0, 100.0)

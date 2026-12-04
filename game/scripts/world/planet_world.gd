@@ -37,7 +37,12 @@ var creatures: Array = []
 var interactables: Array = []     # [{pos: Vector3, r: float, prompt: String, action: Callable}]
 var poi_targets: Array = []       # scan targets: [{pos, radius, title, sub, on_scan}]
 var waypoint = null               # Vector3 or null
-var ui_open := false
+## A menu (terminal, map, help; a story dialogue) is open: the explorer's controls stop and, since v4.4,
+## nothing hurts or drains the explorer meanwhile (GameState.menu_open).
+var ui_open := false:
+	set(v):
+		ui_open = v
+		GameState.menu_open = v
 var mouse_lock := MouseLock.new()   # spec v3.1 §4: C locks mouse look; the cursor is free by default
 var mouse_locked: bool:
 	get: return mouse_lock.locked
@@ -651,6 +656,11 @@ func _process(dt: float) -> void:
 
 ## v4.4: the slot is written at once when the game loses focus (the tab hidden, the phone's app switcher)
 ## or the window closes: the browser may drop the page without another frame.
+## A world freed with a menu open (a warp chosen in the terminal) leaves no shield behind.
+func _exit_tree() -> void:
+	if ui_open:
+		GameState.menu_open = false
+
 func _notification(what: int) -> void:
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_CLOSE_REQUEST] \
 			and player != null and not headless_fast and not GameState.dead:

@@ -29,7 +29,12 @@ var hazards: HazardDirector
 var lighting: Lighting
 var creatures: Array = []
 var interactables: Array = []
-var ui_open := false
+## A menu (terminal, map, help; a story dialogue) is open: the explorer's controls stop and, since v4.4,
+## nothing hurts or drains the explorer meanwhile (GameState.menu_open).
+var ui_open := false:
+	set(v):
+		ui_open = v
+		GameState.menu_open = v
 var mouse_lock := MouseLock.new()   # spec v3.1 §4: C locks mouse look; the cursor is free by default
 var mouse_locked: bool:
 	get: return mouse_lock.locked
@@ -442,6 +447,11 @@ func _process(dt: float) -> void:
 			near = it["prompt"]
 	Events.interact_prompt.emit(near)
 	GameState.autosave(dt)   # v4.4: as on the surface (the planet is the cave's: a load lands at its pod)
+
+## A world freed with a menu open (a warp chosen in the terminal) leaves no shield behind.
+func _exit_tree() -> void:
+	if ui_open:
+		GameState.menu_open = false
 
 func _notification(what: int) -> void:
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_CLOSE_REQUEST] \
