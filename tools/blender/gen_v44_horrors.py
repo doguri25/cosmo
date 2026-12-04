@@ -32,6 +32,23 @@ TAU = math.tau
 V = Vector
 
 
+def stare_eye(iris=(1.0, 0.95, 0.75), sclera=(0.55, 0.52, 0.48), pupil=0.3, iris_r=0.62):
+    """Eye ball (attribute 'eloc', +Z = gaze) made to read from a distance: a pale sclera, a wide
+    bright iris and a large round black pupil — a stare, not a bead."""
+    def r(g):
+        x, y, z = g.xyz(g.attr("eloc"))
+        rad = g.math("SQRT", g.add(g.mul(x, x), g.mul(y, y)))
+        front = g.maprange(z, 0.1, 0.4, 0.0, 1.0)
+        fib = g.noise(g.vmul(g.attr("eloc"), (14.0, 14.0, 1.0)), 6.0, 4.0, 0.6)
+        iris_c = g.cmul(g.rgb(iris), g.grey(g.maprange(fib, 0.3, 0.7, 0.6, 1.1)))
+        iris_c = g.mix(g.maprange(rad, iris_r - 0.12, iris_r, 0.0, 1.0), iris_c, g.rgb((0.05, 0.04, 0.03)))   # dark limbal ring
+        c = g.mix(g.mul(front, g.maprange(rad, iris_r, iris_r + 0.06, 1.0, 0.0)), g.rgb(sclera), iris_c)
+        c = g.mix(g.mul(front, g.maprange(rad, pupil, pupil + 0.04, 1.0, 0.0)), c, g.rgb((0.006, 0.006, 0.008)))
+        h = g.mul(g.maprange(rad, iris_r - 0.05, iris_r + 0.08, 0.0, 1.0), -0.3)
+        return c, h
+    return r
+
+
 def _half(o, side, cap_mat, gap=0.003):
     """Keep the x * side >= 0 half of a mesh piece, close the cut with a flat cap of cap_mat and move
     the half `gap` m out (the two halves of a split face meet with a hairline gap)."""
@@ -87,7 +104,7 @@ def eye_antler():
     K.mat("SkinVelvet", K.skin(back=0.7, belly=0.9, mottle=0.25, mottle_scale=8.0, wrinkle=0.7, pores=0.6), rough=0.7, bump=1.0)
     K.mat("Dark", K.keratin((0.07, 0.06, 0.06), rings=0.2), rough=0.4)
     K.mat("Eye", K.eyeball(iris=(0.16, 0.1, 0.07), pupil="round"), rough=0.04, cavity=0.0)
-    K.mat("GlowEye", K.eyeball(iris=(1.0, 0.95, 0.75), pupil="slit", sclera=(0.42, 0.4, 0.38)), rough=0.05, cavity=0.0)
+    K.mat("GlowEye", stare_eye(), rough=0.05, cavity=0.0)
     body = K.Part("Body", tris=2600)
     els = K.chain([(0, -0.46, 1.2), (0, -0.22, 1.22), (0, 0.06, 1.16), (0, 0.34, 1.14), (0, 0.56, 1.14)], [0.23, 0.26, 0.2, 0.22, 0.21], k=2.2)
     els += [K.ellip((0, -0.3, 1.08), 0.2, (0.85, 1.35, 1.0), k=2.4),          # chest keel
@@ -100,7 +117,7 @@ def eye_antler():
     els += K.chain([(0, -0.5, 1.28), (0, -0.66, 1.52), (0, -0.78, 1.76), (0, -0.84, 1.9)], [0.15, 0.11, 0.085, 0.078], k=2.4)
     trunk = body.blob(els, "Skin", res=0.018, tris=None, wobble=0.004, wobble_scale=5.0)
     # too thin: the ribs show through the flank
-    K.groove(trunk, [[(0, -0.36, 1.13), (0, 0.18, 1.13)]], mode="rings", period=0.07, amp=0.016,
+    K.groove(trunk, [[(0, -0.36, 1.13), (0, 0.18, 1.13)]], mode="rings", period=0.075, amp=0.009,
              falloff=lambda t: math.sin(math.pi * t) ** 0.6)
     K.decimate(trunk, 2000)
     head = K.Part("Head", pivot=(0, -0.84, 1.9), uv=1.7, tris=2900)
@@ -126,9 +143,9 @@ def eye_antler():
             if ln > 0.05:
                 head.tube([root, root.lerp(tip, 0.5) + V((0, 0, 0.015)), tip], [0.015, 0.012, 0.011], "Antler", n=7, per=2, cap1=None)
             gaze = (tip - root).normalized() if ln > 0.05 else V((s * 0.3, -0.6, 0.4)).normalized()
-            head.lathe([(0.0, -0.012), (0.026, 0.0), (0.046, 0.03), (0.05, 0.056), (0.042, 0.068)], "SkinVelvet", n=14, per=1,
+            head.lathe([(0.0, -0.016), (0.036, 0.0), (0.064, 0.04), (0.07, 0.074), (0.058, 0.09)], "SkinVelvet", n=14, per=1,
                        M=K.xform(tip, K.aim(gaze)))   # the velvet cup the eye sits in, its rim a lid
-            head.eye(tip + gaze * 0.045, 0.04, gaze, "GlowEye", seg=14, rings=9)
+            head.eye(tip + gaze * 0.058, 0.058, gaze, "GlowEye", seg=16, rings=10)
     for i, (y, side) in enumerate([(-0.4, 1), (-0.4, -1), (0.47, 1), (0.47, -1)]):
         hip = (side * 0.15, y, 1.12)
         leg = K.Part("Leg_%d" % i, pivot=hip, uv=0.7, tris=480)
@@ -251,9 +268,9 @@ def stilt_hare():
         # large eyes set forward like a hunter's, ringed with eyeshine
         c = hc + V((s * 0.05, -0.05, 0.03))
         gaze = V((s * 0.5, -1.0, 0.08))
-        head.eye(c, 0.022, gaze, "Eye", seg=14, rings=9)
-        ring = [c + K.aim(gaze) @ V((math.cos(a) * 0.023, math.sin(a) * 0.023, 0.009)) for a in [j / 14 * TAU for j in range(15)]]
-        head.tube(ring, 0.0035, "Glow", n=4, per=1)
+        head.eye(c, 0.019, gaze, "Eye", seg=14, rings=9)
+        ring = [c + K.aim(gaze) @ V((math.cos(a) * 0.0195, math.sin(a) * 0.0195, 0.008)) for a in [j / 14 * TAU for j in range(15)]]
+        head.tube(ring, 0.0022, "Glow", n=4, per=1)
         # long ears with a kink part-way up, like a second joint
         root = hc + V((s * 0.03, 0.04, 0.06))
         d1 = V((s * 0.12, 0.12, 1.0)).normalized()

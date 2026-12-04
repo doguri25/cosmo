@@ -34,6 +34,7 @@ const STARE_R := 24.0
 const FLEE_R := 8.0
 const BLINK_EVERY := 6.5               # s between blinks, the same for the whole species
 const BLINK_LEN := 1.1                 # closing 0.4 s, shut 0.2 s, opening 0.5 s
+const EYE_GLOW := 2.2                  # the antler eyes shine brighter than other glow parts
 const WATCH_R := 60.0
 const WATCH_DEG := 32.0                # the explorer's view within this angle of the animal = watched
 const CREEP_SPEED := 2.4               # m/s (the explorer walks 7)
@@ -54,6 +55,7 @@ const ULTRA_BLACK := Color(0.012, 0.012, 0.014)
 static var clock_override := -1.0      # tests drive the shared clock
 static var _herds := {}                # "<parent id>|<species id>" -> {members, seg, dir, walk}
 static var _black := {}                # Skin material -> its ultra-black copy
+static var _eyes_now := {}             # species id -> how open its eyes were last set (gaze)
 
 var horror := ""
 var cues: Array = []
@@ -119,8 +121,8 @@ func herd_members() -> Array:
 func _process(dt: float) -> void:
 	if not visible:
 		return
-	_watched = _sees_me()
 	if horror == "stalk" and brain != null:
+		_watched = _sees_me()
 		_no_attack = _safety_no_attack or _watched
 	if horror == "gaze" and not _blink_mats.is_empty():
 		_blink()
@@ -206,16 +208,10 @@ func _chase_speed() -> float:
 
 # ------------------------------------------------------------------ poses
 func _animate_parts(dt: float, dist_p: float) -> void:
-	var legs0: Array = _legs.map(func(l): return (l as Node3D).rotation)
-	var head0 := head.rotation if head else Vector3.ZERO
+	if _frozen:
+		return   # the stalker, watched: legs and head stay exactly as they were
 	super._animate_parts(dt, dist_p)
 	match horror:
-		"stalk":
-			if _frozen:
-				for i in _legs.size():
-					(_legs[i] as Node3D).rotation = legs0[i]
-				if head:
-					head.rotation = head0
 		"gaze":
 			_gaze_head(dt, dist_p)
 			if player != null and dist_p < STARE_R and dist_p >= FLEE_R:
@@ -279,7 +275,7 @@ func _materials_named(prefix: String) -> Array:
 			var m := mi.get_surface_override_material(s) as StandardMaterial3D
 			if base and base.resource_name.begins_with(prefix) and m and not out.has(m):
 				if not m.has_meta("horror_energy"):
-					m.set_meta("horror_energy", m.emission_energy_multiplier)
+					m.set_meta("horror_energy", m.emission_energy_multiplier * EYE_GLOW)
 					m.set_meta("horror_albedo", m.albedo_color)
 				out.append(m)
 	return out
@@ -297,11 +293,11 @@ static func eye_open(t: float) -> float:
 
 func _blink() -> void:
 	var o := eye_open(now())
+	if _eyes_now.get(species["id"], -1.0) == o:
+		return   # the species shares its materials: set once per change (the eyes are open most of the time)
+	_eyes_now[species["id"]] = o
 	for m in _blink_mats:
 		var mat := m as StandardMaterial3D
-		if mat.get_meta("horror_open", -1.0) == o:
-			continue   # the species shares the material: set once per change
-		mat.set_meta("horror_open", o)
 		mat.emission_energy_multiplier = float(mat.get_meta("horror_energy")) * o
 		var a: Color = mat.get_meta("horror_albedo")
 		mat.albedo_color = Color(a.r * (0.12 + 0.88 * o), a.g * (0.12 + 0.88 * o), a.b * (0.12 + 0.88 * o), a.a)
