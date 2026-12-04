@@ -188,7 +188,7 @@ func test_a_story_dialogue_lets_go_of_held_inputs() -> void:
 	press.index = 0
 	press.pressed = true
 	press.position = Vector2(150, 500)
-	touch._input(press)
+	touch._unhandled_input(press)   # (v4.4 B1: a press no control took starts the stick)
 	var drag := InputEventScreenDrag.new()
 	drag.index = 0
 	drag.position = Vector2(150, 420)
