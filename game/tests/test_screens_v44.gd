@@ -571,3 +571,68 @@ func test_phones_show_the_touch_buttons_at_once() -> void:
 		vp.queue_free()
 		await tree.process_frame
 	InputMode.reset()
+
+# ------------------------------------------------------------------ review fixes (v4.4)
+## A spot inside `r` that no visible button (nor the radar map, which opens the full map) covers.
+func _free_spot(r: Rect2, blockers: Array) -> Vector2:
+	for gy in [0.5, 0.25, 0.75, 0.1, 0.9]:
+		for gx in [0.5, 0.25, 0.75, 0.1, 0.9]:
+			var p := r.position + r.size * Vector2(gx, gy)
+			if not blockers.any(func(b): return (b as Rect2).has_point(p)):
+				return p
+	return Vector2(-1, -1)
+
+# I1: the HUD's cards and bars are not controls: a finger that lands on the quiz notice, an education
+# card, a toast, the hazard band or a status bar still moves or looks (they were MOUSE_FILTER_STOP
+# PanelContainers and ProgressBars, so the GUI took the touch and the joystick never started; the
+# quiz notice sits mid-screen for 10 s after a landing).
+func test_hud_panels_let_fingers_through() -> void:
+	for s in [["iPhone 14 landscape", 750, 369], ["iPhone 14 portrait", 390, 763], ["iPad landscape", 1180, 776]]:
+		var sz := logical(s[1], s[2])
+		UIStyle.css_override = minf(s[1], s[2]) / 720.0
+		_old_size = tree.root.size
+		tree.root.size = Vector2i(sz)
+		await tree.process_frame
+		var w := StubWorld.new()
+		tree.root.add_child(w)
+		var hud = HUDScript.new()
+		w.add_child(hud)
+		w.hud = hud
+		var tc = TouchScript.new()
+		tc.world = w
+		w.add_child(tc)
+		await tree.process_frame
+		tc.visible = true
+		hud.attach_touch(tc)
+		for round in 2:
+			if round == 0:
+				_busy(hud)
+			else:   # the picture card (it waits while a science note is open)
+				hud._close_note()
+				Events.info_card.emit("설계자의 벽화", "별길의 두 번째 관문을 가리키는 그림이다. 네 개의 원은 성계의 코어를 뜻한다.", "")
+			for i in 4:
+				await tree.process_frame
+			await tree.create_timer(0.5).timeout
+			var blockers: Array = []
+			for b in hud.find_children("*", "BaseButton", true, false) + tc.find_children("*", "BaseButton", true, false):
+				if b.is_visible_in_tree():
+					blockers.append(b.get_global_rect())
+			blockers.append(hud.minimap.get_global_rect())
+			var panels := _panels(hud)
+			if hud.info_card.is_visible_in_tree():
+				panels["InfoCard"] = hud.info_card.get_global_rect()
+			for k in panels:
+				if k.begins_with("hotbar") or k == "compass":
+					continue
+				var at := _free_spot(panels[k], blockers)
+				if at.x < 0.0:
+					continue
+				await _touch(7, at, true)
+				var owned: bool = tc._move_id == 7 or tc._look_id == 7
+				assert_true(owned, "%s: a finger on the %s at %s starts the joystick or the view" % [s[0], k, at])
+				await _touch(7, at, false)
+		w.queue_free()
+		await tree.process_frame
+		tree.root.size = _old_size
+		await tree.process_frame
+

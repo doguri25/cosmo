@@ -495,6 +495,17 @@ func _build() -> void:
 	_build_bottom()
 	_build_warning()
 	_build_cards()
+	let_fingers_through(root)
+
+## v4.4 review (I1): the HUD's panels, cards, bars and rows are not controls. PanelContainer and
+## ProgressBar stop the mouse by default, and a touch the GUI takes never reaches the touch controls'
+## _unhandled_input: a finger landing on the quiz notice (mid-screen for 10 s after a landing), an
+## education card or a status bar did not move or look. Only buttons and the radar map (it opens the
+## full map) take a touch.
+func let_fingers_through(n: Node) -> void:
+	for c in n.find_children("*", "Control", true, false) + [n]:
+		if c is Control and not c is BaseButton and c != minimap:
+			(c as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 func _build_status() -> void:
 	var sp := PanelContainer.new()
@@ -1071,6 +1082,7 @@ func _on_toast(text: String, icon_path: String = "") -> void:
 	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(l)
 	toast_box.add_child(pc)
+	let_fingers_through(pc)
 	pc.position.x = 90.0
 	pc.modulate.a = 0.0
 	var tw := create_tween()
