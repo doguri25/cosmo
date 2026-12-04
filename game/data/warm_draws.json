@@ -1503,9 +1503,6 @@
 			"first": {
 				"aether": [
 					""
-				],
-				"architect": [
-					""
 				]
 			}
 		},
@@ -4051,9 +4048,9 @@
 				"solaris": 65.0,
 				"pyro": 75.0,
 				"glacies": 30.0,
-				"architect": 25.0,
-				"mnemosyne": 90.0,
-				"abyssia": 45.0,
+				"architect": 40.0,
+				"mnemosyne": 45.0,
+				"abyssia": 65.0,
 				"terminus": 100.0,
 				"lumen": 35.0,
 				"thalassia": 35.0,
@@ -4115,9 +4112,9 @@
 				"solaris": 65.0,
 				"pyro": 75.0,
 				"glacies": 30.0,
-				"architect": 25.0,
-				"mnemosyne": 90.0,
-				"abyssia": 45.0,
+				"architect": 40.0,
+				"mnemosyne": 45.0,
+				"abyssia": 65.0,
 				"terminus": 100.0,
 				"lumen": 35.0,
 				"thalassia": 35.0,
@@ -4258,9 +4255,9 @@
 				"solaris": 65.0,
 				"pyro": 75.0,
 				"glacies": 30.0,
-				"architect": 25.0,
-				"mnemosyne": 90.0,
-				"abyssia": 45.0,
+				"architect": 40.0,
+				"mnemosyne": 45.0,
+				"abyssia": 65.0,
 				"terminus": 100.0,
 				"lumen": 35.0,
 				"thalassia": 35.0,
@@ -4398,9 +4395,9 @@
 				"aether": 20.0,
 				"verdant": 310.0,
 				"glacies": 325.0,
-				"architect": 70.0,
-				"mnemosyne": 135.0,
-				"abyssia": 50.0,
+				"architect": 90.0,
+				"mnemosyne": 215.0,
+				"abyssia": 65.0,
 				"terminus": 105.0,
 				"lumen": 425.0,
 				"thalassia": 265.0,
@@ -4424,9 +4421,9 @@
 				"aether": 20.0,
 				"verdant": 310.0,
 				"glacies": 325.0,
-				"architect": 70.0,
-				"mnemosyne": 135.0,
-				"abyssia": 50.0,
+				"architect": 90.0,
+				"mnemosyne": 215.0,
+				"abyssia": 65.0,
 				"terminus": 105.0,
 				"lumen": 425.0,
 				"thalassia": 265.0,
@@ -4529,9 +4526,9 @@
 				"aether": 20.0,
 				"verdant": 310.0,
 				"glacies": 325.0,
-				"architect": 70.0,
-				"mnemosyne": 135.0,
-				"abyssia": 50.0,
+				"architect": 90.0,
+				"mnemosyne": 215.0,
+				"abyssia": 80.0,
 				"terminus": 105.0,
 				"lumen": 425.0,
 				"thalassia": 390.0,
@@ -4635,13 +4632,16 @@
 				"glacies": 390.0,
 				"architect": 40.0,
 				"mnemosyne": 420.0,
-				"abyssia": 55.0,
+				"abyssia": 170.0,
 				"lumen": 100.0,
 				"thalassia": 330.0,
 				"meteora": 250.0,
 				"nyx": 115.0
 			},
 			"first": {
+				"architect": [
+					""
+				],
 				"abyssia": [
 					""
 				],
@@ -8006,9 +8006,6 @@
 			"first": {
 				"aether": [
 					""
-				],
-				"architect": [
-					""
 				]
 			}
 		},
@@ -10653,9 +10650,9 @@
 				"solaris": 65.0,
 				"pyro": 75.0,
 				"glacies": 30.0,
-				"architect": 25.0,
-				"mnemosyne": 90.0,
-				"abyssia": 45.0,
+				"architect": 40.0,
+				"mnemosyne": 45.0,
+				"abyssia": 65.0,
 				"terminus": 100.0,
 				"lumen": 35.0,
 				"thalassia": 35.0,
@@ -10796,9 +10793,9 @@
 				"solaris": 65.0,
 				"pyro": 75.0,
 				"glacies": 30.0,
-				"architect": 25.0,
-				"mnemosyne": 90.0,
-				"abyssia": 45.0,
+				"architect": 40.0,
+				"mnemosyne": 45.0,
+				"abyssia": 65.0,
 				"terminus": 100.0,
 				"lumen": 35.0,
 				"thalassia": 35.0,
@@ -10936,9 +10933,9 @@
 				"aether": 20.0,
 				"verdant": 310.0,
 				"glacies": 325.0,
-				"architect": 70.0,
-				"mnemosyne": 135.0,
-				"abyssia": 50.0,
+				"architect": 90.0,
+				"mnemosyne": 215.0,
+				"abyssia": 65.0,
 				"terminus": 105.0,
 				"lumen": 425.0,
 				"thalassia": 265.0,
@@ -11037,9 +11034,9 @@
 				"aether": 20.0,
 				"verdant": 310.0,
 				"glacies": 325.0,
-				"architect": 70.0,
-				"mnemosyne": 135.0,
-				"abyssia": 50.0,
+				"architect": 90.0,
+				"mnemosyne": 215.0,
+				"abyssia": 80.0,
 				"terminus": 105.0,
 				"lumen": 425.0,
 				"thalassia": 390.0,
@@ -11139,13 +11136,16 @@
 				"glacies": 390.0,
 				"architect": 40.0,
 				"mnemosyne": 420.0,
-				"abyssia": 55.0,
+				"abyssia": 170.0,
 				"lumen": 100.0,
 				"thalassia": 330.0,
 				"meteora": 250.0,
 				"nyx": 115.0
 			},
 			"first": {
+				"architect": [
+					""
+				],
 				"abyssia": [
 					""
 				],

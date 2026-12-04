@@ -2,7 +2,8 @@ extends SceneTree
 ## In-world close-up of creatures (v4.2 creature models): loads a planet like tools/shot.gd, then sets
 ## the given species down in front of the camera (in the planet's own light, fog and sky).
 ##   xvfb-run -a tools/godot.sh --path game --rendering-driver opengl3 -s res://tools/creature_world_shot.gd --
-##       <planet> out.png x z yaw_deg pitch_deg height time species@dist@angle_deg[@lift_m[@turn_deg]] ...
+##       <planet> out.png x z yaw_deg pitch_deg height time species@dist@angle_deg[@lift_m[@turn_deg[@pose]]] ...
+## pose (v4.4 horrors): "open" opens a split face wide, "head<deg>" turns the head that far.
 ## angle: 0 = straight ahead, + = to the right; lift raises fliers / floaters above the ground; turn
 ## rotates the creature from facing the camera. Env SHOT_SEED=n (default 1234), SHOT_QUALITY=low|high.
 
@@ -42,10 +43,16 @@ func _initialize() -> void:
 		var fwd := Vector3(-sin(ang), 0, -cos(ang))
 		var pos := cam + fwd * float(p[1])
 		pos.y = w.hf.height_at(pos.x, pos.z) + (float(p[3]) if p.size() > 3 else 0.0)
-		var c: Node3D = load("res://scripts/creatures/creature.gd").new()   # (loaded at run time: it needs the autoloads)
+		var script_path := "res://scripts/creatures/horror_creature.gd" if sp.has("horror") else "res://scripts/creatures/creature.gd"
+		var c: Node3D = load(script_path).new()   # (loaded at run time: it needs the autoloads)
 		c.player = w.player
 		w.add_child(c)
 		c.setup(sp, pos, w.hf, w.hf.water_level, 0.0)
+		var pose := p[5] if p.size() > 5 else ""
+		if pose == "open" and c.has_method("pose_open"):
+			c.pose_open(0.9)
+		elif pose.begins_with("head") and c.has_method("pose_gaze"):
+			c.pose_gaze(float(pose.substr(4)))
 		var to_cam := cam - pos
 		c.rotation.y = atan2(to_cam.x, to_cam.z) + (deg_to_rad(float(p[4])) if p.size() > 4 else 0.0)
 		c.process_mode = Node.PROCESS_MODE_DISABLED   # hold the pose where it was set down

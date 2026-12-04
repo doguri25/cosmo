@@ -175,3 +175,21 @@ def test_v4_disasters_files():
     assert centroid(decode("step_ice")) > centroid(decode("step_mud"))
     assert centroid(decode("step_ice")) > centroid(decode("step_ash"))
     assert centroid(decode("quake_rumble")) < centroid(decode("ground_crack"))
+
+
+def test_v44_horror_files():
+    """v4.4 sounds (synth.v44_horrors(), registered the way __main__ builds them): the stalker's knee
+    clicks and the split face, three and two variants with a cave version each, at 44.1 kHz with the
+    right length and level; the clicks are short sharp transients (most energy above 1 kHz)."""
+    names = synth.v44_horrors()
+    for base, nv in (("creature_click", 3), ("creature_split", 2)):
+        for v in range(nv):
+            nm = base if v == 0 else "%s_%d" % (base, v)
+            assert nm in names and nm.replace(base, base + "_cave") in names, nm
+    for name in names:
+        test_file_exists_44k(name)
+        test_duration_and_peak(name)
+    x = decode("creature_click")[:, 0]
+    s = np.abs(np.fft.rfft(x))
+    f = np.fft.rfftfreq(len(x), 1 / 44100)
+    assert float(np.sum(s[f > 1000]) / np.sum(s)) > 0.6, "the clicks are bright and dry"

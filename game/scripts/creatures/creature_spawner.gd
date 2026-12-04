@@ -5,6 +5,8 @@ extends RefCounted
 ## v4: colossi come first (Colossus, see _spawn_colossi), then the ordinary pool.
 ## v4.2 §6.4: the swimmers (move "swim") after them, in the sea or a lake (_spawn_swimmers): schools
 ## (SwimSchool), solitary swimmers and seabed gardens, each species "max" times.
+## v4.4: the animal-form horrors (species "horror") are HorrorCreature (new_creature); zone "ruins" puts an
+## animal round one of the map's ruins or rib fossils (the sites the Ruins hook builds this run).
 ## v4.3: the gate world (Species.GATE, main map) hosts every planet's species; gate_pool() and the
 ## spawn loop hold its hostile land animals to about GATE_HOSTILE_SHARE, as on the other worlds,
 ## with at most GATE_CAVE_HOSTILES hostile species round its cave mouth.
@@ -16,6 +18,7 @@ const GARDEN := [3, 5]           # seabed garden: this many animals round one sp
 const CAVE_ZONE_R := 90.0        # zone "cave": this far round the cave entrance
 const GATE_HOSTILE_SHARE := 0.25   # v4.3: the gate world's land animals, at most about this share hostile (other worlds: median ~0.26)
 const GATE_CAVE_HOSTILES := 2    # v4.3: ... and this many hostile species round its cave mouth
+const RUINS_RING := 40.0         # v4.4: zone "ruins" — within this many metres of a ruin's footprint
 
 ## region (v4 §7): the creatures of that region of the planet (data/regions.gd species_for);
 ## "main" keeps the planet's own list and run-seed key.
@@ -35,6 +38,9 @@ static func spawn(parent: Node3D, planet_id: String, hf: HeightField, layout: Di
 		pool = gate_pool(pool, planet_id, Regions.seed_key(planet_id, region))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = GameState.seed_for("%s:creatures" % Regions.seed_key(planet_id, region))
+	var sites := []   # v4.4: zone "ruins" — the run's ruins and rib fossils, where the Ruins hook builds them
+	if pool.any(func(sp): return sp["zone"] == "ruins"):
+		sites = Ruins.plan_sites(hf, layout, planet_id, GameState.seed_for("%s:ruins" % Regions.seed_key(planet_id, region)))
 	var spawned := {}
 	var hostile_n := 0
 	for i in COUNT:
@@ -44,12 +50,12 @@ static func spawn(parent: Node3D, planet_id: String, hf: HeightField, layout: Di
 		var hostile := _hostile(sp)
 		if gate and hostile and hostile_n >= roundi(COUNT * GATE_HOSTILE_SHARE):
 			continue
-		var pos = _find_spot(sp, hf, layout, rng, gate and hostile and sp["zone"] != "cave")
+		var pos = _find_spot(sp, hf, layout, rng, gate and hostile and sp["zone"] != "cave", sites)
 		if pos == null:
 			continue
 		if hostile:
 			hostile_n += 1
-		var c := Creature.new()
+		var c := new_creature(sp)
 		c.name = "Creature_%d" % i
 		c.player = player
 		parent.add_child(c)
@@ -58,6 +64,10 @@ static func spawn(parent: Node3D, planet_id: String, hf: HeightField, layout: Di
 		spawned[sp["id"]] = spawned.get(sp["id"], 0) + 1
 	_spawn_swimmers(parent, swimmers, hf, layout, player, out, Regions.seed_key(planet_id, region))   # after the land animals
 	return out
+
+## v4.4: the creature node for a species (the animal-form horrors have their own behaviour).
+static func new_creature(sp: Dictionary) -> Creature:
+	return HorrorCreature.new() if sp.has("horror") else Creature.new()
 
 ## Hostile like Creature.is_hostile (aggressive, not a colossus).
 static func _hostile(sp: Dictionary) -> bool:
@@ -181,7 +191,8 @@ static func find_water_spot(sp: Dictionary, hf: HeightField, L: Dictionary, rng:
 	return null
 
 ## off_cave (v4.3, the gate world's hostiles of other zones): not within CAVE_ZONE_R of the cave entrance.
-static func _find_spot(sp: Dictionary, hf: HeightField, L: Dictionary, rng: RandomNumberGenerator, off_cave := false):
+## sites (v4.4, zone "ruins"): Ruins.plan_sites of the map — a ring round one of them (anywhere without).
+static func _find_spot(sp: Dictionary, hf: HeightField, L: Dictionary, rng: RandomNumberGenerator, off_cave := false, sites: Array = []):
 	var zone: String = sp["zone"]
 	var move: String = sp["move"]
 	var land := Layout.v2(L["landing"])
@@ -208,6 +219,12 @@ static func _find_spot(sp: Dictionary, hf: HeightField, L: Dictionary, rng: Rand
 					r = 600.0
 			"basin":
 				c = land; r = 260.0
+			"ruins":
+				if sites.is_empty():
+					r = 640.0
+				else:
+					var st: Dictionary = sites[rng.randi() % sites.size()]
+					c = st["c"]; r = float(st["r"]) + RUINS_RING
 			"volcano":
 				if not L.get("craters", []).is_empty():
 					c = Layout.v2(L["craters"][0]["c"]); r = float(L["craters"][0]["r"]) * 2.0
@@ -220,6 +237,8 @@ static func _find_spot(sp: Dictionary, hf: HeightField, L: Dictionary, rng: Rand
 		var p := c + Vector2(cos(a), sin(a)) * d
 		if absf(p.x) > 700.0 or absf(p.y) > 700.0 or p.distance_to(land) < 30.0:
 			continue
+		if zone == "ruins" and not sites.is_empty() and d < r - RUINS_RING + 3.0:
+			continue   # round the site, not inside the fossil or the wall
 		if off_cave and p.distance_to(cave_at) < CAVE_ZONE_R:
 			continue
 		var h := hf.height_at(p.x, p.y)
