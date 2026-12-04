@@ -643,3 +643,15 @@ func test_hud_panels_let_fingers_through() -> void:
 		tree.root.size = _old_size
 		await tree.process_frame
 
+# Review M3: the save made as the page hides is copied to localStorage; at boot a copy newer than the
+# slot file (its saved_at) wins, an older one or garbage never does.
+func test_a_hidden_page_save_copy_wins_only_when_newer() -> void:
+	var older := JSON.stringify({"saved_at": 100.0, "credits": 1})
+	var newer := JSON.stringify({"saved_at": 200.0, "credits": 2})
+	assert_true(WebHooks.mirror_is_newer(newer, older), "the hide-time copy is newer than the last autosave on disk")
+	assert_false(WebHooks.mirror_is_newer(older, newer), "a later save on disk wins over an old copy")
+	assert_false(WebHooks.mirror_is_newer(newer, newer), "the same save: nothing to do")
+	assert_true(WebHooks.mirror_is_newer(newer, ""), "no file yet: the copy")
+	assert_false(WebHooks.mirror_is_newer("", older), "no copy")
+	assert_false(WebHooks.mirror_is_newer("{not json", older), "a broken copy never wins")
+

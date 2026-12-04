@@ -562,5 +562,71 @@ export async function pwaChecks(browser, { base, outDir, failures, overlay, beni
     if (errs.length) failures.push(`hidden page save: console errors:\n    ${errs.slice(0, 8).join("\n    ")}`);
     await ctx4.close();
   }
+  // g) v4.4 review M3: the page hides, runs no frame again (a hidden page has none; the engine writes
+  //    IndexedDB only on its next frame) and is frozen, then discarded (iOS): the save made on hide
+  //    survives (localStorage copy, WebHooks.restore_saves) — not just the last 5 s autosave
+  {
+    const t0 = Date.now();
+    const os = await import("node:os");
+    const profile = fs.mkdtempSync(path.join(os.tmpdir(), "exolens-discard-"));
+    const launch = { ...DEVICES.iphone, args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] };
+    const noFrames = `(() => { const raf = window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame = (cb) => raf((t) => { if (!window.__noFrames) cb(t); }); })();`;
+    const savedAt = (pg) => pg.evaluate(() => new Promise((resolve) => {
+      const open = indexedDB.open("/userfs");
+      open.onerror = () => resolve(null);
+      open.onsuccess = () => {
+        const db = open.result;
+        if (!db.objectStoreNames.contains("FILE_DATA")) { resolve(null); return; }
+        const req = db.transaction("FILE_DATA").objectStore("FILE_DATA").openCursor();
+        let found = null;
+        req.onsuccess = () => {
+          const cur = req.result;
+          if (!cur) { resolve(found); return; }
+          if (/\/save\.json$/.test(String(cur.key)) && cur.value && cur.value.contents) {
+            try { found = JSON.parse(new TextDecoder().decode(cur.value.contents)).saved_at; } catch { found = -1; }
+          }
+          cur.continue();
+        };
+      };
+    }));
+    let c5 = null;
+    try {
+      c5 = await browser.browserType().launchPersistentContext(profile, launch);
+      await c5.addInitScript(HIDE_S3TC);
+      await c5.addInitScript(noFrames);
+      let p5 = c5.pages()[0] || await c5.newPage();
+      await p5.goto(`${base}?sw=0&planet=pyro&skip_intro=1&quality=low`);
+      await waitScene(p5, "world");
+      // Pyro drains the oxygen: an autosave every 5 s; one on disk first
+      let s1 = await savedAt(p5);
+      for (let i = 0; i < 60; i++) { await p5.waitForTimeout(500); const s = await savedAt(p5); if (s && s !== s1) { s1 = s; break; } }
+      await p5.waitForTimeout(1500);
+      s1 = await savedAt(p5);
+      await p5.evaluate(() => {
+        window.__noFrames = true;
+        Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+        Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      const cdp5 = await c5.newCDPSession(p5);
+      await cdp5.send("Page.setWebLifecycleState", { state: "frozen" });
+      await p5.waitForTimeout(1500);
+      await c5.close();   // discarded
+      c5 = await browser.browserType().launchPersistentContext(profile, launch);
+      await c5.addInitScript(HIDE_S3TC);
+      p5 = c5.pages()[0] || await c5.newPage();
+      await p5.goto(`${base}?sw=0&skip_intro=1`);
+      await waitScene(p5, "title");
+      let s2 = null;
+      for (let i = 0; i < 20 && !(s2 > s1); i++) { await p5.waitForTimeout(500); s2 = await savedAt(p5); }
+      if (!(s1 && s2 > s1)) throw new Error(`after the discard the save is from ${s2}, the last autosave ${s1}: the hide-time save was lost`);
+      ok(`hidden, frozen and discarded: the hide-time save survives (${(s2 - s1).toFixed(1)} s newer than the last autosave)`, t0);
+    } catch (e) {
+      fail("discarded page save", e);
+    }
+    await c5?.close().catch(() => {});
+    fs.rmSync(profile, { recursive: true, force: true });
+  }
   return { origin, version };
 }
