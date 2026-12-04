@@ -560,6 +560,17 @@ func respawn_player() -> void:
 	player.velocity = Vector3.ZERO
 	player.controls_enabled = true
 
+## v4.4: the explorer lets go of everything held — the tool, the touch stick and buttons, the rocket — when a
+## story dialogue pauses the world (StoryDirector): the releases made during it never reach the world.
+func release_inputs() -> void:
+	if tools:
+		tools.holding = false
+	if player:
+		player.input_move = Vector2.ZERO
+		player.touch_jump_held = false
+	if touch != null and touch.has_method("release"):
+		touch.release()
+
 func select_tool(t: String) -> void:
 	tools.select(t)
 

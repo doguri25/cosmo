@@ -164,3 +164,58 @@ func test_nothing_hurts_the_explorer_behind_a_menu() -> void:
 	GameState.oxygen = 50.0
 	GameState.apply_damage(0.0, 10.0, "test")
 	assert_near(GameState.oxygen, 50.0 - 10.0 * GameState.o2_factor(), 0.01, "damage counts again once the world is gone")
+
+# ------------------------------------------------------------------ inputs held when a dialogue opens
+## A story dialogue opens at a calm moment — often while the explorer still holds the scan button (the
+## scan that completed a scene's condition) or walks with the touch stick — and pauses the world (its
+## input handlers stop). The releases made during the dialogue never reached the world: afterwards the
+## tool kept firing (Q, a touch "사용" button) and the explorer walked on by itself (the touch stick's
+## finger was still "down"). The explorer now lets go of everything held when a dialogue pauses the world.
+func test_a_story_dialogue_lets_go_of_held_inputs() -> void:
+	Story.director.reset_runtime()
+	var w = await _planet("novaterra")
+	GameState.mode = "story"
+	GameState.start_story("researcher")
+	GameState.current_planet = "novaterra"
+	var touch = load("res://scripts/player/touch_controls.gd").new()
+	touch.world = w
+	w.add_child(touch)
+	w.touch = touch
+	for k in 60:   # the explorer lands on the ground
+		await tree.physics_frame
+	# walking with the touch stick, the scanner held
+	var press := InputEventScreenTouch.new()
+	press.index = 0
+	press.pressed = true
+	press.position = Vector2(150, 500)
+	touch._input(press)
+	var drag := InputEventScreenDrag.new()
+	drag.index = 0
+	drag.position = Vector2(150, 420)
+	touch._input(drag)
+	w.tools.holding = true
+	assert_true(w.player.input_move.length() > 0.5, "walking with the stick")
+	var d: StoryDirector = Story.director
+	d.world_override = w
+	d.evaluate()
+	assert_true(d.queue.has("main_p_arrival"), "the opening scene is due")
+	assert_eq(d.danger(w), "", "a calm moment (%s)" % d.danger(w))
+	assert_true(d.try_show(), "the dialogue opens")
+	# the finger lifts and the button is let go while the dialogue is up: the paused world never hears it
+	var guard := 0
+	while d.panel != null and guard < 200:
+		guard += 1
+		if d.panel.waiting_choice():
+			d.panel.choose(0)
+		else:
+			d.panel.advance()
+		await tree.process_frame
+	assert_eq(w.process_mode, Node.PROCESS_MODE_INHERIT, "the world runs again")
+	assert_false(w.tools.holding, "the tool is not held after the dialogue")
+	assert_eq(w.player.input_move, Vector2.ZERO, "the explorer does not walk on by itself")
+	assert_eq(touch._move_id, -1, "the stick waits for a new touch")
+	d.world_override = null
+	d.reset_runtime()
+	await _free(w)
+	for m in ["free", "story"]:
+		DirAccess.remove_absolute(GameState.slot_path(m))
