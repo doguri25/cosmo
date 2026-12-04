@@ -1945,10 +1945,54 @@ def v4_disasters():
     return sorted(n for n, sp in SOUNDS.items() if sp.base in bases)
 
 
+# ====================================================================== v4.4 animal-form horrors (spec v4.4 §2)
+def _v44_click(r, v):
+    """Joints clicking: a short, irregular run of dry knuckle cracks (a sharp broadband snap with a
+    small woody knock under it) — the stalker's knees as it creeps, its chatter as it gathers itself."""
+    n = n_of(0.9)
+    x = np.zeros(n)
+    pos = 0.01
+    for k in range(r.integers(3, 7)):
+        snap = hann_burst(r, r.uniform(0.0015, 0.004), 1500, 9000) * r.uniform(0.6, 1.0)
+        knock = modal(r, [r.uniform(650, 900), r.uniform(1300, 1900), r.uniform(2600, 3400)], [0.012, 0.008, 0.005],
+                      [0.5, 0.3, 0.15], 0.06, detune=0.03)
+        add(x, snap, n_of(pos))
+        add(x, knock * r.uniform(0.5, 0.9), n_of(pos))
+        pos += r.uniform(0.04, 0.13)
+        if pos > 0.8:
+            break
+    return x
+
+
+def _v44_split(r, v):
+    """A face parting down the middle: a dry, fast crackle like a seed pod splitting (no wet sounds),
+    a hollow breathy swell as it opens, and a faint glassy ring from the light inside."""
+    sec = r.uniform(0.9, 1.2)
+    n = n_of(sec)
+    t = tt(n)
+    crackle = grains(r, n, 0.0, 0.35, r.uniform(260, 340), (1.0, 2.2), 0.7)
+    crackle = bp(conv(crackle, hann_burst(r, 0.0012)), 1200, 8000) * 0.8
+    breath = formants(white(r, n), [r.uniform(230, 290), r.uniform(650, 760), 1500], [90, 160, 260], [1.0, 0.6, 0.25])
+    breath *= np.clip((t - 0.05) / 0.4, 0, 1) ** 1.5 * np.exp(-np.maximum(t - 0.55, 0) / 0.25) * 0.35
+    ring = np.zeros(n)
+    for f in r.uniform(2200, 5200, 3):
+        add(ring, damped(f, 0.35, sec - 0.2, r.uniform(0, TAU)) * 0.05, n_of(0.25))
+    return crackle + breath + ring
+
+
+def v44_horrors():
+    """Registers the v4.4 sounds: creature_click (3 variants) and creature_split (2 variants), each with
+    a cave version. Returns their names (variants included)."""
+    sound("creature_click", (0.15, 1.0), variants=3, cave=True)(_v44_click)
+    sound("creature_split", (0.7, 1.4), variants=2, cave=True)(_v44_split)
+    return sorted(n for n, sp in SOUNDS.items() if sp.base in ("creature_click", "creature_split"))
+
+
 if __name__ == "__main__":
     v4_lyra()
     v4_colossi()
     v4_disasters()
+    v44_horrors()
     only = set(sys.argv[1:])
     names = selected(only)
     failed = []
