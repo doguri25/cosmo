@@ -326,8 +326,33 @@ func test_low_quality_draws_parts_only() -> void:
 			assert_false(code.contains("NORMAL_MAP") or code.contains("light()") or code.contains("include"), "%s: the light T5 shader (no normal maps, no lighting function)" % mmi.name)
 	await _free(w)
 
-## High quality: the film crowd (skinned set, film textures, contact shadows) against the T5 crowd
-## of the same size in the same world, timed in alternating rounds (medians): at most 1 ms more.
+## This thread's CPU time in ms (Linux: /proc/thread-self/schedstat, ns on the CPU): time the thread
+## waits for a CPU while other processes run is not counted. The wall clock where that is not readable.
+static func _cpu_ms() -> float:
+	var f := FileAccess.open("/proc/thread-self/schedstat", FileAccess.READ)
+	if f != null:
+		var ns := f.get_line().get_slice(" ", 0)
+		if ns.is_valid_int():
+			return float(ns) / 1.0e6
+	return Time.get_ticks_usec() / 1000.0
+
+## ms a frame of n crowd frames (the film crowd with its skeletons' own update, which the engine runs once
+## a frame).
+static func _crowd_ms(c: Crowd, n: int, skel: bool) -> float:
+	var t0 := _cpu_ms()
+	for k in n:
+		c._process(1.0 / 60.0)
+		if skel:
+			for j in c._skinned:
+				(c.people[j]["entry"]["skel"] as Skeleton3D).force_update_all_bone_transforms()
+	return (_cpu_ms() - t0) / n
+
+## High quality: the film crowd (skinned set, film textures, contact shadows) against the T5 crowd of the
+## same size in the same world: at most 1 ms more a frame. v4.4 (v4.3 minor #7: +1.01 ms once in the full
+## suite, +0.50 ms alone): timed in the thread's CPU time; each round measures both crowds back to back
+## in turn (film, T5, T5, film: a drift in load counts on both sides) and its cost is their difference;
+## the median of a block's rounds drops a round a spike hit, and the best of three blocks one that ran
+## under load. A real extra cost shows in every round of every block.
 func test_frame_cost_against_t5() -> void:
 	var w = await _hub()
 	var c := _crowd(w)
@@ -343,25 +368,27 @@ func test_frame_cost_against_t5() -> void:
 		c._process(1.0 / 60.0)
 		t5._process(1.0 / 60.0)
 	assert_true(c.skinned_count() > 0, "the film crowd draws skinned people (%d)" % c.skinned_count())
-	var ta := []
-	var tb := []
-	for rnd in 9:
-		var t0 := Time.get_ticks_usec()
-		for k in 30:
-			c._process(1.0 / 60.0)
-			for j in c._skinned:   # the skeletons' own update (the engine runs it once a frame)
-				(c.people[j]["entry"]["skel"] as Skeleton3D).force_update_all_bone_transforms()
-		ta.append(float(Time.get_ticks_usec() - t0) / 30.0 / 1000.0)
-		t0 = Time.get_ticks_usec()
-		for k in 30:
-			t5._process(1.0 / 60.0)
-		tb.append(float(Time.get_ticks_usec() - t0) / 30.0 / 1000.0)
-	ta.sort()
-	tb.sort()
-	var film: float = ta[4]
-	var base: float = tb[4]
-	print("    crowd frame: film %.3f ms, T5 %.3f ms (%d skinned, medians of 9 rounds)" % [film, base, c.skinned_count()])
-	assert_true(film <= base + 1.0, "the film crowd costs at most 1 ms more than T5 (%.2f vs %.2f ms)" % [film, base])
+	var blocks := []
+	var films := []
+	var bases := []
+	for blk in 3:
+		var d := []
+		for rnd in 7:
+			var fa := _crowd_ms(c, 15, true)
+			var ba := _crowd_ms(t5, 15, false)
+			var bb := _crowd_ms(t5, 15, false)
+			var fb := _crowd_ms(c, 15, true)
+			d.append((fa + fb - ba - bb) * 0.5)
+			films.append((fa + fb) * 0.5)
+			bases.append((ba + bb) * 0.5)
+		d.sort()
+		blocks.append(d[3])
+	films.sort()
+	bases.sort()
+	var extra: float = blocks.min()
+	print("    crowd frame: film %.3f ms, T5 %.3f ms (CPU, medians); extra a frame %s ms (block medians, %d skinned)" % [
+		films[films.size() / 2], bases[bases.size() / 2], str(blocks.map(func(x): return snappedf(x, 0.001))), c.skinned_count()])
+	assert_true(extra <= 1.0, "the film crowd costs at most 1 ms more than T5 (%.2f ms more)" % extra)
 	await _free(w)
 
 ## Low quality: the citizens cost what the T5 crowd did (the same drawing path), timed the same way.

@@ -6,8 +6,11 @@ spots on every face up close). Measured on the baked atlas (game/assets/textures
   * under the jaw and down the neck (FaceUV v 0.05 .. 0.18, the part of the tile the shader still shows
     there): how much paler than the chin's band above it, column by column (the bake's lines under the jaw
     and the throat's arch; the jaw's shade is darker, which is fine)
+
+The measure is filmface_clean's own (tile_marks): its stand-alone run skips a tile that passes it (v4.4).
 """
 import pathlib
+import shutil
 import sys
 
 import numpy as np
@@ -19,8 +22,8 @@ import filmface_clean as FC  # noqa: E402
 TEX = pathlib.Path(__file__).resolve().parents[2] / "game" / "assets" / "textures" / "citizens"
 SPEC = pathlib.Path(__file__).resolve().parents[2] / "game" / "data" / "city_faces.json"
 TILE, GRID = 384, (5, 2)
-CORNER_TILT_MAX = 11.0     # degrees: the normal's mean tilt round a mouth corner (a knob's rim: 12 .. 17)
-NECK_STRAY_MAX = 0.05      # paler than the chin's band under the jaw
+CORNER_TILT_MAX = FC.CORNER_TILT_MAX     # degrees: the normal's mean tilt round a mouth corner (a knob's rim: 12 .. 17)
+NECK_STRAY_MAX = FC.NECK_STRAY_MAX       # paler than the chin's band under the jaw
 
 
 def tiles(tex=TEX):
@@ -34,25 +37,11 @@ def tiles(tex=TEX):
 
 
 def corner_marks(k, a, n):
-    out = []
-    yy, xx = np.mgrid[0:TILE, 0:TILE]
-    v3 = n * 2 - 1
-    ang = np.degrees(np.arccos(np.clip(v3[..., 2] / np.maximum(np.linalg.norm(v3, axis=-1), 1e-6), -1, 1)))
-    for cy, cx in FC.corners_px(SPEC, k, TILE):
-        # the disc round the knob, without the mouth's line running into it (rows within 4 px of it)
-        w = (np.hypot(yy - cy, xx - cx) < 0.04 * TILE) & (np.abs(yy - cy) > 4)
-        out.append(float(ang[w].mean()))
-    return out
+    return FC.corner_tilts(n, FC.corners_px(SPEC, k, TILE))
 
 
 def neck_stray(a):
-    v = (np.arange(TILE) + 0.5) / TILE
-    u = (np.arange(TILE) + 0.5) / TILE
-    lum = (a[..., :3] @ np.array([0.3, 0.59, 0.11], np.float32)) * a[..., 3]
-    band = lum[(v >= 0.21) & (v < 0.26)].mean(axis=0)
-    rows = (v >= 0.05) & (v < 0.18)
-    cols = (u > 0.25) & (u < 0.75)
-    return float((lum[rows][:, cols] - band[cols][None]).max())   # paler than the chin (darker is the jaw's shade)
+    return FC.neck_stray(a)
 
 
 def measure(tex=TEX):
@@ -72,6 +61,53 @@ def test_no_pale_marks_at_the_lip_corners_or_under_the_jaw():
         if ns > NECK_STRAY_MAX:
             bad.append(f"tile {k}: under the jaw {ns:.3f} off the chin")
     assert not bad, "; ".join(bad)
+
+
+def _pixels(tex):
+    return [np.asarray(Image.open(tex / f)).copy() for f in ("faces_albedo.png", "faces_normal.png")]
+
+
+def test_cleaning_the_clean_atlas_again_changes_nothing(tmp_path):
+    """v4.4 (v4.3 minor #3): run on its own on the atlas in the repository (already cleaned when baked), the
+    clean blurred the mouth's corners once more and darkened the throat again: it leaves clean tiles alone."""
+    for f in ("faces_albedo.png", "faces_normal.png"):
+        shutil.copy(TEX / f, tmp_path / f)
+    before = _pixels(tmp_path)
+    FC.clean_atlas(tmp_path, SPEC)
+    after = _pixels(tmp_path)
+    for name, b, a in zip(("albedo", "normal"), before, after):
+        changed = int((b != a).any(axis=-1).sum())
+        assert changed == 0, f"{name}: {changed} pixels changed by a second clean"
+
+
+def test_a_tile_with_a_knob_is_still_cleaned(tmp_path):
+    """The guard skips only clean tiles: a knob put back at a mouth corner of one tile is cleaned away, and
+    every other tile keeps its pixels."""
+    from PIL import Image
+    for f in ("faces_albedo.png", "faces_normal.png"):
+        shutil.copy(TEX / f, tmp_path / f)
+    k = 3
+    tx, ty = k % GRID[0], k // GRID[0]
+    N = np.asarray(Image.open(tmp_path / "faces_normal.png").convert("RGB"), np.float32)[::-1] / 255.0
+    r0 = (GRID[1] - 1 - ty) * TILE
+    tile = N[r0:r0 + TILE, tx * TILE:(tx + 1) * TILE]
+    yy, xx = np.mgrid[0:TILE, 0:TILE].astype(np.float32)
+    for cy, cx in FC.corners_px(SPEC, k, TILE):   # a round knob (the kit's modiolus: 12 .. 17 deg) back on
+        d = np.hypot(yy - cy, xx - cx)
+        w = np.clip(1.0 - d / (0.03 * TILE), 0.0, 1.0)
+        rim = np.sin(np.pi * w) * 0.35
+        tile[..., 0] += (xx - cx) / np.maximum(d, 1e-3) * rim * 0.5
+        tile[..., 1] += (yy - cy) / np.maximum(d, 1e-3) * rim * 0.5
+    N[r0:r0 + TILE, tx * TILE:(tx + 1) * TILE] = np.clip(tile, 0, 1)
+    Image.fromarray((N[::-1] * 255 + 0.5).astype(np.uint8), "RGB").save(tmp_path / "faces_normal.png")
+    before = dict((kk, (a.copy(), n.copy())) for kk, a, n in tiles(tmp_path))
+    assert max(corner_marks(k, *before[k])) > CORNER_TILT_MAX, "the knob shows before the clean"
+    assert FC.clean_atlas(tmp_path, SPEC) == [k]
+    for kk, a, n in tiles(tmp_path):
+        if kk == k:
+            assert max(corner_marks(kk, a, n)) <= CORNER_TILT_MAX, "the knob is cleaned away"
+        else:
+            assert np.array_equal(n, before[kk][1]) and np.array_equal(a, before[kk][0]), f"tile {kk} untouched"
 
 
 if __name__ == "__main__":
