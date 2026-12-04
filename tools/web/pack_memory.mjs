@@ -102,7 +102,7 @@ async function measure(build, port) {
       const done = await page.evaluate(async () => {
         const names = [];
         for (const k of await caches.keys()) for (const r of await (await caches.open(k)).keys()) names.push(r.url.split("/").pop());
-        return names.includes("index.wasm") && names.some((n) => n.endsWith(".pck"));
+        return names.some((n) => /^index(\.[0-9a-f]{10})?\.wasm$/.test(n)) && names.some((n) => n.endsWith(".pck"));   // v4.4: content names
       });
       if (done) break;
       await new Promise((r) => setTimeout(r, 500));
