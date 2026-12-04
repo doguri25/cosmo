@@ -37,7 +37,12 @@ var creatures: Array = []
 var interactables: Array = []     # [{pos: Vector3, r: float, prompt: String, action: Callable}]
 var poi_targets: Array = []       # scan targets: [{pos, radius, title, sub, on_scan}]
 var waypoint = null               # Vector3 or null
-var ui_open := false
+## A menu (terminal, map, help; a story dialogue) is open: the explorer's controls stop and, since v4.4,
+## nothing hurts or drains the explorer meanwhile (GameState.menu_open).
+var ui_open := false:
+	set(v):
+		ui_open = v
+		GameState.menu_open = v
 var mouse_lock := MouseLock.new()   # spec v3.1 §4: C locks mouse look; the cursor is free by default
 var mouse_locked: bool:
 	get: return mouse_lock.locked
@@ -259,10 +264,17 @@ func pod_position() -> Vector3:
 func cave_position() -> Vector3:
 	return _cave_pos
 
+## Sheltered from the air and the hazards that cover the planet: the pod's shield, and (v4.4) the landing
+## where the explorer wakes up again (spawn_point, 12 m from the pod) — a death in acid rain or a flare
+## woke up in it and died again before reaching the pod. Plus the hooks' shelters (ruins, the hub, caves).
 func player_shelter_at(pos: Vector3) -> bool:
 	var r := POD_SHELTER_R * (2.0 if GameState.has_item("pod_shield") else 1.0)
 	if Vector2(pos.x - _pod_pos.x, pos.z - _pod_pos.z).length() < r:
 		return true
+	if hf != null and layout.has("landing"):
+		var sp := spawn_point()
+		if Vector2(pos.x - sp.x, pos.z - sp.z).length() < POD_SHELTER_R:
+			return true
 	for s in extra_shelters:
 		if pos.distance_to(s["pos"]) < s["r"]:
 			return true
@@ -533,9 +545,10 @@ func on_laser(point: Vector3) -> void:
 
 ## The rescue beacon (safety net for any pit or ledge the explorer cannot leave): the pod's autopilot
 ## comes and lifts them back to the landing for RESCUE_SP science points. Not from caves (the cave
-## has its own exit) and not when already at the pod.
+## has its own exit), not when already at the pod, and not for the dead (v4.4: the HUD's terminal button
+## stays usable behind the death panel; it took the points and moved the body).
 func can_rescue() -> bool:
-	return player != null and not near_pod() and not in_cave() and not player.in_cave
+	return player != null and not GameState.dead and not near_pod() and not in_cave() and not player.in_cave
 
 func rescue_to_pod() -> bool:
 	if not can_rescue():
@@ -554,6 +567,17 @@ func respawn_player() -> void:
 	player.global_position = spawn_point()
 	player.velocity = Vector3.ZERO
 	player.controls_enabled = true
+
+## v4.4: the explorer lets go of everything held — the tool, the touch stick and buttons, the rocket — when a
+## story dialogue pauses the world (StoryDirector): the releases made during it never reach the world.
+func release_inputs() -> void:
+	if tools:
+		tools.holding = false
+	if player:
+		player.input_move = Vector2.ZERO
+		player.touch_jump_held = false
+	if touch != null and touch.has_method("release"):
+		touch.release()
 
 func select_tool(t: String) -> void:
 	tools.select(t)
@@ -647,6 +671,20 @@ func _process(dt: float) -> void:
 		if item["t"] <= 0.0:
 			item["c"].revive()
 			_respawn_queue.erase(item)
+	GameState.autosave(dt)   # v4.4: progress kept without a landing (closing the tab lost it)
+
+## A world freed with a menu open (a warp chosen in the terminal) leaves no shield behind.
+func _exit_tree() -> void:
+	if ui_open:
+		GameState.menu_open = false
+
+## v4.4: the slot is written at once when the game loses focus (the tab hidden, the phone's app switcher)
+## or the window closes: the browser may drop the page without another frame. Not while a story dialogue
+## pauses the world: a choice is applied before its scene is done, and a load would apply it twice.
+func _notification(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_CLOSE_REQUEST] \
+			and player != null and not headless_fast and not GameState.dead and can_process():
+		GameState.save_game()
 
 var _in_sea := false
 

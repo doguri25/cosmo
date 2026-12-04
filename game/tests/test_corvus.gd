@@ -90,6 +90,9 @@ func test_new_worlds_load_and_hazards_run() -> void:
 		assert_true(w.creatures.size() > 10, "%s creatures (%d)" % [id, w.creatures.size()])
 		var hd: HazardDirector = w.find_child("HazardDirector", true, false)
 		assert_true(hd != null, id + " hazards")
+		# out of the landing's shelter (v4.4: the respawn point is sheltered like the pod)
+		var out: Vector3 = w.spawn_point() + (w.spawn_point() - w.pod_position()).normalized() * 30.0
+		w.player.global_position = Vector3(out.x, w.hf.height_at(out.x, out.z) + 1.0, out.z)
 		if hd:
 			for hid in hd.events:
 				hd.events[hid].force_active()

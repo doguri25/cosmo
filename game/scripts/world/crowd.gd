@@ -1508,16 +1508,10 @@ func _plan_errand(i: int, p: Dictionary) -> void:
 			p["face"] = sl["face"]
 			p["spot"] = sl["spot"]
 	if rt.size() < 2:   # linger: a few metres away on free ground, looking about
-		var r: RandomNumberGenerator = p["r"]
-		for attempt in 12:
-			var a := r.randf() * TAU
-			var q := here + Vector2(cos(a), sin(a)) * r.randf_range(3.0, 9.0)
-			if is_free(q):
-				rt = route(here, fc, q, _cell(q))
-				if rt.size() >= 2:
-					p["face"] = q + Vector2(cos(a), sin(a)) * 3.0
-					p["spot"] = -1
-					break
+		rt = _linger(p, here, fc)
+		if rt.size() < 2 and not crowd.is_empty():   # v4.4: hemmed in by people (a full chat circle): past them after all
+			_unblock(crowd)
+			rt = _linger(p, here, fc)
 	_unblock(crowd)
 	_unblock(blocked)
 	if rt.size() < 2:
@@ -1536,6 +1530,21 @@ func _plan_errand(i: int, p: Dictionary) -> void:
 	p["blocked"] = 0.0
 	p["dir"] = (rt[1] - rt[0]).normalized() if rt[0].distance_to(rt[1]) > 0.001 else p["dir"]
 	p["state"] = "depart"
+
+## A short linger route for person p (no slot to go to): a few metres away on free ground, looking
+## about (sets its facing target; spot -1). Empty when twelve tries find no way.
+func _linger(p: Dictionary, here: Vector2, fc: Vector2i) -> PackedVector2Array:
+	var r: RandomNumberGenerator = p["r"]
+	for attempt in 12:
+		var a := r.randf() * TAU
+		var q := here + Vector2(cos(a), sin(a)) * r.randf_range(3.0, 9.0)
+		if is_free(q):
+			var rt := route(here, fc, q, _cell(q))
+			if rt.size() >= 2:
+				p["face"] = q + Vector2(cos(a), sin(a)) * 3.0
+				p["spot"] = -1
+				return rt
+	return PackedVector2Array()
 
 ## v4.3: while a route is planned the cells round everyone standing (at a stall, a bench, in a chat
 ## circle, turning or waiting: every state but "walk") are blocked like a prop, so A* and the string

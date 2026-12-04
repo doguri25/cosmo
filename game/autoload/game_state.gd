@@ -64,6 +64,10 @@ var audio := AUDIO_DEFAULTS.duplicate()
 var _settings_written := ""   # the settings file's text as last written (skips writing it again)
 var intro_seen := false
 var dead := false
+## v4.4: a menu is open in the world (PlanetWorld / CaveWorld ui_open: terminal, map, help, a story
+## dialogue). It covers the HUD's vitals and hazard banner and stops the explorer's controls, so meanwhile
+## nothing hurts or drains the explorer (apply_damage) — as hostiles only posture behind a menu (v4.3).
+var menu_open := false
 var save_path := SAVE_PATH   # tests redirect this; the free-exploration slot
 ## Spec v4 §9: "free" (free exploration, today's game) or "story" (a role's story). Each mode
 ## has its own save slot (slot_path); a save from before v4 has no mode and is the free slot.
@@ -71,6 +75,13 @@ const MODES := ["free", "story"]
 var mode := "free"
 var story := {}          # story progress (StoryBook.fresh / parse), story mode only
 var saved_at := 0.0      # unix time of the last save: "continue" picks the newest slot
+## v4.4: the world writes the slot while exploring (autosave(), and at once when the game loses focus or
+## the window closes), not only at a landing, a warp, the cave, the shop or a chapter: closing the browser
+## tab (the usual way to stop on the web; a phone drops a tab in the background) lost every scan, capture,
+## decoded site, quiz answer and mission finished since then.
+const AUTOSAVE_SEC := 5.0
+var _autosave_t := 0.0
+var _saved_text := ""    # the slot's content (without saved_at) as last written or loaded
 
 ## The warp ship kept for the session (warp.gd ship_scene) is let go at exit, so its textures
 ## are not reported leaked at shutdown.
@@ -102,8 +113,9 @@ func reset() -> void:
 	current_region = "main"; visited_regions = {}
 	experiments = {}
 	edu_level = "middle"; quiz_done = {}; quiz_tried = {}; quiz_correct = {}; pending_quiz = []; facts = {}
-	intro_seen = false; dead = false
+	intro_seen = false; dead = false; menu_open = false
 	mode = "free"; story = {}; saved_at = 0.0
+	_autosave_t = 0.0; _saved_text = ""
 
 ## A new story game for a role (title: story mode).
 func start_story(role: String) -> void:
@@ -161,7 +173,7 @@ func o2_factor() -> float:
 
 ## Applies per-call damage. suit_dmg and o2_drain are raw amounts (already * dt).
 func apply_damage(suit_dmg: float, o2_drain: float, cause: String = "") -> void:
-	if dead:
+	if dead or menu_open:
 		return
 	suit = clampf(suit - suit_dmg * float(role()["suit_mult"]), 0.0, 100.0)
 	oxygen = clampf(oxygen - o2_drain * o2_factor(), 0.0, 100.0)
@@ -357,8 +369,10 @@ func save_to(path: String) -> bool:
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
 		return false
-	f.store_string(JSON.stringify(to_dict()))
+	var d := to_dict()
+	f.store_string(JSON.stringify(d))
 	f.close()
+	_saved_text = _content_text(d)
 	return true
 
 func load_from(path: String) -> bool:
@@ -370,11 +384,29 @@ func load_from(path: String) -> bool:
 		reset()
 		return false
 	from_dict(parsed)
+	_saved_text = _content_text(to_dict())
 	return true
 
 func save_game() -> bool:
 	saved_at = Time.get_unix_time_from_system()
+	_autosave_t = 0.0
 	return save_to(slot_path(mode))
+
+## What a save holds but the time it was made (autosave writes only when this changed).
+static func _content_text(d: Dictionary) -> String:
+	d.erase("saved_at")
+	return JSON.stringify(d)
+
+## Called by the world every frame while the explorer plays (planet and cave; not while dead): every
+## AUTOSAVE_SEC s the slot is written when what it would hold changed. Returns whether it wrote.
+func autosave(dt: float) -> bool:
+	_autosave_t += dt
+	if _autosave_t < AUTOSAVE_SEC or dead:
+		return false
+	_autosave_t = 0.0
+	if _content_text(to_dict()) == _saved_text:
+		return false
+	return save_game()
 
 ## Loads the slot of the current mode.
 func load_game() -> bool:

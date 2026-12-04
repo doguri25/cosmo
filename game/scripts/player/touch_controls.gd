@@ -55,6 +55,17 @@ func _button(act: String, down: bool) -> void:
 			if down:
 				world.interact()
 
+## v4.4: lets go of the stick, the view finger and the held buttons (a story dialogue pauses the world: the
+## releases made meanwhile never arrive here).
+func release() -> void:
+	_move_id = -1
+	_look_id = -1
+	if world != null and world.player != null:
+		world.player.input_move = Vector2.ZERO
+		world.player.touch_jump_held = false
+	if _pad != null:
+		_pad.queue_redraw()
+
 func _input(event: InputEvent) -> void:
 	if world == null or world.player == null:
 		return
