@@ -227,6 +227,57 @@ func test_a_story_dialogue_lets_go_of_held_inputs() -> void:
 	for m in ["free", "story"]:
 		DirAccess.remove_absolute(GameState.slot_path(m))
 
+# ------------------------------------------------------------------ respawn during a hazard
+## The respawn point (the landing, 12 m from the pod) lay outside the pod's shelter (8 m): an explorer
+## who died in acid rain, a flare or a storm woke up in it again — on Pyro the suit fell to 45 % within
+## 6 s of standing there (the air draining too) — a second death before reaching the pod. The respawn
+## point is sheltered like the pod now (v4.3 made it safe from hostiles).
+func test_the_respawn_point_shelters_from_global_hazards() -> void:
+	var w = await _planet("pyro")
+	w.set_process(false)
+	w.headless_fast = false   # the frame as the game runs it (driven here by hand)
+	var hd: HazardDirector = w.get_node("HazardDirector")
+	hd.set_process(false)
+	hd.events["acid_rain"].force_active()
+	GameState.apply_damage(1000.0, 0.0, "산성비")   # died in it
+	assert_true(GameState.dead, "dead")
+	GameState.respawn()   # HUD._respawn
+	w.respawn_player()
+	await tree.physics_frame
+	for k in 100:   # 10 s standing at the respawn point
+		w._process(0.1)
+		hd._process(0.1)
+		if hd.events["acid_rain"].state != HazardEvent.ACTIVE:
+			hd.events["acid_rain"].force_active()
+	assert_false(GameState.dead, "alive")
+	assert_near(GameState.suit, 100.0, 0.01, "the acid rain does not reach the respawn point")
+	assert_near(GameState.oxygen, 100.0, 0.01, "nor does the toxic air")
+	# the shelter is the landing's: a little further out the rain burns again
+	var out: Vector3 = w.spawn_point() + (w.spawn_point() - w.pod_position()).normalized() * 12.0
+	w.player.global_position = Vector3(out.x, w.hf.height_at(out.x, out.z) + 1.0, out.z)
+	w._process(0.5)
+	hd._process(0.5)
+	assert_true(GameState.suit < 100.0, "outside the landing the rain burns (%.1f)" % GameState.suit)
+	w.headless_fast = true
+	await _free(w)
+
+## The rescue beacon (the terminal, 30 SP: the pod lifts the explorer back to the landing) worked while
+## the explorer lay dead (the HUD's buttons stay usable behind the death panel): it took the points and
+## moved the body, which stayed dead. Only the living call the pod.
+func test_the_rescue_beacon_is_not_for_the_dead() -> void:
+	var w = await _planet("aether")
+	var away: Vector3 = w.pod_position() + Vector3(80, 0, 80)
+	w.player.global_position = Vector3(away.x, w.hf.height_at(away.x, away.z) + 1.0, away.z)
+	GameState.science = 200
+	GameState.apply_damage(1000.0, 0.0, "test")
+	assert_false(w.can_rescue(), "no rescue for the dead")
+	assert_false(w.rescue_to_pod(), "the beacon refuses")
+	assert_eq(GameState.science, 200, "no points taken")
+	GameState.respawn()
+	w.player.global_position = Vector3(away.x, w.hf.height_at(away.x, away.z) + 1.0, away.z)
+	assert_true(w.rescue_to_pod(), "alive, the beacon works")
+	await _free(w)
+
 # ------------------------------------------------------------------ the breath under water
 ## The breath the swim line shows ("숨 N초") — and the dive limit the suit keeps by it — left out the role's
 ## oxygen use and the O₂ tank Mk.II that GameState.apply_damage applies: an explorer with the tank (0.65 ×

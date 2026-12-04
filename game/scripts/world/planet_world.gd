@@ -264,10 +264,17 @@ func pod_position() -> Vector3:
 func cave_position() -> Vector3:
 	return _cave_pos
 
+## Sheltered from the air and the hazards that cover the planet: the pod's shield, and (v4.4) the landing
+## where the explorer wakes up again (spawn_point, 12 m from the pod) — a death in acid rain or a flare
+## woke up in it and died again before reaching the pod. Plus the hooks' shelters (ruins, the hub, caves).
 func player_shelter_at(pos: Vector3) -> bool:
 	var r := POD_SHELTER_R * (2.0 if GameState.has_item("pod_shield") else 1.0)
 	if Vector2(pos.x - _pod_pos.x, pos.z - _pod_pos.z).length() < r:
 		return true
+	if hf != null and layout.has("landing"):
+		var sp := spawn_point()
+		if Vector2(pos.x - sp.x, pos.z - sp.z).length() < POD_SHELTER_R:
+			return true
 	for s in extra_shelters:
 		if pos.distance_to(s["pos"]) < s["r"]:
 			return true
@@ -538,9 +545,10 @@ func on_laser(point: Vector3) -> void:
 
 ## The rescue beacon (safety net for any pit or ledge the explorer cannot leave): the pod's autopilot
 ## comes and lifts them back to the landing for RESCUE_SP science points. Not from caves (the cave
-## has its own exit) and not when already at the pod.
+## has its own exit), not when already at the pod, and not for the dead (v4.4: the HUD's terminal button
+## stays usable behind the death panel; it took the points and moved the body).
 func can_rescue() -> bool:
-	return player != null and not near_pod() and not in_cave() and not player.in_cave
+	return player != null and not GameState.dead and not near_pod() and not in_cave() and not player.in_cave
 
 func rescue_to_pod() -> bool:
 	if not can_rescue():
