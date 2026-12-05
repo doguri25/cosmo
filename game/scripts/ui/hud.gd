@@ -1240,6 +1240,7 @@ func _on_note(note_id: String) -> void:
 	note_title.text = n["title"]
 	note_body.text = ScienceNotes.text(note_id, GameState.edu_level)
 	_note_id = note_id
+	load("res://scripts/ui/field_cards.gd").note_shown(self, note_id)   # v4.5 §3: "자세히" opens its picture card
 	science_card.visible = true
 	UIStyle.slide_in(science_card, 0.0, Vector2.ZERO)
 	note_token += 1

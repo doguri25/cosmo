@@ -7,6 +7,8 @@ const Species = preload("res://data/species.gd")
 const Regions = preload("res://data/regions.gd")
 const HUDScript = preload("res://scripts/ui/hud.gd")
 const TouchScript = preload("res://scripts/player/touch_controls.gd")
+const PictureCard = preload("res://scripts/ui/picture_card.gd")   # v4.5 §3
+const FieldCards = preload("res://scripts/ui/field_cards.gd")
 const Surfaces = preload("res://data/surfaces.gd")
 
 const POD_SHELTER_R := 8.0
@@ -46,6 +48,7 @@ var ui_open := false:
 var mouse_lock := MouseLock.new()   # spec v3.1 §4: C locks mouse look; the cursor is free by default
 var mouse_locked: bool:
 	get: return mouse_lock.locked
+var picture_card: Control = null   # v4.5 §3: the open picture card (open_picture_card)
 var hazard_status := ""           # set by HazardDirector
 var terrain_mat: ShaderMaterial
 const LOAD_BUDGET_MS := 14.0      # terrain + AO build time per frame behind the loading screen (v3.2 review)
@@ -212,6 +215,7 @@ func load_planet(id: String, region: String = "main") -> void:
 		Events.say(arrival_text(first_landing, first_region))
 		if first_landing:
 			GameState.queue_quiz("planet:" + id)
+			FieldCards.trigger("planet:" + id)   # v4.5 §3: its picture cards wait
 		if not GameState.seen_notes.has("help_hint") and not DisplayServer.is_touchscreen_available():   # touch screens have no H key
 			GameState.seen_notes["help_hint"] = true
 			Events.notify("H 키 또는 '조작' 버튼: 조작법 보기 · 화살표 키로 둘러보기")
@@ -642,6 +646,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action("use_tool") and (not event is InputEventMouse or InputMode.is_real_mouse(event)):   # left click on the game view (UI clicks never get here) or Q
 		tools.holding = event.is_pressed()
 
+## v4.5 §3: a concept's picture card over the world (the HUD banner's "자세히", the terminal academy). It
+## holds the menu shield while it is up and lets go of it on closing, on death and on a scene change.
+func open_picture_card(concept_id: String) -> Control:
+	picture_card = PictureCard.open_in_world(self, concept_id)
+	return picture_card
+
 ## Asks the helper whether to change the pointer (a menu opened or closed, the browser lock).
 func _sync_mouse_lock(dt: float) -> void:
 	var want := mouse_lock.sync(dt, ui_open, Input.mouse_mode)
@@ -671,6 +681,7 @@ func _process(dt: float) -> void:
 		if item["t"] <= 0.0:
 			item["c"].revive()
 			_respawn_queue.erase(item)
+	FieldCards.tick(self, hud, dt)   # v4.5 §3: a field card when its time comes
 	GameState.autosave(dt)   # v4.4: progress kept without a landing (closing the tab lost it)
 
 ## A world freed with a menu open (a warp chosen in the terminal) leaves no shield behind.

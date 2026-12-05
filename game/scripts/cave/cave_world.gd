@@ -7,6 +7,8 @@ const Species = preload("res://data/species.gd")
 const Hazards = preload("res://data/hazards.gd")
 const HUDScript = preload("res://scripts/ui/hud.gd")
 const TouchScript = preload("res://scripts/player/touch_controls.gd")
+const PictureCard = preload("res://scripts/ui/picture_card.gd")   # v4.5 §3
+const FieldCards = preload("res://scripts/ui/field_cards.gd")
 const KIT := "res://assets/models/cave/"
 
 const ROCK := {"aether": "#4f7380", "verdant": "#5f7552", "solaris": "#9a6a48", "pyro": "#7a4434", "glacies": "#8fb5d6", "architect": "#5a4a80",
@@ -38,6 +40,7 @@ var ui_open := false:
 var mouse_lock := MouseLock.new()   # spec v3.1 §4: C locks mouse look; the cursor is free by default
 var mouse_locked: bool:
 	get: return mouse_lock.locked
+var picture_card: Control = null   # v4.5 §3: the open picture card (open_picture_card)
 var hazard_status := ""
 var sky = null
 var waypoint = null
@@ -441,6 +444,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action("use_tool") and (not event is InputEventMouse or InputMode.is_real_mouse(event)):   # left click on the game view or Q (spec v3.1 §4)
 		tools.holding = event.is_pressed()
 
+## v4.5 §3: a concept's picture card over the world (the HUD banner's "자세히", the terminal academy). It
+## holds the menu shield while it is up and lets go of it on closing, on death and on a scene change.
+func open_picture_card(concept_id: String) -> Control:
+	picture_card = PictureCard.open_in_world(self, concept_id)
+	return picture_card
+
 ## Asks the helper whether to change the pointer (a menu opened or closed, the browser lock).
 func _sync_mouse_lock(dt: float) -> void:
 	var want := mouse_lock.sync(dt, ui_open, Input.mouse_mode)
@@ -457,6 +466,7 @@ func _process(dt: float) -> void:
 		if player.global_position.distance_to(it["pos"]) < it["r"]:
 			near = it["prompt"]
 	Events.interact_prompt.emit(near)
+	FieldCards.tick(self, hud, dt)   # v4.5 §3: a field card when its time comes
 	GameState.autosave(dt)   # v4.4: as on the surface (the planet is the cave's: a load lands at its pod)
 
 ## A world freed with a menu open (a warp chosen in the terminal) leaves no shield behind.
