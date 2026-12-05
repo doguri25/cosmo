@@ -62,6 +62,9 @@ const AUDIO_DEFAULTS := {"master": 0.9, "sfx": 1.0, "ambience": 0.8, "music": 0.
 const SETTINGS_FILE := "settings.json"
 var audio := AUDIO_DEFAULTS.duplicate()
 var _settings_written := ""   # the settings file's text as last written (skips writing it again)
+## v4.5 §2: the HUD mode (full → minimal → hidden), kept in the settings file with the sound.
+const HUD_MODES := ["full", "minimal", "hidden"]
+var hud_mode := "full"
 var intro_seen := false
 var dead := false
 ## v4.4: a menu is open in the world (PlanetWorld / CaveWorld ui_open: terminal, map, help, a story
@@ -112,6 +115,7 @@ func _ready() -> void:
 	var saved = read_settings()
 	if saved is Dictionary:
 		audio = parse_audio(saved.get("audio"))
+		hud_mode = parse_hud_mode(saved.get("hud_mode"))
 
 ## Seed for one purpose of one planet in this run, e.g. seed_for("aether:props").
 func seed_for(key: String) -> int:
@@ -235,7 +239,7 @@ func settings_path() -> String:
 		return save_path.get_base_dir().path_join(SETTINGS_FILE)
 	return "%s_%s" % [save_path.get_basename(), SETTINGS_FILE]
 
-## The settings file's contents ({"audio": {...}}), or null when it is missing or corrupt.
+## The settings file's contents ({"audio": {...}, "hud_mode": "full"}), or null when it is missing or corrupt.
 func read_settings():
 	var p := settings_path()
 	if not FileAccess.file_exists(p):
@@ -246,7 +250,7 @@ func read_settings():
 	return j.data
 
 func save_settings() -> bool:
-	var text := JSON.stringify({"audio": audio})
+	var text := JSON.stringify({"audio": audio, "hud_mode": hud_mode})
 	if text == _settings_written and FileAccess.file_exists(settings_path()):
 		return true
 	var f := FileAccess.open(settings_path(), FileAccess.WRITE)
@@ -256,6 +260,15 @@ func save_settings() -> bool:
 	f.close()
 	_settings_written = text
 	return true
+
+## v4.5 §2: sets the HUD mode (cleaned by parse_hud_mode) and keeps it in the settings file.
+func set_hud_mode(m) -> void:
+	hud_mode = parse_hud_mode(m)
+	save_settings()
+
+## A saved HUD mode: one of HUD_MODES, anything else "full".
+static func parse_hud_mode(v) -> String:
+	return v if v is String and v in HUD_MODES else "full"
 
 ## Safe parsing of saved sound settings: numbers clamped to 0..1, anything else falls back to
 ## the default; only a real bool mutes.
@@ -356,6 +369,7 @@ func from_dict(d: Dictionary) -> void:
 	var shared = read_settings()
 	if shared is Dictionary:
 		audio = parse_audio(shared.get("audio"))
+		hud_mode = parse_hud_mode(shared.get("hud_mode"))
 		audio_changed.emit()
 	elif d.has("audio"):
 		audio = parse_audio(d["audio"])
