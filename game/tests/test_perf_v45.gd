@@ -354,8 +354,14 @@ func test_cave_warms_behind_the_cover() -> void:
 			guard += 1
 			await tree.process_frame
 		assert_false(c.warming, "visit %d: warmed (%d frames)" % [visit, guard])
+		var hand := 0
 		for e in Warmup.draws(c, "cave:low"):
-			assert_true(Warmup.is_done(e["sig"]), "visit %d: %s warmed in every light state" % [visit, e["node"].name])
+			if Warmup.under_any(e, [c.tools.fx, c.player]):
+				hand += 1
+				assert_true(Warmup.is_done(e["sig"]), "visit %d: %s (at hand) warmed in every light state" % [visit, e["node"].name])
+			else:   # the cave's own: compiled by the first view drawn under the cover, the rest as first seen
+				assert_false(Warmup.is_drawn(e["sig"]), "visit %d: %s (the cave's) is not drawn as a proxy" % [visit, e["node"].name])
+		assert_true(hand >= 5, "visit %d: the tool effects are among the cave's draws (%d)" % [visit, hand])
 		if visit == 1:
 			assert_eq(Warmup.landing_proxies, proxies, "the second cave draws no proxy")
 		guard = 0

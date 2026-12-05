@@ -58,23 +58,27 @@ func _ready() -> void:
 const WARM_PER_FRAME := 16    # warm-up proxies drawn per frame behind the cover
 var warming := false
 
-## Behind the cover enter_cave raised: each draw of the cave (its kit, crystals, guardians, hazards, the
-## explorer's tools) in every light state it is not warmed in this session — the flashlight (a spot) is
-## on wherever the explorer looks, crystal lamps (omni) here and there — a few a frame on a stage far
-## above the cave (its camera sees only the proxies), then the explorer's first view once. The cave
-## holds still meanwhile (no air drain, guardian or hazard). The caves share their kit and effects, so a
-## later cave this session has little or nothing left to draw. Its shaders are kept for the session.
+## Behind the cover enter_cave raised: what the explorer has at hand (the tool effects, the suit's own
+## draws: a first shot or scan in the cave meets the cave's environment, new variants) in every light
+## state it is not warmed in this session — the flashlight (a spot) is on wherever the explorer looks,
+## crystal lamps (omni) here and there — a few a frame on a stage far above the cave (its camera sees
+## only the proxies), then the explorer's first view once, which compiles the cave's own draws in sight
+## in the states they are shown in. The rest of the cave compiles as it is first seen, as before: all of
+## it in every state doubled the wait under the cover. The cave holds still meanwhile (no air drain,
+## guardian or hazard). The tools are the same in every cave, so a later cave this session has nothing
+## left to draw. Its shaders are kept for the session.
 func warm_up() -> void:
 	warming = true
 	process_mode = Node.PROCESS_MODE_DISABLED
 	for l in Warmup.lights_under(self):   # (the cave's lights never reach a proxy)
 		Warmup.exclude_proxy_layer(l)
 	var draws := Warmup.draws(self, "cave:" + str(GameState.quality))
+	var hand := draws.filter(func(e): return Warmup.under_any(e, [tools.fx, player]))
 	var screen_fx := Warmup.canvas_rig(self, SceneCover.LAYER)   # (hidden screen effects, under the cover)
 	var stage := Warmup.stage(self, player.global_position)
 	(stage.get_node("WarmCam") as Camera3D).current = true
 	for st in Warmup.STATES:
-		var todo := draws.filter(func(e): return not Warmup.drawn_in(e["sig"], st))
+		var todo := hand.filter(func(e): return not Warmup.drawn_in(e["sig"], st))
 		var i := 0
 		while i < todo.size():
 			Warmup.stage_draw(stage, todo.slice(i, i + WARM_PER_FRAME), st)
