@@ -193,6 +193,8 @@ func _process(_dt: float) -> void:
 	# 3D is drawn behind the screen only in the frames that warm something (the sky is not drawn for
 	# nothing in the frames between: the screen stays light)
 	get_viewport().disable_3d = true
+	if SceneCover.of(get_tree()) != null:
+		return   # v4.5: the game is starting (its cover is coming up): no warm frame now
 	if _cooldown > 0:
 		_cooldown -= 1
 		return

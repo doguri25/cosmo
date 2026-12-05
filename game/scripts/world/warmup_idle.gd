@@ -175,8 +175,8 @@ func _reason() -> String:
 	var menu: bool = world.get("ui_open") == true
 	if world.get_viewport().disable_3d or (world.process_mode == Node.PROCESS_MODE_DISABLED and not (_mobile and menu)):
 		return "loading"   # (a phone's story dialogue stops the world too: a menu moment, below)
-	if world.is_queued_for_deletion():
-		return "leaving"
+	if world.is_queued_for_deletion() or SceneCover.of(get_tree()) != null:
+		return "leaving"   # (v4.5: a scene change's cover is coming up — the warp, a cave)
 	if menu and not _mobile:
 		return "menu"   # the terminal, the pod menu (where the warp is chosen), the map
 	if menu:

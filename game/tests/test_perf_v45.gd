@@ -1,12 +1,14 @@
 extends "res://tests/test_case.gd"
 ## v4.5 §1: no hitch on the first use of a tool or at a scene change.
 ##  * the tool effects (and what the explorer carries) are warmed behind the landing's loading screen in
-##    every light state, not in idle frames after it (a tool used in the first second, while moving);
+##    the light states met near the landing, not in idle frames after it (a tool used in the first
+##    second, while moving);
 ##  * on a phone (low quality) the tool lights light no world draw: the first scan or shot gives no
 ##    terrain, water or rock a light variant it never had (the scanner's 1.2 s stall in software GL);
 ##  * the background warm-up leaves the first seconds after a loading screen alone, and on a phone a
 ##    menu moment is not stuck behind a world item at the head of its queue (deferred v4.4 #5);
-##  * the warp builds its scene behind a cover, and the loading screens are up before the heavy work.
+##  * a scene change (the warp, a cave in and out, the title's start) covers the screen first (SceneCover);
+##    the warp and the cave build and warm their shaders behind the cover, then lift it.
 ## Counters and frame orders only (no absolute times: the machine running the tests may be busy).
 
 func _world(id: String, quality: String = "low", fast: bool = false) -> Node:
@@ -35,19 +37,26 @@ func _at_hand(w: Node) -> Array:
 	return Warmup.draws(w.tools.fx, w.warm_context()) + Warmup.draws(w.player, w.warm_context())
 
 # ------------------------------------------------------------------ the first use of a tool
+## High quality: in every light state (the tool lights add an omni and a spot). Low: in the light states
+## the lights near the landing give (the tool lights stay off on a phone), the others first in the idle
+## warm-up's queue.
 func test_tool_effects_are_built_during_loading() -> void:
 	for q in ["low", "high"]:
 		Warmup.release()
 		var w = await _world("aether", q)
 		var hand := _at_hand(w)
 		assert_true(Warmup.draws(w.tools.fx, w.warm_context()).size() >= 6, "%s: the tool effects are listed (%d)" % [q, hand.size()])
+		var states: Array = Warmup.STATES if q == "high" else Warmup.states_near(w.player.global_position, ExplorerTools.RANGE["laser"], Warmup.lights_under(w))
+		assert_true(states.has(""), "%s: unlit at least" % q)
+		var left := 0
 		for e in hand:
-			assert_true(Warmup.is_done(e["sig"]), "%s: %s warmed in every light state behind the loading screen (left: %s)" % [q, e["node"].name, Warmup.states_left(e["sig"])])
-		var sigs := {}
-		for e in hand:
-			sigs[e["sig"]] = true
-		for item in w.warm_idle.queue:
-			assert_false(item.has("e") and sigs.has(item["e"]["sig"]), "%s: %s is not left for the idle frames" % [q, item.get("e", {}).get("node", "?")])
+			for st in states:
+				assert_true(Warmup.drawn_in(e["sig"], st), "%s: %s warmed in light state '%s' behind the loading screen" % [q, e["node"].name, st])
+			left += Warmup.steps_left(e["sig"], e["cast"]).size()
+		if q == "high":
+			assert_eq(left, 0, "high: nothing at hand is left for the idle frames")
+		var head: Array = w.warm_idle.queue.slice(0, left)
+		assert_eq(head.filter(func(it): return it.get("hand", false)).size(), left, "%s: what is left at hand (%d steps) heads the idle queue" % [q, left])
 		await _free(w)
 
 ## A creature 7 m in front of the explorer, the view on it.
@@ -189,3 +198,127 @@ func test_idle_warmup_is_not_stuck_behind_its_first_item() -> void:
 	assert_true(idle.queue.has(head), "the world item at the head still waits for play")
 	w.ui_open = false
 	await _free(w)
+
+# ------------------------------------------------------------------ scene changes
+## A warp chosen in the world covers the screen first (a frame or two after the press, never a frozen
+## picture of the world), and the warp scene is changed to only once a frame has been drawn covered.
+func test_a_warp_press_covers_the_screen_before_the_scene_changes() -> void:
+	GameState.reset()
+	GameState.current_planet = "aether"
+	assert_true(Travel.go(tree, "verdant"), "the warp starts")
+	var c := SceneCover.of(tree)
+	assert_true(c != null, "the cover is raised at the press")
+	assert_eq(c._pending, "res://scenes/warp.tscn", "the warp scene comes once the cover is drawn")
+	assert_false(Travel.go(tree, "verdant"), "a second press starts no second change")
+	SceneCover.drop(tree)   # (the test runner keeps its own scene)
+	await tree.process_frame
+	assert_true(SceneCover.of(tree) == null, "dropped")
+	tree.remove_meta("warp_target")
+	tree.remove_meta("warp_region")
+
+## The warp's heavy build (the ship model, the tunnel, the effects, its shaders' first draw) runs a part a
+## frame while the cover is opaque; the trip's clock, its sounds and its cards start when the cover lifts.
+func test_warp_scene_prepares_behind_the_cover() -> void:
+	for q in ["low", "high"]:
+		GameState.reset()
+		GameState.quality = q
+		Warmup.release()
+		tree.set_meta("warp_target", "verdant")
+		var cover := SceneCover.raise(tree, "워프 준비 중…")
+		var guard := 0
+		while not cover.is_covered and guard < 100:
+			guard += 1
+			await tree.process_frame
+		var w = load("res://scenes/warp.tscn").instantiate()
+		w.change_scene = false
+		tree.root.add_child(w)
+		assert_true(w.preparing, "%s: the warp prepares behind the cover" % q)
+		assert_true(w.ship_part("Hull") == null, "%s: the ship is not built in _ready (a part a frame)" % q)
+		guard = 0
+		while w.preparing and guard < 2000:
+			guard += 1
+			await tree.process_frame
+		assert_false(w.preparing, "%s: prepared (%d frames)" % [q, guard])
+		assert_true(w.ship_part("Hull") != null, "%s: the ship is built" % q)
+		var frames := {}
+		for s in w.prep_log:
+			frames[s["frame"]] = true
+			assert_true(s["covered"], "%s: %s ran behind the opaque cover" % [q, s["step"]])
+			assert_eq(s["t"], 0.0, "%s: the trip's clock waits during %s" % [q, s["step"]])
+		assert_true(frames.size() >= 8, "%s: the build is spread over frames (%d)" % [q, frames.size()])
+		assert_true(Warmup.is_drawn("warp:" + q), "%s: what the trip shows later (the jump, the arrival) was drawn behind the cover too" % q)
+		guard = 0
+		while SceneCover.of(tree) != null and guard < 200:
+			guard += 1
+			await tree.process_frame
+		assert_true(SceneCover.of(tree) == null, "%s: the cover lifts and goes" % q)
+		assert_true(w._t > 0.0, "%s: the trip runs once it is lifted" % q)
+		w.queue_free()
+		await tree.process_frame
+		tree.remove_meta("warp_target")
+
+## Into a cave, out of it, and from the title into the game: each covers the screen first and changes
+## the scene once a frame has been drawn covered (the old scene's last picture is the cover).
+func test_cave_and_title_changes_cover_the_screen_first() -> void:
+	GameState.reset()
+	GameState.quality = "low"
+	var w = await _world("aether", "low", true)
+	w.enter_cave()
+	assert_eq(SceneCover.of(tree)._pending if SceneCover.of(tree) else "", "res://scenes/cave.tscn", "into the cave: covered first")
+	SceneCover.drop(tree)
+	await _free(w)
+	var cw = load("res://scripts/cave/cave_world.gd").new()
+	cw.headless_fast = true
+	tree.root.add_child(cw)
+	cw.build("aether")
+	cw.exit_cave()
+	assert_eq(SceneCover.of(tree)._pending if SceneCover.of(tree) else "", "res://scenes/world.tscn", "out of the cave: covered first")
+	SceneCover.drop(tree)
+	await _free(cw)
+	var t = load("res://scenes/title.tscn").instantiate()
+	tree.root.add_child(t)
+	t.standalone = false
+	t._go("aether")
+	assert_eq(SceneCover.of(tree)._pending if SceneCover.of(tree) else "", "res://scenes/world.tscn", "from the title: covered first")
+	SceneCover.drop(tree)
+	await _free(t)
+	for k in ["next_planet", "next_region", "spawn_at", "cave_planet"]:
+		if tree.has_meta(k):
+			tree.remove_meta(k)
+
+## A cave entered from the planet is warmed behind the cover: each of its draws in every light state (the
+## flashlight is on everywhere, crystal lamps here and there), the cave held still meanwhile; then the
+## cover lifts. A second cave this session has nothing left to warm.
+func test_cave_warms_behind_the_cover() -> void:
+	GameState.reset()
+	GameState.quality = "low"
+	Warmup.release()
+	for visit in 2:
+		var cover := SceneCover.raise(tree, "")
+		var guard := 0
+		while not cover.is_covered and guard < 100:
+			guard += 1
+			await tree.process_frame
+		tree.set_meta("cave_planet", "aether")
+		var c = load("res://scenes/cave.tscn").instantiate()
+		tree.root.add_child(c)
+		var proxies := Warmup.landing_proxies
+		assert_true(c.warming, "visit %d: the cave warms behind the cover" % visit)
+		assert_eq(c.process_mode, Node.PROCESS_MODE_DISABLED, "visit %d: and holds still meanwhile" % visit)
+		guard = 0
+		while c.warming and guard < 3000:
+			guard += 1
+			await tree.process_frame
+		assert_false(c.warming, "visit %d: warmed (%d frames)" % [visit, guard])
+		for e in Warmup.draws(c, "cave:low"):
+			assert_true(Warmup.is_done(e["sig"]), "visit %d: %s warmed in every light state" % [visit, e["node"].name])
+		if visit == 1:
+			assert_eq(Warmup.landing_proxies, proxies, "the second cave draws no proxy")
+		guard = 0
+		while SceneCover.of(tree) != null and guard < 200:
+			guard += 1
+			await tree.process_frame
+		assert_true(SceneCover.of(tree) == null, "visit %d: the cover lifts" % visit)
+		assert_eq(c.process_mode, Node.PROCESS_MODE_INHERIT, "visit %d: the cave runs" % visit)
+		await _free(c)
+	tree.remove_meta("cave_planet")

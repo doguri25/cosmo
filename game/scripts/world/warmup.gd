@@ -357,10 +357,11 @@ static func lit_state(nodes: Array, lights: Array) -> String:
 	return ("o" if omni else "") + ("s" if spot else "")
 
 ## v4.5 §1: the draws under `roots` (what the explorer has at hand: the tool effects, waiting hidden until
-## used, and the explorer's own) by the warm-up steps they have left — {state: [draws]}, "shadow" for a
-## shadow pass alone — less the (state, draw) pairs `planned` already holds (the first frame's groups).
-## The landing's loading screen draws them all: a tool used in its first second finds them compiled.
-static func hand_groups(entries: Array, roots: Array, planned: Dictionary = {}) -> Dictionary:
+## used, and the explorer's own) by the warm-up steps they have left in `states` — {state: [draws]},
+## "shadow" for a shadow pass alone — less the (state, draw) pairs `planned` already holds (the first
+## frame's groups). The landing's loading screen draws them: a tool used in its first second finds them
+## compiled.
+static func hand_groups(entries: Array, roots: Array, planned: Dictionary = {}, states: Array = STATES) -> Dictionary:
 	var have := {}
 	for st in planned:
 		for e in planned[st]:
@@ -370,11 +371,32 @@ static func hand_groups(entries: Array, roots: Array, planned: Dictionary = {}) 
 		if not under_any(e, roots):
 			continue
 		for st in steps_left(e["sig"], e["cast"]):
-			if have.has(st + "|" + e["sig"]):
+			if have.has(st + "|" + e["sig"]) or (st != "shadow" and not states.has(st)):
 				continue
 			if not out.has(st):
 				out[st] = []
 			out[st].append(e)
+	return out
+
+## v4.5 §1: the light states a tool used within `reach` m of `at` can be drawn in: unlit, and each mix of
+## the omni and spot lights shown whose bounds come that near (the pod's lamp, a city's, the flashlight
+## at night). On a phone the tool lights stay off, so these are all a first use near the landing meets;
+## the idle warm-up does the others.
+static func states_near(at: Vector3, reach: float, lights: Array) -> Array:
+	var box := AABB(at - Vector3.ONE * reach, Vector3.ONE * reach * 2.0)
+	var omni := false
+	var spot := false
+	for l in lights:
+		if is_instance_valid(l) and (l as Light3D).is_visible_in_tree() and light_box(l).intersects(box):
+			omni = omni or l is OmniLight3D
+			spot = spot or l is SpotLight3D
+	var out := [""]
+	if omni:
+		out.append("o")
+	if spot:
+		out.append("s")
+	if omni and spot:
+		out.append("os")
 	return out
 
 ## Whether one of the draw's nodes is one of `roots` or under one.

@@ -501,4 +501,5 @@ func _go(planet: String, region: String = "main") -> void:
 	t.set_meta("next_planet", planet)
 	t.set_meta("next_region", region)
 	t.set_meta("spawn_at", "")
-	t.change_scene_to_file("res://scenes/world.tscn")
+	# v4.5 §1: covered first (a press shows at once); the planet's loading screen takes its place
+	SceneCover.change_scene(t, "res://scenes/world.tscn", "착륙 준비 중…")

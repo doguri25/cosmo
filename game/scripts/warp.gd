@@ -168,16 +168,98 @@ func _ready() -> void:
 	_dur = Travel.duration(short)
 	_charge = minf(1.0, _dur * 0.3)
 	_arrive = _dur * 0.3
+	if SceneCover.is_up(get_tree()):   # v4.5 §1: a warp from the world (Travel.go covered the screen)
+		_prepare()
+		return
 	Audio.stop_all()
 	Audio.warp_sequence(_dur, _charge, _dur - _arrive)   # sounds on this screen's own phase times
 	_build_scene()
 	_build_ui()
+	_first_layout()
+	_slide_cards()
+	advance(0.0)
+
+func _first_layout() -> void:
 	get_viewport().size_changed.connect(func(): _layout(get_viewport().get_visible_rect().size))
 	_layout(get_viewport().get_visible_rect().size)
+
+func _slide_cards() -> void:
 	UIStyle.slide_in(_route_card, 0.05)
 	UIStyle.slide_in(_info_card, 0.12, Vector2(48, 0))
 	UIStyle.slide_in(_bottom, 0.2, Vector2(0, 40))
-	advance(0.0)
+
+# ------------------------------------------------------------------ v4.5 §1: built behind the cover
+const PREP_PER_FRAME := 12     # warm-up proxies drawn per frame behind the cover
+var preparing := false         # building behind the cover: the trip's clock, input and sounds wait
+var prep_log: Array = []       # {step, frame, covered, t} per build step (tests)
+
+## A warp from the world: the cover Travel.go raised is up. The scene is built a part a frame behind it
+## (the ship model's load, the tunnel, the effects: each frame draws what the part shows, so its shaders
+## compile under the cover), then the trip's first frame is drawn once, and the draws it shows only
+## later (the jump's flash and tunnel, the arrival's planet and thrusters) are drawn as proxies — unless
+## this session has warmed the warp already (WarmupIdle, WarmupPre). Then the cover lifts and the trip
+## starts: its clock, its sounds, its cards. Nothing stalls while the trip is on screen.
+func _prepare() -> void:
+	preparing = true
+	set_process(false)
+	set_process_unhandled_input(false)
+	Audio.stop_all()
+	var steps: Array = [_build_base]
+	steps.append_array(_parts_builders())
+	steps.append_array([_build_ui, _first_layout])
+	for step in steps:
+		_prep_log(str((step as Callable).get_method()))
+		(step as Callable).call()
+		await get_tree().process_frame
+		if not is_inside_tree():
+			return
+	advance(0.0)   # the trip's first frame, drawn once under the cover
+	_prep_log("first_frame")
+	await get_tree().process_frame
+	if not is_inside_tree():
+		return
+	await _warm_later_draws()
+	if not is_inside_tree():
+		return
+	preparing = false
+	set_process(true)
+	set_process_unhandled_input(true)
+	Audio.warp_sequence(_dur, _charge, _dur - _arrive)
+	SceneCover.lift(get_tree())
+	_slide_cards()
+
+func _prep_log(step: String) -> void:
+	var c := SceneCover.of(get_tree())
+	prep_log.append({"step": step, "frame": Engine.get_process_frames(), "t": _t,
+		"covered": c != null and c.is_covered and c.alpha() >= 1.0})
+
+## The warp's draws (Warmup.warp_draws), each in the light states it is not warmed in, a few a frame on a
+## stage far above the scene (its camera sees only the proxies), as WarmupIdle does in a hidden viewport.
+func _warm_later_draws() -> void:
+	var ctx := "warp:" + str(GameState.quality)
+	if Warmup.is_drawn(ctx):
+		return
+	_warm_lights()
+	var draws := Warmup.warp_draws(self, Warmup.draws(self, ctx), low)
+	var screen_fx := Warmup.canvas_rig(self, SceneCover.LAYER)   # (hidden screen effects, under the cover)
+	var stage := Warmup.stage(self, Vector3.ZERO)
+	(stage.get_node("WarmCam") as Camera3D).current = true
+	for st in Warmup.STATES:   # the warp's effects take base-pass light variants at both qualities (T7)
+		var todo := draws.filter(func(e): return not Warmup.drawn_in(e["sig"], st))
+		var i := 0
+		while i < todo.size():
+			Warmup.stage_draw(stage, todo.slice(i, i + PREP_PER_FRAME), st)
+			_prep_log("warm " + st)
+			i += PREP_PER_FRAME
+			await get_tree().process_frame
+			if not is_inside_tree():
+				return
+	_cam.current = true
+	stage.queue_free()
+	if screen_fx != null:
+		screen_fx.queue_free()
+	Warmup.retain(self, draws)
+	Warmup.mark_drawn(ctx)
 
 # ------------------------------------------------------------------ v4.2 §8 warm-up
 var warm_only := false         # built quietly in a hidden viewport (warm_host): no sound, UI or phases
@@ -351,8 +433,8 @@ func _finish() -> void:
 	tr.set_meta("next_planet", target)
 	tr.set_meta("next_region", target_region)
 	tr.set_meta("spawn_at", "")
-	if change_scene:
-		tr.change_scene_to_file("res://scenes/world.tscn")
+	if change_scene:   # (v4.5 §1: covered first; the planet's loading screen takes the cover's place)
+		SceneCover.change_scene(tr, "res://scenes/world.tscn", "착륙 준비 중…")
 
 # ------------------------------------------------------------------ 3D scene
 ## The environment, the sun and fill light, the camera and the rig (the parts go on the rig).

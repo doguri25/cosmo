@@ -532,7 +532,9 @@ func enter_cave() -> void:
 	var cave_scene := "res://scenes/cave.tscn"
 	if ResourceLoader.exists(cave_scene):
 		t.set_meta("cave_planet", planet_id)
-		t.change_scene_to_file(cave_scene)
+		# v4.5 §1: covered first; the cave builds and warms behind the cover and lifts it
+		var cave_name: String = planet.get("cave_name", "")
+		SceneCover.change_scene(t, cave_scene, "%s 진입 중…" % (cave_name if cave_name != "" else "동굴"))
 	else:
 		Events.notify("동굴 입구가 무너져 있습니다.")
 
@@ -980,7 +982,9 @@ func _warm_up(term: Node) -> void:
 		first[sig] = true
 	var groups := first_frame_draws(draws)
 	var at_hand := [tools.fx, player]
-	var hand := Warmup.hand_groups(draws, at_hand, groups)
+	# (a phone: the light states the lights near the landing give; the tool lights add theirs elsewhere)
+	var hand_states: Array = Warmup.STATES if ExplorerTools.lights_on() else Warmup.states_near(player.global_position, ExplorerTools.RANGE["laser"], Warmup.lights_under(self))
+	var hand := Warmup.hand_groups(draws, at_hand, groups, hand_states)
 	var total := 0
 	for st in groups:
 		total += groups[st].size()
@@ -989,9 +993,10 @@ func _warm_up(term: Node) -> void:
 	if total == 0 and screen_fx != null:
 		await get_tree().process_frame
 	if total > 0:
-		# the first frame's draws, then (v4.5) what the explorer has at hand in every light state: the
-		# tool effects, waiting hidden until used. A tool used in the first second after landing — while
-		# moving, when the idle warm-up rests — finds its shaders compiled (spec v4.5 §1).
+		# the first frame's draws, then (v4.5) what the explorer has at hand in the light states it may
+		# meet near the landing: the tool effects, waiting hidden until used. A tool used in the first
+		# second after landing — while moving, when the idle warm-up rests — finds its shaders compiled
+		# (spec v4.5 §1); the idle warm-up does its other light states first.
 		var passes := []   # [state, draws, shadow-only sigs]
 		var first_shadow := {}
 		for e in groups.get("shadow", []):
@@ -1059,6 +1064,7 @@ func first_frame_draws(draws: Array) -> Dictionary:
 	return groups
 
 func _show_loading() -> void:
+	SceneCover.drop(get_tree())   # v4.5 §1: the loading screen takes the place of a scene change's cover
 	_loading = CanvasLayer.new()
 	_loading.layer = 50
 	var bg := ColorRect.new()
