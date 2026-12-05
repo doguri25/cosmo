@@ -356,6 +356,35 @@ static func lit_state(nodes: Array, lights: Array) -> String:
 				spot = spot or l is SpotLight3D
 	return ("o" if omni else "") + ("s" if spot else "")
 
+## v4.5 §1: the draws under `roots` (what the explorer has at hand: the tool effects, waiting hidden until
+## used, and the explorer's own) by the warm-up steps they have left — {state: [draws]}, "shadow" for a
+## shadow pass alone — less the (state, draw) pairs `planned` already holds (the first frame's groups).
+## The landing's loading screen draws them all: a tool used in its first second finds them compiled.
+static func hand_groups(entries: Array, roots: Array, planned: Dictionary = {}) -> Dictionary:
+	var have := {}
+	for st in planned:
+		for e in planned[st]:
+			have[st + "|" + e["sig"]] = true
+	var out := {}
+	for e in entries:
+		if not under_any(e, roots):
+			continue
+		for st in steps_left(e["sig"], e["cast"]):
+			if have.has(st + "|" + e["sig"]):
+				continue
+			if not out.has(st):
+				out[st] = []
+			out[st].append(e)
+	return out
+
+## Whether one of the draw's nodes is one of `roots` or under one.
+static func under_any(e: Dictionary, roots: Array) -> bool:
+	for n in e["nodes"]:
+		for root in roots:
+			if is_instance_valid(root) and is_instance_valid(n) and (n == root or (root as Node).is_ancestor_of(n)):
+				return true
+	return false
+
 ## The warp's draws its warm-up draws: on a phone (low quality) not the ship model's textured ones — the
 ## ship's textures are let go after each warp, so their shaders would not stay compiled anyway (#11).
 static func warp_draws(w: Node, entries: Array, low: bool) -> Array:

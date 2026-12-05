@@ -979,25 +979,42 @@ func _warm_up(term: Node) -> void:
 	for sig in Warmup.seen(player.camera, draws, sky.sun):
 		first[sig] = true
 	var groups := first_frame_draws(draws)
+	var at_hand := [tools.fx, player]
+	var hand := Warmup.hand_groups(draws, at_hand, groups)
 	var total := 0
 	for st in groups:
 		total += groups[st].size()
+	for st in hand:
+		total += hand[st].size()
 	if total == 0 and screen_fx != null:
 		await get_tree().process_frame
 	if total > 0:
-		var shadow_only := {}
+		# the first frame's draws, then (v4.5) what the explorer has at hand in every light state: the
+		# tool effects, waiting hidden until used. A tool used in the first second after landing — while
+		# moving, when the idle warm-up rests — finds its shaders compiled (spec v4.5 §1).
+		var passes := []   # [state, draws, shadow-only sigs]
+		var first_shadow := {}
 		for e in groups.get("shadow", []):
-			shadow_only[e["sig"]] = true
+			first_shadow[e["sig"]] = true
+		for st in groups:
+			passes.append([st, groups[st], first_shadow])
+		for st in hand:
+			var only := {}
+			if st == "shadow":
+				for e in hand[st]:
+					only[e["sig"]] = true
+			passes.append([st, hand[st], only])
 		var stage := Warmup.stage(self, player.global_position)
 		(stage.get_node("WarmCam") as Camera3D).current = true
 		var done := 0
-		for st in groups:
-			var list: Array = groups[st]
+		for p in passes:
+			var st: String = p[0]
+			var list: Array = p[1]
 			var i := 0
 			while i < list.size():   # a few per frame, so the bar keeps moving while the shaders compile
 				_set_loading(0.96 + 0.04 * done / maxf(1.0, total), "탐사 장비 준비 중…")
 				var batch := list.slice(i, i + WARM_PER_FRAME)
-				Warmup.stage_draw(stage, batch, "" if st == "shadow" else st, shadow_only)
+				Warmup.stage_draw(stage, batch, "" if st == "shadow" else st, p[2])
 				i += batch.size()
 				done += batch.size()
 				await get_tree().process_frame
@@ -1012,7 +1029,7 @@ func _warm_up(term: Node) -> void:
 	PerfMarks.mark("warmup")
 	Warmup.stamp("warm_idle")
 	warm_idle = WarmupIdle.new()
-	warm_idle.setup(self, draws, player.global_position, [tools.fx, player], first)
+	warm_idle.setup(self, draws, player.global_position, at_hand, first)
 	add_child(warm_idle)
 
 ## The draws (from Warmup.draws) the first frame from the explorer's eye draws and has not drawn in that

@@ -13,16 +13,37 @@ func _world(id: String) -> Node:
 	await w.load_planet(id)
 	return w
 
+## (v4.5: the background warm-up waits WarmupIdle.START_DELAY_MS after a landing; these tests watch it
+## from the start.)
+func before_each(_t) -> void:
+	WarmupIdle.start_delay_ms = 0
+
 func after_each(_t) -> void:
 	WarmupIdle.mobile_override = -1
+	WarmupIdle.start_delay_ms = WarmupIdle.START_DELAY_MS
 	GameState.quality = "high"
 	Warmup.release()
 
+## n at-hand steps. v4.5: the landing's loading screen warms what is at hand, so the queue has none left
+## after it; a draw the explorer gets later (made after the landing) is one — stand-ins from the world's.
+func _hand_items(idle: WarmupIdle, n: int) -> Array:
+	var hand: Array = idle.queue.filter(func(it): return it.get("hand", false))
+	var keep := []
+	for it in idle.queue:
+		if hand.size() < n and it.has("e") and not it.get("hand", false):
+			var h: Dictionary = it.duplicate()
+			h["hand"] = true
+			hand.append(h)
+		elif not it.get("hand", false):
+			keep.append(it)
+	idle.queue = keep
+	return hand.slice(0, n)
+
 ## The queue: one at-hand step first, then the rest of the world (nothing else).
 func _hand_then_rest(idle: WarmupIdle) -> void:
-	var hand: Array = idle.queue.filter(func(it): return it.get("hand", false))
+	var hand: Array = _hand_items(idle, 1)
 	var rest: Array = idle.queue.filter(func(it): return not it.get("hand", false) and not it.has("warp"))
-	idle.queue = hand.slice(0, 1) + rest
+	idle.queue = hand + rest
 
 func _menu_steps(w: Node, seconds: float) -> int:
 	var idle: WarmupIdle = w.warm_idle
@@ -100,8 +121,7 @@ func test_phone_warm_up_waits_for_the_typing_and_after_a_drag() -> void:
 	w.player.set_look(w.player.yaw, -0.3)
 	for i in 40:
 		await tree.process_frame
-	var hand: Array = idle.queue.filter(func(it): return it.get("hand", false))
-	idle.queue = hand.slice(0, 3)
+	idle.queue = _hand_items(idle, 3)
 	assert_true(idle.queue.size() >= 2, "at-hand steps queued (%d)" % idle.queue.size())
 	var d: StoryDirector = Story.director
 	var panel := DialoguePanel.new()

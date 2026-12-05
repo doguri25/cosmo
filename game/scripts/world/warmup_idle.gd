@@ -16,6 +16,9 @@ extends Node
 ## v4.4 (#5): on a phone a menu (terminal, map, help, pod menu, a story dialogue) is a still moment:
 ## after its slide-in it warms what is at hand and the warp scene (not the rest of the world, which
 ## waits for play), even while the director has stopped the world for a dialogue.
+## v4.5 §1: what is at hand (the tool effects) is warmed behind the loading screen now; this starts
+## START_DELAY_MS after it (the first seconds are the explorer's), and a menu moment picks the first
+## at-hand or warp item wherever it is in the queue (#5: it waited behind a world item at the head).
 
 const DEPTH := 1.6          # m: a proxy sits this far beyond the ground along its view ray
 const UNDER := 0.9          # m: and at least this far under the ground
@@ -31,6 +34,8 @@ const INPUT_REST_MS := 1000 # ms of rest after a key, button or touch (no stall 
 const MIN_GAP_MS := 300     # wall-clock ms at least between two warm frames (a fast screen too: review B, I6)
 
 static var mobile_override := -1   # tests: 1 a phone, 0 not, -1 ask the device
+const START_DELAY_MS := 3000       # v4.5: no warm frame this soon after the loading screen (the explorer looks around)
+static var start_delay_ms := START_DELAY_MS   # tests: 0 starts at once
 const STILL_MS := 1500      # a phone: warm only once the explorer has stood still this long (no walk, no look)
 const MOBILE_GAP_MS := 1000 # a phone: wall-clock ms at least between two warm frames
 
@@ -56,6 +61,7 @@ var _last_us := 0
 var _warm_frame := false
 var _warp: Array = []        # [viewport, warp, draws, rig, steps left, ctx, still building]
 var _added: Array = []       # draws the world made since the last frame (_on_node_added)
+var _hand_roots: Array = []  # what the explorer has at hand (setup's at_hand)
 var _rest_until := 0
 var _last_warm_ms := -100000
 var last_kind := ""          # the last step (perf probe: frame times per kind): proxy, aside, warp_host,
@@ -71,6 +77,7 @@ signal finished
 func setup(w: Node, entries: Array, from: Vector3, at_hand: Array = [], first: Dictionary = {}) -> void:
 	world = w
 	name = "WarmupIdle"
+	_hand_roots = at_hand
 	var todo := entries.filter(func(e): return not Warmup.is_done(e["sig"]))
 	var rank := {}
 	for e in todo:
@@ -147,8 +154,9 @@ func _take_added() -> void:
 			queued[e["sig"]] = true
 			var steps_e: Array = Warmup.steps_left(e["sig"], e["cast"])
 			steps_e.reverse()
+			var hand := Warmup.under_any(e, _hand_roots)   # (something new the explorer carries)
 			for st in steps_e:   # (near the explorer, made just now: first)
-				queue.push_front({"e": e, "state": st, "aside": Warmup.shows_through(e)})
+				queue.push_front({"e": e, "state": st, "aside": Warmup.shows_through(e), "hand": hand})
 
 ## Input (a key, a button, a touch, v4.4 review M5: a drag — scrolling the terminal, looking around)
 ## rests the warm-up a moment: no stall right after the explorer acts.
@@ -262,6 +270,8 @@ func _process(_dt: float) -> void:
 		waits += 1
 		return   # no frame-time median yet, or the game is busy this frame (something else loads or compiles)
 	var now_ms := Time.get_ticks_msec()
+	if now_ms - started_ms < start_delay_ms:
+		return   # v4.5: the first seconds after the loading screen are the explorer's (no compile in them)
 	if now_ms < _rest_until or now_ms - _last_warm_ms < (MOBILE_GAP_MS if _mobile else MIN_GAP_MS):
 		return   # the explorer just acted, or a warm frame was a moment ago
 	if _step():
@@ -274,15 +284,12 @@ func _step() -> bool:
 	if not _warp.is_empty():
 		_warp_step()
 		return true
-	while not queue.is_empty() and queue[0].has("e") and Warmup.drawn_in(queue[0]["e"]["sig"], queue[0]["state"]):
-		queue.pop_front()   # (warmed meanwhile: the title screen, another landing)
-	if queue.is_empty():
+	var i := _next_index()
+	if i < 0:
 		return false
-	var item: Dictionary = queue[0]
-	if _menu_moment() and not (item.has("warp") or item.get("hand", false)):
-		return false   # the rest of the world waits for play
+	var item: Dictionary = queue[i]
 	if item.has("warp"):
-		queue.pop_front()
+		queue.remove_at(i)
 		if warp_reached_ms < 0:
 			warp_reached_ms = Time.get_ticks_msec() - started_ms
 			Warmup.stamp("idle_warp")
@@ -291,14 +298,14 @@ func _step() -> bool:
 		return not _warp.is_empty()
 	var e: Dictionary = item["e"]
 	if item.get("aside", false):
-		queue.pop_front()
+		queue.remove_at(i)
 		_aside_step(e, item["state"])
 		last_kind = "aside"
 		return true
 	var at = hidden_spot()
 	if at == null:
 		return false
-	queue.pop_front()
+	queue.remove_at(i)
 	var p := Warmup.proxy(e)
 	if p == null:
 		return false
@@ -317,6 +324,23 @@ func _step() -> bool:
 	_proxy = p
 	last_kind = "proxy"
 	return true
+
+## The queue index of the next step: its head; on a phone in a menu moment the first item at hand or the
+## warp (deferred v4.4 #5: a world item at the head — a draw the world made after the landing goes to the
+## front — no longer holds them up; the rest of the world still waits for play). Items warmed meanwhile
+## (the title screen, another landing) leave the queue on the way. -1: nothing to do now.
+func _next_index() -> int:
+	var menu := _menu_moment()
+	var i := 0
+	while i < queue.size():
+		var item: Dictionary = queue[i]
+		if item.has("e") and Warmup.drawn_in(item["e"]["sig"], item["state"]):
+			queue.remove_at(i)
+			continue
+		if not menu or item.has("warp") or item.get("hand", false):
+			return i
+		i += 1
+	return -1
 
 ## Where a proxy goes now: under the ground along a view ray toward the lower screen, slanted toward
 ## the eye (null when no ray meets the ground near enough, or it would be at the cave mouth).
