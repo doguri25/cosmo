@@ -36,8 +36,8 @@ func _warp(target: String, from: String = "novaterra", quality: String = "high")
 	var w = load("res://scenes/warp.tscn").instantiate()
 	w.change_scene = false
 	var vp := _in_viewport(Vector2i(1280, 720), w)
+	w.set_process(false)   # the test drives the clock: before the frame it was added in can run it
 	await tree.process_frame
-	w.set_process(false)   # the test drives the clock
 	return [w, vp]
 
 ## Fake world with a real player on Aether, looking north (-Z), and the tools attached.

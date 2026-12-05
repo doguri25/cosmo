@@ -18,8 +18,8 @@ func _warp(target: String, from: String = "novaterra", quality: String = "high",
 	vp.size = Vector2i(1280, 720)
 	tree.root.add_child(vp)
 	vp.add_child(w)
+	w.set_process(false)   # the test drives the clock: before the frame it was added in can run it
 	await tree.process_frame
-	w.set_process(false)   # the test drives the clock
 	return [w, vp]
 
 func _done(r: Array) -> void:
@@ -111,6 +111,22 @@ func test_shockwave_fires_once_at_the_jump() -> void:
 		w.advance(0.2)
 	assert_eq(w.shock_count, 1, "only once")
 	assert_false(w._shock[0][0].visible and w.phase() == "jump", "the ring is gone later in the jump")
+	await _done(r)
+
+## v4.5: the full suite failed this file twice on a busy machine: the helper's first frame ran the
+## warp's clock (up to 0.1 s) before the test took it over, so "just before the jump" was past it.
+func test_shockwave_timing_survives_a_slow_first_frame() -> void:
+	# the frame the warp is added in runs its _process once; on a loaded machine that frame is long
+	# (the warp caps a step at 0.1 s). A huge time scale makes the next frame's delta that long.
+	Engine.time_scale = 100000.0
+	await tree.process_frame
+	var r = await _warp("aether")
+	Engine.time_scale = 1.0
+	var w = r[0]
+	w.advance(w.charge_time() - 0.01)
+	assert_eq(w.shock_count, 0, "no shockwave while charging, however long the first frame took")
+	w.advance(0.03)
+	assert_eq(w.shock_count, 1, "the shockwave fires as the jump starts")
 	await _done(r)
 
 func test_retro_thrusters_fire_on_arrival() -> void:

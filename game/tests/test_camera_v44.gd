@@ -20,8 +20,8 @@ func _warp(target: String, region: String = "") -> Array:
 	var w = load("res://scenes/warp.tscn").instantiate()
 	w.change_scene = false
 	var vp := _in_viewport(Vector2i(640, 360), w)
+	w.set_process(false)   # the test drives the clock: before the frame it was added in can run it
 	await tree.process_frame
-	w.set_process(false)   # the test drives the clock
 	return [w, vp]
 
 ## The camera through the whole sequence, sampled every 0.05 s: the largest turn of its view
