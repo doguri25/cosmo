@@ -8,8 +8,14 @@
 Gemini로 만든 단일 HTML(Three.js) 게임 `legacy/exo_lens_arcadia_v7.html`을 **Godot 4.7 + WebGL 2**로 다시 만든 리마스터입니다.
 3D 에셋은 **Blender(bpy) 스크립트**로 생성하고, 거점 도시 모델은 **3dassets.dev CC0** 모델을 사용합니다.
 
-| **v4.4 · 동물형 코스믹 호러 — 눈뿔사슴·갈래얼굴개·겹무릎토끼·메아리걸음새** | **v4.4 · 한 몸처럼 움직이는 빈갈비사슴 무리** |
+| **v4.5 · 그림 카드 — 블렌더 삽화 위에 수준별 이름표** | **v4.5 · 그림 문제(아이폰 가로) — 이름표 하나를 ?로 가림** |
 |---|---|
+| ![picture card](docs/screenshots/v4.5-picture-card.jpg) | ![picture quiz](docs/screenshots/v4.5-picture-quiz-iphone.jpg) |
+| **v4.5 · HUD 정리 전(v4.4)** | **v4.5 · HUD 정리 후 — 게임 화면을 비움** |
+| ![hud before](docs/screenshots/v4.5-hud-before.jpg) | ![hud after](docs/screenshots/v4.5-hud-after.jpg) |
+| **v4.5 · 현장 카드 — 위쪽 얇은 배너와 "자세히"** | **v4.5 · 터미널 그림 도감** |
+| ![field banner](docs/screenshots/v4.5-field-banner.jpg) | ![gallery](docs/screenshots/v4.5-gallery.jpg) |
+| **v4.4 · 동물형 코스믹 호러 — 눈뿔사슴·갈래얼굴개·겹무릎토끼·메아리걸음새** | **v4.4 · 한 몸처럼 움직이는 빈갈비사슴 무리** |
 | ![horrors](docs/screenshots/v4.4-horror-closeups.jpg) | ![herd](docs/screenshots/v4.4-horror-herd.jpg) |
 | **v4.4 · 고정 시점 워프(세로 휴대폰)** | **v4.4 · 아이폰 가로 HUD — 레이더에 가리지 않는 터치 버튼** |
 | ![warp](docs/screenshots/v4.4-warp-portrait.jpg) | ![hud](docs/screenshots/v4.4-ui-iphone14-landscape-hud-touch-after.jpg) |
