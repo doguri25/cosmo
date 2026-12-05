@@ -1,7 +1,9 @@
 extends SceneTree
 ## UI screenshots: xvfb-run -a tools/godot.sh --path game --rendering-driver opengl3 -s res://tools/ui_shot.gd -- <screen> <out.png> [width height [flags]]
-## screen: title | title_story | intro | hud | note | terminal:<tab> | quiz | map | help | death | cave | warp |
-##         dialogue:<role>:<node id> | ending:<role> (story mode, v4)
+## screen: title | title_story | intro | hud | hud_calm | hud_note | hud_min | note | terminal:<tab> | quiz | map | help |
+##         death | cave | warp | dialogue:<role>:<node id> | ending:<role> (story mode, v4)
+## v4.5: hud = a busy moment (alert, note, quiz notice, toasts, target, prompt); hud_calm = landed, nothing
+##   else; hud_note = landed with the science note banner; hud_min = the busy moment in the minimal HUD mode
 ## flags (v4.4, comma separated): touch (the touch controls on screen, as after the first touch),
 ##   css=<CSS px per canvas px> (a phone: e.g. 0.5125 for an iPhone in landscape; sizes finger targets)
 
@@ -22,6 +24,8 @@ func _initialize() -> void:
 	gs.credits = 1850
 	gs.science = 920
 	gs.owned["heat_coat"] = true
+	var saved_mode: String = gs.hud_mode   # v4.5: shots start in the full HUD; hud_min puts it back after
+	gs.hud_mode = "full"
 	if screen.begins_with("ending"):   # a role's ending screen, second paragraph, stills cross-faded
 		var role := screen.get_slice(":", 1)
 		gs.start_story(role)
@@ -72,9 +76,11 @@ func _initialize() -> void:
 			ev.open_help.emit()
 		elif screen == "quiz":
 			ev.open_terminal.emit("academy:quiz")
-		elif screen == "note":
+		elif screen == "note" or screen == "hud_note":
 			ev.science_note.emit("acid")
-		elif screen == "hud":
+		elif screen == "hud" or screen == "hud_min":
+			if screen == "hud_min" and w.hud.has_method("set_hud_mode"):
+				w.hud.set_hud_mode("minimal")
 			ev.hazard_warning.emit("lava_bomb", 6.0, "화산탄 낙하 — 바위 뒤로 대피")
 			ev.toast.emit("표본 등록 · 용암 도롱뇽")
 			ev.toast.emit("기상 변화: 산성비")
@@ -104,7 +110,7 @@ func _initialize() -> void:
 			ev.open_terminal.emit(screen.get_slice(":", 1))
 	for i in 30:
 		await process_frame
-	if screen == "hud":
+	if screen == "hud" or screen == "hud_min":
 		# late events so tweens and timers have not faded them by capture time
 		var ev2 = root.get_node("Events")
 		ev2.science_note.emit("acid")
@@ -117,6 +123,8 @@ func _initialize() -> void:
 		await process_frame
 	root.get_texture().get_image().save_png(out)
 	print("saved ", out)
+	if gs.hud_mode != saved_mode:
+		gs.set_hud_mode(saved_mode)
 	quit()
 
 ## v4.4: the touch controls as a phone shows them after the first touch (flag "touch").

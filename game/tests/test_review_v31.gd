@@ -90,7 +90,8 @@ func test_click_ui_vs_world() -> void:
 	var w = await _world("aether", 1234, false)
 	await tree.process_frame
 	await tree.process_frame
-	var btn: Button = w.hud.find_children("*", "Button", true, false).filter(func(b): return b.text.begins_with("손전등"))[0]
+	# v4.5 §2: the desktop HUD has no menu buttons (the keys); its tool bar is still buttons
+	var btn: Button = w.hud.hotbar.get_child(0)
 	assert_true(_catchers(w, btn.get_global_rect().get_center()).has(btn), "the GUI catches a click on the HUD button")
 	var mid := tree.root.get_visible_rect().size * Vector2(0.5, 0.45)
 	assert_eq(_catchers(w, mid).map(func(c): return c.name), [], "nothing on screen catches a click on the game view")

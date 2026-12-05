@@ -70,12 +70,34 @@ static func touch_px(vp: Viewport, design: float, css: float = TOUCH_CSS) -> flo
 
 ## v4.4: the smallest button height in logical px: TOUCH (48) on computers; on phones and tablets as
 ## many logical px as TOUCH_CSS CSS px (a phone in landscape: about 94). Every style_button and
-## cta_button starts at least this big; set once at boot (fit_fingers), before a screen is built (a
-## phone's short side is the same in both orientations).
+## cta_button starts at least this big; set at boot (fit_fingers), before a screen is built.
+## v4.5: it follows the screen when its size changes (a tablet's split view, a folding phone opened
+## or closed): the viewport's size_changed fits it again before the screens lay themselves out.
 static var finger := float(TOUCH)
+static var _handheld := false
+static var _fit_vp = null          # the viewport fit_fingers watches (null: none)
+static var _refit_cb := func(): _refit()
 
 static func fit_fingers(vp: Viewport, handheld: bool) -> void:
-	finger = touch_px(vp, TOUCH) if handheld else float(TOUCH)
+	if is_instance_valid(_fit_vp) and (_fit_vp as Viewport).size_changed.is_connected(_refit_cb):
+		(_fit_vp as Viewport).size_changed.disconnect(_refit_cb)
+	_handheld = handheld
+	_fit_vp = vp if handheld else null
+	if vp != null and handheld:
+		vp.size_changed.connect(_refit_cb)
+	_refit()
+
+static func _refit() -> void:
+	var vp: Viewport = _fit_vp if is_instance_valid(_fit_vp) else null
+	finger = touch_px(vp, TOUCH) if _handheld else float(TOUCH)
+
+## v4.5: HUD text is at least TEXT_CSS CSS px on the screen (a 16 px label on a phone's 720 px canvas
+## is about 8 CSS px).
+const TEXT_CSS := 11.0
+
+## Font size in logical px for `design` px text on a screen of `css` CSS px per logical px.
+static func text_px(design: int, css: float) -> int:
+	return maxi(design, ceili(TEXT_CSS / maxf(css, 0.01) - 0.001))
 
 ## The smallest button: finger tall, and 44 CSS px wide (a row of tabs must still fit a phone).
 static func finger_size() -> Vector2:

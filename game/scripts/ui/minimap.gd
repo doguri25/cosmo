@@ -4,6 +4,7 @@ extends Control
 var world: Node = null
 var glitch := false
 var range_m := 160.0
+var text_px := 16          # v4.5: the cave notice's size (the HUD keeps it at least 11 CSS px)
 var _tex: Texture2D = null
 var _tex_planet := ""
 
@@ -29,7 +30,7 @@ func _draw() -> void:
 	var r := range_m * (2.0 if GameState.has_item("exp_radar") else 1.0)
 	var pp: Vector3 = world.player.global_position
 	if world.has_method("in_cave") and world.in_cave():
-		draw_multiline_string(UIStyle.font("body"), Vector2(12, sz.y * 0.45), "동굴 내부\n레이더 제한", HORIZONTAL_ALIGNMENT_LEFT, sz.x - 24, 16, -1, UIStyle.MUTED)
+		draw_multiline_string(UIStyle.font("body"), Vector2(12, sz.y * 0.45), "동굴 내부\n레이더 제한", HORIZONTAL_ALIGNMENT_LEFT, sz.x - 24, text_px, -1, UIStyle.MUTED)
 		return
 	if _tex:
 		var px_per_m := _tex.get_width() / HeightField.SIZE

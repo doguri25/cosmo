@@ -69,13 +69,16 @@ func test_tool_lights_free_without_attach() -> void:
 	for l in lights:
 		assert_false(is_instance_valid(l), "unattached tool light freed with the tools")
 
+# v4.5 §2: the menu buttons left the radar for the touch menu's drawer (desktop: the keys); the
+# drawer keeps the 8 px spacing.
 func test_radar_button_spacing_8() -> void:
 	var hud = load("res://scripts/ui/hud.gd").new()
 	tree.root.add_child(hud)
-	var flows: Array = hud.root.find_child("RadarPanel", true, false).find_children("*", "HFlowContainer", true, false)
-	assert_true(flows.size() > 0, "radar buttons row")
-	for f in flows:
-		assert_true(f.get_theme_constant("h_separation") >= 8 and f.get_theme_constant("v_separation") >= 8, "button spacing >= 8")
+	assert_eq(hud.root.find_child("RadarPanel", true, false).find_children("*", "Button", true, false).size(), 0, "no buttons on the radar")
+	var grids: Array = hud.menu_drawer.find_children("*", "GridContainer", true, false)
+	assert_true(grids.size() > 0, "menu drawer grid")
+	for g in grids:
+		assert_true(g.get_theme_constant("h_separation") >= 8 and g.get_theme_constant("v_separation") >= 8, "button spacing >= 8")
 	hud.queue_free()
 
 func test_purchase_toast_shows_icon() -> void:
