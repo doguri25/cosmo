@@ -149,3 +149,91 @@ func test_without_threads_the_picture_loads_when_the_card_asks() -> void:
 	assert_true(t != null and Vector2i(t.get_size()) == Vector2i(1024, 640), "the card's ask loads it at once")
 	Illustrations.threads = was
 	Illustrations.clear_cache()
+
+# ------------------------------------------------------------------ square and fold screens (final review #4)
+const TouchScript = preload("res://scripts/player/touch_controls.gd")
+const HUDTest = preload("res://tests/test_hud_v45.gd")
+
+## [name, CSS w, CSS h]: the screens closest to square, where the HUD has the least room above and
+## below the middle of the view, and phones in portrait (a long alert column).
+const SQUARE_SCREENS := [["square window", 800, 800], ["Fold inner, Chrome bar", 673, 731], ["Fold inner landscape", 884, 770],
+	["iPhone 14 portrait", 390, 763], ["iPhone SE 1st portrait", 320, 568]]
+## What comes and goes over the view; the columns at the edges (status, alerts, radar and its info line,
+## the menu button) stay where they are.
+const MOVING := ["mission", "band", "banner", "picture", "quiz", "capture"]
+
+func _hud_square(s: Array) -> Array:
+	var sz := HUDTest.logical(s[1], s[2])
+	UIStyle.css_override = float(s[1]) / sz.x
+	var vp := SubViewport.new()
+	vp.size = Vector2i(sz)
+	tree.root.add_child(vp)
+	var w = HUDTest.StubWorld.new()
+	vp.add_child(w)
+	var hud = HUDScript.new()
+	w.add_child(hud)
+	w.hud = hud
+	hud.bind(w)
+	var tc = TouchScript.new()
+	tc.world = w
+	w.add_child(tc)
+	tc.visible = true
+	hud.attach_touch(tc)
+	await tree.process_frame
+	hud.apply_layout(sz)
+	Events.lens_say.emit("파이로-IV 착륙. 용암 강은 절대 건너지 마세요 — 굳은 용암 다리만 안전합니다.")
+	for i in 80:
+		hud._process(0.1)
+	return [vp, w, hud, sz]
+
+## (`column`: the mission line counts; with the details unfolded — the player's own ask, for 8 s — the
+## left column grows down, mission line and all.)
+func _moving_clear(hud, sz: Vector2, what: String, column := true) -> void:
+	var mid := HUDTest.centre(sz)
+	for p in hud.pieces():
+		if p[0] == "mission" and not column:
+			continue
+		if p[0] in MOVING or String(p[0]).begins_with("toast"):
+			assert_false((p[1] as Rect2).intersects(mid), "%s: the %s covers the middle of the view (%s vs %s)" % [what, p[0], p[1], mid])
+
+# A hazard warning as the hazard director sends it (the band, the same words through the lens, the
+# alert line, the science note), with notices: what comes and goes stays out of the middle 50% × 50%
+# of the view — and still when the details are unfolded.
+func test_square_and_fold_screens_keep_the_middle_clear_with_a_hazard_and_details_open() -> void:
+	for s in SQUARE_SCREENS:
+		var got: Array = await _hud_square(s)
+		var w = got[1]
+		var hud = got[2]
+		var sz: Vector2 = got[3]
+		w.hazards = "▲ 경보 화산탄 6초"
+		Events.hazard_warning.emit("lava_bomb", 6.0, "화산탄 낙하 — 바위 뒤로 대피")
+		Events.lens_say.emit("화산탄 낙하 — 바위 뒤로 대피")
+		Events.science_note.emit("acid")
+		Events.toast.emit("표본 등록 · 용암 도롱뇽")
+		Events.quiz_ready.emit()
+		for i in 3:
+			hud._process(0.1)
+			await tree.process_frame
+		assert_true(hud.warn_band.is_visible_in_tree(), "%s: the hazard band shows" % s[0])
+		_moving_clear(hud, sz, s[0])
+		hud.unfold_details()
+		for i in 3:
+			hud._process(0.1)
+			await tree.process_frame
+		_moving_clear(hud, sz, s[0] + ", details open", false)
+		UIStyle.css_override = 0.0
+		UIStyle.fit_fingers(null, false)
+		got[0].queue_free()
+		await tree.process_frame
+
+# The lens line of a hazard is the band's own words: it does not unfold the mission while the band shows.
+func test_a_lens_line_under_the_band_keeps_the_mission_folded() -> void:
+	var got: Array = await _hud_square(["iPhone 14 portrait", 390, 763])
+	var hud = got[2]
+	assert_false(hud.mission_open(), "folded after the landing")
+	Events.hazard_warning.emit("lava_bomb", 6.0, "화산탄 낙하 — 바위 뒤로 대피")
+	Events.lens_say.emit("화산탄 낙하 — 바위 뒤로 대피")
+	assert_false(hud.mission_open(), "the band says it")
+	UIStyle.css_override = 0.0
+	got[0].queue_free()
+	await tree.process_frame

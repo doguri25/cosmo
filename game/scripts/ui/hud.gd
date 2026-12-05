@@ -113,6 +113,7 @@ var menu_drawer: PanelContainer
 var _menu_grid: GridContainer
 var _menu_items := {}             # id -> Button (map, terminal, flashlight, help, hud_mode)
 var _warn_time := 0.0
+var _band_on_top := false   # portrait: the band at the top between the columns (no room under the panels)
 var _glitch := false
 var _note_queue: Array = []       # waiting banners: [title, body, concept, note id]
 var _note_current: Array = []     # the banner on screen: [title, body, concept, note id]
@@ -393,13 +394,36 @@ func _place_band(sz: Vector2) -> void:
 		var right := sz.x - 16.0
 		var b: Rect2 = touch_rects.get("bounds", Rect2())
 		var top := panels_bottom() + 12.0
+		bh = _band_height(right - 16.0)
 		if touch != null and b.position.y < top + bh + 12.0:
 			right = minf(right, b.position.x - 12.0)
+			bh = _band_height(right - 16.0)
+		# under the panels it would sit in the middle of the view (a near-square screen, or a long alert
+		# column): at the top between the columns instead (final review #4)
+		_band_on_top = top + bh > sz.y * 0.25
+		if _band_on_top:
+			var x0 := 16.0 + _panel_w + 12.0
+			var w := maxf(120.0, _radar.get_global_rect().position.x - 12.0 - x0)
+			warn_band.position = Vector2(x0, 16.0)
+			warn_band.size = Vector2(w, _band_height(w))
+			return
 		warn_band.position = Vector2(16.0, top)
 		warn_band.size = Vector2(right - 16.0, bh)
 	else:
 		warn_band.position = Vector2(_card_x, 16.0)
 		warn_band.size = Vector2(_card_w, bh)
+
+## The band's height at width `w`: its words wrapped in what the margins and stripes leave (measured
+## from the font, so it holds on the frame the band appears).
+func _band_height(w: float) -> float:
+	var sb := warn_band.get_theme_stylebox("panel")
+	var inner := w - sb.get_minimum_size().x - 16.0   # the two gaps beside the words
+	for st in _stripes:
+		inner -= st.custom_minimum_size.x
+	var f: Font = warn_banner.get_theme_font("font")
+	var fs := warn_banner.get_theme_font_size("font_size")
+	var t := f.get_multiline_string_size(warn_banner.text, HORIZONTAL_ALIGNMENT_CENTER, maxf(40.0, inner), fs)
+	return ceilf(t.y) + sb.get_minimum_size().y
 
 ## Places the touch buttons (TouchControls.layout) and keeps the tool bar and the interact prompt
 ## clear of them: on a 4:3 screen the tool bar moves left; the prompt row narrows on both sides.
@@ -474,7 +498,9 @@ func _place_edu_card() -> float:
 	if card == null:
 		return 0.0
 	var top := 16.0
-	if _mode != "portrait":
+	if _mode == "portrait" and warn_band.visible and _band_on_top:
+		top = warn_band.position.y + warn_band.size.y + 8.0
+	elif _mode != "portrait":
 		if warn_band.visible:
 			top = warn_band.position.y + warn_band.size.y + 8.0
 		elif compass.visible:
@@ -519,6 +545,15 @@ func _place_notices(sz: Vector2, dt: float) -> void:
 			x1 = b.position.x - 12.0
 		w = minf(want, x1 - 16.0)
 		x1 = 16.0 + w
+		# a near-square screen: above the prompt they would reach into the middle of the view — beside
+		# the tool bar at the bottom left instead, when there is room (final review #4)
+		var side := minf(_hot_rect.position.x, prompt.position.x if prompt.has_area() else _hot_rect.position.x) - 12.0 - 16.0
+		if bottom - _stack_height(items, w) < sz.y * 0.75 and side >= 200.0:
+			w = minf(want, side)
+			x1 = 16.0 + w
+			bottom = sz.y - 12.0
+			if b.has_area() and b.position.x < x1 + 12.0:
+				bottom = minf(bottom, b.position.y - 12.0)
 	else:
 		if b.has_area():
 			x1 = b.position.x - 12.0
@@ -529,6 +564,16 @@ func _place_notices(sz: Vector2, dt: float) -> void:
 		if w < 200.0:   # no room beside the tool bar: above the prompt's row
 			bottom = minf(slot_top, prompt.position.y if prompt.has_area() else slot_top) - 8.0
 			w = minf(want, x1 - 16.0)
+			# ...unless that reaches into the middle of the view (a near-square screen): left of the
+			# tool bar at the bottom, when there is room (final review #4)
+			var side := minf(_hot_rect.position.x, prompt.position.x if prompt.has_area() else _hot_rect.position.x) - 12.0 - 16.0
+			if bottom - _stack_height(items, w) < sz.y * 0.75 and side >= 200.0:
+				w = minf(want, side)
+				x1 = 16.0 + w
+				bottom = sz.y - 12.0
+	# the smallest phones: what does not fit under the middle of the view waits (the quiz notice first)
+	while items.size() > 1 and bottom - _stack_height(items, w) < sz.y * 0.75:
+		items.pop_back()
 	var x0 := x1 - w
 	var total := _stack_height(items, w)
 	var top_lim := minf(sz.y * 0.5, bottom - total)
@@ -693,9 +738,12 @@ func _show_mission(on: bool) -> void:
 	_limit_lines(quest_label, 0 if on else 1)
 	lens_label.visible = on and lens_label.text != ""
 
+## A lens line unfolds the mission — not while the hazard band shows (the hazard director says the
+## band's own words; on a phone in portrait the longer column pushed the band into the view, final review #4).
 func _on_lens(t: String) -> void:
 	lens_label.text = "렌즈 · " + t
-	unfold_mission()
+	if not warn_band.visible:
+		unfold_mission()
 
 ## Counts the folds down (every frame; tests drive it): details, mission, the touch menu, the tool name.
 func tick_folds(dt: float) -> void:
@@ -1623,6 +1671,8 @@ func _on_warning(_id: String, seconds: float, text: String) -> void:
 	warn_banner.text = "경보 · %s  (%d초)" % [text, int(ceil(seconds))]
 	warn_band.visible = true
 	_warn_time = maxf(4.0, seconds)
+	_mission_left = 0.0   # the band says it: the mission and the lens line fold
+	_show_mission(false)
 
 ## Reticle mode = the world's tool; heat, hits and resistance come from its ExplorerTools.
 func _update_reticle(cur: String, dt: float) -> void:
