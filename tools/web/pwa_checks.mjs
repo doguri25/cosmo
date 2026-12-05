@@ -475,8 +475,10 @@ export async function pwaChecks(browser, { base, outDir, failures, overlay, beni
   }
   // d) v4.4 #6: a stale index.html (from the HTTP cache, max-age=600, on a load no worker controls)
   //    names an engine the new release no longer has: it reloads once into the new release and never
-  //    starts the old shell on the new engine
-  {
+  //    starts the old shell on the new engine. v4.5 (v4.4 #3/#8): the same without the loader worker
+  //    (&store=0, a browser without Cache Storage), where Godot's own loader reports only "Failed
+  //    loading file" and the shell asks the server whether the file is gone.
+  for (const [variant, extra] of [["loader", ""], ["no loader", "&store=0"]]) {
     const t0 = Date.now();
     const ctx2 = await browser.newContext(DEVICES.desktop);
     const p2 = await ctx2.newPage();
@@ -492,20 +494,46 @@ export async function pwaChecks(browser, { base, outDir, failures, overlay, beni
       let served = 0;
       await p2.route(/\/index\.html(\?|$)/, (r) => (served++ === 0 ? r.fulfill({ status: 200, contentType: "text/html", body: oldHtml }) : r.fallback()));
       await p2.route(new RegExp(ENGINE.replace(/\./g, "\\.")), (r) => { gone.push(r.request().url()); r.fulfill({ status: 404, body: "gone" }); });
-      await p2.goto(`${base}?sw=0&skip_intro=1`);
-      await p2.waitForFunction((v) => window.__shell && window.__shell.state === "ready" && window.__shell.version === v, next, { timeout: 180000, polling: 250 });
+      await p2.goto(`${base}?sw=0&skip_intro=1${extra}`);
+      await p2.waitForFunction((v) => window.__shell && (window.__shell.state === "error" || (window.__shell.state === "ready" && window.__shell.version === v)),
+        next, { timeout: 180000, polling: 250 });
       const sh = await shellState(p2);
+      if (sh.state !== "ready") throw new Error(`the stale page ended on the error card (version ${sh.version}), no reload`);
       if (sh.engineFile !== newEngine) throw new Error(`stale page ran ${sh.engineFile}`);
       if (gone.length < 1) throw new Error("the stale page never asked for its engine");
-      ok("stale index.html: one reload into the new release (never the old shell on the new engine)", t0);
+      ok(`stale index.html (${variant}): one reload into the new release (never the old shell on the new engine)`, t0);
     } catch (e) {
-      fail("stale page", e);
-      await p2.screenshot({ path: path.join(outDir, "pwa-stale-FAILED.png") }).catch(() => {});
+      fail(`stale page (${variant})`, e);
+      await p2.screenshot({ path: path.join(outDir, `pwa-stale-${variant.replace(" ", "-")}-FAILED.png`) }).catch(() => {});
     }
     clearOverlay();
     // the 404 itself is the scenario; anything else is an error
-    const other = errs.filter((m) => !/404|Failed to load resource/.test(m));
-    if (other.length) failures.push(`stale page: console errors:\n    ${other.slice(0, 8).join("\n    ")}`);
+    const other = errs.filter((m) => !/404|Failed to load resource|Failed loading file/.test(m));
+    if (other.length) failures.push(`stale page (${variant}): console errors:\n    ${other.slice(0, 8).join("\n    ")}`);
+    await ctx2.close();
+  }
+  // d2) v4.5: a file that stays gone (a broken release, not a stale page) reloads once, then shows the
+  //     card: never a reload loop
+  {
+    const t0 = Date.now();
+    const ctx2 = await browser.newContext(DEVICES.desktop);
+    const p2 = await ctx2.newPage();
+    const errs = [];
+    watch(p2, errs);
+    let loads = 0;
+    try {
+      p2.on("framenavigated", (f) => { if (f === p2.mainFrame()) loads++; });
+      await p2.route(new RegExp(ENGINE.replace(/\./g, "\\.")), (r) => r.fulfill({ status: 404, body: "gone" }));
+      await p2.goto(`${base}?sw=0&skip_intro=1&store=0`);
+      await p2.waitForFunction(() => window.__shell && window.__shell.state === "error", null, { timeout: 180000, polling: 250 });
+      await p2.waitForTimeout(3000);
+      if (loads !== 2) throw new Error(`the page loaded ${loads} times (want 2: the first and one reload)`);
+      ok("engine gone for good: one reload, then the error card (no loop)", t0);
+    } catch (e) {
+      fail("engine gone for good", e);
+      await p2.screenshot({ path: path.join(outDir, "pwa-gone-FAILED.png") }).catch(() => {});
+    }
+    clearOverlay();
     await ctx2.close();
   }
 

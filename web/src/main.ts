@@ -200,7 +200,28 @@ async function boot() {
     return plain(input, init);
   };
   if (!build || !loader) {
-    engine.startGame({ onProgress: setProgress, onExit }).then(finish, fail);
+    // v4.5 (v4.4 #3/#8): Godot's own loader reports a missing engine only as an unhandled "Failed
+    // loading file" (its init promise never settles: the shell sat on the loading screen for good),
+    // and a missing pack without a status. Either way, ask the server whether the engine or the pack
+    // is gone: a page older than the server reloads once, anything else ends on the error card.
+    let settled = false;
+    const lost = (ev: PromiseRejectionEvent) => {
+      const why = ev.reason instanceof Error ? ev.reason.message : String(ev.reason);
+      if (!/Failed loading file/.test(why)) return;
+      ev.preventDefault();   // handled here
+      failed(ev.reason);
+    };
+    const done = () => {
+      settled = true;
+      window.removeEventListener("unhandledrejection", lost);
+    };
+    const failed = (err: unknown) => {
+      if (settled) return;
+      done();
+      filesGone([wasmFile, packFile], plain).then((gone) => { if (!(gone && reloadOnce())) fail(err); });
+    };
+    window.addEventListener("unhandledrejection", lost);
+    engine.startGame({ onProgress: setProgress, onExit }).then(() => { done(); finish(); }, failed);
     return;
   }
   // the engine and the chosen pack: one download each, stored on the way, or Cache Storage
@@ -227,7 +248,11 @@ async function boot() {
 // no service worker controls) names engine and pack files the new release no longer has. One reload
 // asks the server again (a reload revalidates the page); a second miss in this tab shows the card.
 function staleShell(err: unknown): boolean {
-  if (!/HTTP 404/.test(err instanceof Error ? err.message : String(err))) return false;
+  return /HTTP 404/.test(err instanceof Error ? err.message : String(err)) && reloadOnce();
+}
+
+// one reload per release and tab: a second miss shows the card (never a reload loop)
+function reloadOnce(): boolean {
   const key = `exolens-stale-${meta.version}`;
   try {
     if (window.sessionStorage.getItem(key)) return false;
@@ -238,6 +263,20 @@ function staleShell(err: unknown): boolean {
   setStatus("새 버전을 불러오는 중…");
   window.location.reload();
   return true;
+}
+
+// Whether the server no longer has one of these files: a 404 to a HEAD request past every cache. A
+// request that fails (offline) is not "gone": that ends on the error card.
+async function filesGone(files: string[], get: typeof window.fetch): Promise<boolean> {
+  for (const f of files) {
+    try {
+      const r = await get(f, { method: "HEAD", cache: "no-store", credentials: "same-origin" });
+      if (r.status === 404) return true;
+    } catch {
+      // offline or refused: not a stale page
+    }
+  }
+  return false;
 }
 
 // anything thrown while starting (a broken engine script, a bad config) ends on the error card
