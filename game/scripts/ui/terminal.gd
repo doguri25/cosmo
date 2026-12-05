@@ -12,6 +12,9 @@ const Hazards = preload("res://data/hazards.gd")
 const ScienceNotes = preload("res://data/science_notes.gd")
 const Education = preload("res://data/education.gd")
 const Regions = preload("res://data/regions.gd")
+const Illustrations = preload("res://data/illustrations.gd")
+const PictureCard = preload("res://scripts/ui/picture_card.gd")
+const PictureView = preload("res://scripts/ui/picture_view.gd")
 
 const TABS := [["shop", "상점·정비"], ["codex", "도감"], ["mission", "임무·일지"], ["academy", "아카데미"], ["planet", "행성 정보"], ["warp", "워프"]]
 const ACADEMY_VIEWS := [["concepts", "개념 카드"], ["quiz", "퀴즈"], ["glossary", "용어 사전"], ["lab", "실험 기록"]]
@@ -41,6 +44,10 @@ var _puzzle_note := ""
 var puzzle_done := false
 var _page := ""              # v4.2 §8: the page built in _content and the state it was built from
 var _page_stamp := -1
+var _keys: Label              # the key hints (hidden on a phone)
+var _thumb_wait: Array = []   # v4.5 §3: [TextureRect, picture id] waiting for their thumbnails, one per frame
+var _gallery := {}            # concept id -> [kicker, title] of its gallery card (updated in place)
+var _gallery_line: Label
 
 func _ready() -> void:
 	layer = 20
@@ -49,6 +56,7 @@ func _ready() -> void:
 	_build()
 	Events.open_terminal.connect(open)
 	get_viewport().size_changed.connect(_apply_layout)
+	set_process(false)
 
 func _build() -> void:
 	var dim := ColorRect.new()
@@ -87,10 +95,10 @@ func _build() -> void:
 	close.pressed.connect(close_terminal)
 	head.add_child(close)
 	v.add_child(head)
-	var keys := UIStyle.label("Q ◀ 탭 ▶ E · ↑↓ 고르기 · Enter 누르기 · 1~4 답 고르기 · T 닫기", 16, UIStyle.MUTED)
-	keys.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	keys.visible = not InputMode.is_mobile_device()   # v4.4: no keys on a phone or tablet; the content needs the room
-	v.add_child(keys)   # spec v3.1 §5: the whole terminal works from the keyboard
+	_keys = UIStyle.label("Q ◀ 탭 ▶ E · ↑↓ 고르기 · Enter 누르기 · 1~4 답 고르기 · T 닫기", 16, UIStyle.MUTED)
+	_keys.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_keys.visible = not InputMode.is_mobile_device()   # v4.4: no keys on a phone or tablet; the content needs the room
+	v.add_child(_keys)   # spec v3.1 §5: the whole terminal works from the keyboard
 	_body = BoxContainer.new()
 	_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_body.add_theme_constant_override("separation", 16)
@@ -137,6 +145,7 @@ func _apply_layout() -> void:
 	_body.vertical = _narrow
 	_rail.vertical = not _narrow
 	_title.visible = not _narrow   # the ARCADIA plate names the terminal; the credits and buttons need the row
+	_keys.visible = not InputMode.is_mobile_device() and UIStyle.finger <= UIStyle.TOUCH   # v4.5: finger-sized screens need the row for the quiz
 	for id in _tab_buttons:
 		var b: Button = _tab_buttons[id]
 		var f := UIStyle.finger_size()
@@ -764,11 +773,16 @@ func _tab_ending() -> void:
 	_p("탐사정의 워프에서 새 행성을 고를 수 있습니다." if r["next_open"] else "탐사는 계속할 수 있습니다. 남은 생물을 모두 기록해 보세요.", UIStyle.MUTED)
 
 # ------------------------------------------------------------------ academy (spec v3 §10)
-func _level_row() -> void:
+## v4.5: the levels and the academy's views share one row (a phone in landscape needs the height for
+## the quiz); the "LEVEL" tag only where there is room for it.
+func _academy_row() -> void:
 	var row := HFlowContainer.new()
 	row.add_theme_constant_override("h_separation", 8)
 	row.add_theme_constant_override("v_separation", 8)
-	row.add_child(UIStyle.kicker("LEVEL · 학습 수준", UIStyle.MUTED))
+	if UIStyle.finger <= UIStyle.TOUCH:
+		var k := UIStyle.kicker("LEVEL · 학습 수준", UIStyle.MUTED)
+		k.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(k)
 	for lv in Education.LEVELS:
 		var b := UIStyle.style_button(Button.new(), UIStyle.GREEN, 17)
 		b.text = Education.LEVEL_NAMES[lv]
@@ -778,13 +792,10 @@ func _level_row() -> void:
 		var l: String = lv
 		b.pressed.connect(func(): GameState.set_edu_level(l); GameState.save_game(); _feedback = {}; show_tab(tab))
 		row.add_child(b)
-	_content.add_child(row)
-
-func _tab_academy() -> void:
-	_level_row()
-	var views := HFlowContainer.new()
-	views.add_theme_constant_override("h_separation", 8)
-	views.add_theme_constant_override("v_separation", 8)
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(12, 0)
+	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(gap)
 	for v in ACADEMY_VIEWS:
 		var b := UIStyle.style_button(Button.new(), UIStyle.PRIMARY, 17)
 		b.text = v[1] + (" (%d)" % GameState.pending_quiz.size() if v[0] == "quiz" and not GameState.pending_quiz.is_empty() else "")
@@ -793,33 +804,138 @@ func _tab_academy() -> void:
 		b.set_pressed_no_signal(academy_view == v[0])
 		var id: String = v[0]
 		b.pressed.connect(func(): academy_view = id; _feedback = {}; show_tab("academy"))
-		views.add_child(b)
-	_content.add_child(views)
+		row.add_child(b)
+	_content.add_child(row)
+
+func _tab_academy() -> void:
+	_academy_row()
 	match academy_view:
 		"concepts": _academy_concepts()
 		"quiz": _academy_quiz()
 		"glossary": _academy_glossary()
 		"lab": _academy_lab()
 
+## v4.5 §3: the concept cards as a picture gallery ("그림 도감"): a thumbnail, the title and the first
+## words of each card; its button opens the picture card. The progress counts the cards opened.
 func _academy_concepts() -> void:
+	_gallery = {}
+	_gallery_line = _p("", UIStyle.GREEN, 18)
+	_p("카드를 누르면 그림과 함께 크게 볼 수 있어요. 개념마다 퀴즈를 2문제 맞히면 배지(★)를 받아요.", UIStyle.MUTED, 16)
+	var g := _grid()
+	_thumb_wait.clear()
+	# a card's width: a wide card (a phone in landscape, two to a row) puts its picture beside the words
+	var vw := get_viewport().get_visible_rect().size.x
+	var col_w := (vw - (24.0 if _narrow else 48.0 + 236.0) - 34.0 - 14.0 * (g.columns - 1)) / g.columns
+	var beside := col_w >= 560.0
+	for c in Education.CONCEPTS:
+		var cid: String = c["id"]
+		var v := _card(g, UIStyle.GREEN, 0.9)
+		var pic := Illustrations.for_concept(cid)
+		var words_box: VBoxContainer = v
+		if pic != "":
+			var tile := _thumb_tile(pic)
+			if beside:
+				var row := HBoxContainer.new()
+				row.add_theme_constant_override("separation", 14)
+				v.add_child(row)
+				var tw := floorf(minf(col_w * 0.42, 320.0))
+				tile.custom_minimum_size = Vector2(tw, floorf(tw / 1.6))
+				tile.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+				row.add_child(tile)
+				words_box = VBoxContainer.new()
+				words_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				words_box.add_theme_constant_override("separation", 8)
+				row.add_child(words_box)
+			else:
+				tile.custom_minimum_size = Vector2(0, clampf(floorf((col_w - 40.0) / 1.6), 110.0, 170.0))
+				v.add_child(tile)
+		var k := UIStyle.kicker("", UIStyle.GREEN)
+		k.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART   # four planet names must not widen the grid
+		words_box.add_child(k)
+		var title := UIStyle.label("", 21, UIStyle.TEXT, "heavy")
+		title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		words_box.add_child(title)
+		var words := UIStyle.para(c["text"].get(GameState.edu_level, c["text"]["middle"]), 17, UIStyle.TEXT)
+		words.max_lines_visible = 3
+		words.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		words_box.add_child(words)
+		var b := _button("그림 카드 보기" if pic != "" else "카드 보기", true, func(): _open_card(cid), UIStyle.GREEN)
+		b.set_meta("concept", cid)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		v.add_child(b)
+		_gallery[cid] = [k, title]
+	_refresh_gallery()
+	set_process(not _thumb_wait.is_empty())
+
+## A card's picture in the gallery: its thumbnail (loaded in the background) or a quiet frame.
+func _thumb_tile(pic: String) -> Control:
+	var tile := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(UIStyle.BG, 0.9)
+	sb.border_color = Color(UIStyle.GREEN, 0.35)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(8)
+	tile.add_theme_stylebox_override("panel", sb)
+	tile.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if Illustrations.has_picture(pic):
+		var tr := TextureRect.new()
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tile.add_child(tr)
+		_thumb_wait.append([tr, pic])
+	else:
+		var l := UIStyle.label("그림 준비 중", 16, UIStyle.MUTED)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		tile.add_child(l)
+	return tile
+
+## The gallery's progress line and each card's tags, after a card was read or a quiz solved.
+func _refresh_gallery() -> void:
+	if _gallery_line == null or not is_instance_valid(_gallery_line):
+		return
 	var badges := 0
+	var seen := 0
 	for c in Education.CONCEPTS:
 		if int(GameState.quiz_correct.get(c["id"], 0)) >= 2:
 			badges += 1
-	_p("학습 배지 %d / %d · 개념마다 퀴즈를 2문제 맞히면 배지를 받아요." % [badges, Education.CONCEPTS.size()], UIStyle.GREEN, 17)
-	var g := _grid()
+		if GameState.cards_seen.has(c["id"]):
+			seen += 1
+	_gallery_line.text = "그림 도감 %d / %d · 학습 배지 %d / %d" % [seen, Education.CONCEPTS.size(), badges, Education.CONCEPTS.size()]
 	for c in Education.CONCEPTS:
-		var v := _card(g, UIStyle.GREEN, 0.9)
+		var row: Array = _gallery.get(c["id"], [])
+		if row.size() < 2 or not is_instance_valid(row[0]):
+			continue
 		var names := []
 		for pid in c.get("planets", []):
 			names.append(Planets.get_planet(pid)["name"])
-		var k := UIStyle.kicker(" · ".join(names) if not names.is_empty() else "CONCEPT", UIStyle.GREEN)
-		k.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART   # four planet names must not widen the grid
-		v.add_child(k)
-		var title := UIStyle.label(c["title"] + ("  ★" if int(GameState.quiz_correct.get(c["id"], 0)) >= 2 else ""), 21, UIStyle.TEXT, "heavy")
-		title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		v.add_child(title)
-		v.add_child(UIStyle.para(c["text"].get(GameState.edu_level, c["text"]["middle"]), 17, UIStyle.TEXT))
+		var where := " · ".join(names) if not names.is_empty() else "CONCEPT"
+		(row[0] as Label).text = where if GameState.cards_seen.has(c["id"]) else "NEW · " + where
+		(row[1] as Label).text = c["title"] + ("  ★" if int(GameState.quiz_correct.get(c["id"], 0)) >= 2 else "")
+
+## Thumbnails come in one per frame (the first look at the gallery never stalls a frame for long).
+func _process(_dt: float) -> void:
+	while not _thumb_wait.is_empty() and not is_instance_valid(_thumb_wait[0][0]):
+		_thumb_wait.pop_front()
+	if _thumb_wait.is_empty() or not visible:
+		set_process(not _thumb_wait.is_empty() and visible)
+		return
+	var t := Illustrations.thumb(_thumb_wait[0][1])
+	if t != null:
+		(_thumb_wait[0][0] as TextureRect).texture = t
+		_thumb_wait.pop_front()
+
+## A concept's picture card: over the world when there is one (it holds the shield), else over the terminal.
+func _open_card(cid: String) -> void:
+	var card: Control = null
+	if world != null and world.has_method("open_picture_card"):
+		card = world.open_picture_card(cid)
+	else:
+		card = PictureCard.open(self, cid, GameState.edu_level)
+	if card != null:
+		card.closed.connect(func(): _refresh_gallery(); _badge.text = "%d CR  %d SP" % [GameState.credits, GameState.science])
+	_refresh_gallery()
 
 ## The question on screen: one being reviewed after an answer, a waiting lens quiz, or the next unsolved one.
 func current_quiz() -> Dictionary:
@@ -835,6 +951,9 @@ func current_quiz() -> Dictionary:
 			return q
 	return pool[(GameState.quiz_done.size()) % pool.size()] if not pool.is_empty() else {}
 
+## v4.5: one compact line heads the question (kind, score, the card); the answers sit two by two on a
+## wide screen (a phone in landscape sees all four without scrolling, v4.4 deferred #2); a picture
+## question shows its picture beside them with the asked label hidden ("?").
 func _academy_quiz() -> void:
 	var q := current_quiz()
 	if q.is_empty():
@@ -844,13 +963,43 @@ func _academy_quiz() -> void:
 	var solved := pool.filter(func(x): return GameState.quiz_done.has(x["id"])).size()
 	var v := _card(_content, UIStyle.HIGHLIGHT, 0.95)
 	var pending: bool = GameState.pending_quiz.has(q["id"])
-	v.add_child(UIStyle.kicker(("LENS QUIZ · 현장 퀴즈" if pending else "QUIZ") + " · 맞힌 문제 %d / %d" % [solved, pool.size()], UIStyle.HIGHLIGHT))
 	var c := Education.concept(q.get("concept", ""))
-	if not c.is_empty():
-		v.add_child(UIStyle.label(c["title"], 17, UIStyle.GREEN))
+	var head := ("LENS QUIZ · 현장 퀴즈" if pending else "QUIZ") + " · 맞힌 문제 %d / %d" % [solved, pool.size()]
+	var k := UIStyle.kicker(head + (" · " + c["title"] if not c.is_empty() else ""), UIStyle.HIGHLIGHT)
+	k.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(k)
+	var sz := get_viewport().get_visible_rect().size
+	var wide := sz.x >= sz.y
+	var pic := String(q.get("picture", ""))
+	var col: VBoxContainer = v
+	if pic != "" and Illustrations.has_picture(pic):
+		var split := BoxContainer.new()
+		split.vertical = not wide
+		split.add_theme_constant_override("separation", 14)
+		v.add_child(split)
+		var pv := PictureView.new()
+		pv.setup(pic, GameState.edu_level, String(q.get("hide", "")) if _feedback.is_empty() else "")
+		if wide:   # as tall as the question and its two rows of answers, its own shape
+			var tall := 2.0 * UIStyle.finger + 96.0 if UIStyle.finger > UIStyle.TOUCH else 280.0
+			pv.custom_minimum_size = Vector2(floorf(tall * 1.6), tall)
+			pv.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		else:
+			pv.custom_minimum_size = Vector2(0, minf(sz.x * 0.55, 420.0))
+			pv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		split.add_child(pv)
+		col = VBoxContainer.new()
+		col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		col.add_theme_constant_override("separation", 8)
+		split.add_child(col)
 	var qt := UIStyle.label(q["q"], 22, UIStyle.TEXT, "heavy")
 	qt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	v.add_child(qt)
+	col.add_child(qt)
+	var grid := GridContainer.new()
+	grid.columns = 2 if wide else 1
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_child(grid)
 	for i in q["choices"].size():
 		var b := UIStyle.style_button(Button.new(), UIStyle.PRIMARY, 18)
 		b.text = "%d. %s" % [i + 1, q["choices"][i]]
@@ -863,7 +1012,7 @@ func _academy_quiz() -> void:
 		var qid: String = q["id"]
 		b.disabled = not _feedback.is_empty()
 		b.pressed.connect(func(): answer(qid, idx))
-		v.add_child(b)
+		grid.add_child(b)
 	if not _feedback.is_empty():
 		var ok: bool = _feedback["ok"]
 		var msg := ("정답! +%d SP" % _feedback["reward"] if _feedback["reward"] > 0 else "정답!") if ok else "아쉬워요 — 정답은 %d번" % (int(q["answer"]) + 1)

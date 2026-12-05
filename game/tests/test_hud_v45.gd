@@ -5,6 +5,7 @@ extends "res://tests/test_case.gd"
 
 const HUDScript = preload("res://scripts/ui/hud.gd")
 const TouchScript = preload("res://scripts/player/touch_controls.gd")
+const Illustrations = preload("res://data/illustrations.gd")
 
 ## [name, logical canvas, CSS px per logical px, touch controls up]
 const SCREENS := [
@@ -499,6 +500,23 @@ func test_touch_menu_button_opens_map_terminal_flashlight_help() -> void:
 # ------------------------------------------------------------------ note banner
 # The banner's "자세히" opens the picture card of the note's concept through the world (task E adds
 # world.open_picture_card); without a picture it shows the whole note in the banner.
+## The banner's picture never stalls the frame it opens in: the full picture loads on a thread and
+## the banner shows its small copy (Illustrations.THUMB) when it is there.
+func test_note_banner_picture_loads_off_the_main_thread() -> void:
+	Illustrations.clear_cache()
+	var got: Array = await _hud_on(Vector2(1280, 720), 1.0, false)
+	var hud = got[2]
+	hud.show_banner("물의 여행", "짧은 글", "water_cycle")
+	assert_false(Illustrations._textures.has(Illustrations.for_concept("water_cycle")), "no picture read on the main thread")
+	var frames := 0
+	while not hud.note_thumb.visible and frames < 600:
+		hud.tick_cards(0.0)
+		await tree.process_frame
+		frames += 1
+	assert_true(hud.note_thumb.visible, "the picture shows once it has loaded")
+	assert_eq(Vector2i(hud.note_thumb.texture.get_size()), Illustrations.THUMB, "as its small copy")
+	await _done(got[0])
+
 func test_note_banner_more_opens_the_picture_card_when_there_is_one() -> void:
 	var got: Array = await _hud_on(Vector2(1280, 720), 1.0, false)
 	var w = got[1]
@@ -512,7 +530,7 @@ func test_note_banner_more_opens_the_picture_card_when_there_is_one() -> void:
 	assert_eq(w.opened, ["water_cycle"], "자세히 opens the picture card of its concept")
 	assert_false(hud.science_card.visible, "and the banner gives way to it")
 	# a note with no picture: 자세히 shows the whole note
-	Events.science_note.emit("acid")
+	Events.science_note.emit("quicksand")   # a long note with no picture card
 	await tree.process_frame
 	assert_eq(hud.note_body.max_lines_visible, 1, "one line in the banner")
 	assert_true(hud.note_more.is_visible_in_tree(), "자세히 for the rest of a long note")

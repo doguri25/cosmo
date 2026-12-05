@@ -118,6 +118,7 @@ var _note_queue: Array = []       # waiting banners: [title, body, concept, note
 var _info_current: Array = []     # the picture card on screen: [title, body, image_path]
 var _note_id := ""
 var _note_concept := ""
+var _note_pic := ""   # the banner's picture while it still loads (tick_cards shows it when it is there)
 var _left: VBoxContainer
 var _radar: PanelContainer
 var _radar_info: PanelContainer
@@ -1714,9 +1715,10 @@ func show_banner(title: String, body: String, concept_id: String = "", note_id: 
 	_limit_lines(note_body, 1)
 	_note_id = note_id
 	_note_concept = concept_id
-	var pic := Illustrations.for_concept(concept_id) if concept_id != "" else ""
-	note_thumb.texture = Illustrations.texture(pic)
-	note_thumb.visible = note_thumb.texture != null
+	_note_pic = Illustrations.for_concept(concept_id) if concept_id != "" else ""
+	note_thumb.texture = null
+	note_thumb.visible = false
+	_show_thumb()
 	note_more.visible = _picture_card_ready()
 	_size_banner()
 	if not note_more.visible and _body_cut():
@@ -1726,6 +1728,19 @@ func show_banner(title: String, body: String, concept_id: String = "", note_id: 
 	UIStyle.slide_in(science_card, 0.0, Vector2.ZERO)
 	note_token += 1
 	_note_left = NOTE_SEC   # each note gets its own NOTE_SEC (v4.2 §3)
+
+## Puts the banner's picture up once its small copy is there (never waits: the picture loads on a
+## thread, so a note never stalls the frame it opens in). True when it went up.
+func _show_thumb() -> bool:
+	if _note_pic == "":
+		return false
+	var t := Illustrations.thumb(_note_pic)
+	if t == null:
+		return false
+	_note_pic = ""
+	note_thumb.texture = t
+	note_thumb.visible = true
+	return true
 
 ## The banner's 자세히 can open a picture card (the world has them, and this note has one).
 func _picture_card_ready() -> bool:
@@ -1755,6 +1770,8 @@ func tick_cards(dt: float) -> void:
 	if world != null and world.get("ui_open") == true:
 		return
 	if science_card.visible:
+		if _note_pic != "" and _show_thumb():
+			_size_banner()
 		_note_left -= dt
 		if _note_left <= 0.0:
 			_auto_close(note_token)
@@ -1772,6 +1789,7 @@ func _close_note() -> void:
 	science_card.visible = false
 	_note_id = ""
 	_note_concept = ""
+	_note_pic = ""
 	if not _note_queue.is_empty():   # waiting notes first, then the waiting picture cards
 		var n: Array = _note_queue.pop_front()
 		show_banner(n[0], n[1], n[2], n[3])

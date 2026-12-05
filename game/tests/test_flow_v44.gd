@@ -338,7 +338,8 @@ func test_a_v43_story_save_loads_and_carries_on() -> void:
 	var after := GameState.peek_slot("story")
 	before.erase("saved_at")
 	after.erase("saved_at")
-	assert_eq(JSON.stringify(after, "", true), JSON.stringify(before, "", true), "a save written again is the same")
+	before["cards_seen"] = []   # v4.5 §3: the picture gallery, empty for an older save
+	assert_eq(JSON.stringify(after, "", true), JSON.stringify(before, "", true), "a save written again is the same (and the v4.5 gallery)")
 	Story.director.reset_runtime()
 	for m in ["free", "story"]:
 		DirAccess.remove_absolute(GameState.slot_path(m))

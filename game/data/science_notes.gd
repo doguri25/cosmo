@@ -2,6 +2,8 @@ extends RefCounted
 ## "과학 노트" cards shown the first time a hazard is met (spec §4.6). 2–3 sentences each.
 ## Optional "levels": {"elementary", "high"} variants; "body" is the middle-school text (see text()).
 
+const Education = preload("res://data/education.gd")
+
 const ALL := {
 	"crystal_discharge": {"title": "왜 수정이 전기를 뿜을까?", "body": "석영 결정은 누르거나 비틀면 전압이 생긴다. 이를 압전효과라 하며, 시계와 라이터 점화에도 쓰인다. 조석력에 협곡 전체가 흔들리면 수정 기둥이 거대한 압전 발전기가 된다.", "levels": {"elementary": "수정(석영)은 꾹 누르거나 비틀면 전기가 생기는 신기한 돌이에요. 라이터의 '딸깍' 불꽃도 이 원리예요. 협곡 전체가 흔들리면 수정 기둥에서 전기가 번쩍 튀니 멀리 피하세요.", "high": "석영은 대칭 중심이 없는 결정이라, 변형되면 내부의 양전하와 음전하 중심이 어긋나 표면에 전압이 생긴다(압전효과). 생기는 전압은 가한 응력에 비례하며, 반대로 전압을 걸면 결정이 변형되는 역압전효과도 있어 석영 시계와 초음파 센서에 쓰인다. 조석력이 협곡 전체에 주기적인 응력을 가하면 수정 기둥이 거대한 압전 발전기가 될 수 있다."}},
 	"tidal_surge": {"title": "강물이 거꾸로 흐른다?", "body": "큰 천체의 중력이 바닷물을 끌어당기면 밀물이 생긴다. 밀물이 좁은 강 하구로 밀려들면 파도 벽이 상류로 거슬러 오르는데, 이를 '조석 보어'라 한다. 지구의 아마존강과 첸탕강에서도 볼 수 있다.", "levels": {"elementary": "달 같은 큰 천체가 바닷물을 끌어당기면 밀물이 생겨요. 밀물이 좁은 강으로 밀려 들어오면 물의 벽이 강을 거슬러 올라가요. 이것을 '조석 보어'라고 해요.", "high": "조석 보어는 조차가 크고 하구가 깔때기 모양으로 좁아지는 곳에서, 밀물의 앞부분이 강물을 거슬러 상류로 전진하며 생기는 파도 벽이다. 하구가 좁고 얕아질수록 같은 양의 바닷물이 좁은 단면으로 몰려 수위와 유속이 급격히 커진다. 조석력은 거리의 세제곱에 반비례하므로, 가까운 위성이 두 개인 아에테르에서는 조차가 매우 클 수 있다."}},
@@ -85,11 +87,18 @@ const ALL := {
 }
 
 static func get_note(id: String) -> Dictionary:
+	var c := _card(id)
+	if not c.is_empty():
+		return {"title": c["title"], "body": c["text"]["middle"], "levels": c["text"]}
 	return ALL.get(id, {"title": "과학 노트", "body": ""})
 
 ## Note text at a learning level (elementary|middle|high); middle = body.
 static func text(id: String, level: String) -> String:
-	var n: Dictionary = ALL.get(id, {})
+	var n: Dictionary = ALL.get(id, {}) if _card(id).is_empty() else get_note(id)
 	if n.is_empty():
 		return ""
 	return n.get("levels", {}).get(level, n["body"]) if level != "middle" else n["body"]
+
+## v4.5 §3: a field card shows on the HUD as the note "card:<concept id>", in the words of its concept card.
+static func _card(id: String) -> Dictionary:
+	return Education.concept(id.substr(5)) if id.begins_with("card:") else {}

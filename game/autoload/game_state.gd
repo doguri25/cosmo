@@ -45,6 +45,7 @@ var quiz_done := {}       # quiz id -> true (answered correctly)
 var quiz_tried := {}      # quiz id -> true (answered wrong once: the solution was shown, no reward later)
 var quiz_correct := {}    # concept id -> correct answers (badges)
 var pending_quiz: Array = []   # lens quizzes waiting in the academy
+var cards_seen := {}      # v4.5 §3 "그림 도감": concept id -> true (its picture card was opened)
 const QUIZ_SP := 15
 const PENDING_MAX := 5
 var current_planet := "novaterra"
@@ -128,6 +129,7 @@ func reset() -> void:
 	current_region = "main"; visited_regions = {}
 	experiments = {}
 	edu_level = "middle"; quiz_done = {}; quiz_tried = {}; quiz_correct = {}; pending_quiz = []; facts = {}
+	cards_seen = {}
 	intro_seen = false; dead = false; _held_blows.clear(); menu_open = false
 	mode = "free"; story = {}; saved_at = 0.0
 	_autosave_t = 0.0; _saved_text = ""
@@ -318,6 +320,7 @@ func to_dict() -> Dictionary:
 		"current_region": current_region, "visited_regions": visited_regions.keys(),
 		"quality": quality, "audio": audio.duplicate(), "intro_seen": intro_seen, "experiments": experiments,
 		"edu_level": edu_level, "quiz_done": quiz_done.keys(), "quiz_tried": quiz_tried.keys(), "facts": facts.keys(), "quiz_correct": quiz_correct, "pending_quiz": pending_quiz,
+		"cards_seen": cards_seen.keys(),
 		"mode": mode, "saved_at": saved_at,
 	}
 	if mode == "story":
@@ -395,6 +398,7 @@ func from_dict(d: Dictionary) -> void:
 	quiz_done = _id_set(d.get("quiz_done"), func(id): return not Education.question(id).is_empty())
 	quiz_tried = _id_set(d.get("quiz_tried"), func(id): return not Education.question(id).is_empty())
 	facts = _id_set(d.get("facts"), func(id): return id is String and id.begins_with("vendor:"))
+	cards_seen = _id_set(d.get("cards_seen"), func(id): return not Education.concept(id).is_empty())   # v4.4 saves: none
 	var qc = d.get("quiz_correct")
 	if qc is Dictionary:
 		for k in qc:
