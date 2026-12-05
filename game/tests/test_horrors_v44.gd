@@ -237,6 +237,31 @@ func test_gaze_head_turns_further_than_a_neck_allows() -> void:
 	assert_true(absf(grazer.head.rotation.y) <= Creature.HEAD_TURN_MAX + 0.01, "an ordinary animal's head stops at 70°")
 	await _free(w)
 
+## v4.5 (deferred v4.4 #10): the head stops at GAZE_TURN on each side; an explorer crossing the blind
+## wedge straight behind the deer flipped its target from +170° to −170°, and the head swung 340° the
+## long way round through the front. It now waits on its side until the explorer is well round.
+func test_gaze_head_does_not_swing_round_when_the_explorer_crosses_behind() -> void:
+	var w = await _world("abyssia")
+	var at := _land(w.hf)
+	assert_true(at != Vector2.INF, "found open ground")
+	var deer = _spawn(w, _by_horror("gaze")[0]["id"], at)
+	for i in 200:
+		_put(w, at + Vector2(1.0, -14))   # straight behind, a little to one side
+		deer._process(DT)
+	var side := signf(deer._gaze_yaw)
+	assert_true(absf(deer._gaze_yaw) > deg_to_rad(160.0), "it watches over its shoulder (%.0f°)" % rad_to_deg(deer._gaze_yaw))
+	var least := absf(deer._gaze_yaw)
+	for i in 120:
+		_put(w, at + Vector2(-1.0, -14))   # a step across the line behind it
+		deer._process(DT)
+		least = minf(least, absf(deer._gaze_yaw) if signf(deer._gaze_yaw) == side else 0.0)
+	assert_true(least > deg_to_rad(150.0), "the head stays over the same shoulder (it came down to %.0f°)" % rad_to_deg(least))
+	for i in 300:
+		_put(w, at + Vector2(-12, -2))   # well round on the other side: now it turns
+		deer._process(DT)
+	assert_true(signf(deer._gaze_yaw) == -side and absf(deer._gaze_yaw) > deg_to_rad(60.0), "and follows to the other side once the explorer is well round (%.0f°)" % rad_to_deg(deer._gaze_yaw))
+	await _free(w)
+
 func test_antler_eyes_blink_slowly_together() -> void:
 	var w = await _world("abyssia")
 	var at := _land(w.hf)

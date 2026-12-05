@@ -29,6 +29,7 @@ extends Creature
 
 const GAZE_TURN := deg_to_rad(170.0)   # an animal's head stops at Creature.HEAD_TURN_MAX (70°)
 const GAZE_RATE := 1.6                 # rad/s: the head comes round slowly
+const GAZE_SWAP := deg_to_rad(140.0)   # v4.5: behind, the head changes shoulder only once the explorer is this far round
 const GAZE_R := 45.0
 const STARE_R := 24.0
 const FLEE_R := 8.0
@@ -242,7 +243,12 @@ func _gaze_head(dt: float, dist_p: float) -> void:
 	var want := 0.0
 	if player != null and dist_p < GAZE_R:
 		var local := global_transform.affine_inverse() * player.global_position - head.position
-		want = clampf(atan2(local.x, local.z), -GAZE_TURN, GAZE_TURN)
+		var a := atan2(local.x, local.z)
+		# v4.5: past GAZE_SWAP on the far side (the wedge behind the deer) the head waits over the
+		# shoulder it is on; it crosses only when the explorer is well round, not on a step across.
+		if absf(_gaze_yaw) > deg_to_rad(90.0) and signf(a) != signf(_gaze_yaw) and absf(a) > GAZE_SWAP:
+			a = signf(_gaze_yaw) * GAZE_TURN
+		want = clampf(a, -GAZE_TURN, GAZE_TURN)
 	_gaze_yaw = move_toward(_gaze_yaw, want, GAZE_RATE * dt)
 	pose_gaze(rad_to_deg(_gaze_yaw))
 
