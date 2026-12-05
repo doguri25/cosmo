@@ -577,6 +577,14 @@ v4.2 최종 검토에서 미룬 것. 테스트는 `test_minors_v43.gd`.
 | `tools/assets/fetch_3dassets.py` | 3dassets.dev CC0 모델 내려받기·변환(거점 도시) |
 | `tools/font/subset_font.py` | 게임 글자에 맞춘 Pretendard 서브셋 |
 | `web/` (Vite) | 웹 로딩 셸(WebGL2 GLSL 성운 + Canvas2D) → `game/web_shell.html` |
+| `tools/blender/illustration_kit.py` + `gen_v45_illustrations.py` | v4.5 교육 삽화 34장과 라벨 앵커 JSON(§9.v45) |
+
+### 9.v45 교육 삽화
+- **키트** `tools/blender/illustration_kit.py`: 교과서 삽화 모양을 한곳에 모았다. 밝은 팔레트(`PAL`), 부드러운 키·필 조명, 화면 공간 ID 패스로 그리는 외곽선(헤드리스에서는 Freestyle이 선을 못 그린다), 끝에 머리가 달린 곡선 화살표, 구름·물방울·나무·생물·물고기·탐사대원 같은 부품, 앵커 투영, JPEG 저장(Standard 뷰). 저장 뒤 Blender가 붙이는 APP1·APP2(ICC 프로필) 세그먼트를 지운다(`strip_jpeg_metadata`). Godot 4.7의 JPEG 로더가 ICC 프로필이 든 파일을 "Error loading image"로 거부하기 때문이며, 픽셀은 바뀌지 않는다. 우주 장면은 Cycles 라이트 링킹(`light_from`)으로 행성마다 항성 쪽에서 빛을 받는다.
+- **생성기** `tools/blender/gen_v45_illustrations.py`: 34장(새 초등 카드 16 + 기존 개념 카드 18)을 Cycles(24샘플, 디노이저)로 `game/assets/illustrations/<id>.jpg`(1024×640, JPEG 88)에 렌더한다. 시드는 id의 crc32로 고정이라 다시 돌려도 같다. 그림에 글자·숫자는 없다(라벨은 게임이 그린다).
+- **앵커 JSON 계약**: `<id>.json` = `{"size": [1024, 640], "anchors": {key: [x, y]}}`. 키마다 씬 안의 3D 점을 `world_to_camera_view`로 투영해 좌상단 기준 0..1로 적는다. 키는 계획 표(생성기의 `KEYS`)와 같고 `data/illustrations.gd`의 라벨이 이 키를 쓴다. 모든 점은 0.04..0.96 안에 있고 한 그림의 두 점은 0.08 이상 떨어진다(렌더 때 검사해서 어기면 `PROBLEM`을 찍는다).
+- **한 장 다시 렌더**: `/root/tools/bpyenv/bin/python tools/blender/gen_v45_illustrations.py <id>`(id를 빼면 34장 모두). `--preview`는 절반 크기·적은 샘플로 임시 폴더에, `--sheet`는 접촉 시트 `docs/shots/v4.5/illustrations-sheet.jpg`(앵커 점과 썸네일 크기 사본)도 만든다. 그다음 `tools/godot.sh --headless --path game --import`로 다시 가져온다. `.import`의 손실 압축(`compress/mode=1`, `compress/lossy_quality=0.8`)은 그대로 둔다.
+- **테스트** `tests/test_illustration_assets_v45.gd`: 34장의 파일·크기·앵커 키·범위·간격, 손실 압축 설정, 8 MB 예산(jpg 합계와 가져온 텍스처 합계 각각).
 
 ## 10. 테스트
 - **Godot 헤드리스**: `tools/godot.sh --headless --path game -s res://tests/run_tests.gd [-- 파일[::메서드]]`. 엔진 오류는 실패(`expect_error`는 더미 렌더러 잡음에만). 러너가 `run_seed`를 1234로 고정한다. `fake_world.gd`는 플레이어·높이장만 있는 작은 월드.
