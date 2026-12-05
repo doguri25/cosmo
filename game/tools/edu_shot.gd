@@ -1,6 +1,8 @@
 extends SceneTree
 ## v4.5 §3 screenshots of the picture cards:
-##   xvfb-run -a tools/godot.sh --path game --rendering-driver opengl3 -s res://tools/edu_shot.gd -- <screen> <out.png> [width height [flags]]
+##   xvfb-run -a tools/godot.sh --path game --rendering-driver opengl3 --resolution <w>x<h> -s res://tools/edu_shot.gd -- <screen> <out.png> [w h [flags]]
+##   (--resolution sets the window: without it the shot is 1280×720 whatever w h say. <out.png> is relative to
+##   game/, so pass an absolute path.)
 ## screen: card:<concept> (a picture card over the world) | card_quiz:<quiz id> (its picture question)
 ##         | gallery (the academy's "그림 도감") | quiz:<quiz id> (the academy quiz) | banner:<concept> (a field card)
 ## flags (comma separated): css=<CSS px per canvas px> (a phone: 0.5125 for an iPhone 14 in landscape),
