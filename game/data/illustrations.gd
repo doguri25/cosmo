@@ -326,6 +326,10 @@ const FOR_NOTE := {
 ## Tests and screenshots read their placeholder pictures (<id>.jpg + <id>.json) from here instead of DIR.
 static var override_dir := ""
 
+## False on the web build, which runs without threads: there a "threaded" load runs on the game's own
+## frame, so nothing is warmed ahead and a picture card loads its picture when it opens.
+static var threads := OS.has_feature("threads") or not OS.has_feature("web")
+
 const KEEP := 4                      # full pictures kept loaded (1024×640 each); older ones are let go
 const THUMB := Vector2i(256, 160)    # the small copy for grids and banners
 
@@ -385,7 +389,7 @@ static func texture(id: String) -> Texture2D:
 static func ready_texture(id: String) -> Texture2D:
 	if not has_picture(id):
 		return null
-	if _textures.has(id) or override_dir != "":   # placeholders are small files, read at once
+	if _textures.has(id) or override_dir != "" or not threads:   # placeholders are small; no threads: now
 		return texture(id)
 	match ResourceLoader.load_threaded_get_status(path(id)):
 		ResourceLoader.THREAD_LOAD_LOADED:
@@ -396,28 +400,31 @@ static func ready_texture(id: String) -> Texture2D:
 
 ## Starts loading a picture on a thread (a banner shows it soon); texture() picks it up.
 static func warm(id: String) -> void:
-	if id == "" or _textures.has(id) or override_dir != "" or not has_picture(id):
+	if id == "" or not threads or _textures.has(id) or override_dir != "" or not has_picture(id):
 		return
 	var p := path(id)
 	if ResourceLoader.load_threaded_get_status(p) == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
 		ResourceLoader.load_threaded_request(p)
 
-## A small copy of the picture for grids and banners (made once), or null while the picture loads.
+## The small copy (THUMB) for grids and banners: its own file, thumbs/<id>.jpg (made by
+## tools/blender/make_illustration_thumbs.py), so it never loads the full picture or reads a texture back
+## from the GPU. null when there is none.
 static func thumb(id: String) -> Texture2D:
 	if _thumbs.has(id):
 		return _thumbs[id]
-	var t := ready_texture(id)
-	if t == null:
+	if not has_picture(id):
 		return null
-	var small: Texture2D = t
-	var img := t.get_image()
-	if img != null and not img.is_empty():
-		if img.is_compressed():
-			img.decompress()
-		img.resize(THUMB.x, THUMB.y, Image.INTERPOLATE_BILINEAR)
-		small = ImageTexture.create_from_image(img)
-	_thumbs[id] = small
-	return small
+	var t: Texture2D = null
+	if override_dir != "":   # placeholder pictures: small files, scaled here
+		var img := Image.load_from_file(path(id))
+		if img != null and not img.is_empty():
+			img.resize(THUMB.x, THUMB.y, Image.INTERPOLATE_BILINEAR)
+			t = ImageTexture.create_from_image(img)
+	elif ResourceLoader.exists(DIR + "thumbs/" + id + ".jpg"):
+		t = load(DIR + "thumbs/" + id + ".jpg") as Texture2D
+	if t != null:
+		_thumbs[id] = t
+	return t
 
 static func clear_cache() -> void:
 	_textures.clear()

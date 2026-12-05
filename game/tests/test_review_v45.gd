@@ -112,3 +112,40 @@ func test_field_queue_starts_afresh_with_a_new_game() -> void:
 	FieldCards.trigger("planet:mnemosyne")
 	assert_false(FieldCards.queue.is_empty(), "the new game queues its own")
 	await _free(got)
+
+# ------------------------------------------------------------------ pictures on the web (final review #2)
+const Illustrations = preload("res://data/illustrations.gd")
+
+## No load another test asked for is left over, and nothing is cached.
+func _clean_pictures(id: String) -> void:
+	var p := Illustrations.path(id)
+	if ResourceLoader.load_threaded_get_status(p) != ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+		ResourceLoader.load_threaded_get(p)
+	Illustrations.clear_cache()
+
+# The small copy (banners, the gallery) is its own small file: it never loads the full picture, and
+# never reads a texture back from the GPU — on the web, without threads, either would stall a frame.
+func test_a_thumbnail_never_touches_the_full_picture() -> void:
+	_clean_pictures("water_cycle")
+	var t := Illustrations.thumb("water_cycle")
+	assert_true(t != null, "there at once")
+	assert_eq(Vector2i(t.get_size()) if t else Vector2i.ZERO, Illustrations.THUMB, "256 x 160")
+	assert_false(Illustrations._textures.has("water_cycle"), "the full picture is not loaded")
+	assert_eq(ResourceLoader.load_threaded_get_status(Illustrations.path("water_cycle")), ResourceLoader.THREAD_LOAD_INVALID_RESOURCE,
+		"nor asked for")
+	Illustrations.clear_cache()
+
+# Without threads (the web build) a load cannot run beside the game: nothing is warmed ahead (a banner's
+# frame stays light), and a picture card gets its picture when it opens.
+func test_without_threads_the_picture_loads_when_the_card_asks() -> void:
+	_clean_pictures("seasons")
+	var was: bool = Illustrations.threads
+	Illustrations.threads = false
+	Illustrations.warm("seasons")
+	assert_eq(ResourceLoader.load_threaded_get_status(Illustrations.path("seasons")), ResourceLoader.THREAD_LOAD_INVALID_RESOURCE,
+		"warm() starts nothing")
+	assert_false(Illustrations._textures.has("seasons"), "and loads nothing")
+	var t := Illustrations.ready_texture("seasons")
+	assert_true(t != null and Vector2i(t.get_size()) == Vector2i(1024, 640), "the card's ask loads it at once")
+	Illustrations.threads = was
+	Illustrations.clear_cache()

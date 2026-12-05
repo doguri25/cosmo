@@ -15,6 +15,7 @@ Run: /root/tools/bpyenv/bin/python tools/blender/gen_v45_illustrations.py [id ..
   --threads=N     render threads (default 4)
   --sheet         also make docs/shots/v4.5/illustrations-sheet.jpg from the pictures in --out
   --sheet-only    only make the contact sheet
+Then make the small copies the banners and the gallery use: python3 tools/blender/make_illustration_thumbs.py
 Fixed seeds (crc32 of the id): the same pictures on every run.
 """
 import math

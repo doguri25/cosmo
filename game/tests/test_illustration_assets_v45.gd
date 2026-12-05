@@ -84,6 +84,16 @@ func test_every_picture_is_a_1024x640_jpeg() -> void:
 		var tex := Illustrations.texture(id)
 		assert_true(tex != null and Vector2i(tex.get_size()) == SIZE, id + ": the imported texture loads at 1024 x 640")
 
+## The banners' and the gallery's small copy: its own 256 x 160 file (final review #2).
+func test_every_picture_has_a_256x160_thumbnail_file() -> void:
+	for id in TABLE:
+		var p := "res://assets/illustrations/thumbs/%s.jpg" % id
+		assert_true(ResourceLoader.exists(p), id + ": thumbs/" + id + ".jpg")
+		if not ResourceLoader.exists(p):
+			continue
+		var t := load(p) as Texture2D
+		assert_true(t != null and Vector2i(t.get_size()) == Vector2i(256, 160), id + ": 256 x 160")
+
 func test_every_anchor_key_is_inside_the_frame_and_apart() -> void:
 	for id in TABLE:
 		var j := _json(id)
