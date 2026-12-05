@@ -26,6 +26,7 @@ static var _world_id := 0           # the world the snapshots below belong to
 static var _species := {}           # GameState.discovered at the last look
 static var _met := {}               # "met:<hazard>" keys at the last look
 static var _notes_n := -1
+static var _epoch := -1            # GameState.progress_epoch the queue belongs to
 
 static func reset() -> void:
 	queue = []
@@ -37,9 +38,16 @@ static func reset() -> void:
 	_species = {}
 	_met = {}
 	_notes_n = -1
+	_epoch = GameState.progress_epoch
+
+## A new game or another save loaded since the queue was filled: it starts over (final review).
+static func _same_game() -> void:
+	if _epoch != GameState.progress_epoch:
+		reset()
 
 ## A moment in the field ("planet:aether", "species:emerald_beetle", "hazard:acid_rain"): its cards wait.
 static func trigger(key: String) -> void:
+	_same_game()
 	for c in Education.FIELD:
 		if not (Education.FIELD[c] as Array).has(key) or queue.has(c) or c == _showing:
 			continue
@@ -55,6 +63,9 @@ static func card_closed() -> void:
 ## Called every frame by the world (tests drive it). Shows the next waiting card when its time comes.
 static func tick(world: Node, hud: Node, dt: float) -> void:
 	if world == null or hud == null or world.get("ui_open") == true or GameState.dead:
+		return
+	_same_game()
+	if hud.has_method("cards_on") and not hud.cards_on():   # the minimal HUD: they wait, unspent
 		return
 	clock += dt
 	_look(world)

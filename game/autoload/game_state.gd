@@ -46,6 +46,7 @@ var quiz_tried := {}      # quiz id -> true (answered wrong once: the solution w
 var quiz_correct := {}    # concept id -> correct answers (badges)
 var pending_quiz: Array = []   # lens quizzes waiting in the academy
 var cards_seen := {}      # v4.5 §3 "그림 도감": concept id -> true (its picture card was opened)
+var progress_epoch := 0   # +1 at each new game and each save loaded: what belongs to one game (FieldCards) starts over
 const QUIZ_SP := 15
 const PENDING_MAX := 5
 var current_planet := "novaterra"
@@ -133,6 +134,7 @@ func reset() -> void:
 	intro_seen = false; dead = false; _held_blows.clear(); menu_open = false
 	mode = "free"; story = {}; saved_at = 0.0
 	_autosave_t = 0.0; _saved_text = ""
+	progress_epoch += 1
 
 ## A new story game for a role (title: story mode).
 func start_story(role: String) -> void:
@@ -440,6 +442,7 @@ func load_from(path: String) -> bool:
 		reset()
 		return false
 	from_dict(parsed)
+	progress_epoch += 1
 	_saved_text = _content_text(to_dict())
 	return true
 

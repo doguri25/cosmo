@@ -115,6 +115,7 @@ var _menu_items := {}             # id -> Button (map, terminal, flashlight, hel
 var _warn_time := 0.0
 var _glitch := false
 var _note_queue: Array = []       # waiting banners: [title, body, concept, note id]
+var _note_current: Array = []     # the banner on screen: [title, body, concept, note id]
 var _info_current: Array = []     # the picture card on screen: [title, body, image_path]
 var _note_id := ""
 var _note_concept := ""
@@ -324,6 +325,10 @@ func _size_bottom(sz: Vector2) -> void:
 func _apply_mode() -> void:
 	var full := hud_mode == "full"
 	_g_full.visible = full
+	if full:
+		_resume_cards()
+	else:
+		_shelve_cards()
 	_g_aim.visible = hud_mode != "hidden"
 	_g_tools.visible = full or touch != null
 	chip.visible = full
@@ -1543,7 +1548,7 @@ func _build_info_cards() -> void:
 
 ## Picture / fact card; waits while a science note is open, hides itself after NOTE_SEC.
 func _on_info_card(title: String, body: String, image_path: String) -> void:
-	if science_card.visible:
+	if science_card.visible or not cards_on():
 		_info_pending.append([title, body, image_path])
 		return
 	info_title.text = title
@@ -1703,13 +1708,14 @@ func _on_note(note_id: String) -> void:
 ## (world.open_picture_card) when there is one, else shows the whole text in the banner. `note_id`:
 ## the science note shown ("" for other text). A banner already up: this one waits its turn.
 func show_banner(title: String, body: String, concept_id: String = "", note_id: String = "") -> void:
+	if science_card.visible or not cards_on():   # one at a time; none in the minimal HUD or on the death screen
+		_note_queue.append([title, body, concept_id, note_id])
+		return
 	if info_card.visible:   # a note matters more than a picture card: it waits
 		info_card.visible = false
 		_info_token += 1
 		_info_pending.push_front(_info_current)
-	if science_card.visible:
-		_note_queue.append([title, body, concept_id, note_id])
-		return
+	_note_current = [title, body, concept_id, note_id]
 	note_title.text = title
 	note_body.text = body
 	_limit_lines(note_body, 1)
@@ -1741,6 +1747,36 @@ func _show_thumb() -> bool:
 	note_thumb.texture = t
 	note_thumb.visible = true
 	return true
+
+## Education cards (the note banner, the picture card) can show now: the full HUD, not the death screen.
+## Otherwise they wait in their queues — never used up unseen (final review #3).
+func cards_on() -> bool:
+	return hud_mode == "full" and not GameState.dead
+
+## Puts the cards on screen back at the head of their queues (the HUD went minimal, the explorer died).
+func _shelve_cards() -> void:
+	if science_card.visible:
+		science_card.visible = false
+		note_token += 1
+		_note_queue.push_front(_note_current)
+		_note_id = ""
+		_note_concept = ""
+		_note_pic = ""
+	if info_card.visible:
+		info_card.visible = false
+		_info_token += 1
+		_info_pending.push_front(_info_current)
+
+## Shows the next waiting card when cards can show again (full HUD, respawned).
+func _resume_cards() -> void:
+	if not cards_on() or science_card.visible or info_card.visible:
+		return
+	if not _note_queue.is_empty():
+		var n: Array = _note_queue.pop_front()
+		show_banner(n[0], n[1], n[2], n[3])
+	elif not _info_pending.is_empty():
+		var c: Array = _info_pending.pop_front()
+		_on_info_card(c[0], c[1], c[2])
 
 ## The banner's 자세히 can open a picture card (the world has them, and this note has one).
 func _picture_card_ready() -> bool:
@@ -1800,10 +1836,10 @@ func _close_note() -> void:
 ## The interact key (E, the touch '상호' button) closes an open education card first (v4.2 §3):
 ## true when it did — the world then uses the press for nothing else.
 func close_note_by_interact() -> bool:
-	if science_card.visible:
+	if science_card.is_visible_in_tree():
 		_close_note()
 		return true
-	if info_card.visible:
+	if info_card.is_visible_in_tree():
 		_close_info()
 		return true
 	return false
@@ -1816,6 +1852,7 @@ func _on_died(cause: String) -> void:
 	death_cause.text = "원인: %s\n산소 또는 슈트가 바닥났습니다. 재해 경보가 울리면 대피하고, 탐사정에서 보급하세요." % (cause if cause != "" else "알 수 없음")
 	var in_cave: bool = world != null and world.has_method("in_cave") and world.in_cave()
 	respawn_button.text = ("동굴 입구에서 다시 시작" if in_cave else "탐사정에서 다시 시작") + " (포획 화물 절반 손실)"
+	_shelve_cards()   # their 자세히 must not open a card over the death screen
 	death_panel.visible = true
 	death_dim.visible = true
 	UIStyle.slide_in(death_panel, 0.0, Vector2.ZERO)
@@ -1827,6 +1864,7 @@ func _respawn() -> void:
 	GameState.respawn()
 	if world and world.has_method("respawn_player"):
 		world.respawn_player()
+	_resume_cards()
 
 ## Tool reticle (spec v3.2 §4): corner brackets and a centre dot, plus a mode per tool —
 ## scanner: thin cyan segmented ring that fills with scan progress;
