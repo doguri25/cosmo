@@ -114,8 +114,8 @@ func build(id: String) -> void:
 			add_child(touch)
 		Audio.ambience(planet_id, true)   # cave ambience; sounds switch to their reverb versions
 		Events.say("%s 진입. 손전등을 켰습니다. 낮은 곳엔 이산화탄소가 고일 수 있으니 산소를 주시하세요." % planet["cave_name"])
-		GameState.died.connect(func(_c): player.controls_enabled = false)
 		WebHooks.mark("cave", id)
+	GameState.died.connect(_on_explorer_down)   # headless worlds too (the slot rule, v4.5 #9)
 
 # ------------------------------------------------------------------ building
 func _build_env() -> void:
@@ -497,3 +497,9 @@ func compass_markers() -> Array:
 
 func radar_markers(_r: float) -> Array:
 	return []
+
+## The explorer went down: no more control, and the slot holds the cargo loss at once (v4.5 #9).
+func _on_explorer_down(_cause: String) -> void:
+	if player != null:
+		player.controls_enabled = false
+	GameState.save_after_death()

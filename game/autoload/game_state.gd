@@ -212,9 +212,24 @@ func respawn() -> void:
 	dead = false
 	oxygen = 100.0
 	suit = 100.0
-	var keep := captured.size() / 2
-	captured = captured.slice(0, keep)
+	captured = _cargo_after_death()
 	changed.emit()
+
+## The cargo a respawn keeps: the first half.
+func _cargo_after_death() -> Array:
+	return captured.slice(0, captured.size() / 2)
+
+## v4.5 (deferred v4.4 #9): the world writes the slot the moment the explorer goes down, with the cargo
+## a respawn keeps, so reloading the page on the death screen cannot skip the loss (autosave stops
+## while dead, and the last one still held the whole cargo).
+func save_after_death() -> bool:
+	if not dead:
+		return false
+	var all := captured
+	captured = _cargo_after_death()
+	var ok := save_game()
+	captured = all
+	return ok
 
 func add_journal(title: String, body: String) -> void:
 	journal.push_front({"title": title, "body": body, "planet": Planets.get_planet(current_planet)["name"]})

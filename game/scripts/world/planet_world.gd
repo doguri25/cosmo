@@ -221,7 +221,7 @@ func load_planet(id: String, region: String = "main") -> void:
 			Events.science_note.emit("day_night")
 			GameState.queue_quiz("time:night")
 		Events.planet_loaded.emit(id)
-		GameState.died.connect(func(_c): player.controls_enabled = false)
+	GameState.died.connect(_on_explorer_down)   # tests' headless worlds too: the slot rule is the world's, not the HUD's
 	GameState.save_game()
 	PerfMarks.mark("save")
 	var pose: Vector4 = get_tree().get_meta("spawn_pose", Vector4.ZERO)
@@ -1077,3 +1077,9 @@ func _hide_loading() -> void:
 	if _loading:
 		_loading.queue_free()
 		_loading = null
+
+## The explorer went down: no more control, and the slot holds the cargo loss at once (v4.5 #9).
+func _on_explorer_down(_cause: String) -> void:
+	if player != null:
+		player.controls_enabled = false
+	GameState.save_after_death()
