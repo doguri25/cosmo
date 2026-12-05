@@ -16,13 +16,29 @@ HTML = """<!DOCTYPE html><html><head>
 </head><body><script src="index.js"></script><script>window.GODOT_CONFIG = {"executable":"index","mainPack":"index.pck","fileSizes":{"index.pck":1,"index.wasm":2}};</script></body></html>
 """
 SW = 'const BUILD = "__EXO_VERSION__";\nconst SHELL = __EXO_SHELL__;\n'
+# the engine loader's locateFile, as Godot 4.7 exports it: the worklets' paths are built from loadPath
+ENGINE_JS = """// index.js
+'locateFile': function (path) {
+	if (!path.startsWith('godot.')) {
+		return path;
+	} else if (path.endsWith('.audio.worklet.js')) {
+		return `${loadPath}.audio.worklet.js`;
+	} else if (path.endsWith('.audio.position.worklet.js')) {
+		return `${loadPath}.audio.position.worklet.js`;
+	} else if (path.endsWith('.js')) {
+		return `${loadPath}.js`;
+	}
+}
+"""
+WORKLETS = ("index.audio.worklet.js", "index.audio.position.worklet.js")
 
 
 def setup(tmp_path):
     web = tmp_path / "web"
     web.mkdir()
     (web / "index.html").write_text(HTML, encoding="utf-8")
-    for n in ("index.js", "index.audio.worklet.js", "index.audio.position.worklet.js"):
+    (web / "index.js").write_text(ENGINE_JS)
+    for n in WORKLETS:
         (web / n).write_text("// " + n)
     (web / "index.wasm").write_bytes(b"\0asm" + b"\0" * 100)
     tex = ".godot/imported/a.png-1.etc2.ctex"
@@ -99,7 +115,7 @@ def test_version_follows_the_content_and_can_be_forced(tmp_path):
     web, pwa, cache = setup(tmp_path)
     finish_web.finish(web, pwa, cache, base_version="4.3.0", mobile_budget_mb=50.0)
     v1 = build_info(web)["version"]
-    (web / "index.js").write_text("// changed engine")
+    (web / "index.js").write_text(ENGINE_JS + "// changed engine")
     finish_web.finish(web, pwa, cache, base_version="4.3.0", mobile_budget_mb=50.0)
     v2 = build_info(web)["version"]
     assert v2 != v1 and v2.startswith("4.3.0-")
@@ -138,7 +154,7 @@ def test_large_files_ship_under_content_names(tmp_path):
         assert (web / f).is_file() and f.split(".")[-2] == _sha10(web / f), f"{f} is named after its content"
     assert info["engine"]["size"] == (web / files[0]).stat().st_size
     # a new release with the same engine and packs (only index.js changed): same names
-    (web / "index.js").write_text("// changed loader")
+    (web / "index.js").write_text(ENGINE_JS + "// changed loader")
     finish_web.finish(web, pwa, cache, base_version="4.4.0", mobile_budget_mb=50.0)
     info2 = build_info(web)
     assert info2["version"] != info["version"]
@@ -151,3 +167,46 @@ def test_large_files_ship_under_content_names(tmp_path):
     assert info3["engine"]["file"] != files[0] and (web / info3["engine"]["file"]).is_file()
     assert len(list(web.glob("index*.wasm"))) == 1
 
+
+
+def test_audio_worklets_ship_under_content_names(tmp_path):
+    # v4.5 (v4.4 #4): the engine loader (index.js?v=<version>) names this build's worklets, so no HTTP
+    # cache (max-age=600) can hand a new engine an old worklet
+    web, pwa, cache = setup(tmp_path)
+    finish_web.finish(web, pwa, cache, base_version="4.5.0", mobile_budget_mb=50.0)
+    js = (web / "index.js").read_text()
+    shell = json.loads(re.search(r"const SHELL = (\[.*?\]);", (web / "sw.js").read_text()).group(1))
+    shipped = []
+    for plain in WORKLETS:
+        name = finish_web.check_packs.content_name(plain, _sha10_text("// " + plain))
+        shipped.append(name)
+        assert (web / name).is_file() and not (web / plain).exists(), f"{plain} ships as {name}"
+        assert "`${loadPath}" + name[len("index"):] + "`" in js, f"the engine loader asks for {name}"
+        assert "`${loadPath}" + plain[len("index"):] + "`" not in js
+        assert name in shell and plain not in shell, "the worker stores the shipped worklet"
+    assert "`${loadPath}.js`" in js, "the loader's other paths are left alone"
+    # a changed worklet gets a new name, and only one file per worklet ships
+    (web / shipped[0]).write_text("// a new worklet")
+    finish_web.finish(web, pwa, cache, base_version="4.5.0", mobile_budget_mb=50.0)
+    name = finish_web.check_packs.content_name(WORKLETS[0], _sha10_text("// a new worklet"))
+    assert name != shipped[0] and (web / name).is_file()
+    assert len(list(web.glob("index.audio.worklet.*.js"))) == 1
+    assert "`${loadPath}" + name[len("index"):] + "`" in (web / "index.js").read_text()
+    assert (web / shipped[1]).is_file(), "an unchanged worklet keeps its name"
+
+
+def test_an_engine_loader_without_the_worklet_paths_fails_the_build(tmp_path):
+    # a new Godot that builds the paths another way would ship worklets nobody asks for (no sound)
+    web, pwa, cache = setup(tmp_path)
+    (web / "index.js").write_text("// a loader with other paths")
+    try:
+        finish_web.finish(web, pwa, cache, base_version="4.5.0", mobile_budget_mb=50.0)
+    except finish_web.BuildError as e:
+        assert "worklet" in str(e)
+    else:
+        raise AssertionError("finish must fail when index.js does not name the worklets")
+
+
+def _sha10_text(t):
+    import hashlib
+    return hashlib.sha256(t.encode()).hexdigest()[:10]
