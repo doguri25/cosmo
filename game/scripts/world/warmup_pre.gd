@@ -273,8 +273,9 @@ func _warp_step() -> void:
 			return
 		_warp[6] = false
 		_warp[2] = Warmup.warp_draws(w, Warmup.draws(w, _warp[5]), _warp[5] == "warp:low")
+		var states := Warmup.states_of(Warmup.lights_under(w))   # (v4.5: its lights' kinds — omni lights only)
 		for e in _warp[2]:
-			for st in Warmup.STATES:   # the warp's effects take base-pass light variants at both qualities (T7)
+			for st in states:   # the warp's effects take base-pass light variants at both qualities (T7)
 				if not Warmup.drawn_in(e["sig"], st):
 					_warp[4].append([e, st])
 		Warmup.retain(w, [])   # its sky and screen effects

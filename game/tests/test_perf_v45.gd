@@ -247,6 +247,11 @@ func test_warp_scene_prepares_behind_the_cover() -> void:
 			assert_eq(s["t"], 0.0, "%s: the trip's clock waits during %s" % [q, s["step"]])
 		assert_true(frames.size() >= 8, "%s: the build is spread over frames (%d)" % [q, frames.size()])
 		assert_true(Warmup.is_drawn("warp:" + q), "%s: what the trip shows later (the jump, the arrival) was drawn behind the cover too" % q)
+		# its positional lights are all omni lights (the engines, the arcs, the jump's wash): its draws are
+		# warmed unlit and omni-lit, not in the spot-lit variants no light of the trip gives (a shorter wait)
+		assert_eq(Warmup.states_of(Warmup.lights_under(w)), ["", "o"], "%s: the warp's lights give the unlit and omni-lit states" % q)
+		for e in Warmup.draws(w, "warp:" + q):
+			assert_false(Warmup.drawn_in(e["sig"], "s") or Warmup.drawn_in(e["sig"], "os"), "%s: %s is not warmed spot-lit" % [q, e["node"].name])
 		guard = 0
 		while SceneCover.of(tree) != null and guard < 200:
 			guard += 1
@@ -256,6 +261,45 @@ func test_warp_scene_prepares_behind_the_cover() -> void:
 		w.queue_free()
 		await tree.process_frame
 		tree.remove_meta("warp_target")
+
+## The background warm-ups of the warp (the title's, and the idle one after a landing) leave out the
+## spot-lit states too: the trip has no spot light, so those steps compiled variants it never draws.
+func test_warp_warm_ups_leave_out_the_states_its_lights_never_give() -> void:
+	Warmup.release()
+	GameState.reset()
+	GameState.quality = "low"
+	var host := Node.new()
+	tree.root.add_child(host)
+	var pre := WarmupPre.new()
+	host.add_child(pre)
+	await tree.process_frame
+	pre.set_process(false)
+	var runs := {"title": pre}
+	var w = await _world("aether", "low")
+	w.warm_idle.set_process(false)
+	runs["idle"] = w.warm_idle
+	for who in runs:
+		Warmup.release()
+		var wu = runs[who]
+		wu._warp_begin("warp:low")
+		assert_false(wu._warp.is_empty(), "%s: the warp warm-up starts" % who)
+		var guard := 0
+		while not wu._warp.is_empty() and wu._warp[6] and guard < 100:
+			wu._warp_step()
+			guard += 1
+		var draws: Array = wu._warp[2]
+		var steps: Array = wu._warp[4]
+		assert_true(draws.size() > 5, "%s: the warp's draws listed (%d)" % [who, draws.size()])
+		assert_eq(Warmup.states_of(Warmup.lights_under(wu._warp[1])), ["", "o"], "%s: the trip's lights are omni lights" % who)
+		assert_eq(steps.filter(func(s): return s[1] in ["s", "os"]), [], "%s: no spot-lit step" % who)
+		assert_true(steps.size() <= draws.size() * 2, "%s: two light states a draw at most (%d steps, %d draws)" % [who, steps.size(), draws.size()])
+		guard = 0
+		while not wu._warp.is_empty() and guard < 500:
+			wu._warp_step()
+			guard += 1
+		assert_true(Warmup.is_drawn("warp:low"), "%s: the warp warm-up ran to its end" % who)
+	host.queue_free()
+	await _free(w)
 
 ## Into a cave, out of it, and from the title into the game: each covers the screen first and changes
 ## the scene once a frame has been drawn covered (the old scene's last picture is the cover).

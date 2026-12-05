@@ -384,12 +384,20 @@ static func hand_groups(entries: Array, roots: Array, planned: Dictionary = {}, 
 ## the idle warm-up does the others.
 static func states_near(at: Vector3, reach: float, lights: Array) -> Array:
 	var box := AABB(at - Vector3.ONE * reach, Vector3.ONE * reach * 2.0)
+	return _states_from(lights.filter(func(l): return is_instance_valid(l) and (l as Light3D).is_visible_in_tree() and light_box(l).intersects(box)))
+
+## v4.5 §1: the light states a scene's draws can meet: unlit, and each mix of the kinds of positional
+## light it has, shown now or not (a scene's lights switch on in turn). The warp's are all omni lights —
+## its engines, arcs and the jump's wash — so its draws never take a spot-lit variant.
+static func states_of(lights: Array) -> Array:
+	return _states_from(lights.filter(func(l): return is_instance_valid(l)))
+
+static func _states_from(lights: Array) -> Array:
 	var omni := false
 	var spot := false
 	for l in lights:
-		if is_instance_valid(l) and (l as Light3D).is_visible_in_tree() and light_box(l).intersects(box):
-			omni = omni or l is OmniLight3D
-			spot = spot or l is SpotLight3D
+		omni = omni or l is OmniLight3D
+		spot = spot or l is SpotLight3D
 	var out := [""]
 	if omni:
 		out.append("o")

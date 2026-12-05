@@ -189,7 +189,7 @@ func _slide_cards() -> void:
 	UIStyle.slide_in(_bottom, 0.2, Vector2(0, 40))
 
 # ------------------------------------------------------------------ v4.5 §1: built behind the cover
-const PREP_PER_FRAME := 12     # warm-up proxies drawn per frame behind the cover
+const PREP_PER_FRAME := 16     # warm-up proxies drawn per frame behind the cover (a light state's in one at low)
 var preparing := false         # building behind the cover: the trip's clock, input and sounds wait
 var prep_log: Array = []       # {step, frame, covered, t} per build step (tests)
 
@@ -244,7 +244,9 @@ func _warm_later_draws() -> void:
 	var screen_fx := Warmup.canvas_rig(self, SceneCover.LAYER)   # (hidden screen effects, under the cover)
 	var stage := Warmup.stage(self, Vector3.ZERO)
 	(stage.get_node("WarmCam") as Camera3D).current = true
-	for st in Warmup.STATES:   # the warp's effects take base-pass light variants at both qualities (T7)
+	# the warp's effects take base-pass light variants at both qualities (T7), in the states its lights give:
+	# unlit and omni-lit (no spot light in the trip)
+	for st in Warmup.states_of(Warmup.lights_under(self)):
 		var todo := draws.filter(func(e): return not Warmup.drawn_in(e["sig"], st))
 		var i := 0
 		while i < todo.size():

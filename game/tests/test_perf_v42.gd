@@ -298,8 +298,10 @@ func test_warmup_covers_tools_terminal_and_warp() -> void:
 	tree.root.add_child(vp)
 	vp.add_child(ws)
 	await tree.process_frame
-	var left := Warmup.draws(ws, "warp:high").filter(func(e): return not Warmup.is_done(e["sig"]))
-	assert_eq(left.map(func(e): return str(e["node"].name)), [], "every material of the warp scene is warm in every light state")
+	# (v4.5: in every light state its lights give — they are all omni lights, so no spot-lit variant)
+	var kinds := Warmup.states_of(Warmup.lights_under(ws))
+	var left := Warmup.draws(ws, "warp:high").filter(func(e): return Warmup.states_left(e["sig"]).any(func(s): return s in kinds))
+	assert_eq(left.map(func(e): return str(e["node"].name)), [], "every material of the warp scene is warm in every light state its lights give")
 	vp.queue_free()
 	tree.remove_meta("warp_target")
 	await tree.process_frame
