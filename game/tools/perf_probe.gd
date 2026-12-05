@@ -11,6 +11,9 @@ extends SceneTree
 ## First use (PerfDrive: laser | capture | scanner | terminal | warp), in a real render:
 ##   xvfb-run -a tools/godot.sh --path game --rendering-driver opengl3 -s res://tools/perf_probe.gd -- use <planet> <low|high> <action> [out.jsonl]
 ## One "PERF_USE {json}" line: baseline frame median, the frames after the action, spike = peak - baseline.
+## v4.5 §1: scene changes too (spike = the press frame - baseline; PerfDrive's header): cave_in (from the
+## landing), cave_out (the probe enters the cave first, unmeasured), title_start (from the title screen,
+## PROBE_TITLE_MS of it, default 10000: its warm-up runs; no landing first).
 ## Env PROBE_SIZE=WxH sets the window (default 1280x720). PROBE_TIME=<slot> forces the time of day,
 ## PROBE_AWAY=<m> walks the explorer that far ahead before the use (out of the pod's light),
 ## PROBE_FLASH=1 turns the flashlight on. PROBE_FIRSTSET=1 prints, for the first three frames after the
@@ -73,9 +76,13 @@ func _initialize() -> void:
 		var action := a[3] if a.size() > 3 else "laser"
 		var out := a[4] if a.size() > 4 else ""
 		var pre_info := {}
-		if OS.get_environment("PROBE_TITLE_MS") != "":   # T7b: through the title screen first
-			pre_info = await _title(planet, quality, int(OS.get_environment("PROBE_TITLE_MS")))
-		var res := await _load(planet, quality, false)
+		var res := {}
+		if action == "title_start":   # v4.5: from the title screen into the game (title.gd's own scene change)
+			pre_info = await _title(planet, quality, int(OS.get_environment("PROBE_TITLE_MS")) if OS.get_environment("PROBE_TITLE_MS") != "" else 10000)
+		else:
+			if OS.get_environment("PROBE_TITLE_MS") != "":   # T7b: through the title screen first
+				pre_info = await _title(planet, quality, int(OS.get_environment("PROBE_TITLE_MS")))
+			res = await _load(planet, quality, false)
 		var w: Node = current_scene
 		if OS.get_environment("PROBE_AWAY") != "":   # review B: the explorer walks this far from the pod (out of its light)
 			var pl: Node3D = w.player
@@ -85,11 +92,17 @@ func _initialize() -> void:
 			res["pod_dist_m"] = snappedf(Vector2(p.x - w._pod_pos.x, p.z - w._pod_pos.z).length(), 0.1)
 		if OS.get_environment("PROBE_FLASH") == "1":   # the flashlight on (with PROBE_TIME=night)
 			w.player.flashlight.visible = true
+		if action == "cave_out":   # v4.5: into the cave first (not measured), until it shows
+			w.enter_cave()
+			var guard := 0
+			while guard < 6000 and (current_scene == null or not current_scene.has_method("exit_cave") or current_scene.get("player") == null or root.get_node_or_null("SceneCover") != null):
+				guard += 1
+				await process_frame
 		var drive = load("res://scripts/perf_drive.gd").new()   # loaded now: it needs the autoloads
 		root.add_child(drive)   # outside the world: it lives on through a warp's scene change
 		drive.start(current_scene, action)
 		var r: Dictionary = await drive.finished
-		r["load_total_ms"] = res["total_ms"]
+		r["load_total_ms"] = res.get("total_ms", -1)
 		r["pod_dist_m"] = res.get("pod_dist_m", -1)
 		r["time"] = OS.get_environment("PROBE_TIME")
 		r["title"] = pre_info

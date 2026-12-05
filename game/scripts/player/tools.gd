@@ -196,14 +196,23 @@ func _readout(c: Creature) -> void:
 				sub += " · 체력 %d%%" % int(prog * 100)
 	Events.target_info.emit(title, sub, prog)
 
+## v4.5 §1: on a phone (low quality) the tool lights stay off. Each lit the ground, water, rocks and
+## creatures around it in a light variant they had not been drawn in, so the first shot or scan compiled
+## those shaders in the middle of play (the first scan: ~1.2 s of the terrain's and water's spot-lit
+## variant in software GL), and every light in the forward pass costs each pixel it touches. The tool
+## effects are unshaded and look the same; only the glow they cast on the ground goes.
+static func lights_on() -> bool:
+	return GameState.quality != "low"
+
 func _update_lights(cam: Camera3D, dt: float) -> void:
 	var firing := _beam.visible
 	if firing:
 		_impact = _laser_impact(cam)
-	muzzle_light.visible = firing
-	impact_light.visible = firing and _impact["kind"] != "none"
-	scan_light.visible = holding and active == "scanner"
-	if firing:
+	var lit := lights_on()
+	muzzle_light.visible = firing and lit
+	impact_light.visible = firing and lit and _impact["kind"] != "none"
+	scan_light.visible = holding and active == "scanner" and lit
+	if muzzle_light.visible:
 		_flicker += dt * 40.0
 		var from := cam.global_position + cam.global_transform.basis * Vector3(0.25, -0.2, -0.6)
 		muzzle_light.global_position = from

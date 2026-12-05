@@ -193,6 +193,8 @@ func _process(_dt: float) -> void:
 	# 3D is drawn behind the screen only in the frames that warm something (the sky is not drawn for
 	# nothing in the frames between: the screen stays light)
 	get_viewport().disable_3d = true
+	if SceneCover.of(get_tree()) != null:
+		return   # v4.5: the game is starting (its cover is coming up): no warm frame now
 	if _cooldown > 0:
 		_cooldown -= 1
 		return
@@ -271,8 +273,9 @@ func _warp_step() -> void:
 			return
 		_warp[6] = false
 		_warp[2] = Warmup.warp_draws(w, Warmup.draws(w, _warp[5]), _warp[5] == "warp:low")
+		var states := Warmup.states_of(Warmup.lights_under(w))   # (v4.5: its lights' kinds — omni lights only)
 		for e in _warp[2]:
-			for st in Warmup.STATES:   # the warp's effects take base-pass light variants at both qualities (T7)
+			for st in states:   # the warp's effects take base-pass light variants at both qualities (T7)
 				if not Warmup.drawn_in(e["sig"], st):
 					_warp[4].append([e, st])
 		Warmup.retain(w, [])   # its sky and screen effects

@@ -356,6 +356,65 @@ static func lit_state(nodes: Array, lights: Array) -> String:
 				spot = spot or l is SpotLight3D
 	return ("o" if omni else "") + ("s" if spot else "")
 
+## v4.5 §1: the draws under `roots` (what the explorer has at hand: the tool effects, waiting hidden until
+## used, and the explorer's own) by the warm-up steps they have left in `states` — {state: [draws]},
+## "shadow" for a shadow pass alone — less the (state, draw) pairs `planned` already holds (the first
+## frame's groups). The landing's loading screen draws them: a tool used in its first second finds them
+## compiled.
+static func hand_groups(entries: Array, roots: Array, planned: Dictionary = {}, states: Array = STATES) -> Dictionary:
+	var have := {}
+	for st in planned:
+		for e in planned[st]:
+			have[st + "|" + e["sig"]] = true
+	var out := {}
+	for e in entries:
+		if not under_any(e, roots):
+			continue
+		for st in steps_left(e["sig"], e["cast"]):
+			if have.has(st + "|" + e["sig"]) or (st != "shadow" and not states.has(st)):
+				continue
+			if not out.has(st):
+				out[st] = []
+			out[st].append(e)
+	return out
+
+## v4.5 §1: the light states a tool used within `reach` m of `at` can be drawn in: unlit, and each mix of
+## the omni and spot lights shown whose bounds come that near (the pod's lamp, a city's, the flashlight
+## at night). On a phone the tool lights stay off, so these are all a first use near the landing meets;
+## the idle warm-up does the others.
+static func states_near(at: Vector3, reach: float, lights: Array) -> Array:
+	var box := AABB(at - Vector3.ONE * reach, Vector3.ONE * reach * 2.0)
+	return _states_from(lights.filter(func(l): return is_instance_valid(l) and (l as Light3D).is_visible_in_tree() and light_box(l).intersects(box)))
+
+## v4.5 §1: the light states a scene's draws can meet: unlit, and each mix of the kinds of positional
+## light it has, shown now or not (a scene's lights switch on in turn). The warp's are all omni lights —
+## its engines, arcs and the jump's wash — so its draws never take a spot-lit variant.
+static func states_of(lights: Array) -> Array:
+	return _states_from(lights.filter(func(l): return is_instance_valid(l)))
+
+static func _states_from(lights: Array) -> Array:
+	var omni := false
+	var spot := false
+	for l in lights:
+		omni = omni or l is OmniLight3D
+		spot = spot or l is SpotLight3D
+	var out := [""]
+	if omni:
+		out.append("o")
+	if spot:
+		out.append("s")
+	if omni and spot:
+		out.append("os")
+	return out
+
+## Whether one of the draw's nodes is one of `roots` or under one.
+static func under_any(e: Dictionary, roots: Array) -> bool:
+	for n in e["nodes"]:
+		for root in roots:
+			if is_instance_valid(root) and is_instance_valid(n) and (n == root or (root as Node).is_ancestor_of(n)):
+				return true
+	return false
+
 ## The warp's draws its warm-up draws: on a phone (low quality) not the ship model's textured ones — the
 ## ship's textures are let go after each warp, so their shaders would not stay compiled anyway (#11).
 static func warp_draws(w: Node, entries: Array, low: bool) -> Array:

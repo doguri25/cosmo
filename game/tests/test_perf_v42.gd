@@ -20,6 +20,14 @@ func _free(w: Node) -> void:
 	await tree.process_frame
 	await tree.process_frame
 
+## (v4.5: the background warm-up waits WarmupIdle.START_DELAY_MS after a landing; these tests watch it
+## from the start.)
+func before_each(_t) -> void:
+	WarmupIdle.start_delay_ms = 0
+
+func after_each(_t) -> void:
+	WarmupIdle.start_delay_ms = WarmupIdle.START_DELAY_MS
+
 ## A node path without the engine's running numbers (@MeshInstance3D@1876 -> @MeshInstance3D).
 static func _plain(path: String) -> String:
 	var re := RegEx.create_from_string("@(\\w+)@\\d+")
@@ -290,8 +298,10 @@ func test_warmup_covers_tools_terminal_and_warp() -> void:
 	tree.root.add_child(vp)
 	vp.add_child(ws)
 	await tree.process_frame
-	var left := Warmup.draws(ws, "warp:high").filter(func(e): return not Warmup.is_done(e["sig"]))
-	assert_eq(left.map(func(e): return str(e["node"].name)), [], "every material of the warp scene is warm in every light state")
+	# (v4.5: in every light state its lights give — they are all omni lights, so no spot-lit variant)
+	var kinds := Warmup.states_of(Warmup.lights_under(ws))
+	var left := Warmup.draws(ws, "warp:high").filter(func(e): return Warmup.states_left(e["sig"]).any(func(s): return s in kinds))
+	assert_eq(left.map(func(e): return str(e["node"].name)), [], "every material of the warp scene is warm in every light state its lights give")
 	vp.queue_free()
 	tree.remove_meta("warp_target")
 	await tree.process_frame
@@ -311,6 +321,7 @@ func test_shaders_kept_between_landings() -> void:
 	await _free(again)
 
 ## T7b: behind the loading screen only what the first frame draws; the rest waits for idle frames.
+## v4.5 §1: and what the explorer has at hand (the tool effects, the explorer's own), in every light state.
 func test_loading_warms_only_what_the_first_frame_draws() -> void:
 	Warmup.release()
 	var w = await _world("aether", false)
@@ -318,34 +329,28 @@ func test_loading_warms_only_what_the_first_frame_draws() -> void:
 	var seen := Warmup.seen(w.player.camera, draws, w.sky.sun)
 	assert_true(not seen.is_empty(), "the first frame draws something (%d)" % seen.size())
 	var lights := Warmup.lights_under(w)
+	var hand := {}
+	for e in Warmup.draws(w.tools.fx, w.warm_context()) + Warmup.draws(w.player, w.warm_context()):
+		hand[e["sig"]] = true
 	for e in draws:
-		if seen.has(e["sig"]):
+		if hand.has(e["sig"]):
+			assert_true(Warmup.is_done(e["sig"]), "%s (at hand) warmed behind the loading screen in every light state" % e["node"].name)
+		elif seen.has(e["sig"]):
 			for st in (Warmup.lit_states(seen[e["sig"]], lights) if not seen[e["sig"]].is_empty() else ["shadow"]):
 				assert_true(Warmup.drawn_in(e["sig"], st), "%s (in view) warmed behind the loading screen in state '%s'" % [e["node"].name, st])
 		else:
 			assert_false(Warmup.is_drawn(e["sig"]), "%s (out of view) left for after the landing" % e["node"].name)
 	assert_true(Warmup.landing_proxies < draws.size() * 4, "fewer proxies than draws × light states (%d)" % Warmup.landing_proxies)
-	for e in Warmup.draws(w.tools.fx, w.warm_context()):
-		assert_false(Warmup.is_drawn(e["sig"]), "the hidden tool effect %s waits for the background warm-up" % e["node"].name)
-	var queued := {}
-	var aside := {}
 	for item in w.warm_idle.queue:
 		if item.has("e"):
-			queued[item["e"]["sig"]] = true
-			aside[item["e"]["sig"]] = item["aside"]
-	for e in Warmup.draws(w.tools.fx, w.warm_context()):
-		assert_true(queued.has(e["sig"]), "...which has %s queued" % e["node"].name)
-		assert_eq(aside[e["sig"]], Warmup.shows_through(e), "%s: drawn aside (hidden viewport) only if it shows through the ground" % e["node"].name)
-	# the warp is a machine the explorer may start any time: it comes right after what is at hand, the
-	# first frame's other light states and what this planet draws on use, before the out-of-view world
+			assert_eq(item["aside"], Warmup.shows_through(item["e"]), "%s: drawn aside (hidden viewport) only if it shows through the ground" % item["e"]["node"].name)
+	# the warp is a machine the explorer may start any time: it comes right after the first frame's other
+	# light states and what this planet draws on use, before the out-of-view world
 	var warp_at := -1
 	for i in w.warm_idle.queue.size():
 		if w.warm_idle.queue[i].has("warp"):
 			warp_at = i
 	assert_true(warp_at >= 0, "the warp is queued")
-	var hand := {}
-	for e in Warmup.draws(w.tools.fx, w.warm_context()) + Warmup.draws(w.player, w.warm_context()):
-		hand[e["sig"]] = true
 	var world_sigs := {}
 	for e in draws:
 		world_sigs[e["sig"]] = true
@@ -362,7 +367,7 @@ func test_loading_warms_only_what_the_first_frame_draws() -> void:
 			rest_after += 1
 	assert_true(rest_after > 0, "the out-of-view world comes after the warp (%d)" % rest_after)
 	var first_item: Dictionary = w.warm_idle.queue[0]
-	assert_true(first_item.has("e") and Warmup.distance_of(first_item["e"], w.player.global_position) < 1.0, "closest (hidden effects at hand) first")
+	assert_true(first_item.has("e") and seen.has(first_item["e"]["sig"]), "the first frame's other light states first")
 	await _free(w)
 
 ## T7b: light states are warmed where lights reach, not for every draw.
@@ -397,8 +402,11 @@ func test_light_states_only_where_lights_reach() -> void:
 	Warmup.release()
 	var w = await _world("aether", false, "low")
 	var lit := 0
+	var hand := {}   # (v4.5: what is at hand is warmed in every light state on purpose)
+	for e in Warmup.draws(w.tools.fx, w.warm_context()) + Warmup.draws(w.player, w.warm_context()):
+		hand[e["sig"]] = true
 	for e in Warmup.draws(w, w.warm_context()):
-		if Warmup.drawn_in(e["sig"], ""):
+		if Warmup.drawn_in(e["sig"], "") and not hand.has(e["sig"]):
 			var states := Warmup.lit_states(e["nodes"].filter(func(n): return (n as Node3D).is_visible_in_tree()), Warmup.lights_under(w))
 			for st in ["o", "s", "os"]:
 				if Warmup.drawn_in(e["sig"], st):

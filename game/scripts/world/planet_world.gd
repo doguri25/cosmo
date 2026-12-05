@@ -532,7 +532,9 @@ func enter_cave() -> void:
 	var cave_scene := "res://scenes/cave.tscn"
 	if ResourceLoader.exists(cave_scene):
 		t.set_meta("cave_planet", planet_id)
-		t.change_scene_to_file(cave_scene)
+		# v4.5 §1: covered first; the cave builds and warms behind the cover and lifts it
+		var cave_name: String = planet.get("cave_name", "")
+		SceneCover.change_scene(t, cave_scene, "%s 진입 중…" % (cave_name if cave_name != "" else "동굴"))
 	else:
 		Events.notify("동굴 입구가 무너져 있습니다.")
 
@@ -979,25 +981,45 @@ func _warm_up(term: Node) -> void:
 	for sig in Warmup.seen(player.camera, draws, sky.sun):
 		first[sig] = true
 	var groups := first_frame_draws(draws)
+	var at_hand := [tools.fx, player]
+	# (a phone: the light states the lights near the landing give; the tool lights add theirs elsewhere)
+	var hand_states: Array = Warmup.STATES if ExplorerTools.lights_on() else Warmup.states_near(player.global_position, ExplorerTools.RANGE["laser"], Warmup.lights_under(self))
+	var hand := Warmup.hand_groups(draws, at_hand, groups, hand_states)
 	var total := 0
 	for st in groups:
 		total += groups[st].size()
+	for st in hand:
+		total += hand[st].size()
 	if total == 0 and screen_fx != null:
 		await get_tree().process_frame
 	if total > 0:
-		var shadow_only := {}
+		# the first frame's draws, then (v4.5) what the explorer has at hand in the light states it may
+		# meet near the landing: the tool effects, waiting hidden until used. A tool used in the first
+		# second after landing — while moving, when the idle warm-up rests — finds its shaders compiled
+		# (spec v4.5 §1); the idle warm-up does its other light states first.
+		var passes := []   # [state, draws, shadow-only sigs]
+		var first_shadow := {}
 		for e in groups.get("shadow", []):
-			shadow_only[e["sig"]] = true
+			first_shadow[e["sig"]] = true
+		for st in groups:
+			passes.append([st, groups[st], first_shadow])
+		for st in hand:
+			var only := {}
+			if st == "shadow":
+				for e in hand[st]:
+					only[e["sig"]] = true
+			passes.append([st, hand[st], only])
 		var stage := Warmup.stage(self, player.global_position)
 		(stage.get_node("WarmCam") as Camera3D).current = true
 		var done := 0
-		for st in groups:
-			var list: Array = groups[st]
+		for p in passes:
+			var st: String = p[0]
+			var list: Array = p[1]
 			var i := 0
 			while i < list.size():   # a few per frame, so the bar keeps moving while the shaders compile
 				_set_loading(0.96 + 0.04 * done / maxf(1.0, total), "탐사 장비 준비 중…")
 				var batch := list.slice(i, i + WARM_PER_FRAME)
-				Warmup.stage_draw(stage, batch, "" if st == "shadow" else st, shadow_only)
+				Warmup.stage_draw(stage, batch, "" if st == "shadow" else st, p[2])
 				i += batch.size()
 				done += batch.size()
 				await get_tree().process_frame
@@ -1012,7 +1034,7 @@ func _warm_up(term: Node) -> void:
 	PerfMarks.mark("warmup")
 	Warmup.stamp("warm_idle")
 	warm_idle = WarmupIdle.new()
-	warm_idle.setup(self, draws, player.global_position, [tools.fx, player], first)
+	warm_idle.setup(self, draws, player.global_position, at_hand, first)
 	add_child(warm_idle)
 
 ## The draws (from Warmup.draws) the first frame from the explorer's eye draws and has not drawn in that
@@ -1042,6 +1064,7 @@ func first_frame_draws(draws: Array) -> Dictionary:
 	return groups
 
 func _show_loading() -> void:
+	SceneCover.drop(get_tree())   # v4.5 §1: the loading screen takes the place of a scene change's cover
 	_loading = CanvasLayer.new()
 	_loading.layer = 50
 	var bg := ColorRect.new()

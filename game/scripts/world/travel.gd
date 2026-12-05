@@ -46,8 +46,11 @@ static func go(tree: SceneTree, target: String, region: String = "main") -> bool
 		else:
 			Events.notify("알 수 없는 목적지입니다.")
 		return false
+	if SceneCover.is_up(tree):
+		return false   # (a second press while the warp scene comes)
 	GameState.save_game()
 	tree.set_meta("warp_target", target)
 	tree.set_meta("warp_region", region)
-	tree.change_scene_to_file("res://scenes/warp.tscn")
+	# v4.5 §1: the screen is covered first; the warp scene builds behind the cover and lifts it
+	SceneCover.change_scene(tree, "res://scenes/warp.tscn", "워프 준비 중…")
 	return true
