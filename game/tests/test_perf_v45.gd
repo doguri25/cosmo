@@ -139,6 +139,38 @@ func test_first_scanner_use_builds_nothing_new() -> void:
 	assert_eq(created, [], "the first scan and shot create no material or mesh")
 	await _free(w)
 
+## Final review #1: at high quality the tool lights are on — the scanner's cone and the laser's flash
+## light the ground, rocks and plants near the explorer. The loading screen warms those light states
+## too: the first scan or shot after landing meets no world draw in a light state not drawn yet.
+func test_first_tool_use_at_high_quality_meets_only_warmed_light_states() -> void:
+	WarmupIdle.start_delay_ms = 600000   # (the idle warm-up waits: only the loading screen's work counts)
+	Warmup.release()
+	var w = await _world("verdant", "high")
+	assert_true(_creature_ahead(w) != null, "a calm creature to scan")
+	for i in 3:
+		await tree.process_frame
+	var before := _world_states(w)
+	for tool in ["scanner", "laser"]:
+		w.tools.select(tool)
+		w.tools.holding = true
+		for i in 4:
+			await tree.process_frame
+		var cold := []
+		var lit := 0
+		var states := _world_states(w)
+		for sig in states:
+			# a draw the loading screen drew, that the tool's light puts in another light state
+			if before.has(sig) and states[sig] != before[sig] and Warmup.drawn_in(sig, before[sig]):
+				lit += 1
+				if not Warmup.drawn_in(sig, states[sig]):
+					cold.append("%s [%s → %s]" % [String(sig).left(60), before[sig], states[sig]])
+		if tool == "scanner":   # (the laser's lights are omni: near the pod's lamp they change nothing here)
+			assert_true(lit > 0, "the scanner's cone reaches world draws near the explorer")
+		assert_eq(cold, [], "%s held at high quality: no world draw it lights is in a light state not drawn yet" % tool)
+		w.tools.holding = false
+		await tree.process_frame
+	await _free(w)
+
 func test_tool_lights_stay_at_high_quality() -> void:
 	var w = await _world("verdant", "high", true)
 	_creature_ahead(w)

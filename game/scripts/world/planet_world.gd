@@ -996,6 +996,12 @@ func _warm_up(term: Node) -> void:
 	# (a phone: the light states the lights near the landing give; the tool lights add theirs elsewhere)
 	var hand_states: Array = Warmup.STATES if ExplorerTools.lights_on() else Warmup.states_near(player.global_position, ExplorerTools.RANGE["laser"], Warmup.lights_under(self))
 	var hand := Warmup.hand_groups(draws, at_hand, groups, hand_states)
+	if ExplorerTools.lights_on():   # (final review #1) the world in view, as the tools' own lights light it
+		var lit := tool_light_draws(draws, groups)
+		for st in lit:
+			if not hand.has(st):
+				hand[st] = []
+			hand[st].append_array(lit[st])
 	var total := 0
 	for st in groups:
 		total += groups[st].size()
@@ -1047,6 +1053,45 @@ func _warm_up(term: Node) -> void:
 	warm_idle = WarmupIdle.new()
 	warm_idle.setup(self, draws, player.global_position, at_hand, first)
 	add_child(warm_idle)
+
+## At high quality the tools light the world: the scanner's cone (a spot light, as far as it reaches) and
+## the laser's flash and impact (omni lights, where the beam lands). The first frame's draws within reach,
+## in the light states those lights add to the state they are in, less what `planned` (first_frame_draws)
+## or the session already drew — {state: [draws]}, each list closest first. A scan or shot in the first
+## second after landing then finds the ground, water and plants it lights compiled.
+func tool_light_draws(draws: Array, planned: Dictionary) -> Dictionary:
+	var seen := Warmup.seen(player.camera, draws, sky.sun)
+	var lights := Warmup.lights_in_view(player.camera, Warmup.lights_under(self))
+	var eye := player.camera.global_position
+	var have := {}
+	for st in planned:
+		for e in planned[st]:
+			have[st + "|" + e["sig"]] = true
+	var out := {}
+	var dist := {}
+	for e in draws:
+		var nodes: Array = seen.get(e["sig"], [])
+		if nodes.is_empty() or Warmup.under_any(e, [tools.fx, player]):
+			continue   # (shadow casters out of view take no light; what is at hand has its own pass)
+		var d := Warmup.distance_of({"nodes": nodes}, eye)
+		var adds := []
+		if d < ExplorerTools.RANGE["scanner"]:
+			adds.append("s")
+		if d < ExplorerTools.RANGE["laser"] + 7.0:
+			adds.append("o")
+		for st in Warmup.lit_states(nodes, lights):
+			for a in adds:
+				var st2 := ("o" if st.contains("o") or a == "o" else "") + ("s" if st.contains("s") or a == "s" else "")
+				if have.has(st2 + "|" + e["sig"]) or Warmup.drawn_in(e["sig"], st2):
+					continue
+				have[st2 + "|" + e["sig"]] = true
+				dist[e["sig"]] = d
+				if not out.has(st2):
+					out[st2] = []
+				out[st2].append(e)
+	for st in out:
+		out[st].sort_custom(func(a, b): return dist[a["sig"]] < dist[b["sig"]])
+	return out
 
 ## The draws (from Warmup.draws) the first frame from the explorer's eye draws and has not drawn in that
 ## light state this session, by light state ("", "o", "s", "os"; "shadow": only casting a shadow into
