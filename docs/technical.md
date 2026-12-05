@@ -468,6 +468,7 @@ v4.2 최종 검토에서 미룬 것. 테스트는 `test_minors_v43.gd`.
 5. 워프는 덮개 아래에서 한 프레임에 한 부분씩 짓고, 나중에야 보이는 효과까지 데운 뒤 덮개를 걷는다(§5 워프 화면). 함선 모델 읽기는 웹에 스레드가 없어 동기 그대로지만 덮개 뒤에서 한다.
 6. 동굴은 덮개 아래에서 손에 든 것을 데우고 첫 시야를 그린 뒤 덮개를 걷는다(§4 동굴).
 7. 워프의 위치 광원은 모두 점광원이라, 워프 워밍업(타이틀·착륙 뒤·덮개 아래)은 없음·점광원 두 상태만 데운다(`Warmup.states_of`): 대리 물체가 절반이다.
+8. 높음은 장비 빛이 월드를 비춘다(스캐너 원뿔 = 스포트광 30 m, 레이저 섬광·착탄 = 점광원). 로딩 화면은 첫 프레임 그리기 가운데 그 거리 안의 것을, 지금 빛 상태에 장비 빛이 더하는 상태로도 그린다(`planet_world.tool_light_draws`, 최종 리뷰 #1). 착륙 직후 첫 스캔에서 지형·물·강·풀이 "o → os"로 처음 그려지던 것이 없어진다. 대리 물체는 높음에서 5~8개 늘었다(노바 테라 64 → 69, 파이로 53 → 61, 아에테르 54 → 59). 테스트 `test_first_tool_use_at_high_quality_meets_only_warmed_light_states`.
 
 **전후**(소프트웨어 GL, 셰이더 캐시 끔, 전 = `30bb896`; 장비·착륙은 노바 테라, 동굴은 아에테르, 워프는 노바 테라 → 아에테르. "+ms"는 그 순간 가장 긴 프레임 − 평소 중앙값, "링크"는 그 순간의 GL 링크 수. 부하(1분 평균)는 장비 낮음 1.8~2.5, 장비 높음 2.9~5.1, 마지막 장비 회차 8~10, 장면 전환 8~16 — 같은 기계의 다른 작업)
 
@@ -586,14 +587,15 @@ v4.2 최종 검토에서 미룬 것. 테스트는 `test_minors_v43.gd`.
 "HUD 화면이 많아서 정작 게임화면을 가리니깐 수정해줘." 목표: 착륙 뒤 노트·경보가 없으면 HUD가 화면의 15% 이하, 노트 배너가 있어도 20% 이하. 화면 가운데 50%×50%에는 조준선·위협 표시·상호작용 안내(와 조준한 대상 정보)만. 휴대폰에서 HUD 글자는 CSS 11 px 이상.
 - **왼쪽 열**(16 px, 폭 300 px — 휴대폰은 글이 커진 만큼 넓어져 최대 340 px):
   - 상태판: 행성 칩(행성 이름판 + 지역 두 마디), O₂·슈트 얇은 막대(8 px)와 숫자, 로켓 슈트면 연료. 자세한 정보(위치·시간·예보 줄, 지면, 원격 측정, "과학 SP · 화물", 추력 대 중량비)는 접혀 있다가 I 키, 행성 칩 클릭(데스크톱), 상태판 탭(터치: 누르고 350 ms 안에 16 px 안에서 뗌 — 판은 여전히 손가락을 통과시켜 조이스틱이 됨)으로 `DETAILS_SEC`(8초) 펼쳐진다(`unfold_details`·`details_open`). 다시 누르면 접힌다.
-  - 임무: 한 줄(넘치면 "…"). 첫 줄이 바뀌거나(처음 채울 때는 아님) 렌즈가 말하면 `MISSION_SEC`(6초) 동안 전체 글과 렌즈의 말이 펼쳐진다(`unfold_mission`·`mission_open`).
+  - 임무: 한 줄(넘치면 "…"). 첫 줄이 바뀌거나(처음 채울 때는 아님) 렌즈가 말하면 `MISSION_SEC`(6초) 동안 전체 글과 렌즈의 말이 펼쳐진다(`unfold_mission`·`mission_open`). 재해 띠가 뜨면 접히고, 띠가 떠 있는 동안 렌즈의 말은 펼치지 않는다(재해 감독이 띠와 같은 말을 렌즈로도 한다 — 세로 화면에서 길어진 왼쪽 열이 띠를 화면 가운데로 밀었다, 최종 리뷰 #4).
   - 경보 칩: 월드의 재해 줄(`active_hazard_text`)과 위험 값(`HUD.danger_text(temp, rad)`: 고온 `DANGER_HOT` 45 °C 이상, 극저온 `DANGER_COLD` −40 °C 이하, 방사선 `DANGER_RAD` 2.0 μSv 이상; 온도는 `world.sky.temperature()`, 방사선은 `world.planet["base_radiation"]`). 글 폭만큼만 넓다. 파이로 61 °C·2.85 μSv, 루멘 2.4 μSv, 아비시아 2.1 μSv, 얼음 행성 −182 °C, 고리 행성 −70 °C에서 뜬다.
 - **오른쪽 열**: 레이더(지도 `MAP_PX` 150 px, 터치 120 px; 지도 클릭은 전체 지도) 아래 정보 한 줄 "도감 N · 코어 n/m · N CR"(글 폭만큼, 오른쪽 맞춤 — 도감 전체 수는 터미널 도감에, SP·화물은 펼친 상태판에). 데스크톱에는 메뉴 버튼이 없다(키는 도움말에). 터치에서는 그 아래 "메뉴" 버튼 하나가 지도·터미널·손전등·조작·HUD 모드 서랍(`menu_drawer`)을 연다. 서랍은 5·3·2열 격자를 오른쪽 위 → 왼쪽 위 순서로, 마지막에 메뉴 버튼 아래 세로 한 줄로 시도해 화면 안이고 가운데 상자·터치 버튼(+12 px)·메뉴 버튼(+8 px)을 피하는 첫 자리에 둔다(먼저 왼쪽 열도 피하는 자리, 없으면 왼쪽 열 위). 항목을 누르거나, 서랍 밖을 누르거나, `MENU_SEC`(8초) 뒤 닫힌다(`open_menu`·`menu_open`·`menu_item(id)`).
-- **위**: 나침반(넓음만, 300 px × 글+20 px, 재해 띠가 떠 있으면 숨음 — 띠가 그 자리에 뜬다), 얇은 재해 띠(위아래 4 px 여백, 넓음·좁음은 두 열 사이 맨 위, 세로는 판 아래 전체 폭), 과학 노트 배너.
-- **과학 노트 배너** `HUD.show_banner(title, body, concept_id := "", note_id := "")`: 섬네일(`THUMB` 96×60 칸에 `Illustrations.thumb(Illustrations.for_concept(concept_id))`의 256×160 사본; 큰 그림은 스레드로 불러오고 `tick_cards`가 매 프레임 다시 물어 들어오면 띄운다 — 배너가 뜨는 프레임은 멈추지 않는다. 그림이 없으면 숨김)·제목 한 줄·본문 한 줄·"자세히". 배너가 떠 있으면 새 배너는 줄을 서고, 그림 카드는 배너 뒤로 미뤄진다. `_on_note(id)`는 `ScienceNotes`의 제목·글과 `Illustrations.concept_for_note(id)`(§7.v45b `FOR_NOTE`)를 넘긴다.
+- **위**: 나침반(넓음만, 300 px × 글+20 px, 재해 띠가 떠 있으면 숨음 — 띠가 그 자리에 뜬다), 얇은 재해 띠(위아래 4 px 여백, 넓음·좁음은 두 열 사이 맨 위, 세로는 판 아래 전체 폭 — 거기서 화면 가운데 50%에 닿으면(정사각에 가까운 화면, 폴더블 안쪽) 두 열 사이 맨 위; 높이는 글꼴로 재서 뜨는 프레임에도 맞다, `_band_height`), 과학 노트 배너(세로에서 띠가 맨 위면 띠 아래).
+- **과학 노트 배너** `HUD.show_banner(title, body, concept_id := "", note_id := "")`: 섬네일(`THUMB` 96×60 칸에 `Illustrations.thumb(Illustrations.for_concept(concept_id))` — 미리 만든 256×160 파일 `assets/illustrations/thumbs/<id>.jpg`; 큰 그림은 읽지 않는다. 그림이 없으면 숨김)·제목 한 줄·본문 한 줄·"자세히". 배너가 떠 있으면 새 배너는 줄을 서고, 그림 카드는 배너 뒤로 미뤄진다. `_on_note(id)`는 `ScienceNotes`의 제목·글과 `Illustrations.concept_for_note(id)`(§7.v45b `FOR_NOTE`)를 넘긴다.
+  - 카드(배너·그림 카드)는 HUD가 `full`이고 죽지 않았을 때만 뜬다(`cards_on()`). 최소·숨김 모드로 바꾸거나 사망 화면이 뜨면 떠 있던 카드는 줄 맨 앞으로 돌아가고(`_shelve_cards`), `full`로 돌아오거나 되살아나면 다시 뜬다(`_resume_cards`). 그동안 오는 노트도 줄을 선다(최종 리뷰 #3·사망 화면).
   - "자세히": 개념 그림 카드가 있으면(`concept_id`가 있고 `world.has_method("open_picture_card")`) 배너를 닫고 `world.open_picture_card(concept_id)`. 없으면 배너 안에서 본문을 `BANNER_LINES`(8줄)까지 보이고 시간을 10초로 되돌린다. 본문이 한 줄에 들어가고 그림 카드도 없으면 "자세히"는 없다.
   - 닫기 버튼은 없다: 10초(`NOTE_SEC`, 메뉴가 열린 동안 멈춤)나 상호작용 키(§7.v42a).
-- **아래**: 장비 바(아이콘 3개, 64 px — 터치는 CSS 44 px 이상; 키보드에서는 번호, 장비를 바꾸면 그 이름이 `TOOL_NAME_SEC` 1.5초), 상호작용 안내 줄, 알림. 알림은 렌즈 퀴즈 알림 > 포획 완료 > 새 토스트 순으로 최대 `MAX_NOTICES`(2)개, 오른쪽 아래에 작은 줄(폭 320 px, 휴대폰 최대 380 px)로 아래에서 위로 쌓인다. 터치 버튼 왼쪽에 두고 장비 바·안내 줄을 피하며, 그 옆 자리가 200 px보다 좁으면 안내 줄 위로 간다. 세로 화면은 왼쪽 아래, 안내 줄 위.
+- **아래**: 장비 바(아이콘 3개, 64 px — 터치는 CSS 44 px 이상; 키보드에서는 번호, 장비를 바꾸면 그 이름이 `TOOL_NAME_SEC` 1.5초), 상호작용 안내 줄, 알림. 알림은 렌즈 퀴즈 알림 > 포획 완료 > 새 토스트 순으로 최대 `MAX_NOTICES`(2)개, 오른쪽 아래에 작은 줄(폭 320 px, 휴대폰 최대 380 px)로 아래에서 위로 쌓인다. 터치 버튼 왼쪽에 두고 장비 바·안내 줄을 피하며, 그 옆 자리가 200 px보다 좁으면 안내 줄 위로 간다. 세로 화면은 왼쪽 아래, 안내 줄 위. 안내 줄 위에서 화면 가운데 50%에 닿으면(정사각에 가까운 화면) 장비 바 왼쪽 아래(폭 200 px 이상일 때)로 가고, 그래도 닿으면(아이폰 SE 1세대 세로) 들어가는 만큼만 보인다 — 퀴즈 알림이 먼저, 나머지는 기다린다(최종 리뷰 #4).
 - **HUD 모드**(`HUD.hud_mode`, `cycle_hud_mode()`, `set_hud_mode(m)`): 기본 `full` → 최소 `minimal`(O₂·슈트 막대, 조준선·대상 정보·상호작용 안내, 경보) → 숨김 `hidden`(경보만; O₂나 슈트가 25% 아래면 막대도). U 키(`Controls.BINDINGS["hud_mode"]`), 터치 메뉴의 "HUD 기본/최소/숨김" 버튼. 도움말에 U·I 줄. 설정 파일에 저장한다(`GameState.hud_mode`·`set_hud_mode`·`parse_hud_mode`, `{"audio": …, "hud_mode": …}`; 모르는 값은 "full"). 경보(재해 띠·경보 칩·위협 표시·공격 가장자리 빛·사망 화면)는 모든 모드에서 보인다. 터치에서는 장비 바와 메뉴 버튼이 모든 모드에 남는다(되돌아갈 길).
 - **덮는 넓이**: `HUD.pieces()`는 지금 보이는 조각 `[이름, Rect2]`(status·mission·alerts·radar·info·menu·menu_drawer·compass·band·banner·picture·quiz·capture·toast<i>·prompt·target·tools), `HUD.coverage()`는 그 합집합 넓이 ÷ 화면 넓이(0~1). 조준선·위협 표시·가장자리 빛·섬광·사망 화면·터치 버튼(사용·상호·점프)은 세지 않는다. `tools/hud_coverage.gd`가 화면마다 calm(착륙 8초 뒤)·note(노트 배너)·busy(경보·노트·퀴즈 알림·토스트·대상·안내)를 잰다(HUD에 `coverage()`가 없으면 같은 규칙을 바깥에서 적용).
 - **글자 크기**: `UIStyle.text_px(design, css)` = 디자인 크기와 CSS `TEXT_CSS`(11) px 중 큰 쪽. HUD는 배치할 때마다 모든 Label·Button을 디자인 크기(meta `fs`)에서 다시 잰다(`_fit_text`, 새 토스트도). 나침반 `text_px`, 위협 표시 `font_px`, 레이더의 동굴 글 `text_px`도 같다. 아이폰 가로(CSS 0.51)는 16 px 글이 22 px이 된다.
@@ -608,6 +610,7 @@ v4.2 최종 검토에서 미룬 것. 테스트는 `test_minors_v43.gd`.
   | 아이폰 14 세로(터치, CSS 0.54) | 35.3% → 11.0% | 36.9% → 13.1% | 49.6% → 24.0% |
   | 갤럭시 Z 폴드 안쪽 720×782(터치, CSS 0.93) | 60.3% → 14.6% | 62.5% → 17.2% | 69.5% → 30.5% |
 
+- 최종 리뷰 수정의 테스트는 `test_review_v45.gd`(9개): HUD 모드·사망 화면과 카드, 현장 카드 줄의 새 게임, 웹의 섬네일·스레드 없는 불러오기, 정사각·폴더블·세로 화면(정사각 800×800, 폴더블 안쪽 673×731·884×770, 아이폰 14·SE 1세대 세로)에서 재해 띠·렌즈 말·노트 배너·알림이 함께 와도(상태 정보를 펼쳐도) 오고 가는 조각(임무 줄·띠·배너·그림 카드·알림)은 가운데 상자 밖. 가장자리 열(상태판·경보 칩·레이더 정보 줄)은 정사각 화면에서 가운데 상자 모서리에 25 px쯤 닿을 수 있다(글자를 CSS 11 px 아래로 줄이지 않는 한 자리가 없다).
 - 테스트 `test_hud_v45.gd`(14개): 착륙 뒤 15% 이하, 노트 배너와 20% 이하, 가운데 상자 비움, 상태 정보 8초 펼침(I 키·칩 클릭·탭), 위험 값 칩, 임무 6초 펼침, HUD 모드 순환·저장, 모든 모드의 경보, 휴대폰 글자 CSS 11 px 이상, 크기가 바뀌면 손가락 크기도, 터치 메뉴(모든 터치 화면에서 화면 안·44 CSS px·가운데와 터치 버튼을 피함), 배너의 "자세히"(그림 카드·글 펼침), 배너 그림은 스레드로(첫 프레임에 큰 그림을 읽지 않음, 256×160 사본), 알림 최대 2개 오른쪽 아래. 바꾼 v4.4 테스트: `test_prd_v3::test_radar_button_spacing_8`(레이더 버튼 대신 서랍 격자 간격), `test_review_v31::test_click_ui_vs_world`(손전등 버튼 대신 장비 바 버튼).
 - 스크린샷: `docs/shots/v4.5/`(`before-*`는 v4.4, `after-*`는 v4.5). `tools/ui_shot.gd`의 `hud_calm`(착륙만)·`hud_note`(노트 배너)·`hud_min`(최소 모드) 화면.
 
@@ -620,7 +623,8 @@ v4.2 최종 검토에서 미룬 것. 테스트는 `test_minors_v43.gd`.
   - `FIELD`: 카드 → 그 카드를 현장에 부르는 순간(`planet:<id>` 첫 착륙, `species:<id>` 첫 스캔, `hazard:<id>` 첫 만남). 새 카드 16장, 45개.
 - **그림 자료**(`data/illustrations.gd`): 그림 34장의 라벨(`ALL[id]["labels"][키][수준]`, 16자 이하). 글자는 그림에 굽지 않고 게임이 그 위에 그린다. `FOR_CONCEPT`는 카드 37장(새 16 + 기존 21, 같은 주제는 그림을 나눠 씀: `ocean_tides`→`tides`, `archaeology_base6`→`strata_fossils`, `strange_animals`→`camouflage`), `FOR_NOTE`는 과학 노트 54개 → 카드.
   - 그림 파일은 렌더 작업의 `assets/illustrations/<id>.jpg`(1024×640)와 `<id>.json`(`anchors`: 라벨 점 0..1)이다. 파일이 없는 카드는 글 카드로 보인다.
-  - 불러오기: `ready_texture`는 기다리지 않는다(스레드 요청을 걸고 null; 카드가 매 프레임 다시 묻는다). `warm`은 배너가 뜰 때 미리 부른다. `thumb`은 256×160으로 줄인 사본(갤러리). 큰 그림은 최근 4장만 둔다(LRU). 웹(스레드 없음)에서는 첫 표시 때 한 장 디코드만큼 멈출 수 있다.
+  - 불러오기: `ready_texture`는 기다리지 않는다(스레드 요청을 걸고 null; 카드가 매 프레임 다시 묻는다). `warm`은 현장 카드가 뜨기 전에 미리 부른다. `thumb`은 미리 만든 256×160 파일 `thumbs/<id>.jpg`를 읽는다(배너·갤러리; 큰 그림을 읽거나 GPU 텍스처를 되읽지 않는다, 최종 리뷰 #2). 큰 그림은 최근 4장만 둔다(LRU).
+  - 웹 빌드는 스레드가 없다(`Illustrations.threads` = `OS.has_feature("threads")`, 웹이 아니면 참). 그때 "스레드" 불러오기는 게임 프레임에서 돌므로 `warm`은 아무것도 하지 않고, `ready_texture`는 카드가 열릴 때 바로 읽는다(그림 카드를 처음 열 때 한 장 디코드만큼 멈출 수 있다).
   - 노트 id `card:<개념>`은 개념 카드를 과학 노트로 보여 준다(`ScienceNotes.get_note`·`text`). 현장 카드가 이 길로 HUD에 뜬다.
 - **`PictureView`**(`scripts/ui/picture_view.gd`): 그림을 제 비율로 가운데 그리고, 라벨 점마다 점·지시선·둥근 칩을 그린다.
   - 칩 자리: 점 둘레 8방향 × 3거리를 먼저 보고, 다른 칩과 겹치면 그림 전체를 격자로 훑어 가장 가까운 빈자리를 쓴다. 칩끼리 6 px를 띄우고, 그림 안에만 둔다. 다른 라벨 점을 덮거나 지시선이 다른 칩을 지나가면(제 선이든 남의 선이든) 비용을 조금 더한다.
@@ -639,7 +643,8 @@ v4.2 최종 검토에서 미룬 것. 테스트는 `test_minors_v43.gd`.
   - 한 번에 하나, 앞 카드(현장 배너나 그림 카드)가 닫히고 `GAP`(90초) 뒤, 계기 뒤 `SETTLE`(12초) 뒤에 뜬다. 다른 노트가 떠 있으면 기다린다. 메뉴가 열린 동안은 시계가 멈춘다.
   - HUD의 과학 노트 카드로 뜬다(노트 `card:<개념>`, 수준별 글).
   - 첫 스캔·첫 재해는 `GameState`의 변화(`discovered`, `seen_notes["met:<재해>"]`)로 알아챈다. 그래서 스캐너·재해 코드에는 고리가 없다. 월드가 바뀌면 그때의 상태를 기준으로 다시 잡는다(불러온 저장의 옛 스캔은 카드를 부르지 않음).
-  - 줄과 시계는 정적 변수라 다른 저장을 불러와도 남는다. 뜨기 직전에 그 저장의 `cards_seen`·`seen_notes`로 다시 거르므로 이미 본 카드는 뜨지 않는다.
+  - 줄과 시계는 정적 변수다. 새 게임(`GameState.reset`)이나 저장 불러오기(`load_from`)는 `GameState.progress_epoch`를 올리고, `FieldCards`는 그 값이 바뀌면 줄과 시계를 비운다(최종 리뷰: 가 보지 않은 행성의 카드가 새 게임에 뜨던 것). 뜨기 직전에도 그 저장의 `cards_seen`·`seen_notes`로 다시 거른다.
+  - HUD가 `full`이 아니면(`hud.cards_on()`이 거짓) 시계가 멈춘다.
   - `planet_world.gd`는 첫 착륙 때 `FieldCards.trigger("planet:<id>")`, 두 월드는 매 프레임 `FieldCards.tick`을 부른다.
   - "자세히"는 HUD 배너(§7.v45)가 맡는다: 그림 카드가 있는 노트면 배너를 닫고 그림 카드를 연다.
 - **터미널 아카데미**: 수준 버튼과 보기 버튼이 한 줄이다(휴대폰은 "LEVEL" 태그를 뺌). 손가락 크기 화면은 키 안내를 숨긴다.
@@ -706,8 +711,8 @@ v4.2 최종 검토에서 미룬 것. 테스트는 `test_minors_v43.gd`.
 - **키트** `tools/blender/illustration_kit.py`: 교과서 삽화 모양을 한곳에 모았다. 밝은 팔레트(`PAL`), 부드러운 키·필 조명, 화면 공간 ID 패스로 그리는 외곽선(헤드리스에서는 Freestyle이 선을 못 그린다), 끝에 머리가 달린 곡선 화살표, 구름·물방울·나무·생물·물고기·탐사대원 같은 부품, 앵커 투영, JPEG 저장(Standard 뷰). 저장 뒤 Blender가 붙이는 APP1·APP2(ICC 프로필) 세그먼트를 지운다(`strip_jpeg_metadata`). Godot 4.7의 JPEG 로더가 ICC 프로필이 든 파일을 "Error loading image"로 거부하기 때문이며, 픽셀은 바뀌지 않는다. 우주 장면은 Cycles 라이트 링킹(`light_from`)으로 행성마다 항성 쪽에서 빛을 받는다.
 - **생성기** `tools/blender/gen_v45_illustrations.py`: 34장(새 초등 카드 16 + 기존 개념 카드 18)을 Cycles(24샘플, 디노이저)로 `game/assets/illustrations/<id>.jpg`(1024×640, JPEG 88)에 렌더한다. 시드는 id의 crc32로 고정이라 다시 돌려도 같다. 그림에 글자·숫자는 없다(라벨은 게임이 그린다).
 - **앵커 JSON 계약**: `<id>.json` = `{"size": [1024, 640], "anchors": {key: [x, y]}}`. 키마다 씬 안의 3D 점을 `world_to_camera_view`로 투영해 좌상단 기준 0..1로 적는다. 키는 계획 표(생성기의 `KEYS`)와 같고 `data/illustrations.gd`의 라벨이 이 키를 쓴다. 모든 점은 0.04..0.96 안에 있고 한 그림의 두 점은 0.08 이상 떨어진다(렌더 때 검사해서 어기면 `PROBLEM`을 찍는다).
-- **한 장 다시 렌더**: `/root/tools/bpyenv/bin/python tools/blender/gen_v45_illustrations.py <id>`(id를 빼면 34장 모두). `--preview`는 절반 크기·적은 샘플로 임시 폴더에, `--sheet`는 접촉 시트 `docs/shots/v4.5/illustrations-sheet.jpg`(앵커 점과 썸네일 크기 사본)도 만든다. 그다음 `tools/godot.sh --headless --path game --import`로 다시 가져온다. `.import`의 손실 압축(`compress/mode=1`, `compress/lossy_quality=0.8`)은 그대로 둔다.
-- **테스트** `tests/test_illustration_assets_v45.gd`: 34장의 파일·크기·앵커 키·범위·간격, 손실 압축 설정, 8 MB 예산(jpg 합계와 가져온 텍스처 합계 각각).
+- **한 장 다시 렌더**: `/root/tools/bpyenv/bin/python tools/blender/gen_v45_illustrations.py <id>`(id를 빼면 34장 모두). `--preview`는 절반 크기·적은 샘플로 임시 폴더에, `--sheet`는 접촉 시트 `docs/shots/v4.5/illustrations-sheet.jpg`(앵커 점과 썸네일 크기 사본)도 만든다. 그다음 `python3 tools/blender/make_illustration_thumbs.py [id ...]`로 배너·갤러리용 256×160 사본(`thumbs/<id>.jpg`, PIL LANCZOS, JPEG 88, 34장 320 KB)을 만들고, `tools/godot.sh --headless --path game --import`로 다시 가져온다. `.import`의 손실 압축(`compress/mode=1`, `compress/lossy_quality=0.8`)은 그대로 둔다.
+- **테스트** `tests/test_illustration_assets_v45.gd`: 34장의 파일·크기·앵커 키·범위·간격, 손실 압축 설정, 8 MB 예산(jpg 합계와 가져온 텍스처 합계 각각), 그림마다 256×160 사본.
 
 ## 10. 테스트
 - **Godot 헤드리스**: `tools/godot.sh --headless --path game -s res://tests/run_tests.gd [-- 파일[::메서드]]`. 엔진 오류는 실패(`expect_error`는 더미 렌더러 잡음에만). 러너가 `run_seed`를 1234로 고정한다. `fake_world.gd`는 플레이어·높이장만 있는 작은 월드.
