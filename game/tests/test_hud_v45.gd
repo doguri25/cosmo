@@ -503,9 +503,13 @@ func test_touch_menu_button_opens_map_terminal_flashlight_help() -> void:
 ## The banner's picture never stalls the frame it opens in: the full picture loads on a thread and
 ## the banner shows its small copy (Illustrations.THUMB) when it is there.
 func test_note_banner_picture_loads_off_the_main_thread() -> void:
-	Illustrations.clear_cache()
 	var got: Array = await _hud_on(Vector2(1280, 720), 1.0, false)
 	var hud = got[2]
+	# a clean start: a load another test asked for and never took would be picked up at once (no decode)
+	var p: String = Illustrations.path(Illustrations.for_concept("water_cycle"))
+	if ResourceLoader.load_threaded_get_status(p) != ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+		ResourceLoader.load_threaded_get(p)
+	Illustrations.clear_cache()
 	hud.show_banner("물의 여행", "짧은 글", "water_cycle")
 	assert_false(Illustrations._textures.has(Illustrations.for_concept("water_cycle")), "no picture read on the main thread")
 	var frames := 0
