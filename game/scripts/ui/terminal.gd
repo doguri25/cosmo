@@ -514,7 +514,7 @@ func _item_card(g: GridContainer, it: Dictionary, hub: bool, col: Color) -> void
 				Events.notify_icon("수리 완료: %s" % it["name"], Items.icon_path(id))
 			show_tab("shop"), col)
 	else:
-		_action(v, "repair", "수리할 곳이 없습니다", "수리", false, func(): pass, col)
+		_action(v, "repair", "수리할 필요가 없습니다", "수리", false, func(): pass, col)   # (v4.7 B5: durability 100 %)
 
 ## v4.6 §I: the bag: up to five of each supply, bought at the hub and used anywhere.
 func _bag() -> void:

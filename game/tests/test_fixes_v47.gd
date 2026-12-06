@@ -157,3 +157,26 @@ func test_recommended_gear_counts_broken_gear_as_missing() -> void:
 	assert_false(texts.any(func(t): return String(t).begins_with("권장 장비 고장")), "a working item is not broken: %s" % [texts])
 	assert_true(texts.has("권장 장비 없음: " + missing_name), "the missing one still is")
 	term.queue_free()
+
+# ------------------------------------------------------------------ B5 Korean texts
+## B5: the nano mend's effect says what it does in plain Korean (the suit is a % on the HUD), and a
+## whole item's repair row says it needs no repair (not "there is no place to repair").
+func test_nano_mend_and_repair_texts_read_naturally() -> void:
+	assert_eq(Items.effect_text("nano_mend", 1), "슈트를 초당 0.2%씩 회복", "Lv1")
+	assert_eq(Items.effect_text("nano_mend", 5), "슈트를 초당 0.9%씩 회복", "Lv5")
+	assert_eq(Items.by_id("nano_mend")["wear_text"], "슈트를 5% 회복할 때마다 1%", "its wear")
+	GameState.current_planet = "novaterra"
+	GameState.current_region = "main"
+	GameState.claimed["ch1_ready"] = true
+	GameState.set_item("nano_mend", 2)
+	var term = load("res://scripts/ui/terminal.gd").new()
+	tree.root.add_child(term)
+	term.open("shop")
+	var card: Node = term.find_child("item_nano_mend", true, false)
+	var texts := []
+	for l in card.find_children("*", "Label", true, false):
+		texts.append(l.text)
+	assert_true(texts.has("수리할 필요가 없습니다"), "a whole item: no repair needed: %s" % [texts])
+	assert_false(texts.any(func(t): return String(t).contains("수리할 곳")), "no 'place to repair'")
+	assert_true(texts.has("현재 · 슈트를 초당 0.35%씩 회복"), "the card's effect line: %s" % [texts])
+	term.queue_free()
