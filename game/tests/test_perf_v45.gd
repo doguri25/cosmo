@@ -142,10 +142,18 @@ func test_first_scanner_use_builds_nothing_new() -> void:
 ## Final review #1: at high quality the tool lights are on — the scanner's cone and the laser's flash
 ## light the ground, rocks and plants near the explorer. The loading screen warms those light states
 ## too: the first scan or shot after landing meets no world draw in a light state not drawn yet.
+## v4.7 P: checked as after the intro (its held cuts warmed this planet), where the loading screen does
+## not also draw the view all round (PlanetWorld.warms_around). That pass draws what turning round brings
+## into view in the light states it is seen in, not in the tool lights' (docs/perf/v4.7-first-run.md,
+## '남은 것'): with it, the 3D labels' draw is drawn lit by a lamp, and the creature this test moves in
+## front of the explorer after landing, by the pod's lamp, then wears a label in a state this check
+## counts as cold (lamp and scanner) — one the landing warmed for no draw in its view before v4.7 either.
 func test_first_tool_use_at_high_quality_meets_only_warmed_light_states() -> void:
 	WarmupIdle.start_delay_ms = 600000   # (the idle warm-up waits: only the loading screen's work counts)
 	Warmup.release()
+	Warmup.cut_planet = "verdant"   # (as after the intro: no view all round at the landing)
 	var w = await _world("verdant", "high")
+	assert_false(w.warms_around(), "the landing draws no view all round here")
 	assert_true(_creature_ahead(w) != null, "a calm creature to scan")
 	for i in 3:
 		await tree.process_frame
@@ -170,6 +178,7 @@ func test_first_tool_use_at_high_quality_meets_only_warmed_light_states() -> voi
 		w.tools.holding = false
 		await tree.process_frame
 	await _free(w)
+	Warmup.cut_planet = ""
 
 func test_tool_lights_stay_at_high_quality() -> void:
 	var w = await _world("verdant", "high", true)
