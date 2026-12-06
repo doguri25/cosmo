@@ -180,3 +180,90 @@ func test_nano_mend_and_repair_texts_read_naturally() -> void:
 	assert_false(texts.any(func(t): return String(t).contains("수리할 곳")), "no 'place to repair'")
 	assert_true(texts.has("현재 · 슈트를 초당 0.35%씩 회복"), "the card's effect line: %s" % [texts])
 	term.queue_free()
+
+# ------------------------------------------------------------------ B6 the codex over frames
+## The codex tab's grid of species cards.
+func _codex_grid(term) -> GridContainer:
+	for c in term._content.get_children():
+		if c is GridContainer:
+			return c
+	return null
+
+func _content_texts(term) -> Array:
+	var out := []
+	for l in term._content.find_children("*", "Label", true, false):
+		out.append(l.text)
+	return out
+
+## B6: opening the codex builds at most CODEX_FIRST cards on that frame (the top of the list: what the
+## screen shows) and the rest CODEX_PER_FRAME a frame after it, in the codex order; the page around the
+## cards (the count, the hazard notes) is there at once, and the scrolled page grows to the whole list.
+func test_the_codex_builds_its_cards_over_frames() -> void:
+	var codex := Species.codex()
+	for s in codex:
+		GameState.discovered[s["id"]] = true   # every card names its species
+	var term = load("res://scripts/ui/terminal.gd").new()
+	tree.root.add_child(term)
+	var first: int = term.CODEX_FIRST
+	var step: int = term.CODEX_PER_FRAME
+	assert_true(first >= 12 and first * 4 <= codex.size(), "a first frame of a screenful or two, well under all %d (%d)" % [codex.size(), first])
+	assert_true(step >= 1 and step <= first, "a few a frame after (%d)" % step)
+	term.open("codex")
+	var g := _codex_grid(term)
+	assert_true(g != null, "the codex grid")
+	assert_eq(g.get_child_count(), first, "the frame the codex opens builds the first %d cards" % first)
+	var texts := _content_texts(term)
+	assert_true(texts.has("생물 도감 %d / %d" % [codex.size(), codex.size()]), "the count is there at once")
+	assert_true(texts.has("위험 도감 · 과학 노트"), "the hazard notes are there at once")
+	await tree.process_frame
+	var h0: float = term._content.get_combined_minimum_size().y
+	var prev := g.get_child_count()
+	var frames := 0
+	while g.get_child_count() < codex.size() and frames < 300:
+		await tree.process_frame
+		frames += 1
+		var n := g.get_child_count()
+		assert_true(n - prev <= step, "frame %d built %d cards (at most %d)" % [frames, n - prev, step])
+		prev = n
+	assert_eq(g.get_child_count(), codex.size(), "every species gets its card (%d frames)" % frames)
+	for i in codex.size():
+		var l := g.get_child(i).find_children("*", "Label", true, false)[0] as Label
+		if l.text != String(codex[i]["name"]):
+			assert_eq(l.text, codex[i]["name"], "card %d in the codex order" % i)
+			break
+	for i in [0, first, codex.size() - 1]:   # a finger on a late card scrolls the page too (v4.5.2 rule)
+		assert_eq((g.get_child(i) as Control).mouse_filter, Control.MOUSE_FILTER_PASS, "card %d passes the drag to the scroll" % i)
+	await tree.process_frame
+	assert_true(term._content.get_combined_minimum_size().y > h0 * 3.0, "the page grows to the whole list (%.0f → %.0f px)" % [h0, term._content.get_combined_minimum_size().y])
+	assert_false(term.is_processing(), "nothing left to build: the terminal stops its frame work")
+	term.queue_free()
+
+## B6: a codex left before its cards are all built stops building them (another tab, or the terminal
+## closed); opening it again starts over with the first cards at once.
+func test_a_codex_left_mid_build_stops_building() -> void:
+	var codex := Species.codex()
+	var term = load("res://scripts/ui/terminal.gd").new()
+	tree.root.add_child(term)
+	var first: int = term.CODEX_FIRST
+	term.open("codex")
+	term.show_tab("shop")
+	for i in 5:
+		await tree.process_frame
+	assert_true(_codex_grid(term) == null or not _content_texts(term).has("??? 미확인 생물"), "the shop page has no codex cards")
+	term.open("codex")
+	var g := _codex_grid(term)
+	await tree.process_frame
+	term.close_terminal()
+	var n := g.get_child_count()
+	for i in 5:
+		await tree.process_frame
+	assert_eq(g.get_child_count(), n, "a closed terminal builds nothing")
+	term.open("codex")
+	g = _codex_grid(term)
+	assert_eq(g.get_child_count(), first, "opened again: the first cards at once")
+	var frames := 0
+	while g.get_child_count() < codex.size() and frames < 300:
+		await tree.process_frame
+		frames += 1
+	assert_eq(g.get_child_count(), codex.size(), "and the rest after")
+	term.queue_free()
