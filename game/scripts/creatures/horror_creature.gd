@@ -218,7 +218,7 @@ func _walk_hostile(dt: float, dist_p: float) -> void:
 
 func _chase_speed() -> float:
 	if horror == "stalk" and brain != null and brain.state == "chase":
-		return CREEP_SPEED
+		return CREEP_SPEED * brain.speed_mult   # v4.7 §H3: slower on a gentler map
 	return super._chase_speed()
 
 # ------------------------------------------------------------------ poses
