@@ -30,6 +30,8 @@ boot.tscn ─ boot.gd (저장 불러오기 · URL 파라미터 · 휴대폰 UI �
 | `planets.gd` | 행성 14개: 중력, 대기, 날씨 4종(하늘 색·빛·안개·기온), 하늘(`sky`: 천체 2~4개와 지도 `map`, 파노라마 `pano_*`, 구름 `clouds`·`cirrus`), 강·동굴 이름, 위험, 도착 대사, `times`(시간 고정), `landing_note` | `ALL`에 추가하고 `ORDER`에 넣음 |
 | `sectors.gd` | 성계(보레아스·코르비스·리라): 관문 행성, 상태(open/signal). `open_planets()`, `start_planets(모드)`, `is_open()`, v4.6: `all_open()`(자유 탐사), `unlocked_by_gates()`(관문 사슬, §4.v46a) | 새 성계 추가 |
 | `species.gd` | 생물 97종: 일반 94종 + 거대 생물 3종. v4.2에서 40종(육상 21·수중 19), v4.4에서 동물형 호러 6종이 늘었다. 행성·서식지·모형 원형(`ARCHETYPES` 44개)·크기·공격성·`note`. v4.2 필드: 호전 종의 `attack`·`territory`, 수중 종의 `swim`·`depth`·`temper`·`school`. v4.4 필드: `horror`(행동), `look`, 구역 `ruins`(§4.v44a). v4.6: `species_v46.gd`의 변종 94종을 더한 `all()`(188종 + 거대 3종, §4.v46b). `ALL`은 v4.5.2 표 그대로 | |
+| `species_v47.gd` | v4.7: 초기 행성의 코스믹 호러 10종 — `BASE` 식물 2종(새 원형 `eye_bloom`·`maw_pitcher`)과 `VARIANTS` 8종(v4.6 변종 규칙). `Species.all()`이 품는다(§4.v47a) | |
+| `temper.gd` | v4.7: 별 수별 호러 공격성 표(★1·★2·★3 이상). `for_stars()`·`stars_of()`·`for_map()`(§4.v47a) | |
 | `globes.gd` | v4.2: 우주에서 본 14개 행성의 지도 경로와 모습(`LOOK`: 구름 양·구름 채널·발광·반짝임·조석 고정) | |
 | `hazards.gd` | 재해 정의(범위·피해 종류·주기·경보·플레어·날씨·바람·흔들림 등 공통 필드, 파일 머리 설명) | |
 | `items.gd` · `roles.gd` · `quests.gd` | 상점 장비 22종(Lv1~5 효과표·마모·가격)과 소모품 3종(§4.v46), 역할 6종(배율, v4.6 `wear_mult`), 장 문구 | |
@@ -403,6 +405,67 @@ v4.2 최종 검토에서 미룬 것. 테스트는 `test_minors_v43.gd`.
   - #2 대화 원: 갈 자리가 없는 시민이 서성일 길을 찾을 때 둘레 사람 칸이 모두 막히면(꽉 찬 대화 원) 몇 초씩 "plan"에 서 있었다. 자리 길처럼 사람 칸을 풀고 한 번 더 찾는다(`Crowd._linger`).
   - #3 얼굴 정리: `filmface_clean.py`를 따로 돌리면 이미 정리된 아틀라스의 입꼬리를 또 흐리고 목 아래 그늘을 또 어둡게 했다(픽셀 49k). 타일마다 먼저 잰다(`tile_marks`: 입꼬리 노멀 기울기 11°, 목 밝기 0.05 — `test_film_face_tiles`가 쓰는 같은 잣대). 깨끗한 타일은 픽셀 그대로, 정리할 타일이 없으면 파일을 쓰지 않는다. `bake_tiles`는 굽는 타일마다 정리한다.
   - #7 프레임 비용 테스트: 아래 §10.
+
+### 4.v47a 초기 행성의 코스믹 호러와 별 수별 공격성 (v4.7 H)
+설계 §H. 테스트는 `test_horror_v47.gd`·`test_temper_v47.gd`.
+- **새 종 10종**(`game/data/species_v47.gd`, 모두 `"added": "v4.7"`). `BASE`의 두 종은 새 식물 원형의 기본 종이고, `VARIANTS` 8종은 v4.6 변종 규칙(§4.v46b)으로 `base`의 모델·이동·행동을 받는다.
+
+  | id | 이름 | 행성 · 구역 · 최대 | 바탕 | 행동 |
+  |---|---|---|---|---|
+  | `tide_eyebloom` | 물가눈망울꽃 | 아에테르 `shore` · 4 | (새 원형 `eye_bloom`) | `heed` |
+  | `mist_eyehorn` | 안개눈뿔사슴 | 아에테르 `plains` | `eyehorn_deer` | `gaze` |
+  | `reed_hare` | 갈대겹무릎토끼 | 아에테르 `plains` | `knee_hare` | `stalk`, 호전 |
+  | `vine_maw` | 덩굴아가리풀 | 베르단트 `basin` · 2 | (새 원형 `maw_pitcher`) | `snap`, 호전(물기, 영역 7 m) |
+  | `moss_hart` | 이끼빈갈비사슴 | 베르단트 `basin` | `hollow_hart` | `unison` |
+  | `leaf_strider` | 잎메아리걸음새 | 베르단트 `plains` | `echo_strider` | `mimic` |
+  | `sun_eyebloom` | 볕눈망울꽃 | 솔라리스 `basin` | `tide_eyebloom` | `heed` |
+  | `dune_hound` | 모래갈래얼굴개 | 솔라리스 `plains` | `rift_hound` | `split`, 호전 |
+  | `heat_hart` | 아지랑이빈갈비사슴 | 솔라리스 `basin` | `hollow_hart` | `unison` |
+  | `relic_maw` | 유적아가리풀 | 므네모시네 `ruins` | `vine_maw` | `snap`, 호전 |
+
+  - 읽는 곳: `Species.all()`에서 각 행성의 마지막 종 뒤에 놓인다. 지도의 행성 목록(`for_planet`)과 도감(231장)에 들고, 관문 행성은 늘 그렇듯 모두 품는다. 지역 지도 목록(`Regions.species_for`)에는 넣지 않았다.
+  - 배치(`creature_spawner.gd`): `few_first(pool)`가 v4.7 종을 먼저 종마다 `max`만큼 놓고, 나머지 `COUNT`(192)는 예전처럼 다른 종을 돌아가며 채운다. v4.7 종이 없는 지도는 v4.6과 같다. v4.7 종이 있는 지도는 배치 순서가 v4.6과 다르다.
+- **식물 원형 두 가지**(`tools/blender/gen_v47_horror_plants.py`, v4.4의 `creature_kit` 방식, 512² albedo·노멀 아틀라스, 새 셰이더 없음, 재질은 `CreatureLook`의 가죽 색 경로). 둘 다 `"move": "static"`이라 걷지 않는다.
+
+  | 원형 | 가까운 모델 | 먼 모델 | 움직이는 노드 |
+  |---|---|---|---|
+  | `eye_bloom` | 4,352 삼각형 | 1,399 | `Stalk_n`(줄기, 밑동에서 휨) → `Bulb_n`(눈, +Z가 시선) → `Lid_n`(눈꺼풀), 발광 `GlowEye` |
+  | `maw_pitcher` | 3,126 | 1,399 | `Pod_0..2`(주머니) → `Rim_0..2`(입구 돌기 고리), 발광 `GlowMaw` |
+
+  실행 중 `_nest`가 눈을 줄기 아래로, 눈꺼풀을 눈 아래로, 돌기 고리를 주머니 아래로 옮겨 함께 돈다. 먼 모델과 움직임 정지 거리는 다른 생물과 같은 규칙(낮음 품질 §4.v46b)을 따른다.
+- **행동**(`creatures/horror_creature.gd`)
+  - `heed`(눈망울꽃, 공격하지 않음): 40 m(`HEED_R`) 안이면 눈이 0.2 s(`EYE_LAG`)씩 늦게 차례로 탐사자를 따라 돌고, 줄기가 그쪽으로 0.12 rad 휜다. 깜빡임은 `gaze`처럼 공유 시계로 종 전체가 함께. 5 m(`SHUT_R`) 안이거나 스캐너가 닿으면(`receive_scan`, 0.25 s 유지) 눈꺼풀을 빨리 감고(`LID_SHUT_RATE` 6) 줄기를 0.76배로 움츠리며 반대로 숙인다(젖은 소리 `creature_shut`). 6 m(`REOPEN_R`) 밖에 2.5 s 머물면 천천히 뜬다(`LID_OPEN_RATE` 1.2). 스캔은 감은 채로도 끝난다.
+  - `snap`(아가리주머니풀, 호전): `HostileBrain`의 모든 규칙(경고·0.6 s 이상 예고와 울음·레이저/탐사정/동굴 입구/부활 지점에서 후퇴·HUD 표시·메뉴 중 공격 없음)을 따른다. 경고 동안 주머니들이 0.14 rad 기울며 입을 벌리고(`creature_gape`), 예고 동안 탐사자에게 가장 가까운 주머니가 0.38 rad 젖혔다가(더 큰 `gape`), 0.1 s(`SNAP_TIME`) 만에 0.5 rad 앞으로 덮치며 닫힌다(`creature_snap`). 몸은 제자리에 있고(추격·후퇴에서도 미끄러지지 않음), 닿는 거리 밖으로 물러나면 언제나 피한다. 혼자일 때는 4.6 s마다 숨을 쉬며(`creature_breath`, 30 m 안) 내쉴 때 1.6 s 포자 안개를 낸다(경고 빛 스프라이트를 다시 씀).
+  - 덤비는 동물형 변종(`reed_hare`·`dune_hound`)은 바탕 행동 그대로다. `stalk`의 다가오기에는 temper의 빠르기가 곱해지지만 변종 자신의 `speed_mult`는 곱하지 않는다.
+- **별 수별 공격성**(`game/data/temper.gd`): `"horror"` 키가 있는 종만, 지금 있는 지도(`GameState.current_planet`; 지역·동굴은 그 행성)의 별 수(`planets.gd`의 `difficulty`, 0은 1로, 3 이상은 3으로)로 정한다. 종의 고향 행성이 아니다. `Creature.setup`이 `HostileBrain.new(attack, radius, reach, Temper.for_map())`로 넘기고, 부활해도 같은 값을 다시 쓴다.
+
+  | 값 | ★1 | ★2 | ★3 이상(v4.2 그대로) | 쓰는 곳 |
+  |---|---|---|---|---|
+  | `dmg_mult` | 0.35 | 0.6 | 1.0 | `Creature._dmg()` |
+  | `territory_mult` | 0.6 | 0.8 | 1.0 | `brain.territory = radius × 이것` |
+  | `alert_sec` | 3.0 | 2.2 | 1.5 | 경계 → 추격 |
+  | `windup_mult` | 1.5 | 1.25 | 1.0 | `windup_len()`(최소 `MIN_TELEGRAPH` 0.6 s) |
+  | `speed_mult` | 0.75 | 0.9 | 1.0 | 추격 빠르기 |
+  | `low_hp` | 0.6 | 0.5 | 0.35 | 이 체력 아래면 물러남 |
+  | `calm_sec` | 16 | 12 | 8 | 물러난 뒤 진정 |
+  | `leash` | 1.4 | 1.8 | 2.2 | 영역 × 이것 밖이면 돌아감 |
+
+  호러가 아닌 호전 생물은 v4.2 값 그대로다. 므네모시네(★2)에 원래 살던 그림자털개 무리도 ★2 값을 받는다.
+- **소리**(`tools/audio/synth.py` `v47_horror_plants()`, 모두 동굴 판 포함): `creature_shut`(2변종), `creature_breath`(2), `creature_gape`(2), `creature_snap`(3).
+- **교육**: 과학 노트 `plant_tracking`(해바라기 어린 꽃의 해 따라 돌기 — 줄기 양쪽의 자람 차이와 생체 시계, 미모사의 잎 접기)·`carnivorous_plant`(파리지옥의 감각털 두 번, 탄성 좌굴로 약 0.1 s 만에 닫힘, 벌레잡이통풀). 그림은 `plant_growth`를 다시 쓰고(개념 수 43 그대로), 퀴즈는 노트마다 3개(초등·중등·고등).
+- **팩 예산**: 새 모델로 휴대폰 팩이 182.0 MB가 되어, 엔딩 그림 12장(`game/assets/story/*.png`)을 손실 WebP(품질 0.9, PSNR 43~48 dB)로 바꿨다. 휴대폰 175.8 MB, 데스크톱 254.0 MB.
+- **워밍업 기록**: 새 셰이더 키는 없다(생물 재질 그대로). `warm_draws.json`을 다시 기록했고 새 식물의 그리기가 들어 있음을 테스트한다.
+
+### 4.v47b 미룬 문제와 버그 (v4.7 B)
+설계 §B 1~7. 테스트는 `test_fixes_v47.gd`.
+1. **AI 레이더망**은 다른 행성에서 도착할 때만 닳는다(`load_planet`이 다른 행성으로 바뀔 때). 동굴에서 나오기·지역 지도 오가기·같은 행성 다시 불러오기는 닳지 않는다. 그 착륙에서 고장 나면 그 체류 동안 꺼진 채다.
+2. **현장 분석기**는 표본 하나마다 2%, 한 번 분석에 최대 10개분(`Shop.ANALYZER_WEAR_MAX`, Lv1 20%)으로 닳는다. 카드 문구 "표본 하나를 분석할 때마다 2%(한 번에 최대 20%)".
+3. **고장 나는 순간의 효과**: 낙하 완충기는 그 착지의 피해를 닳기 전에 계산한다(`player.gd`). 워프 드라이브는 `Travel.leaving`이 닳기 전의 워프 시간을 트리 메타 `warp_time`으로 넘기고, `Travel.trip_time`이 한 번 읽는다(`warp.gd`).
+4. **워프 탭**: 고장 난 권장 장비는 "가진 것"으로 보지 않고, "권장 장비 고장: …" 줄을 따로 띄운다(`terminal.gd`).
+5. **문구**: "수리할 필요가 없습니다", 나노 수선젤 "슈트를 초당 0.2%씩 회복"·"슈트를 5% 회복할 때마다 1%".
+6. **도감**: 카드(231장)를 첫 프레임 24장(`CODEX_FIRST`), 그 뒤 프레임마다 12장(`CODEX_PER_FRAME`) 만든다(`_codex_step`).
+7. **문서**: v4.6 설계의 지역 변종 수를 실제(30)로 고쳤다.
+- 덧붙임: **탐사정 차폐 확장**이 재해 도중 고장 나도 그 재해가 끝날 때까지 닳기 전 반경(`world.pod_cover_r`)을 지킨다(`hazard_director.gd`). 전에는 고장 나는 순간 반경이 18 → 8 m로 줄어 안전하던 자리에서 다쳤다.
 
 ### 4.0 시장 (v3.2)
 - `market.gd`:
@@ -922,6 +985,7 @@ v4.2 최종 검토에서 미룬 것. 테스트는 `test_minors_v43.gd`.
 - **v4.5.2**: `test_scroll_v452`(터치 화면을 흉내 내 아이폰 14 세로 워프 탭을 카드·지역 버튼 위에서 끌면 스크롤되고 버튼은 눌리지 않음, 톡 누르면 눌림; 터미널 모든 탭·타이틀·도움말·그림 카드의 스크롤 상자 안에 `STOP` 컨트롤이 없음; 최종 리뷰 — 4 px 흔들린 탭도 워프·상점 탭 버튼을 누르고 스크롤하지 않음, 미끄러지는 목록을 멈춘 탭은 아무것도 누르지 않고 다음 탭은 누름 — 헤드리스는 `Input.emulate_touch_from_mouse`를 켜야 터치 화면으로 본다), `test_touch_v452`(D3 떼기를 잃은 손가락이 다른 곳에 다시 눌려도 시점이 튀지 않음, D5 사용 버튼의 두 손가락 — 엄지 유무·떼는 순서 네 경우), `test_hud_v452`(D1 세로 정보 줄이 레이더 열 안에 세 줄, D2 열린 서랍이 띠·배너·알림이 떠도 그대로이고 띠와 겹치지 않음, D4 메뉴 항목은 톡 누를 때만). HUD 테스트는 `SubViewport.push_input`으로 손가락을 보낸다.
 - **v4.4 H**: `test_horrors_v44`(동물형 코스믹 호러 16개, §4.v44a; H2: 가죽 색과 같은 셰이더, 올빼미 기울임, 턱처럼 벌어지는 얼굴과 밀려 나오는 안쪽 얼굴). pytest `test_v44_horror_files`(새 소리).
 - **v4.6**: `test_free_mode_v46`(자유 탐사의 열린 항로·출발 행성·잠김 없는 워프와 임무 탭, 이야기 모드는 그대로, 관문 성소의 봉인, §4.v46a), `test_species_v46`(생물 두 배, §4.v46b).
+- **v4.7**: `test_horror_v47`(초기 행성 호러 10종·heed·snap·걷지 않는 식물·스캔·배치·노트·엔딩 그림, §4.v47a), `test_temper_v47`(별 수별 공격성, 지도의 별 수, 관문 행성, 부활, §4.v47a), `test_fixes_v47`(§4.v47b), `test_perf_v47`(인트로의 어두운 스틸 붙잡기·넘기기·품질별 붙잡기·둘레 시야 데우기, §5.v47).
 - **버그 사냥 도구**(`game/tools/bug_hunt.gd`, v4.4): 게임이 도는 그대로(로딩 화면·HUD·워밍업) 돌리며 엔진 오류·경고, NaN 위치, 땅 밑으로 빠짐, 물속 착륙·탐사정, 지도를 지운 뒤 남은 노드를 모은다. 한 지도에 한 줄 `HUNT {json}`.
   - `maps [행성[:지역],..|all] [초]`: 걷기, 재해마다 강제 경보·발생, 사망·부활. `HUNT_QUALITY=low`로 낮음.
   - `caves [행성,..|all] [초]`, `drops [지도,..|all] [횟수]`(무작위 자리에 떨어뜨리기), `deaths [행성,..|all] [초]`(바다·재해마다·호전 생물 옆에서 죽고 부활 지점을 지켜봄).
