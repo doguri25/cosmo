@@ -31,6 +31,8 @@ var _look_id := -1
 var _origin := Vector2.ZERO
 var _knob := Vector2.ZERO
 var _last_look := Vector2.ZERO
+var _aim_id := -1                  # v4.5.1: the finger that pressed 사용 (only it aims)
+var _last_aim := Vector2.ZERO      # where that finger was last (in the button's own space)
 var _held := {}                    # act -> true while its button is down
 var _pad: Control
 
@@ -160,9 +162,23 @@ func _button(act: String, down: bool) -> void:
 				world.interact()
 
 ## Hold 사용 and slide to aim (the finger belongs to the button, the GUI sends its drags here).
+## v4.5.1: only the finger that pressed 사용 aims (the GUI also sends here the drags of a finger with no
+## control of its own that slides over the button, such as the walking thumb), and by how far it really
+## moved since its last spot. Never by the drag's `relative`: the web build measures that from the last
+## spot of whichever finger came in the same place of the browser's list of changed touches, so with a
+## thumb on the joystick a twitch of the 사용 finger came as the gap between the two fingers.
 func _aim(event: InputEvent) -> void:
-	if event is InputEventScreenDrag and _held.get("use", false) and _can_steer():
-		world.player.add_look(event.relative.x * LOOK, event.relative.y * LOOK)
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			_aim_id = event.index
+			_last_aim = event.position
+		elif event.index == _aim_id:
+			_aim_id = -1
+	elif event is InputEventScreenDrag and event.index == _aim_id:
+		var d: Vector2 = event.position - _last_aim
+		_last_aim = event.position
+		if _held.get("use", false) and _can_steer():
+			world.player.add_look(d.x * LOOK, d.y * LOOK)
 
 ## The world takes steering only with no menu open, no pause, alive.
 func _can_steer() -> bool:
@@ -178,6 +194,7 @@ func release_all() -> void:
 		world.player.input_move = Vector2.ZERO
 	_move_id = -1
 	_look_id = -1
+	_aim_id = -1
 	for act in _held.keys():
 		if _held[act]:
 			_button(act, false)
@@ -214,6 +231,8 @@ func _input(event: InputEvent) -> void:
 			_pad.queue_redraw()
 		elif event.index == _look_id:
 			_look_id = -1
+		if not event.pressed and event.index == _aim_id:   # lifted off the button
+			_aim_id = -1
 	elif event is InputEventScreenDrag:
 		if event.index == _move_id:
 			var d: Vector2 = event.position - _origin
