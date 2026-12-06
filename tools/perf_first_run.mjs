@@ -25,7 +25,11 @@
 // Per phase: duration, frames, p50 / p95 / max frame, frames over 100 and 250 ms, WebGL program links
 // (linkProgram wrapped in the page: a link and its LINK_STATUS read, the time between) and the longest
 // frames with the links inside them. "outside" sums the phases a person watches outside a loading screen
-// or cover: boot, intro, title, play. Cache Storage entries of exolens-files are sampled every 2 s.
+// or cover: boot, intro, title, play; a frame the build reports covered (window.__exolens_cover: the
+// intro held black at a cut) counts apart. hitch_*: a frame over the phase median by more than 100 /
+// 250 ms; stall_*: over the median of the LOCAL frames before and after it (software GL draws a busier
+// view slower for seconds: only a stall is a stutter there). Cache Storage entries of exolens-files are
+// sampled every 2 s. TRACE=1 (a build with ?warm_trace=1): the warm-up steps in each long frame.
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import fs from "node:fs";
@@ -47,6 +51,7 @@ const TITLE_S = Number(process.env.TITLE_S || 12);
 const CPU = Number(process.env.CPU || 1);
 const SEED = process.env.SEED || "1234";
 const TRACE = process.env.TRACE === "1";
+const LOCAL = 10;   // frames before and after a frame that set its local pace (stall_*)
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 const PORT = Number(process.env.PORT || 8769);
 const BASE = `http://localhost:${PORT}/index.html`;
@@ -317,6 +322,16 @@ async function visit(name) {
     st.hitch_100 = seen.filter(([, g]) => g - med > 100).length;
     st.hitch_250 = seen.filter(([, g]) => g - med > 250).length;
     st.max_hitch_ms = seen.length ? Math.round(Math.max(...seen.map(([, g]) => g - med))) : null;
+    // a stall against the frames around it (the median of the LOCAL frames before and after): a busier
+    // view in software GL slows every frame of it for a while, a compile slows one
+    const local = seen.map(([, g], i) => {
+      const around = seen.slice(Math.max(0, i - LOCAL), i).concat(seen.slice(i + 1, i + 1 + LOCAL)).map(([, x]) => x).sort((a, c) => a - c);
+      return around.length ? g - around[Math.floor(around.length / 2)] : 0;
+    });
+    st.stall_100 = local.filter((x) => x > 100).length;
+    st.stall_250 = local.filter((x) => x > 250).length;
+    st.max_stall_ms = local.length ? Math.round(Math.max(...local)) : null;
+    st.frames_ms = all.map(([t, g]) => [Math.round(t - b[0]), Math.round(g), coveredAt(t, g) ? 1 : 0]);   // (to recount later)
     if (covered.length) {
       st.covered = { frames: covered.length, ms: Math.round(covered.reduce((a, [, g]) => a + g, 0)),
         max_ms: Math.round(Math.max(...covered.map(([, g]) => g))) };
@@ -334,13 +349,14 @@ async function visit(name) {
     phases[ph] = { dur_ms: Math.round(b[1] - b[0]), ...st, links: lk.length, link_ms: Math.round(lk.reduce((a, l) => a + l[1], 0)), link_kinds: kindCount(lk),
       links_covered: lk.filter((l) => coveredAt(l[0])).length };
   }
-  const outside = { frames: 0, over_100: 0, over_250: 0, max_ms: 0, hitch_100: 0, hitch_250: 0, max_hitch_ms: 0, links: 0 };
+  const outside = { frames: 0, over_100: 0, over_250: 0, max_ms: 0, hitch_100: 0, hitch_250: 0, max_hitch_ms: 0, stall_100: 0, stall_250: 0, max_stall_ms: 0, links: 0 };
   for (const ph of OUTSIDE) {
     const p = phases[ph];
     if (!p) continue;
-    for (const k of ["frames", "over_100", "over_250", "hitch_100", "hitch_250"]) outside[k] += p[k];
+    for (const k of ["frames", "over_100", "over_250", "hitch_100", "hitch_250", "stall_100", "stall_250"]) outside[k] += p[k];
     outside.max_ms = Math.max(outside.max_ms, p.max_ms || 0);
     outside.max_hitch_ms = Math.max(outside.max_hitch_ms, p.max_hitch_ms || 0);
+    outside.max_stall_ms = Math.max(outside.max_stall_ms, p.max_stall_ms || 0);
     outside.links += p.links - p.links_covered;
   }
   longest.sort((a, b) => b.ms - a.ms);
@@ -359,11 +375,11 @@ async function visit(name) {
   console.log("FIRST_RUN", JSON.stringify(row));
   fs.appendFileSync(out, JSON.stringify(row) + "\n");
   const fmt = (p) => (p ? `${(p.dur_ms / 1000).toFixed(1)}s ${p.frames}f p50 ${p.p50_ms} max ${p.max_ms} >100:${p.over_100} >250:${p.over_250}` +
-    ` hitch>100:${p.hitch_100} >250:${p.hitch_250} max+${p.max_hitch_ms} links ${p.links}` +
+    ` hitch>100:${p.hitch_100} >250:${p.hitch_250} max+${p.max_hitch_ms} stall>100:${p.stall_100} >250:${p.stall_250} max+${p.max_stall_ms} links ${p.links}` +
     (p.covered ? ` (covered ${p.covered.frames}f ${(p.covered.ms / 1000).toFixed(1)}s, links ${p.links_covered})` : "") : "-");
   for (const ph of PHASES) console.log(`  ${name.padEnd(5)} ${ph.padEnd(8)} ${fmt(phases[ph])}`);
   console.log(`  ${name.padEnd(5)} outside  >100:${outside.over_100} >250:${outside.over_250} max ${outside.max_ms} hitch>100:${outside.hitch_100}` +
-    ` >250:${outside.hitch_250} max+${outside.max_hitch_ms} links ${outside.links}  (load ${load0.toFixed(2)} → ${load1.toFixed(2)})`);
+    ` >250:${outside.hitch_250} max+${outside.max_hitch_ms} stall>100:${outside.stall_100} >250:${outside.stall_250} max+${outside.max_stall_ms} links ${outside.links}  (load ${load0.toFixed(2)} → ${load1.toFixed(2)})`);
 }
 
 try {
