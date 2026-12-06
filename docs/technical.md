@@ -308,7 +308,7 @@ boot.tscn ─ boot.gd (저장 불러오기 · URL 파라미터 · 휴대폰 UI �
 | `jet_boots` | 제트 부츠 | 810/250 | 이동 +8 → +35%, 점프 ×1.06 → ×1.3, 밀림 −20 → −72%, 다른 물살 −10 → −45% | 150 m마다 1% | `Player.speed_factor`·점프, `River`(밀기·물살), `_wear_gear` |
 | `heat_coat` 외 저항 5종 | 내열·보온·방사선·내산·가스·절연 | 580~760/180~290 | 피해 −20 → −72%(`RESIST`) | 피해를 막는 2초마다 1%(일격은 2초 분량) | `GameState.resist_factor`(재해·강·바다·바위), `tick_gear` |
 | `armor_plate` | 복합 장갑판 | 720/220 | 모든 슈트 피해 −6 → −30% | 막은 피해 8마다 1% | `GameState.apply_damage` |
-| `pod_shield` | 탐사정 차폐 확장 | 540/140 | 대피 반경 10 → 18 m(없으면 8) | 재해 하나에 4%, 넓힌 고리 안에 처음 들어설 때 한 번(기본 8 m 안은 안 닳음, 고리 가장자리를 들락거려도 그 재해에는 다시 안 닳음) | `planet_world.in_pod_shelter`·`in_pod_ring`, `HazardDirector` |
+| `pod_shield` | 탐사정 차폐 확장 | 540/140 | 대피 반경 10 → 18 m(없으면 8) | 재해 하나에 4%, 넓힌 고리 안에 처음 들어설 때 한 번(기본 8 m 안은 안 닳음, 고리 가장자리를 들락거려도 그 재해에는 다시 안 닳음). v4.7: 닳기 전의 반경을 그 재해가 끝날 때까지 지킨다(`pod_cover_r`: 고장 나게 한 대피도 그 재해 동안 덮는다) | `planet_world.in_pod_shelter`·`in_pod_ring`, `HazardDirector` |
 | `rocket_suit` | 로켓 슈트 | 940/320 | 추력 ×0.6 → ×1.15(옛 = Lv4) | 분사 2초마다 1% | `RocketSuit.thrust`·`step` |
 | `warp_mk2` | 워프 드라이브 Mk.II | 760/270 | 워프 시간 −10 → −45% | 워프마다 5%(짧은 비행은 안 닳음). v4.7: 그 워프의 시간은 닳기 전에 읽는다(고장 나는 워프도 짧다) | `Travel.duration`·`leaving`·`trip_time` |
 | `exp_radar` | AI 레이더망 | 680/400 | 레이더 ×1.25 → ×2.25, 재해 예고 +5 s × (배율 − 1) | 착륙마다 2%(허브 제외). v4.7: 다른 행성에서 도착할 때만 — 동굴에서 나오기·지역 비행·이어 하기는 착륙이 아니다 | `Minimap.radar_range`, `HazardDirector.warning_lead`, `load_planet` |
