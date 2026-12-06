@@ -2,7 +2,8 @@ extends "res://tests/test_case.gd"
 ## v4.7 B: the small problems the v4.6 final review left. The AI radar wears once a landing (not each
 ## map load), the field analyzer by the specimens it analyses, a use that wears out the shock legs or
 ## the warp drive still gets their effect, "권장 장비 없음" tells broken gear from gear not owned, two
-## Korean texts, and the codex builds its cards over several frames.
+## Korean texts, and the codex builds its cards over several frames. Found on the way: the shelter that
+## wears the pod's shield extension out still covers the explorer for that hazard.
 
 const Items = preload("res://data/items.gd")
 const Regions = preload("res://data/regions.gd")
