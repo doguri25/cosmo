@@ -39,6 +39,7 @@ var warm: WarmupPre = null   # the world's shaders, warmed at the cuts
 var holds := 0               # cuts held for the warm-up (tests, perf)
 var _hold_from := -1         # ms the held cut's batch frames began (-1: none)
 var _dim_t := -1.0           # s into a held cut's dim-in (-1: no cut held)
+var _upcoming := []          # the next still's [bg, fg], loaded as a held cut ends (_load_next)
 var _held := 0.0             # this still's dim, 0..1 (rises in a hold's dim-in, stays until the next still)
 var _skip_btn: Button = null
 var _skipped := false        # skipped (not ended): the title then warms at its pace (little was warmed)
@@ -97,6 +98,7 @@ func _ready() -> void:
 	_dim.color = Color(0, 0, 0, 0)
 	_dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_dim.visible = false   # drawn only while it dims (_show_held): with no alpha it is still a blend per pixel
 	add_child(_dim)
 	var box := VBoxContainer.new()
 	box.anchor_left = 0.0
@@ -218,18 +220,33 @@ func _layer() -> TextureRect:
 static func _tex(path: String) -> Texture2D:
 	return load(path) if ResourceLoader.exists(path) else null
 
+static func _still(s: Dictionary) -> Array:
+	return [_tex("res://assets/intro/shot%d_bg.png" % s["img"]), _tex("res://assets/intro/shot%d_fg.png" % s["img"])]
+
+## The next still, loaded as a held cut ends: in the frame right after its last batch frame, where v4.6
+## loaded it (its black hold ended straight into the next still). The warm-up sizes the next cut's
+## batches from that frame's time; measured on a phone, loading the still a second later (once the held
+## one had faded out) left the frame lighter, the next cut drew one long batch frame instead of two, and
+## the intro warmed less (135–159 GL links against 185–192): a longer first loading screen.
+func _load_next() -> void:
+	if _i + 1 < SHOTS.size():
+		_upcoming = _still(SHOTS[_i + 1])
+
 func _next() -> void:
 	_i += 1
 	_t = 0.0
 	_held = 0.0
 	_dim.color.a = 0.0
+	_dim.visible = false
 	_set_note(0.0)
 	if _i >= SHOTS.size():
 		_finish()
 		return
 	var s: Dictionary = SHOTS[_i]
-	_bg.texture = _tex("res://assets/intro/shot%d_bg.png" % s["img"])
-	_fg.texture = _tex("res://assets/intro/shot%d_fg.png" % s["img"])
+	var ahead := _upcoming if _upcoming.size() == 2 else _still(s)
+	_upcoming = []
+	_bg.texture = ahead[0]
+	_fg.texture = ahead[1]
 	_kicker.text = s["kicker"]
 	_caption.text = s["caption"]
 
@@ -243,6 +260,7 @@ func _process(dt: float) -> void:
 	if _dim_t >= 0.0:   # a held cut: the still stays where it is
 		if not _warm_left():
 			_end_hold()
+			_load_next()
 		elif _hold_from < 0:
 			if _dim_t >= DIM_SEC:   # the dim and the note were drawn last frame: the batches begin (this frame too)
 				_hold_from = Time.get_ticks_msec()
@@ -257,6 +275,7 @@ func _process(dt: float) -> void:
 			return   # (the warm-up draws a batch this frame too)
 		else:
 			_end_hold()   # time's up: the still goes on to its fade-out, still dimmed
+			_load_next()
 	if _note.visible:
 		_set_note(maxf(_note.modulate.a - minf(dt, 0.1) / NOTE_OUT_SEC, 0.0))
 	_t += minf(dt, 0.1)   # a long frame (a warm-up frame on a slow renderer) does not eat a still's caption time
@@ -282,6 +301,7 @@ func _process(dt: float) -> void:
 ## A held still's dim (and its caption's, gently) at this still's `_held`.
 func _show_held() -> void:
 	_dim.color.a = DIM_ALPHA * _held
+	_dim.visible = _held > 0.0   # (measured on a phone: an invisible full-screen layer cost 100 → 117 ms frames)
 	if _dim_t >= 0.0:   # (held at HOLD_AT, where the caption is fully in: kept, dimmed a little)
 		_caption.modulate.a = lerpf(1.0, CAPTION_HELD, _held)
 	elif _held > 0.0:

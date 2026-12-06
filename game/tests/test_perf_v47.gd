@@ -95,6 +95,59 @@ func test_intro_hold_ends_with_a_fade_to_the_next_still() -> void:
 	intro.queue_free()
 	await tree.process_frame
 
+## When the hold's time is up the next still is loaded at once, in the frame right after the last batch
+## frame, where v4.6 loaded it (its black hold ended straight into the next still). Measured on a phone:
+## loading it a second later, once the held still had faded out, left that frame lighter, so the next
+## cut's batches came out a little bigger and its hold drew one long batch frame instead of two — the
+## intro warmed less (135–159 GL links against 185–192) and the first landing's loading screen took
+## 1–3 s longer.
+func test_intro_loads_the_next_still_as_the_hold_ends() -> void:
+	var intro = await _intro()
+	var pre: WarmupPre = intro.start_warmup()
+	await tree.process_frame
+	intro._t = intro.HOLD_AT
+	await _until_batches(intro, pre)
+	assert_true(intro._upcoming.is_empty(), "nothing loaded ahead while the cut is held")
+	intro._hold_from -= WarmupPre.hold_ms   # the hold's time runs out
+	await tree.process_frame
+	assert_eq(intro._i, 0, "still on the held shot")
+	var bg := "res://assets/intro/shot%d_bg.png" % intro.SHOTS[1]["img"]
+	var fg := "res://assets/intro/shot%d_fg.png" % intro.SHOTS[1]["img"]
+	assert_eq(intro._upcoming.size(), 2, "the next still is loaded in the frame the hold ends")
+	var ahead: Array = intro._upcoming.duplicate()
+	assert_true(ahead[0] != null and ahead[0].resource_path == bg, "its background (%s)" % [ahead[0]])
+	assert_true(ahead[1].resource_path == fg if ResourceLoader.exists(fg) else ahead[1] == null, \
+		"its foreground, if it has one (%s)" % [ahead[1]])
+	var t0 := Time.get_ticks_msec()
+	while intro._i == 0 and Time.get_ticks_msec() - t0 < 10000:
+		await tree.process_frame
+	assert_eq(intro._i, 1, "the next still")
+	assert_true(intro._bg.texture == ahead[0] and intro._fg.texture == ahead[1], "the one loaded ahead is shown")
+	assert_true(intro._upcoming.is_empty(), "handed over")
+	intro.queue_free()
+	await tree.process_frame
+
+## The dim is drawn only while it dims something: a full-screen layer left on with no alpha is still a
+## blend over every pixel each frame — measured on a phone (software GL), the stills' frames went from
+## 100 to 117 ms, so they played slower and the intro ran 5–12 s longer.
+func test_intro_draws_the_dim_only_while_a_still_is_held() -> void:
+	var intro = await _intro()
+	var pre: WarmupPre = intro.start_warmup()
+	await tree.process_frame
+	assert_false(intro._dim.visible, "no dim layer drawn while the still plays")
+	intro._t = intro.HOLD_AT
+	await _until_batches(intro, pre)
+	assert_true(intro._dim.visible and intro._dim.color.a > 0.2, "the held still is dimmed")
+	intro._hold_from -= WarmupPre.hold_ms   # the hold's time runs out
+	var t0 := Time.get_ticks_msec()
+	while intro._i == 0 and Time.get_ticks_msec() - t0 < 10000:
+		await tree.process_frame
+	assert_eq(intro._i, 1, "the next still")
+	await tree.process_frame
+	assert_false(intro._dim.visible, "no dim layer drawn over the next still")
+	intro.queue_free()
+	await tree.process_frame
+
 ## The skip button stays over the held still, its dim and its note, and skips.
 func test_intro_skip_works_during_the_hold() -> void:
 	var intro = await _intro()
