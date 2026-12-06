@@ -87,8 +87,15 @@ Gemini로 만든 단일 HTML(Three.js) 게임 `legacy/exo_lens_arcadia_v7.html`�
 (v2·v3 스크린샷은 Xvfb의 Godot OpenGL 렌더러로, 나머지는 헤드리스 Chromium의 소프트웨어 WebGL로 찍었습니다.)
 
 - **기술 문서**: [docs/technical.md](docs/technical.md) — 구조·데이터·렌더링·입력·저장·테스트·빌드·확장 방법
-- 설계 문서: [v1 리마스터](docs/superpowers/specs/2026-11-27-exolens-godot-remaster-design.md) · [v2 확장](docs/superpowers/specs/2026-11-27-exolens-v2-design.md) · [v3 코르비스](docs/superpowers/specs/2026-11-27-exolens-v3-design.md) · [v3.1 무작위·조작·마무리](docs/superpowers/specs/2026-11-28-exolens-v3.1-design.md) · [v3.2 그래픽·사운드·연출](docs/superpowers/specs/2026-11-28-exolens-v3.2-design.md) · [v4 물리·재해·리라·스토리](docs/superpowers/specs/2026-11-28-exolens-v4-design.md) · [v4.1 블렌더 용암·물길·나무·워프](docs/superpowers/specs/2026-11-30-exolens-v4.1-design.md) · [v4.2 실사 인물·지형·호전 생물·최적화](docs/superpowers/specs/2026-11-30-exolens-v4.2-design.md) · [v4.3 아이폰·PWA](docs/superpowers/specs/2026-12-01-exolens-v4.3-design.md) · [v4.4 고정 카메라·코스믹 호러·버그 사냥](docs/superpowers/specs/2026-12-04-exolens-v4.4-design.md) · [v4.5 그림 과학·HUD 정리·끊김](docs/superpowers/specs/2026-12-05-exolens-v4.5-design.md) · [v4.5.1 아이폰 동시 조작·미룬 문제](docs/superpowers/specs/2026-12-06-exolens-v4.5.1-design.md)
+- 설계 문서: [v1 리마스터](docs/superpowers/specs/2026-11-27-exolens-godot-remaster-design.md) · [v2 확장](docs/superpowers/specs/2026-11-27-exolens-v2-design.md) · [v3 코르비스](docs/superpowers/specs/2026-11-27-exolens-v3-design.md) · [v3.1 무작위·조작·마무리](docs/superpowers/specs/2026-11-28-exolens-v3.1-design.md) · [v3.2 그래픽·사운드·연출](docs/superpowers/specs/2026-11-28-exolens-v3.2-design.md) · [v4 물리·재해·리라·스토리](docs/superpowers/specs/2026-11-28-exolens-v4-design.md) · [v4.1 블렌더 용암·물길·나무·워프](docs/superpowers/specs/2026-11-30-exolens-v4.1-design.md) · [v4.2 실사 인물·지형·호전 생물·최적화](docs/superpowers/specs/2026-11-30-exolens-v4.2-design.md) · [v4.3 아이폰·PWA](docs/superpowers/specs/2026-12-01-exolens-v4.3-design.md) · [v4.4 고정 카메라·코스믹 호러·버그 사냥](docs/superpowers/specs/2026-12-04-exolens-v4.4-design.md) · [v4.5 그림 과학·HUD 정리·끊김](docs/superpowers/specs/2026-12-05-exolens-v4.5-design.md) · [v4.5.1 아이폰 동시 조작·미룬 문제](docs/superpowers/specs/2026-12-06-exolens-v4.5.1-design.md) · [v4.5.2 터치 스크롤·미룬 문제](docs/superpowers/specs/2026-12-06-exolens-v4.5.2-design.md)
 - 구현 계획: [v1](docs/superpowers/plans/2026-11-27-exolens-godot-remaster.md) · [v2](docs/superpowers/plans/2026-11-27-exolens-v2.md) · [v3](docs/superpowers/plans/2026-11-27-exolens-v3.md) · [v3.1](docs/superpowers/plans/2026-11-28-exolens-v3.1.md) · [v3.2](docs/superpowers/plans/2026-11-28-exolens-v3.2.md) · [v4](docs/superpowers/plans/2026-11-28-exolens-v4.md) · [v4.1](docs/superpowers/plans/2026-11-30-exolens-v4.1.md) · [v4.2](docs/superpowers/plans/2026-11-30-exolens-v4.2.md) · [v4.3](docs/superpowers/plans/2026-12-01-exolens-v4.3.md) · [v4.4](docs/superpowers/plans/2026-12-04-exolens-v4.4.md)
+
+## v4.5.2에서 달라진 것
+| | 내용 |
+|---|---|
+| 터치 스크롤 | 아이폰에서 터미널 워프 탭이 세로로 스크롤되지 않던 문제를 고침. 행성 카드·지역 버튼 위에서 끌어도 스크롤되고, 톡 누르면 버튼이 눌림. 터미널의 다른 탭·타이틀·도움말·그림 카드 목록도 같음 |
+| 사용 버튼 | 두 손가락으로 누르면 마지막 손가락을 뗄 때까지 스캔이 이어지고 남은 손가락이 조준함. 떼기 신호를 잃은 손가락 때문에 시점이 튀지 않음 |
+| 화면 배치 | 세로 휴대폰에서 레이더 아래 정보 줄을 세 줄로 접어 노트 배너에 가리지 않음. 경고 띠가 아이폰 세로에서도 판 아래에 넓게 뜸. 열린 메뉴 서랍이 경고 띠가 떠도 움직이지 않고, 걸으려고 엄지를 댄 메뉴 항목은 눌리지 않음 |
 
 ## v4.5.1에서 달라진 것
 | | 내용 |
