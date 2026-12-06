@@ -22,9 +22,10 @@ const INPUT_REST_MS := 1000 # ms of rest after a key, a button, a touch or the p
 ## would show as a stall in the zoom and the captions). BURST: every frame, a batch of up to CUT_BATCH
 ## proxies of one light state (the intro held black between two stills: nothing on screen moves).
 enum { PACED, NONE, BURST }
-## A batch of 12: a software renderer (no GPU, as measured) draws one batch per held cut; the start
-## planet unlit before what is at hand (build_queue) then leaves the landing no more to warm than before.
-const CUT_BATCH := 12
+## 16 a batch, as the loading screen draws them (planet_world.WARM_PER_FRAME): a software renderer (no
+## GPU, as measured) draws one batch per held cut, and the title rests after the intro's cuts, so the
+## landing is left no more to warm than before v4.6.
+const CUT_BATCH := 16
 var gate: Callable          # -> PACED / NONE / BURST (unset: PACED)
 
 var planet := ""            # the start planet the queue was built for
@@ -321,6 +322,7 @@ func _batch_step(most: int) -> bool:
 	Warmup.set_lights(_rig.get_node("WarmupLights"), state)
 	Warmup._grid(group, todo, state, "pre-cut")
 	Warmup.pre_proxies += Warmup.last_proxies
+	Warmup.cut_proxies += Warmup.last_proxies
 	steps += Warmup.last_proxies
 	_proxy = group
 	return true

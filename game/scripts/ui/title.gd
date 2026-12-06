@@ -65,9 +65,11 @@ func start_warmup() -> WarmupPre:
 	return pre
 
 ## v4.6 P: no warm frame while the sections slide in (on a first run a compile is a real one and showed
-## as a stall in the motion); then the title's pacing.
+## as a stall in the motion), and none at all once the intro has warmed at its held cuts this session:
+## the title answers at once while the explorer chooses, and the landing's loading screen takes what is
+## left. Otherwise (a later visit, an intro skipped before its first cut) the title's pacing.
 func warm_gate() -> int:
-	return WarmupPre.NONE if sliding() else WarmupPre.PACED
+	return WarmupPre.NONE if sliding() or Warmup.cut_proxies > 0 else WarmupPre.PACED
 
 func sliding() -> bool:
 	for c in _sections:

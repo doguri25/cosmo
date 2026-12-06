@@ -3,7 +3,7 @@ extends "res://tests/test_case.gd"
 ##  * the intro's stills move with no shader compile under them: the warm-up draws only while the screen
 ##    is held black between two stills (a cut), several proxies in one frame there, for at most
 ##    CUT_HOLD_MS of wall clock a cut;
-##  * the title warms nothing while its sections slide in;
+##  * the title warms nothing while its sections slide in, nor at all after the intro warmed at its cuts;
 ##  * after a landing the background warm-up waits, on a computer as on a phone, for the explorer to
 ##    stand still: a warm frame while walking or looking around showed as a stall in play.
 ## Counters and frame orders only (no absolute times: the machine running the tests may be busy).
@@ -137,6 +137,34 @@ func test_title_warms_nothing_while_its_sections_slide_in() -> void:
 	while pre.steps == 0 and Time.get_ticks_msec() - t0 < 3000:
 		await tree.process_frame
 	assert_true(pre.steps > 0, "it warms once they rest")
+	title.queue_free()
+	await tree.process_frame
+	Warmup.release()
+
+## After the intro warmed at its held cuts, the title warms nothing: it answers at once while the
+## explorer chooses (the landing's loading screen takes what is left). A title not after the intro (a
+## later visit, an intro skipped before its first cut) warms as before (the test above).
+func test_title_after_the_intro_cuts_warms_nothing() -> void:
+	var intro = await _intro()
+	intro.start_warmup()
+	await tree.process_frame
+	intro._t = intro.SHOT_SEC
+	await tree.process_frame
+	assert_true(Warmup.cut_proxies > 0, "the intro warmed at a cut (%d)" % Warmup.cut_proxies)
+	intro.queue_free()
+	await tree.process_frame
+	var title = load("res://scenes/title.tscn").instantiate()
+	title.standalone = true
+	tree.root.add_child(title)
+	var pre: WarmupPre = title.start_warmup()
+	var slid := 0
+	while title.sliding() and slid < 2000:
+		slid += 1
+		await tree.process_frame
+	var t0 := Time.get_ticks_msec()   # (the test above: once the sections rest it warms within this)
+	while Time.get_ticks_msec() - t0 < 3000:
+		await tree.process_frame
+	assert_eq(pre.steps, 0, "the title warmed nothing")
 	title.queue_free()
 	await tree.process_frame
 	Warmup.release()
