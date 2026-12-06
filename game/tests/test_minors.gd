@@ -41,7 +41,7 @@ func test_hazard_warning_lead() -> void:
 	assert_near(HazardDirector.warning_lead(10.0), 0.0, 0.001, "researcher: no extra lead")
 	GameState.role_id = "archaeologist"
 	assert_near(HazardDirector.warning_lead(10.0), 5.0, 0.001, "archaeologist: +50% of warn time")
-	GameState.owned["exp_radar"] = true
+	GameState.set_item("exp_radar", 4)
 	assert_near(HazardDirector.warning_lead(10.0), 10.0, 0.001, "radar adds 5 s")
 
 func test_archaeologist_poi_bonus_and_cave_key_per_planet() -> void:

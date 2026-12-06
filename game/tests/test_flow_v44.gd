@@ -285,7 +285,7 @@ func test_the_rescue_beacon_is_not_for_the_dead() -> void:
 func test_the_breath_shown_under_water_is_the_air_really_left() -> void:
 	GameState.reset()
 	GameState.role_id = "explorer"
-	GameState.owned["o2_tank_2"] = true
+	GameState.set_item("o2_tank_2", 4)
 	var w = load("res://tests/fake_world.gd").new()
 	tree.root.add_child(w)
 	await tree.process_frame
@@ -319,7 +319,7 @@ func test_a_v43_story_save_loads_and_carries_on() -> void:
 	assert_eq([GameState.credits, GameState.science, GameState.analyzed_count], [1234, 567, 3], "money, points, analyses")
 	assert_eq(GameState.discovered.size(), 3, "encyclopedia")
 	assert_eq(GameState.captured, ["helio_lotus"], "cargo")
-	assert_true(GameState.cores.has("aether") and GameState.owned.has("o2_tank_2"), "core and gear")
+	assert_true(GameState.cores.has("aether") and GameState.has_item("o2_tank_2"), "core and gear")
 	assert_true(GameState.claimed.has("boreas_core_1") and GameState.quiz_done.has("q_gravity_e1"), "chapters and quizzes")
 	assert_eq(GameState.visited_regions.size(), 4, "regions")
 	assert_eq(GameState.quality, "low", "quality")
@@ -339,7 +339,13 @@ func test_a_v43_story_save_loads_and_carries_on() -> void:
 	before.erase("saved_at")
 	after.erase("saved_at")
 	before["cards_seen"] = []   # v4.5 §3: the picture gallery, empty for an older save
-	assert_eq(JSON.stringify(after, "", true), JSON.stringify(before, "", true), "a save written again is the same (and the v4.5 gallery)")
+	# v4.6 §I: save format 4 — owned gear becomes Lv3 at 100 %, and an empty bag of supplies
+	before.erase("owned")
+	before["items"] = {"o2_tank_2": {"lv": 3.0, "dur": 100.0}}
+	before["consumables"] = {}
+	before["version"] = 4.0
+	assert_eq(GameState.item_level("o2_tank_2"), 3, "gear of a v3 save: Lv3")
+	assert_eq(JSON.stringify(after, "", true), JSON.stringify(before, "", true), "a save written again is the same (and the v4.5 gallery, the v4.6 gear)")
 	Story.director.reset_runtime()
 	for m in ["free", "story"]:
 		DirAccess.remove_absolute(GameState.slot_path(m))

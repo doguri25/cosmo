@@ -5,7 +5,6 @@ extends Node3D
 ## and first-exposure science notes. exposure() is the pure, testable core.
 
 const Hazards = preload("res://data/hazards.gd")
-const Items = preload("res://data/items.gd")
 const Regions = preload("res://data/regions.gd")
 
 ## weather key a planet switches to while an event is active
@@ -45,6 +44,8 @@ var ice_breaks := 0
 var _dunk := 0.0
 var crevasse_markers: Array = []
 var _prewarned := {}
+var _pod_cover := false               # v4.6: the explorer is in the pod's shelter while a hazard threatens
+const RADAR_LEAD := 5.0               # v4.6: the AI radar's early warning (s) at its range ×2 (Lv4)
 var _geyser_fx := []
 var _crystal_lights := []
 var _t := 0.0
@@ -116,15 +117,23 @@ func surface_override(pos: Vector3) -> String:
 			return s
 	return ""
 
-## Extra seconds of warning: archaeologists sense hazards 50% earlier, the AI radar adds 5 s.
+## Extra seconds of warning: archaeologists sense hazards 50% earlier; the AI radar adds 5 s at its
+## range ×2 (Lv4), in proportion to its range at the other levels (v4.6).
 static func warning_lead(warn_sec: float) -> float:
 	var lead := warn_sec * maxf(0.0, float(GameState.role().get("detect_mult", 1.0)) - 1.0)
-	if GameState.has_item("exp_radar"):
-		lead += 5.0
+	lead += RADAR_LEAD * maxf(0.0, GameState.gear("exp_radar") - 1.0)
 	return lead
 
 func event(id: String) -> HazardEvent:
 	return events.get(id)
+
+## A hazard is on its way or here (warned or active): what the explorer takes shelter from.
+func _threatened() -> bool:
+	for id in events:
+		var ev: HazardEvent = events[id]
+		if ev.is_warning() or ev.is_active():
+			return true
+	return false
 
 ## Brings the next disaster of a kind closer (spec v4 §5: the tide chorister's song stirs the sea):
 ## a waiting event of that kind starts its warning within `within` seconds.
@@ -137,9 +146,10 @@ func hasten(kind: String, within: float) -> int:
 			n += 1
 	return n
 
-func resist(dmg: String) -> float:
-	var item := Items.resist_item_for(dmg)
-	return Items.RESIST_FACTOR if item != "" and GameState.has_item(item) else 1.0
+## The share of a channel's damage the explorer's gear lets through (GameState.resist_factor: by the
+## gear's level, nothing off when it is broken). blow: a single hit (wears the suit as 2 s of cutting).
+func resist(dmg: String, blow: bool = false) -> float:
+	return GameState.resist_factor(dmg, blow)
 
 func zone_intensity(type: String, pos: Vector3) -> float:
 	var best := 0.0
@@ -240,13 +250,12 @@ func exposure(pos: Vector3, sheltered: bool, shaded: bool = false) -> Dictionary
 				continue
 			if scope == "zones" and zone_intensity(id, pos) <= 0.0:
 				continue
-		if d.get("burst", false):
+		if d.get("burst", false) or (float(d["suit"]) <= 0.0 and float(d["o2"]) <= 0.0):
 			continue
 		var r := resist(d["dmg"])
 		res["suit"] += float(d["suit"]) * r
 		res["o2"] += float(d["o2"]) * r
-		if float(d["suit"]) > 0.0 or float(d["o2"]) > 0.0:
-			res["causes"].append(d["name"])
+		res["causes"].append(d["name"])
 	for id in disasters:   # v4: ash fall and the like (resistances already applied)
 		var e: Dictionary = disasters[id].exposure(pos, sheltered)
 		res["suit"] += float(e.get("suit", 0.0))
@@ -258,7 +267,7 @@ func exposure(pos: Vector3, sheltered: bool, shaded: bool = false) -> Dictionary
 func strike_damage(d: Dictionary, impact: Vector3, player_pos: Vector3) -> float:
 	if Vector2(impact.x - player_pos.x, impact.z - player_pos.z).length() > float(d["strike_radius"]):
 		return 0.0
-	return float(d["suit"]) * resist(d["dmg"])
+	return float(d["suit"]) * resist(d["dmg"], true)
 
 ## The first time a hazard is met its own lens quiz waits in the academy, even when its
 ## science note was already read for another hazard (spec v3.1 §6.7).
@@ -380,6 +389,12 @@ func _process(dt: float) -> void:
 	var pos := pl.global_position
 	var feet := pos - Vector3(0, Player.CAPSULE_HALF_HEIGHT, 0)
 	var sheltered: bool = world.player_shelter_at(pos) or world.in_cave()
+	# v4.6: taking shelter in the pod while a hazard threatens wears the pod's shield (4 % at Lv1), once
+	# for each time the explorer comes in
+	var pod: bool = sheltered and world.has_method("in_pod_shelter") and world.in_pod_shelter(pos) and _threatened()
+	if pod and not _pod_cover:
+		GameState.wear("pod_shield", 1.0)
+	_pod_cover = pod
 	# river surges
 	if world.has_meta("river"):
 		var river: River = world.get_meta("river")
@@ -521,7 +536,7 @@ func _update_thin_ice(pl: Player, dt: float) -> void:
 		_still = 0.0
 		_dunk = 1.5
 		ice_breaks += 1
-		GameState.apply_damage(15.0 * resist("cold"), 0.0, "얇은 얼음", true)
+		GameState.apply_damage(15.0 * resist("cold", true), 0.0, "얇은 얼음", true)
 		Events.screen_flash.emit(Color(0.7, 0.9, 1.0), 0.5)
 		Events.notify("얼음이 깨져 메탄에 빠졌습니다! 계속 움직이세요")
 

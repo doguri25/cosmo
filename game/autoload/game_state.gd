@@ -14,7 +14,7 @@ const Items = preload("res://data/items.gd")
 const Quests = preload("res://data/quests.gd")
 const Regions = preload("res://data/regions.gd")
 
-const SAVE_VERSION := 3
+const SAVE_VERSION := 4   # v4.6: items {id: {lv, dur}} and consumables (a v3 save's owned gear → Lv3)
 const SAVE_PATH := "user://save.json"
 const JOURNAL_MAX := 40
 
@@ -35,7 +35,12 @@ var captured: Array = []  # species ids waiting for analysis
 var analyzed_count := 0
 var cores := {}           # planet_id -> true
 var visited := {}         # planet_id -> true
-var owned := {}           # item_id -> true
+## v4.6 §I: gear owned, item_id -> {"lv": 1..5, "dur": 0..100 (%)}; at 0 % it is broken (its effect off).
+var items := {}
+var consumables := {}     # v4.6: consumable id -> count (1..Items.CONSUMABLE_MAX)
+var _since_hit := 0.0     # seconds since the suit last took damage (the nano mend waits MEND_WAIT s)
+var _resist_seen := {}    # resist gear id -> the frame it last cut damage (worn by tick_gear while it works)
+const MEND_WAIT := 5.0
 var claimed := {}         # chapter_id -> true (reward paid)
 var journal: Array = []   # [{title, body, planet}]
 var seen_notes := {}      # science note id -> true
@@ -126,7 +131,8 @@ func seed_for(key: String) -> int:
 func reset() -> void:
 	role_id = "researcher"; credits = 350; science = 100; oxygen = 100.0; suit = 100.0
 	discovered = {}; captured = []; analyzed_count = 0; cores = {}; visited = {}
-	owned = {}; claimed = {}; journal = []; seen_notes = {}; current_planet = "novaterra"
+	items = {}; consumables = {}; _since_hit = 0.0; _resist_seen = {}
+	claimed = {}; journal = []; seen_notes = {}; current_planet = "novaterra"
 	current_region = "main"; visited_regions = {}
 	experiments = {}
 	edu_level = "middle"; quiz_done = {}; quiz_tried = {}; quiz_correct = {}; pending_quiz = []; facts = {}
@@ -176,8 +182,88 @@ func queue_quiz(key: String) -> void:
 func role() -> Dictionary:
 	return Roles.get_role(role_id)
 
+## Owned (a broken item too). What an item does is gear().
 func has_item(id: String) -> bool:
-	return owned.has(id)
+	return items.has(id)
+
+## The gear's level, 0 when not owned.
+func item_level(id: String) -> int:
+	return int(items[id]["lv"]) if items.has(id) else 0
+
+## The gear's durability in % (0 when not owned).
+func durability(id: String) -> float:
+	return float(items[id]["dur"]) if items.has(id) else 0.0
+
+func is_broken(id: String) -> bool:
+	return items.has(id) and float(items[id]["dur"]) <= 0.0
+
+## What a gear item does now: its level's value, or the "none" value when it is not owned or broken
+## (spec v4.6 §I). part: another of its effects (Items "sub": "jump", "fall", "swim", "resist", "current").
+func gear(id: String, part: String = "") -> float:
+	if not items.has(id) or float(items[id]["dur"]) <= 0.0:
+		return Items.value(id, 0, part)
+	return Items.value(id, int(items[id]["lv"]), part)
+
+## Gives a gear item at a level and durability (a purchase, an upgrade, a story gift, the tests).
+func set_item(id: String, lv: int, dur: float = 100.0) -> void:
+	if Items.by_id(id).is_empty():
+		return
+	items[id] = {"lv": clampi(lv, 1, Items.LEVEL_MAX), "dur": clampf(dur, 0.0, 100.0)}
+
+## Wears a gear item by `uses` of its use (Items "wear": a scan, a warp; seconds, metres or damage points
+## for the others). Lv5 wears 0.7 × Lv1, the mechanic 0.75 ×. Under 20 % a notice once; at 0 % it breaks.
+func wear(id: String, uses: float) -> void:
+	if uses <= 0.0 or not items.has(id):
+		return
+	var st: Dictionary = items[id]
+	var before := float(st["dur"])
+	if before <= 0.0:
+		return
+	var it := Items.by_id(id)
+	var w: Array = it["wear"]
+	var pct := float(w[0]) * uses / float(w[1]) * Items.wear_level_factor(int(st["lv"])) * float(role().get("wear_mult", 1.0))
+	var after := maxf(0.0, before - pct)
+	st["dur"] = after
+	if after <= 0.0:
+		Events.notify_icon("장비 고장: %s — 효과가 꺼졌습니다. 노바 테라에서 수리하거나 수리 키트를 쓰세요" % it["name"], Items.icon_path(id))
+		changed.emit()
+	elif before >= Items.WEAR_LOW and after < Items.WEAR_LOW:
+		Events.notify_icon("장비 내구도 %d%%: %s — 곧 고장 납니다" % [int(ceil(after)), it["name"]], Items.icon_path(id))
+		changed.emit()
+
+## The share of a channel's damage that gets through: the channel's resist gear at its level (1.0
+## without a working one). A resist suit wears while it cuts damage: a blow counts as 2 s; damage over
+## time marks the frame and tick_gear wears it for the time it keeps cutting.
+func resist_factor(channel: String, blow: bool = false) -> float:
+	var id := Items.resist_item_for(channel)
+	if id == "":
+		return 1.0
+	var it := Items.by_id(id)
+	var f := gear(id, "resist" if it.has("sub") and it["sub"].has("resist") else "")
+	if f < 1.0 and it["cat"] == "resist":
+		if blow:
+			wear(id, 2.0)
+		else:
+			_resist_seen[id] = Engine.get_process_frames()
+	return f
+
+## Called by the world every frame while the explorer plays: wears the resist suits that cut damage
+## this frame or the last, and lets the nano mend close the suit after MEND_WAIT s without damage.
+func tick_gear(dt: float) -> void:
+	if dead or menu_open or dt <= 0.0:
+		return
+	var now := Engine.get_process_frames()
+	for id in _resist_seen.keys():
+		if now - int(_resist_seen[id]) <= 1:
+			wear(id, dt)
+		else:
+			_resist_seen.erase(id)
+	_since_hit += dt
+	var rate := gear("nano_mend")
+	if rate > 0.0 and _since_hit >= MEND_WAIT and suit < 100.0:
+		var amt := minf(rate * dt, 100.0 - suit)
+		suit += amt
+		wear("nano_mend", amt)
 
 ## Cores from core worlds (gates not counted), all sectors.
 func core_count() -> int:
@@ -188,7 +274,7 @@ func core_count() -> int:
 	return n
 
 func o2_factor() -> float:
-	return float(role()["o2_mult"]) * (0.6 if has_item("o2_tank_2") else 1.0)
+	return float(role()["o2_mult"]) * gear("o2_tank_2")
 
 ## Applies per-call damage. suit_dmg and o2_drain are raw amounts (already * dt).
 ## blow: a single hit (a fall, a bite, a blast), held while a menu is open and dealt when it closes;
@@ -202,7 +288,13 @@ func apply_damage(suit_dmg: float, o2_drain: float, cause: String = "", blow: bo
 		if blow and (_held_blows.is_empty() or suit_dmg + o2_drain > float(_held_blows[0][0]) + float(_held_blows[0][1])):
 			_held_blows = [[suit_dmg, o2_drain, cause]]
 		return
-	suit = clampf(suit - suit_dmg * float(role()["suit_mult"]), 0.0, 100.0)
+	if suit_dmg > 0.0:
+		# v4.6: the armour plate cuts every suit damage after the role's; it wears by what it stopped
+		var raw := suit_dmg * float(role()["suit_mult"])
+		var armour := gear("armor_plate")
+		suit = clampf(suit - raw * armour, 0.0, 100.0)
+		wear("armor_plate", raw * (1.0 - armour))
+		_since_hit = 0.0
 	oxygen = clampf(oxygen - o2_drain * o2_factor(), 0.0, 100.0)
 	if suit <= 0.0 or oxygen <= 0.0:
 		dead = true
@@ -317,7 +409,8 @@ func to_dict() -> Dictionary:
 	var out := {
 		"version": SAVE_VERSION, "role_id": role_id, "credits": credits, "science": science,
 		"discovered": discovered.keys(), "captured": captured, "analyzed_count": analyzed_count,
-		"cores": cores.keys(), "visited": visited.keys(), "owned": owned.keys(), "claimed": claimed.keys(),
+		"cores": cores.keys(), "visited": visited.keys(), "items": _items_saved(), "consumables": consumables.duplicate(),
+		"claimed": claimed.keys(),
 		"journal": journal, "seen_notes": seen_notes.keys(), "current_planet": current_planet,
 		"current_region": current_region, "visited_regions": visited_regions.keys(),
 		"quality": quality, "audio": audio.duplicate(), "intro_seen": intro_seen, "experiments": experiments,
@@ -340,7 +433,7 @@ func from_dict(d: Dictionary) -> void:
 	science = _int_or(d.get("science"), science, 0)
 	analyzed_count = _int_or(d.get("analyzed_count"), 0, 0)
 	discovered = _id_set(d.get("discovered"), func(id): return not Species.by_id(id).is_empty())
-	owned = _id_set(d.get("owned"), func(id): return not Items.by_id(id).is_empty())
+	_load_items(d)
 	cores = _id_set(d.get("cores"), func(id): return Planets.ALL.has(id) and not Planets.ALL[id].get("is_hub", false))
 	visited = _id_set(d.get("visited"), func(id): return Planets.ALL.has(id))
 	var claimed_raw = d.get("claimed")
@@ -422,6 +515,46 @@ func from_dict(d: Dictionary) -> void:
 	if d.get("mode") == "story":   # no mode (saves before v4) = free exploration
 		mode = "story"
 		story = StoryBook.parse(d.get("story"), role_id)
+
+## The gear as saved: the durability rounded up to a whole % (a worn item never saves as broken, and
+## the slot changes once a % rather than every frame of wear: autosave writes only on a change).
+func _items_saved() -> Dictionary:
+	var out := {}
+	for id in items:
+		out[id] = {"lv": int(items[id]["lv"]), "dur": ceilf(float(items[id]["dur"]))}
+	return out
+
+## v4.6: items and consumables from a save. A save from before (v3, "owned": [ids]) gets its gear at Lv3
+## and 100 %: weaker than the old one-shot effect, but worth more than it cost. Odd values are cut into
+## range (level 1..5, durability 0..100, counts 0..5); unknown ids and values that are not numbers go.
+func _load_items(d: Dictionary) -> void:
+	items = {}
+	consumables = {}
+	var raw = d.get("items")
+	if raw is Dictionary:
+		for id in raw:
+			var e = raw[id]
+			if not (id is String) or Items.by_id(id).is_empty() or not (e is Dictionary):
+				continue
+			var lv = e.get("lv")
+			if not _finite_number(lv):
+				continue
+			var dur = e.get("dur", 100.0)
+			set_item(id, int(lv), float(dur) if _finite_number(dur) else 100.0)
+	elif not d.has("items"):
+		for id in _id_set(d.get("owned"), func(x): return not Items.by_id(x).is_empty()):
+			set_item(id, 3)
+	var cons = d.get("consumables")
+	if cons is Dictionary:
+		for id in cons:
+			var n = cons[id]
+			if id is String and Items.is_consumable(id) and _finite_number(n):
+				var k := clampi(int(n), 0, Items.CONSUMABLE_MAX)
+				if k > 0:
+					consumables[id] = k
+
+func _finite_number(v) -> bool:
+	return v is int or (v is float and is_finite(v))
 
 func save_to(path: String) -> bool:
 	var f := FileAccess.open(path, FileAccess.WRITE)

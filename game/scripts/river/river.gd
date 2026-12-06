@@ -3,7 +3,6 @@ extends Node3D
 ## A dangerous river following the baked centreline [[x, z, surface_h], ...] (source -> mouth).
 ## Pure geometry + rules (testable); RiverSystem builds visuals and applies effects to the player.
 
-const Items = preload("res://data/items.gd")
 
 const SURGE_HEIGHT := 2.5
 ## Fords (spec §4.5 "좁은 여울"): within FORD_R of a ford crossing the water is shallow enough to
@@ -225,9 +224,9 @@ func flow_force(pos: Vector3, _time: float = 0.0) -> Vector3:
 	var f: Vector3 = c["tangent"] * speed * mid
 	return f
 
+## The share of a channel's harm the explorer's gear lets through (v4.6: by its level; worn while it works).
 static func _resist(channel: String) -> float:
-	var item := Items.resist_item_for(channel)
-	return Items.RESIST_FACTOR if item != "" and GameState.has_item(item) else 1.0
+	return GameState.resist_factor(channel)
 
 ## Per-second effects for a point in the river, after resist gear:
 ## {suit, o2, push: Vector3, dmg (main channel), dmgs (every channel that burns)}
@@ -243,8 +242,8 @@ func effects(pos: Vector3) -> Dictionary:
 	if kind == "flashflood":
 		suit *= surge
 	var push := flow_force(pos)
-	if GameState.has_item("jet_boots") and s["dmg"] != "push":
-		push *= 0.6
-	elif s["dmg"] == "push":
-		push *= resist
+	if s["dmg"] == "push":
+		push *= resist   # the jet boots' grip against a push (their "resist" part)
+	else:
+		push *= GameState.gear("jet_boots", "current")   # any other current
 	return {"suit": suit, "o2": float(s["o2"]) * resist, "push": push, "dmg": s["dmg"], "dmgs": dmgs}

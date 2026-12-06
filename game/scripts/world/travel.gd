@@ -5,7 +5,8 @@ extends RefCounted
 
 const Planets = preload("res://data/planets.gd")
 const Regions = preload("res://data/regions.gd")
-const SHORT_FLIGHT := 1.8      # seconds of a region-to-region flight (1.2 with the Mk.II drive)
+const SHORT_FLIGHT := 1.8      # seconds of a region-to-region flight (× the Mk.II drive's level)
+const WARP_TIME := 4.0         # seconds of a warp (× the Mk.II drive's level: 2.4 at Lv4)
 
 static func can_go(target: String, region: String = "main") -> bool:
 	if not Planets.ALL.has(target) or not Regions.has_region(target, region):
@@ -24,9 +25,12 @@ static func is_short(target: String) -> bool:
 	return target == GameState.current_planet
 
 static func duration(short: bool = false) -> float:
-	if short:
-		return SHORT_FLIGHT * (0.67 if GameState.has_item("warp_mk2") else 1.0)
-	return 2.4 if GameState.has_item("warp_mk2") else 4.0
+	return (SHORT_FLIGHT if short else WARP_TIME) * GameState.gear("warp_mk2")
+
+## v4.6: a warp to another planet wears the Mk.II drive (5 % at Lv1); a short flight does not.
+static func leaving(target: String) -> void:
+	if not is_short(target):
+		GameState.wear("warp_mk2", 1.0)
 
 static func go(tree: SceneTree, target: String, region: String = "main") -> bool:
 	if GameState.dead:
@@ -48,6 +52,7 @@ static func go(tree: SceneTree, target: String, region: String = "main") -> bool
 		return false
 	if SceneCover.is_up(tree):
 		return false   # (a second press while the warp scene comes)
+	leaving(target)
 	GameState.save_game()
 	tree.set_meta("warp_target", target)
 	tree.set_meta("warp_region", region)

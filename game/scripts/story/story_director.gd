@@ -178,7 +178,7 @@ func _deps_done(n: Dictionary, all: Array) -> bool:
 func state_signature() -> int:
 	var gs := GameState
 	return hash([role(), gs.mode, gs.current_planet, gs.current_region, gs.visited, gs.visited_regions, gs.cores,
-		gs.discovered, gs.captured, gs.owned, gs.claimed, gs.credits, gs.analyzed_count, gs.quiz_done, gs.seen_notes, gs.story])
+		gs.discovered, gs.captured, gs.items.keys(), gs.claimed, gs.credits, gs.analyzed_count, gs.quiz_done, gs.seen_notes, gs.story])
 
 ## Offers missions, completes them and queues scenes whose moment has come. Checks only the nodes
 ## whose state keys changed since their last check (v4.2 N4; called on every quest change and twice
@@ -468,8 +468,8 @@ func _reward(rw: Dictionary) -> void:
 		var pay := mini(int(rw["pay"]), GameState.credits)
 		GameState.credits -= pay
 		_toast("상환 −%d CR" % pay)
-	if rw.has("item") and not GameState.owned.has(rw["item"]):
-		GameState.owned[rw["item"]] = true
+	if rw.has("item") and not GameState.has_item(rw["item"]):   # v4.6: a gift is Lv1, new
+		GameState.set_item(rw["item"], 1)
 		_toast("받은 장비 · %s" % load("res://data/items.gd").by_id(rw["item"]).get("name", rw["item"]))
 	var cr := int(rw.get("cr", 0))
 	var sp := int(rw.get("sp", 0))

@@ -281,7 +281,7 @@ func test_inter_region_travel_keeps_progress() -> void:
 	GameState.credits = 1234
 	GameState.discovered["helio_lotus"] = true
 	GameState.cores["aether"] = true
-	GameState.owned["jet_boots"] = true
+	GameState.set_item("jet_boots", 4)
 	var w = await _world("aether")
 	await _free(w)
 	tree.set_meta("warp_target", "aether")

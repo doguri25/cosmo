@@ -17,7 +17,6 @@ const CAP := 12
 const CAP_LOW := 6
 const GROUP := "boulders"
 const MODEL := "res://assets/models/props/boulder.glb"   # v4.2: its own worn, rounded Blender boulder
-const Items = preload("res://data/items.gd")
 
 var radius := 0.8
 var world: Node = null
@@ -117,11 +116,8 @@ func _physics_process(dt: float) -> void:
 		var h := hit(mass, sp)
 		if h["dmg"] > 0.0:
 			_hit_cd = HIT_COOLDOWN
-			var resist := 1.0
-			var item: String = Items.resist_item_for("impact")
-			if item != "" and GameState.has_item(item):
-				resist = 0.35
-			GameState.apply_damage(h["dmg"] * resist, 0.0, "굴러떨어지는 바위", true)
+			# no suit resists a blow (v4.6: the armour plate cuts it in apply_damage)
+			GameState.apply_damage(h["dmg"] * GameState.resist_factor("impact", true), 0.0, "굴러떨어지는 바위", true)
 			Events.screen_flash.emit(Color(1, 0.35, 0.2), 0.5)
 			var dir: Vector3 = to_pl.normalized()
 			pl.add_impulse(Vector3(dir.x, 0.25, dir.z).normalized() * float(h["push"]))

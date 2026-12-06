@@ -73,7 +73,7 @@ func test_corvus_saves_before_gate_and_v2() -> void:
 # 3 ---------------------------------------------------------------------------
 func test_no_auto_jump_after_rocket_landing() -> void:
 	var w = await _fake("aether")
-	GameState.owned["rocket_suit"] = true
+	GameState.set_item("rocket_suit", 4)
 	var floor_body := StaticBody3D.new()
 	var cs := CollisionShape3D.new()
 	cs.shape = WorldBoundaryShape3D.new()
@@ -140,7 +140,7 @@ func test_hud_counters_throttled() -> void:
 	assert_eq(hud.counters.text, before, "counters wait for the 4 Hz refresh")
 	hud._process(0.3)
 	assert_true(hud.counters.text != before, "and then update")
-	GameState.owned["rocket_suit"] = true
+	GameState.set_item("rocket_suit", 4)
 	hud._update_rocket()
 	hud.rocket_twr.text = "SENTINEL"
 	hud._update_rocket()

@@ -12,7 +12,7 @@ func test_roundtrip() -> void:
 	a.science = 77
 	a.discovered["volt_mantis"] = true
 	a.cores["aether"] = true
-	a.owned["heat_coat"] = true
+	a.set_item("heat_coat", 4)
 	a.captured.append("helio_lotus")
 	a.journal.append({"title": "t", "body": "b"})
 	var b = _new_state()
@@ -35,7 +35,7 @@ func test_load_sanitizes_bad_save() -> void:
 	assert_eq(s.credits, 0, "negative credits clamped")
 	assert_eq(s.science, 100, "string number ignored -> default")
 	assert_eq(s.discovered.keys(), ["volt_mantis"], "unknown species dropped")
-	assert_eq(s.owned.keys(), ["heat_coat"], "unknown item dropped")
+	assert_eq(s.items.keys(), ["heat_coat"], "unknown item dropped")
 	assert_eq(s.cores.keys(), ["aether"], "unknown planet dropped")
 	assert_eq(s.captured, ["helio_lotus"], "bad cargo dropped")
 	assert_eq(s.journal, [], "bad journal -> empty")

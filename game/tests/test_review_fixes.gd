@@ -106,7 +106,7 @@ func test_sea_liquid_effects() -> void:
 	assert_true(water_head["o2"] > 0.0, "submerged head drowns")
 	var methane := PlanetLiquid.effects("methane", 0.5, false)
 	assert_true(methane["suit"] > 5.0, "liquid methane freezes")
-	GameState.owned["heat_coat"] = true
+	GameState.set_item("heat_coat", 4)
 	assert_near(PlanetLiquid.effects("lava", 1.0, false)["suit"], lava["suit"] * 0.35, 0.01, "heat coat resists lava sea")
 
 # 7. global surface events are survivable from full health

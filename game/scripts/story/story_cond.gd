@@ -263,8 +263,8 @@ static func count(k: String, c: Dictionary, st: Dictionary) -> int:
 					n += 1
 			return n
 		"site": return sites_done(String(v), c)
-		"item": return 1 if GameState.owned.has(v) else 0
-		"items_n": return GameState.owned.size()
+		"item": return 1 if GameState.has_item(v) else 0
+		"items_n": return GameState.items.size()
 		"credits": return GameState.credits
 		"analyzed": return GameState.analyzed_count
 		"quiz": return GameState.quiz_done.size()
@@ -343,7 +343,7 @@ static func state_value(key: String, st: Dictionary):
 		"captured": return [GameState.captured, st.get("captured", {})]
 		"hazards": return st.get("hazards", {})
 		"notes": return GameState.seen_notes
-		"items": return GameState.owned
+		"items": return GameState.items.keys()   # v4.6: owned gear (levels and wear are not story state)
 		"credits": return GameState.credits
 		"analyzed": return GameState.analyzed_count
 		"quiz": return GameState.quiz_done

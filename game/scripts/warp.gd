@@ -1751,7 +1751,8 @@ func _fill_info(v: VBoxContainer) -> void:
 	for id in _p.get("recommended", []):
 		var it: Dictionary = Items.by_id(id)
 		if not it.is_empty():
-			gear.append(it["name"] + (" (보유)" if GameState.has_item(id) else ""))
+			var lv := GameState.item_level(id)
+			gear.append(it["name"] + ("" if lv == 0 else " (고장)" if GameState.is_broken(id) else " (Lv%d)" % lv))
 	_info_extra = [_fact("중력", "%.2f G" % float(_p["gravity_g"])), _fact("대기", _p["atmosphere"]), _fact("호흡", _p["o2_status"])]
 	for f in _info_extra:
 		v.add_child(f)

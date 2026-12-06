@@ -352,7 +352,7 @@ func test_missions_activate_and_complete() -> void:
 	assert_eq(GameState.story["state"].get("r_pm"), "active", "mission offered once its scene is done")
 	assert_true(d.active_missions().any(func(n): return n["id"] == "r_pm"), "listed as active")
 	assert_true(d.hud_line().contains(StoryBook.node("researcher", "r_pm")["title"]), "HUD mission line")
-	GameState.owned["gas_filter"] = true
+	GameState.set_item("gas_filter", 4)
 	d.evaluate()
 	assert_true(d.queue.has("r_pm"), "a met goal queues the completion talk")
 	d.finish_node(StoryBook.node("researcher", "r_pm"), -1)
@@ -374,7 +374,7 @@ func test_free_mode_is_unchanged() -> void:
 	for p in Sectors.planets_in("boreas") + Sectors.planets_in("corvus") + Sectors.planets_in("lyra"):
 		if not load("res://data/planets.gd").ALL[p].get("is_hub", false):
 			GameState.cores[p] = true
-	GameState.owned["gas_filter"] = true
+	GameState.set_item("gas_filter", 4)
 	Story._on_changed()
 	assert_true(opened.has("ending"), "free mode: the gate screen opens")
 	opened.clear()
@@ -382,7 +382,7 @@ func test_free_mode_is_unchanged() -> void:
 	for p in Sectors.planets_in("boreas") + Sectors.planets_in("corvus") + Sectors.planets_in("lyra"):
 		if not load("res://data/planets.gd").ALL[p].get("is_hub", false):
 			GameState.cores[p] = true
-	GameState.owned["gas_filter"] = true
+	GameState.set_item("gas_filter", 4)
 	Story._on_changed()
 	assert_false(opened.has("ending"), "story mode: the story ending replaces the last gate screen")
 	Events.open_terminal.disconnect(cb)

@@ -20,11 +20,16 @@ var _flame: CPUParticles3D
 var _light: OmniLight3D
 var _t := 0.0
 
-static func twr(gravity_accel: float) -> float:
-	return THRUST / maxf(gravity_accel, 0.001)
+## The suit's thrust now (v4.6: by its level, Lv4 = THRUST; 0 without a working suit).
+static func thrust() -> float:
+	return THRUST * GameState.gear("rocket_suit")
 
+static func twr(gravity_accel: float) -> float:
+	return thrust() / maxf(gravity_accel, 0.001)
+
+## v4.6: a working suit fires; its thrust follows its level (Lv4 = THRUST).
 static func enabled() -> bool:
-	return GameState.has_item("rocket_suit")
+	return GameState.gear("rocket_suit") > 0.0
 
 ## Advances fuel and returns the upward acceleration to apply this step (0 when idle).
 func step(dt: float, jump_held: bool, on_floor: bool) -> float:
@@ -41,7 +46,9 @@ func step(dt: float, jump_held: bool, on_floor: bool) -> float:
 		return 0.0
 	fuel = maxf(0.0, fuel - BURN * dt)
 	thrusting = true
-	return THRUST
+	var power := thrust()
+	GameState.wear("rocket_suit", dt)   # 1 % per 2 s of thrust at Lv1
+	return power
 
 func _ready() -> void:
 	_flame = CPUParticles3D.new()

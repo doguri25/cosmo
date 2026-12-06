@@ -71,7 +71,8 @@ func test_distant_lightning_is_not_a_hit_flash() -> void:
 func test_warp_sounds_follow_the_phases() -> void:
 	for mk2 in [false, true]:
 		GameState.reset()
-		GameState.owned["warp_mk2"] = mk2
+		if mk2:
+			GameState.set_item("warp_mk2", 4)
 		GameState.current_planet = "novaterra"
 		tree.set_meta("warp_target", "aether")
 		var w = load("res://scenes/warp.tscn").instantiate()

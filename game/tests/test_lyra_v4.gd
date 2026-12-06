@@ -151,7 +151,7 @@ func test_lyra_chapters_and_gate_order() -> void:
 	assert_true(gate["title"].contains("닉스-0"), "the gate chapter names Nyx-0")
 	_clear_sector("boreas")
 	_clear_sector("corvus")
-	GameState.owned["heat_coat"] = true
+	GameState.set_item("heat_coat", 4)
 	Progression.check()
 	assert_eq(Progression.current_chapter()["id"], "lyra_core_1", "after the Corvus gate the Lyra cores begin")
 	assert_true(Progression.quest_line().contains("리라"), "quest line names Lyra")

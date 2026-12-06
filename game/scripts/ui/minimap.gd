@@ -15,6 +15,10 @@ func _ready() -> void:
 		if ev is InputEventMouseButton and ev.pressed:
 			Events.open_map.emit())
 
+## How far the radar shows (m): range_m, wider with the AI radar (v4.6: by its level, bare when broken).
+func radar_range() -> float:
+	return range_m * GameState.gear("exp_radar")
+
 func _process(_dt: float) -> void:
 	queue_redraw()
 
@@ -27,7 +31,7 @@ func _draw() -> void:
 	if _tex_planet != pid:
 		_tex = load("res://assets/terrain/%s_map.png" % pid)
 		_tex_planet = pid
-	var r := range_m * (2.0 if GameState.has_item("exp_radar") else 1.0)
+	var r := radar_range()
 	var pp: Vector3 = world.player.global_position
 	if world.has_method("in_cave") and world.in_cave():
 		draw_multiline_string(UIStyle.font("body"), Vector2(12, sz.y * 0.45), "동굴 내부\n레이더 제한", HORIZONTAL_ALIGNMENT_LEFT, sz.x - 24, text_px, -1, UIStyle.MUTED)

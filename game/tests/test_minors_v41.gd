@@ -453,7 +453,7 @@ func test_story_evaluate_skips_when_nothing_changed() -> void:
 	d.evaluate()
 	assert_eq(d.passes, p0, "nothing changed: no second walk")
 	assert_eq(d.cond_checks, n0, "and no condition checked again")
-	GameState.owned["scanner_mk2"] = true   # (v4.2 N4: the researcher's conditions read items, not credits)
+	GameState.set_item("o2_tank_2", 4)   # (v4.2 N4: the researcher's conditions read items, not credits)
 	d.evaluate()
 	assert_true(d.passes > p0 and d.cond_checks > n0, "items changed: checked again")
 	# v4.2 N4: only a change of state some node reads checks nodes again (test_minors_v42 checks

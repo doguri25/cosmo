@@ -8,7 +8,6 @@ extends Node3D
 ## and reeds along the banks. The rules (River) are unchanged.
 
 const Planets = preload("res://data/planets.gd")
-const Items = preload("res://data/items.gd")
 const Regions = preload("res://data/regions.gd")
 
 const LIQUID := {
@@ -1286,8 +1285,7 @@ func explode(b: Dictionary) -> void:
 	if d < 80.0:
 		Audio.play_at("hit", p, 2.0, 120.0)
 	if d < BLAST_R:
-		var item := Items.resist_item_for("heat")
-		var resist := Items.RESIST_FACTOR if item != "" and GameState.has_item(item) else 1.0
+		var resist := GameState.resist_factor("heat", true)
 		GameState.apply_damage(BLAST_SUIT * (1.0 - 0.5 * d / BLAST_R) * resist, 0.0, "메탄 폭발", true)
 		var away := Vector3(pl.global_position.x - p.x, 0, pl.global_position.z - p.z)
 		away = away.normalized() if away.length() > 0.1 else Vector3.FORWARD
@@ -1342,7 +1340,7 @@ func _physics_process(dt: float) -> void:
 		pl.slow_factor = minf(pl.slow_factor, HOT_RIVER_SLOW if river.kind in ["lava", "plasma"] else WATER_RIVER_SLOW)
 		var drown := 0.0
 		if pl.camera.global_position.y < river.surface_at(feet) and river.kind in ["tidal", "blackwater", "flashflood"]:
-			drown = 8.0
+			drown = PlanetLiquid.drown_o2()
 		GameState.apply_damage(fx["suit"] * dt, (fx["o2"] + drown) * dt, Planets.get_planet(world.planet_id)["river"]["name"])
 		if river.spec().has("lift"):
 			pl.push(Vector3(0, river.spec()["lift"], 0))
@@ -1368,7 +1366,7 @@ func _apply_edge(pl: Player, r: River, feet: Vector3, ground: float, dt: float, 
 	var fx := r.edge_effects(feet, depth)
 	pl.push(fx["push"])
 	pl.slow_factor = minf(pl.slow_factor, HOT_RIVER_SLOW if r.kind in ["lava", "plasma"] else WATER_RIVER_SLOW)
-	var drown := 8.0 if pl.camera.global_position.y < r.surface_at(feet) and r.kind in ["tidal", "blackwater", "flashflood"] else 0.0
+	var drown := PlanetLiquid.drown_o2() if pl.camera.global_position.y < r.surface_at(feet) and r.kind in ["tidal", "blackwater", "flashflood"] else 0.0
 	GameState.apply_damage(float(fx["suit"]) * dt, (float(fx["o2"]) + drown) * dt, label)
 
 ## The second river is shallow: no drowning, just its fluid (acid: suit corrosion) and a current.

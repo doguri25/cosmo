@@ -29,15 +29,15 @@ func test_plasma_river_burns_radiation_and_electric() -> void:
 	var fx: Dictionary = r.effects(p)
 	assert_true(fx.get("dmgs", []).has("electric") and fx.get("dmgs", []).has("radiation"), "both channels: %s" % [fx.get("dmgs")])
 	var base: float = fx["suit"]
-	GameState.owned["insulated_suit"] = true
+	GameState.set_item("insulated_suit", 4)
 	var insulated: float = r.effects(p)["suit"]
-	GameState.owned.erase("insulated_suit")
-	GameState.owned["rad_shield"] = true
+	GameState.items.erase("insulated_suit")
+	GameState.set_item("rad_shield", 4)
 	var shielded: float = r.effects(p)["suit"]
-	assert_true(insulated < base - 0.5 and insulated > base * Items.RESIST_FACTOR + 0.5, "insulation cuts only the shock (%.2f of %.2f)" % [insulated, base])
-	assert_true(shielded < base - 0.5 and shielded > base * Items.RESIST_FACTOR + 0.5, "the rad shield cuts only the radiation (%.2f of %.2f)" % [shielded, base])
-	GameState.owned["insulated_suit"] = true
-	assert_near(r.effects(p)["suit"], base * Items.RESIST_FACTOR, 0.001, "both items cut both parts")
+	assert_true(insulated < base - 0.5 and insulated > base * Items.RESIST[3] + 0.5, "insulation cuts only the shock (%.2f of %.2f)" % [insulated, base])
+	assert_true(shielded < base - 0.5 and shielded > base * Items.RESIST[3] + 0.5, "the rad shield cuts only the radiation (%.2f of %.2f)" % [shielded, base])
+	GameState.set_item("insulated_suit", 4)
+	assert_near(r.effects(p)["suit"], base * Items.RESIST[3], 0.001, "both items cut both parts")
 	r.free()
 
 func _fake(id: String) -> Node:
@@ -143,7 +143,7 @@ func test_pyro_lava_tube_has_heat_and_gas_pockets() -> void:
 	hd.configure(Hazards.for_cave("pyro"), [{"type": "cave_gas", "c": [10.0, 10.0], "r": 7.0}])
 	var fx: Dictionary = hd.exposure(Vector3(11, 0, 10), true)
 	assert_true(fx["o2"] > 2.0, "the gas pocket chokes (o2 %.1f/s)" % fx["o2"])
-	GameState.owned["gas_filter"] = true
+	GameState.set_item("gas_filter", 4)
 	assert_true(hd.exposure(Vector3(11, 0, 10), true)["o2"] < fx["o2"], "the gas filter helps")
 	hd.free()
 
@@ -523,9 +523,9 @@ func test_pyro_acid_creek() -> void:
 	assert_true(notes.has("acid"), "the acid science note: %s" % [notes])
 	Events.science_note.disconnect(cb)
 	GameState.suit = 100.0
-	GameState.owned["acid_seal"] = true
+	GameState.set_item("acid_seal", 4)
 	rs._physics_process(1.0)
-	assert_near(100.0 - GameState.suit, bare * Items.RESIST_FACTOR, 0.01, "the acid seal cuts it")
+	assert_near(100.0 - GameState.suit, bare * Items.RESIST[3], 0.01, "the acid seal cuts it")
 	w.queue_free()
 
 # ------------------------------------------------------------------ 10. tidal-lock bands
