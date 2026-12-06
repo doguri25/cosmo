@@ -433,6 +433,7 @@ v4.2 최종 검토에서 미룬 것. 테스트는 `test_minors_v43.gd`.
   | `eye_bloom` | 4,352 삼각형 | 1,399 | `Stalk_n`(줄기, 밑동에서 휨) → `Bulb_n`(눈, +Z가 시선) → `Lid_n`(눈꺼풀), 발광 `GlowEye` |
   | `maw_pitcher` | 3,126 | 1,399 | `Pod_0..2`(주머니) → `Rim_0..2`(입구 돌기 고리), 발광 `GlowMaw` |
 
+  스크린샷(헤드리스 OpenGL, 정오): `docs/screenshots/v4.7-plant-eyebloom-aether.jpg`(물가눈망울꽃), `v4.7-plant-maw-verdant.jpg`(덩굴아가리풀).
   실행 중 `_nest`가 눈을 줄기 아래로, 눈꺼풀을 눈 아래로, 돌기 고리를 주머니 아래로 옮겨 함께 돈다. 먼 모델과 움직임 정지 거리는 다른 생물과 같은 규칙(낮음 품질 §4.v46b)을 따른다.
 - **행동**(`creatures/horror_creature.gd`)
   - `heed`(눈망울꽃, 공격하지 않음): 40 m(`HEED_R`) 안이면 눈이 0.2 s(`EYE_LAG`)씩 늦게 차례로 탐사자를 따라 돌고, 줄기가 그쪽으로 0.12 rad 휜다. 깜빡임은 `gaze`처럼 공유 시계로 종 전체가 함께. 5 m(`SHUT_R`) 안이거나 스캐너가 닿으면(`receive_scan`, 0.25 s 유지) 눈꺼풀을 빨리 감고(`LID_SHUT_RATE` 6) 줄기를 0.76배로 움츠리며 반대로 숙인다(젖은 소리 `creature_shut`). 6 m(`REOPEN_R`) 밖에 2.5 s 머물면 천천히 뜬다(`LID_OPEN_RATE` 1.2). 스캔은 감은 채로도 끝난다.
