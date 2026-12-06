@@ -32,7 +32,7 @@ var _origin := Vector2.ZERO
 var _knob := Vector2.ZERO
 var _last_look := Vector2.ZERO
 var _aim_id := -1                  # v4.5.1: the finger that pressed 사용 (only it aims)
-var _last_aim := Vector2.ZERO      # where that finger was last (in the button's own space)
+var _last_aim := Vector2.ZERO      # where that finger was last (on the canvas, not the button: the HUD moves it)
 var _held := {}                    # act -> true while its button is down
 var _pad: Control
 
@@ -167,16 +167,19 @@ func _button(act: String, down: bool) -> void:
 ## moved since its last spot. Never by the drag's `relative`: the web build measures that from the last
 ## spot of whichever finger came in the same place of the browser's list of changed touches, so with a
 ## thumb on the joystick a twitch of the 사용 finger came as the gap between the two fingers.
+## The spots are kept on the canvas, not in the button's own space: the HUD may move the button while it
+## is held (a long hazard band re-lays the touch buttons out), and that must not count as a slide.
 func _aim(event: InputEvent) -> void:
+	var at: Vector2 = (buttons["use"] as Control).get_global_transform_with_canvas() * event.position
 	if event is InputEventScreenTouch:
 		if event.pressed:
 			_aim_id = event.index
-			_last_aim = event.position
+			_last_aim = at
 		elif event.index == _aim_id:
 			_aim_id = -1
 	elif event is InputEventScreenDrag and event.index == _aim_id:
-		var d: Vector2 = event.position - _last_aim
-		_last_aim = event.position
+		var d: Vector2 = at - _last_aim
+		_last_aim = at
 		if _held.get("use", false) and _can_steer():
 			world.player.add_look(d.x * LOOK, d.y * LOOK)
 

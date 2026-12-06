@@ -113,3 +113,25 @@ func test_a_new_press_on_use_aims_from_its_own_spot() -> void:
 	assert_near(w.player.yaw, -5.0 * TouchScript.LOOK, 1e-4, "aims by the 5 px from the new press (yaw %.3f)" % w.player.yaw)
 	await _touch(2, to, false)
 	await _done(w)
+
+# The HUD moves the touch buttons while 사용 is held (a long hazard band flips the button column on a
+# square window or a split phone screen). The finger has not moved, so the view must not move either:
+# the next 2 px slide turns the view by 2 px, not by how far the button went.
+func test_aiming_ignores_the_button_moving_under_the_finger() -> void:
+	var got: Array = await _touch_world()
+	var w = got[0]
+	var tc = got[1]
+	var b: Button = tc.buttons["use"]
+	var use := _use_centre(tc)
+	await _touch(1, use, true)
+	assert_true(w.tool_on, "scanning")
+	await _drag_web(1, use + Vector2(2, 0), Vector2(2, 0))
+	assert_near(w.player.yaw, -2.0 * TouchScript.LOOK, 1e-4, "the first 2 px (yaw %.4f)" % w.player.yaw)
+	b.position += Vector2(-128, 168)   # re-laid out while held
+	await tree.process_frame
+	assert_true(w.tool_on, "still scanning after the button moved")
+	await _drag_web(1, use + Vector2(4, 0), Vector2(2, 0))
+	assert_near(w.player.yaw, -4.0 * TouchScript.LOOK, 1e-4, "the next 2 px turn by 2 px, not by the button's move (yaw %.4f)" % w.player.yaw)
+	assert_near(w.player.pitch, 0.0, 1e-4, "and do not tip the view (pitch %.4f)" % w.player.pitch)
+	await _touch(1, use + Vector2(4, 0), false)
+	await _done(w)
