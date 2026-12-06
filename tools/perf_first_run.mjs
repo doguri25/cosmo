@@ -29,7 +29,8 @@
 // intro held black at a cut) counts apart. hitch_*: a frame over the phase median by more than 100 /
 // 250 ms; stall_*: over the median of the LOCAL frames before and after it (software GL draws a busier
 // view slower for seconds: only a stall is a stutter there). Cache Storage entries of exolens-files are
-// sampled every 2 s. TRACE=1 (a build with ?warm_trace=1): the warm-up steps in each long frame.
+// sampled every 2 s. TRACE=1 (a build with ?warm_trace=1): the warm-up steps in each long frame;
+// TRACE_ALL=1 too: every trace line and GL link of the run on the page clock (v4.7).
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import fs from "node:fs";
@@ -372,7 +373,11 @@ async function visit(name) {
     phases, outside, longest: TRACE ? longest : longest.slice(0, 25),   // (traced: every frame over 100 ms, for attribution)
     covers: coverSpans.slice(0, 200).map(([a, b2, w]) => [Math.round(a), Number.isFinite(b2) ? Math.round(b2) : null, w]),
     cache_entries_last_change: cacheFull ? { at_s: +(cacheFull[0] / 1000).toFixed(1), entries: cacheFull[1] } : null,
-    render: res.render, errors: errors.slice(0, 5) };
+    render: res.render, errors: errors.slice(0, 5),
+    // TRACE_ALL=1 (with TRACE=1): every trace line and GL link on the page clock, for offline analysis
+    ...(TRACE && process.env.TRACE_ALL === "1" ? { trace_all: trace.map((s) => { const p = s.split(" ");
+      return [Math.round(Number(p[p[0] === "WARM_P" ? 1 : 2]) - res.origin), s]; }), links_all: res.links.map((l) => [Math.round(l[0]), Math.round(l[1])]),
+      bounds } : {}) };
   console.log("FIRST_RUN", JSON.stringify(row));
   fs.appendFileSync(out, JSON.stringify(row) + "\n");
   const fmt = (p) => (p ? `${(p.dur_ms / 1000).toFixed(1)}s ${p.frames}f p50 ${p.p50_ms} max ${p.max_ms} >100:${p.over_100} >250:${p.over_250}` +
