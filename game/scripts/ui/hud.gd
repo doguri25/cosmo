@@ -37,6 +37,8 @@ const NOTE_SEC := 10.0
 const DETAILS_SEC := 8.0
 const MISSION_SEC := 6.0
 const MENU_SEC := 8.0
+const TAP_SLIDE := 24.0        # v4.5.2 (D4): a menu item works on a tap: moved less than this
+const TAP_SEC := 0.5           # and held less than this
 const TOOL_NAME_SEC := 1.5
 const CARD_GAP := 12.0
 const CARD_FRAC := 0.45        # wide screens: the banner is at most this share of the width
@@ -141,6 +143,7 @@ var _tool_name_left := 0.0
 var _details_left := 0.0
 var _mission_left := 0.0
 var _menu_left := 0.0
+var _item_down := {}           # v4.5.2 (D4): the press on a menu item: "at" (on the canvas), "ms", "moved"
 var _quest_head := ""             # the mission's first line as last shown (a change unfolds it)
 var _taps := {}                   # finger index -> [position, msec] for a tap on the status panel
 var _banner_lines := 1            # the banner text's lines as asked (1; BANNER_LINES after 자세히)
@@ -227,6 +230,10 @@ func apply_layout(sz: Vector2) -> void:
 	_settle_slides()
 	_mode = mode_for(sz)
 	_css = UIStyle.css_per_px(get_viewport())
+	counters.text = _counters_text(Sectors.of_planet(GameState.current_planet))
+	var isb := _radar_info.get_theme_stylebox("panel") as StyleBoxFlat   # narrow sides in the radar column (D1)
+	isb.content_margin_left = 6 if _mode == "portrait" else 12
+	isb.content_margin_right = 6 if _mode == "portrait" else 10
 	_fit_text(root)
 	compass.text_px = _fs(16)
 	threat_mark.font_px = _fs(15)
@@ -252,6 +259,8 @@ func apply_layout(sz: Vector2) -> void:
 		st.custom_minimum_size.x = 16.0 if _mode == "cramped" else 28.0
 	_apply_mode()
 	_layout_dynamic(1.0)
+	if menu_drawer.visible:   # v4.5.2 (D2): the drawer's spot is chosen on open and on a new layout only
+		_place_menu(sz)
 
 ## A new layout ends the entrance slides (they would carry a piece back to where it rested before:
 ## the tool bar grows when the touch controls come up).
@@ -372,14 +381,17 @@ func _layout_dynamic(dt: float) -> void:
 		_place_touch(sz)
 	_place_target(sz)
 	_place_notices(sz, dt)
-	if menu_drawer.visible:
-		_place_menu(sz)
 
 ## The radar at the top right, its info line under it, the menu button (touch) under that.
 func _place_right_column(sz: Vector2) -> void:
 	var radar_end := 16.0 + _radar.get_combined_minimum_size().y
 	var ih := _radar_info.get_combined_minimum_size().y
-	var iw := minf(_info_w, _text_w(counters, counters.text) + 24.0)   # as wide as its text
+	var tw := 0.0
+	for line in counters.text.split("\n"):
+		tw = maxf(tw, _text_w(counters, line))
+	var iw := minf(_info_w, tw + _radar_info.get_theme_stylebox("panel").get_minimum_size().x + 2.0)   # as wide as its text
+	if _mode == "portrait":   # v4.5.2 (D1): inside the radar column (the banner keeps left of it)
+		iw = minf(iw, maxf(_radar.get_combined_minimum_size().x, menu_button.get_combined_minimum_size().x if touch != null else 0.0))
 	_radar_info.position = Vector2(sz.x - 16.0 - iw, radar_end + 6.0)
 	_radar_info.size = Vector2(iw, ih)
 	var end := radar_end + 6.0 + ih
@@ -397,27 +409,41 @@ func _place_band(sz: Vector2) -> void:
 		return
 	var bh := warn_band.get_combined_minimum_size().y
 	if _mode == "portrait":
-		var right := sz.x - 16.0
-		var b: Rect2 = touch_rects.get("bounds", Rect2())
-		var top := panels_bottom() + 12.0
-		bh = _band_height(right - 16.0)
-		if touch != null and b.position.y < top + bh + 12.0:
-			right = minf(right, b.position.x - 12.0)
-			bh = _band_height(right - 16.0)
 		# under the panels it would sit in the middle of the view (a near-square screen, or a long alert
 		# column): at the top between the columns instead (final review #4)
-		_band_on_top = top + bh > sz.y * 0.25
-		if _band_on_top:
-			var x0 := 16.0 + _panel_w + 12.0
-			var w := maxf(120.0, _radar.get_global_rect().position.x - 12.0 - x0)
-			warn_band.position = Vector2(x0, 16.0)
-			warn_band.size = Vector2(w, _band_height(w))
-			return
-		warn_band.position = Vector2(16.0, top)
-		warn_band.size = Vector2(right - 16.0, bh)
+		_band_on_top = true
+		for row in _band_rows(sz):
+			var right: float = row[1]
+			bh = _band_height(right - 16.0)
+			if touch != null and (row[2] as Rect2).position.y < row[0] + bh + 12.0:
+				right = minf(right, (row[2] as Rect2).position.x - 12.0)
+				bh = _band_height(right - 16.0)
+			if row[0] + bh <= sz.y * 0.25:
+				_band_on_top = false
+				warn_band.position = Vector2(16.0, row[0])
+				warn_band.size = Vector2(right - 16.0, bh)
+				return
+		var x0 := 16.0 + _panel_w + 12.0
+		var w := maxf(120.0, _radar.get_global_rect().position.x - 12.0 - x0)
+		warn_band.position = Vector2(x0, 16.0)
+		warn_band.size = Vector2(w, _band_height(w))
 	else:
 		warn_band.position = Vector2(_card_x, 16.0)
 		warn_band.size = Vector2(_card_w, bh)
+
+## The portrait band's rows, first that fits: [top, right edge, touch bounds]. The width under the
+## panels; v4.5.2: else under the status column and the radar's info line, short of the menu button
+## (the radar column, with the info line in three lines and the menu button under it, often reaches
+## lower than the status column: a band under it went to the top on an iPhone 14).
+func _band_rows(sz: Vector2) -> Array:
+	var b: Rect2 = touch_rects.get("bounds", Rect2())
+	var rows := [[panels_bottom() + 12.0, sz.x - 16.0, b]]
+	if touch != null:
+		var mb := menu_button.get_global_rect()
+		var top := maxf(_left.position.y + _left.get_combined_minimum_size().y, mb.position.y - 6.0) + 12.0
+		if top < rows[0][0]:
+			rows.append([top, mb.position.x - 12.0, b])
+	return rows
 
 ## The band's height at width `w`: its words wrapped in what the margins and stripes leave (measured
 ## from the font, so it holds on the frame the band appears).
@@ -502,12 +528,10 @@ func edu_card() -> Control:
 ## menu button stay in sight — at the very top (under a band there) where that would reach into the
 ## middle of the view (near-square screens); unfolded by 자세히 it keeps above a band under the panels.
 ## Returns the y under it (0: none open).
-func _place_edu_card(sz: Vector2 = Vector2.ZERO) -> float:
+func _place_edu_card(sz: Vector2) -> float:
 	var card := edu_card()
 	if card == null:
 		return 0.0
-	if sz == Vector2.ZERO:
-		sz = get_viewport().get_visible_rect().size
 	var top := 16.0
 	if _mode == "portrait" and warn_band.visible and _band_on_top:
 		top = warn_band.position.y + warn_band.size.y + 8.0
@@ -690,9 +714,27 @@ func _notice_width(c: Control, w: float) -> void:
 	elif c.has_meta("text"):
 		(c.get_meta("text") as Label).custom_minimum_size.x = w - 24.0 - (c.get_meta("icon_w") as float)
 
+## v4.5.2 (D2): where the hazard band shows when one comes up, for the open drawer to keep clear of
+## (the drawer no longer moves while open). Portrait: its rows under the panels (_band_rows) down to a
+## quarter of the height (a band that would reach lower goes to the top), and the top between the
+## columns; wide screens: the top between the columns, down to a quarter of the height.
+func _band_slots(sz: Vector2) -> Array:
+	var sb := warn_band.get_theme_stylebox("panel")
+	var f: Font = warn_banner.get_theme_font("font")
+	var one := ceilf(f.get_height(warn_banner.get_theme_font_size("font_size"))) + sb.get_minimum_size().y
+	if _mode != "portrait":
+		return [Rect2(_card_x, 16.0, _card_w, maxf(one, sz.y * 0.25 - 16.0))]
+	var x0 := 16.0 + _panel_w + 12.0
+	var out := [Rect2(x0, 16.0, maxf(120.0, _radar.get_global_rect().position.x - 12.0 - x0), maxf(one, panels_bottom() - 16.0))]
+	for row in _band_rows(sz):
+		if row[0] + one <= sz.y * 0.25:
+			out.append(Rect2(16.0, row[0], row[1] - 16.0, sz.y * 0.25 - row[0]))
+	return out
+
 ## The touch menu's drawer: the first spot that fits on the screen, clear of the middle of the view, the
 ## touch buttons and the menu button — a grid at the top right (5, 3, 2 to a row), then at the top left,
 ## then a column under the menu button; first clear of the status panel, then over it.
+## v4.5.2 (D2): chosen when the drawer opens (and on a new layout), clear of the band's places too.
 func _place_menu(sz: Vector2) -> void:
 	var item: Vector2 = (_menu_items["map"] as Button).custom_minimum_size
 	var sb: StyleBox = menu_drawer.get_theme_stylebox("panel")
@@ -705,6 +747,8 @@ func _place_menu(sz: Vector2) -> void:
 	# v4.5.1 (M4): first clear of what is read while it is open too — the status column, the radar and
 	# its info line, the hazard band, the open education card, the notices, the prompt and the tool bar
 	var keep := [status, _radar.get_global_rect(), _radar_info.get_global_rect(), _hot_rect]
+	var slots := _band_slots(sz)
+	keep.append_array(slots)
 	for c in [warn_band, science_card, info_card, quiz_toast, capture_card, interact_label]:
 		if c.is_visible_in_tree():
 			keep.append(c.get_global_rect())
@@ -722,15 +766,19 @@ func _place_menu(sz: Vector2) -> void:
 	var cs := Vector2(item.x, 5.0 * item.y + 32.0) + pad
 	var mb := menu_button.get_global_rect()
 	tries.append([1, Rect2(Vector2(sz.x - 16.0 - cs.x, mb.end.y + 8.0), cs)])
-	if warn_band.is_visible_in_tree():   # under a band that runs the width (portrait)
-		tries.append([1, Rect2(Vector2(sz.x - 16.0 - cs.x, maxf(mb.end.y, warn_band.get_global_rect().end.y) + 8.0), cs)])
+	var band_end := mb.end.y   # under a band that runs the width (portrait), or where one would
+	for r in slots + ([warn_band.get_global_rect()] if warn_band.is_visible_in_tree() else []):
+		if (r as Rect2).position.x <= 16.0:
+			band_end = maxf(band_end, (r as Rect2).end.y)
+	tries.append([1, Rect2(Vector2(sz.x - 16.0 - cs.x, band_end + 8.0), cs)])
 	var under_left := status.end.y   # under the status column and a card at the top left (portrait)
 	for c in [science_card, info_card]:
 		if c.is_visible_in_tree():
 			under_left = maxf(under_left, c.get_global_rect().end.y)
-	for cols in [2, 1]:   # there, beside the middle (square screens, small phones): nearer the edge if need be
-		var s: Vector2 = grid.call(cols)
-		tries.append([cols, Rect2(Vector2(clampf(sz.x * 0.25 - s.x, 4.0, 16.0), under_left + 8.0), s)])
+	for y in [under_left, maxf(under_left, band_end)]:
+		for cols in [2, 1]:   # there, beside the middle (square screens, small phones): nearer the edge if need be
+			var s: Vector2 = grid.call(cols)
+			tries.append([cols, Rect2(Vector2(clampf(sz.x * 0.25 - s.x, 4.0, 16.0), y + 8.0), s)])
 	for cols in [5, 3, 2]:   # the bottom left corner (the joystick's side: the drawer shields the world)
 		var s: Vector2 = grid.call(cols)
 		tries.append([cols, Rect2(Vector2(16.0, sz.y - 16.0 - s.y), s)])
@@ -759,10 +807,30 @@ func open_menu(on: bool) -> void:
 	menu_drawer.visible = on
 	_menu_left = MENU_SEC if on else 0.0
 	if on:
+		_item_down = {}
 		_place_menu(get_viewport().get_visible_rect().size)
 
 func menu_open() -> bool:
 	return menu_drawer.visible
+
+## v4.5.2 (D4): in landscape the drawer may open on the joystick's side, and a thumb put down there to
+## walk pressed a menu item when it lifted. A finger that slides more than TAP_SLIDE from a menu item
+## meant to walk: the drawer closes (the item is not pressed); one held over TAP_SEC does not press it.
+func _item_input(b: Button, e: InputEvent) -> void:
+	var down: bool = (e is InputEventScreenTouch or (e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT)) and e.pressed
+	if down:
+		_item_down = {"at": b.get_global_transform_with_canvas() * e.position, "ms": Time.get_ticks_msec(), "moved": false}
+	elif (e is InputEventScreenDrag or e is InputEventMouseMotion) and not _item_down.is_empty() and not _item_down["moved"]:
+		if (b.get_global_transform_with_canvas() * e.position).distance_to(_item_down["at"]) > TAP_SLIDE:
+			_item_down["moved"] = true
+			open_menu(false)
+
+## The menu item's press that just ended was a tap (see _item_input); a press with no finger or mouse
+## button seen (the screen reader, a script) counts.
+func _was_tap() -> bool:
+	var d := _item_down
+	_item_down = {}
+	return d.is_empty() or (not d["moved"] and Time.get_ticks_msec() - int(d["ms"]) <= int(TAP_SEC * 1000.0))
 
 ## A touch menu item: "map", "terminal", "flashlight", "help", "hud_mode".
 func menu_item(id: String) -> Button:
@@ -1293,7 +1361,10 @@ func _build_menu() -> void:
 		_tight(b, 10.0)
 		b.focus_mode = Control.FOCUS_NONE
 		var act: String = spec[2]
+		b.gui_input.connect(func(e: InputEvent): _item_input(b, e))
 		b.pressed.connect(func():
+			if not _was_tap():
+				return
 			open_menu(false)
 			if act == "hud_mode":
 				cycle_hud_mode()
@@ -1426,12 +1497,18 @@ func _process(dt: float) -> void:
 	tick_cards(dt)
 	_layout_dynamic(dt)
 
+## The radar's info line. v4.5.2 (D1): in portrait three lines (도감 / 코어 / CR) inside the radar column
+## (in one line it reached left past the radar, under the note banner).
+func _counters_text(sec: String) -> String:
+	var parts := ["도감 %d" % GameState.discovered.size(), "코어 %d/%d" % [Sectors.cores_collected(sec), Sectors.core_total(sec)], "%d CR" % GameState.credits]
+	return "\n".join(parts) if _mode == "portrait" else " · ".join(parts)
+
 ## The 4 Hz readouts: planet, counters, the world's telemetry, location, hazards and mission.
 func _refresh_texts() -> void:
 	var p: Dictionary = Planets.get_planet(GameState.current_planet)
 	planet_label.text = p["short_name"]
 	var sec := Sectors.of_planet(GameState.current_planet)
-	counters.text = "도감 %d · 코어 %d/%d · %d CR" % [GameState.discovered.size(), Sectors.cores_collected(sec), Sectors.core_total(sec), GameState.credits]
+	counters.text = _counters_text(sec)
 	if world == null or not world.has_method("telemetry_text"):
 		return
 	telemetry.text = world.telemetry_text() + "\n과학 %d SP · 화물 %d" % [GameState.science, GameState.captured.size()]

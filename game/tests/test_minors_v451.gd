@@ -149,6 +149,7 @@ func test_portrait_banner_leaves_vitals_menu_and_band_in_sight() -> void:
 func test_unfolded_banner_shows_what_fits_above_the_band() -> void:
 	var old_level: String = GameState.edu_level
 	GameState.edu_level = "high"
+	var cut := 0
 	for s in [["iPhone 14 portrait", 390, 763], ["Android portrait", 412, 915]]:
 		var got: Array = await _touch_hud(s)
 		var hud = got[2]
@@ -163,12 +164,16 @@ func test_unfolded_banner_shows_what_fits_above_the_band() -> void:
 		var b: Rect2 = hud.science_card.get_global_rect()
 		var band: Rect2 = hud.warn_band.get_global_rect()
 		assert_true(hud.warn_band.is_visible_in_tree() and not hud._band_on_top, "%s: the band under the panels" % s[0])
-		assert_true(nb.get_line_count() > nb.get_visible_line_count(), "%s: a note longer than the room (%d lines)" % [s[0], nb.get_line_count()])
 		assert_false(b.intersects(band), "%s: the unfolded banner stays above the band (%s vs %s)" % [s[0], b, band])
 		assert_true(nb.get_visible_line_count() > 1, "%s: and shows more than its folded line (%d)" % [s[0], nb.get_visible_line_count()])
-		var line := nb.get_line_height() + nb.get_theme_constant("line_spacing")
-		assert_true(b.end.y + line > band.position.y - 8.0, "%s: as many lines as fit (bottom %.0f, a line %.0f, band at %.0f)" % [s[0], b.end.y, line, band.position.y])
+		# v4.5.2: the radar's info line in three lines put the band lower on some phones, where the whole
+		# note now fits; at least one of them still cuts it
+		if nb.get_line_count() > nb.get_visible_line_count():
+			cut += 1
+			var line := nb.get_line_height() + nb.get_theme_constant("line_spacing")
+			assert_true(b.end.y + line > band.position.y - 8.0, "%s: as many lines as fit (bottom %.0f, a line %.0f, band at %.0f)" % [s[0], b.end.y, line, band.position.y])
 		await _done(got[0])
+	assert_true(cut > 0, "a note longer than the room on at least one phone")
 	GameState.edu_level = old_level
 
 # M4: the touch menu drawer covered the radar, the hazard band and the banner (every landscape screen).
