@@ -15,6 +15,7 @@ extends Node3D
 signal removed(c: Creature)
 
 const Brain := preload("res://scripts/creatures/hostile_brain.gd")
+const Temper := preload("res://data/temper.gd")
 const Spit := preload("res://scripts/creatures/creature_spit.gd")
 
 const HEAD_TURN_MAX := deg_to_rad(70.0)   # walking creatures turn their head at most this far
@@ -158,8 +159,9 @@ func setup(sp: Dictionary, pos: Vector3, field, wl: float, phase: float) -> void
 	add_child(_label)
 	refresh_label()
 	if is_hostile():
+		# v4.7 §H3: a horror is tempered by the stars of the map it is met on
 		brain = Brain.new(String(sp.get("attack", "dive" if sp["move"] == "fly" else "bite")), float(sp.get("territory", 20.0 if sp["move"] == "fly" else 16.0)),
-			radius + 1.4)
+			radius + 1.4, Temper.for_map() if sp.has("horror") else {})
 		_build_warn_glow(s)
 	if is_swimmer():
 		_vel = Vector3(sin(phase), 0.0, cos(phase)) * 0.3
@@ -312,7 +314,7 @@ func revive() -> void:
 	position = home
 	visible = true
 	if brain != null:
-		brain = Brain.new(brain.kind, brain.territory, brain.reach)
+		brain = Brain.new(brain.kind, brain.radius, brain.reach, brain.temper)
 
 func _process(dt: float) -> void:
 	if not visible:
@@ -493,7 +495,7 @@ func _can_reach() -> bool:
 func _charge_blocked(dist_p: float) -> bool:
 	if brain == null or brain.kind != "charge" or player == null or species["move"] == "fly" or is_swimmer():
 		return false
-	if dist_p > brain.territory * Brain.LEASH + 10.0:
+	if dist_p > brain.territory * brain.leash + 10.0:
 		return false   # far off: it does not matter
 	var a := Vector2(position.x, position.z)
 	var b := Vector2(player.global_position.x, player.global_position.z)
@@ -605,7 +607,7 @@ func _strike_begin(dist_p: float) -> void:
 		dir.y = 0.0
 	_strike_dir = dir.normalized() if dir.length() > 0.01 else global_transform.basis.z
 	_hit_done = false
-	var dmg := float(species.get("dmg", Brain.DAMAGE[brain.kind]))
+	var dmg := _dmg()
 	match brain.kind:
 		"bite":
 			if player != null and dist_p <= brain.reach + 0.3:
@@ -631,13 +633,18 @@ func _strike_move(dt: float, speed: float) -> Vector3:
 	var step := _strike_dir * speed * dt
 	if not _hit_done and player != null and global_position.distance_to(player.global_position) < radius + 1.1:
 		_hit_done = true
-		_hurt_player(float(species.get("dmg", Brain.DAMAGE[brain.kind])), _strike_dir * 7.0 + Vector3.UP * 2.0)
+		_hurt_player(_dmg(), _strike_dir * 7.0 + Vector3.UP * 2.0)
 		if brain.kind == "charge":
 			brain.end_strike()
 	return step
 
+## One blow of its attack: the species' "dmg" (or the attack's v4.2 damage), scaled by the temper
+## (v4.7 §H3; 1 for an untempered hostile).
+func _dmg() -> float:
+	return float(species.get("dmg", Brain.DAMAGE[brain.kind])) * brain.dmg_mult
+
 func _chase_speed() -> float:
-	return 5.5 * (1.0 if species["move"] == "patrol" else 0.75) * speed_mult
+	return 5.5 * (1.0 if species["move"] == "patrol" else 0.75) * speed_mult * brain.speed_mult
 
 func _walk_hostile(dt: float, dist_p: float) -> void:
 	var pp := player.global_position if player else home
@@ -678,7 +685,7 @@ func _walk_hostile(dt: float, dist_p: float) -> void:
 						_step_ground(_strike_dir, 2.5, dt)
 						if not _hit_done and player != null and dist_p <= brain.reach + 0.3:
 							_hit_done = true
-							_hurt_player(float(species.get("dmg", Brain.DAMAGE["bite"])), _strike_dir * 3.0)
+							_hurt_player(_dmg(), _strike_dir * 3.0)
 					else:
 						_step_ground(Vector3.ZERO, 0.0, dt, to_p)
 				"recover":

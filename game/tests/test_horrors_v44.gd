@@ -49,6 +49,7 @@ static func _by_horror(kind: String) -> Array:
 
 func _world(id: String, script: Variant = "res://tests/fake_world.gd") -> Node:
 	GameState.reset()
+	GameState.current_planet = id   # v4.7 §H3: the map's stars temper a horror (planet_world.load_planet sets this)
 	var w = (load(script) if script is String else script).new()
 	tree.root.add_child(w)
 	await tree.process_frame

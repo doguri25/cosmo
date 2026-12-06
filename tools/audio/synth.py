@@ -1988,11 +1988,93 @@ def v44_horrors():
     return sorted(n for n, sp in SOUNDS.items() if sp.base in ("creature_click", "creature_split"))
 
 
+# ====================================================================== v4.7 plant-form horrors (spec v4.7 §H1)
+def _v47_shut(r, v):
+    """Eyelids shutting tight (the eye bloom up close): a quick run of soft, moist little clicks, one lid
+    after another, a leathery rustle as the stalks draw in, and a dull pat under it. Wet, but clean."""
+    n = n_of(0.8)
+    t = tt(n)
+    x = np.zeros(n)
+    pos = 0.0
+    for _ in range(r.integers(5, 8)):
+        click = hann_burst(r, r.uniform(0.003, 0.007), 300, 3500) * r.uniform(0.5, 1.0)
+        drop = bubble(r.uniform(700, 1300), amp=r.uniform(0.25, 0.45), rise=0.05, sec=0.06)
+        add(x, click, n_of(0.01 + pos))
+        add(x, drop, n_of(0.012 + pos))
+        pos += r.uniform(0.018, 0.05)
+    rustle = bp(white(r, n), 900, 4200) * np.clip(t / 0.03, 0, 1) * np.exp(-np.maximum(t - 0.05, 0) / 0.12) * 0.18
+    add(x, damped(r.uniform(95, 130), 0.05, 0.3) * 0.5, n_of(0.02))
+    return x + rustle
+
+
+def _v47_breath(r, v):
+    """A pitcher pod breathing out: a slow, hollow exhale through its throat (noise through low resonances
+    that sink as the pod empties) and the faint dry hiss of the spores it puffs."""
+    sec = r.uniform(1.8, 2.4)
+    n = n_of(sec)
+    t = tt(n)
+    env = np.sin(np.pi * np.clip(t / sec, 0, 1)) ** 1.6
+    air = formants(pink(r, n), [r.uniform(170, 220), r.uniform(420, 520), r.uniform(900, 1100)], [60, 120, 220],
+                   [1.0, 0.5, 0.2])
+    air = air * env * (1.0 - 0.25 * t / sec)
+    hiss = bp(white(r, n), 3000, 9000) * np.clip((t - 0.3) / 0.5, 0, 1) * np.exp(-np.maximum(t - 0.9, 0) / 0.5) * 0.08
+    spores = bp(conv(grains(r, n, 0.35, sec * 0.8, 90, (1.4, 2.4), 0.5), hann_burst(r, 0.0008)), 2500, 9000) * 0.12
+    return air + hiss + spores
+
+
+def _v47_gape(r, v):
+    """The pods gaping as a warning: a slow leathery creak (a stick-slip rasp through the pod's body
+    resonances) opening into a hollow breathy swell from the throat."""
+    sec = r.uniform(0.9, 1.2)
+    n = n_of(sec)
+    t = tt(n)
+    rate = r.uniform(28, 45) * (1.0 + 0.6 * t / sec)   # stick-slip pulses, faster as it stretches
+    ph = np.cumsum(rate) / SR
+    pulses = np.zeros(n)
+    idx = np.searchsorted(ph, np.arange(1, int(ph[-1]) + 1))
+    idx = idx[idx < n]
+    pulses[idx] = r.uniform(0.6, 1.0, idx.size)
+    creak = formants(conv(pulses, hann_burst(r, 0.002)), [r.uniform(240, 320), r.uniform(700, 900), r.uniform(1600, 2000)],
+                     [40, 80, 160], [1.0, 0.6, 0.3])
+    creak *= np.clip(t / 0.08, 0, 1) * np.exp(-np.maximum(t - 0.45, 0) / 0.18)
+    swell = formants(white(r, n), [r.uniform(200, 260), r.uniform(560, 680), 1300], [70, 140, 240], [1.0, 0.5, 0.2])
+    swell *= np.clip((t - 0.2) / 0.45, 0, 1) ** 1.5 * np.exp(-np.maximum(t - sec * 0.7, 0) / 0.15) * 0.4
+    return creak + swell
+
+
+def _v47_snap(r, v):
+    """The bite: a pod lunging and snapping shut in a tenth of a second — a sharp fibrous pop (the lip
+    slapping shut), a woody knock and a dull thump of the hollow pod body. No wet sounds."""
+    n = n_of(0.6)
+    x = np.zeros(n)
+    whoosh = bp(white(r, n_of(0.09)), 400, 2500) * np.linspace(0, 1, n_of(0.09)) ** 2 * 0.25
+    add(x, whoosh, 0)
+    pop = hann_burst(r, r.uniform(0.002, 0.004), 900, 9000) * 1.0
+    add(x, pop, n_of(0.09))
+    knock = modal(r, [r.uniform(260, 340), r.uniform(620, 760), r.uniform(1300, 1600)], [0.05, 0.03, 0.02],
+                  [0.6, 0.35, 0.2], 0.3, detune=0.04)
+    add(x, knock, n_of(0.09))
+    add(x, damped(r.uniform(70, 95), 0.08, 0.4) * 0.7, n_of(0.092))
+    return x
+
+
+def v47_horror_plants():
+    """Registers the v4.7 sounds: creature_shut (2 variants), creature_breath (2), creature_gape (2) and
+    creature_snap (3), each with a cave version. Returns their names (variants included)."""
+    sound("creature_shut", (0.25, 0.9), variants=2, cave=True)(_v47_shut)
+    sound("creature_breath", (1.4, 2.5), variants=2, cave=True)(_v47_breath)
+    sound("creature_gape", (0.7, 1.3), variants=2, cave=True)(_v47_gape)
+    sound("creature_snap", (0.25, 0.65), variants=3, cave=True)(_v47_snap)
+    bases = ("creature_shut", "creature_breath", "creature_gape", "creature_snap")
+    return sorted(n for n, sp in SOUNDS.items() if sp.base in bases)
+
+
 if __name__ == "__main__":
     v4_lyra()
     v4_colossi()
     v4_disasters()
     v44_horrors()
+    v47_horror_plants()
     only = set(sys.argv[1:])
     names = selected(only)
     failed = []

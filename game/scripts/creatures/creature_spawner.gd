@@ -10,6 +10,7 @@ extends RefCounted
 ## v4.3: the gate world (Species.GATE, main map) hosts every planet's species; gate_pool() and the
 ## spawn loop hold its hostile land animals to about GATE_HOSTILE_SHARE, as on the other worlds,
 ## with at most GATE_CAVE_HOSTILES hostile species round its cave mouth.
+## v4.7: the new horror species (few of each) take the first slots (few_first), the cycle the rest.
 
 const Species = preload("res://data/species.gd")
 ## v4.6 §C: twice the animals of v4.5.2 (96): every planet has twice the species, each about as many
@@ -46,8 +47,11 @@ static func spawn(parent: Node3D, planet_id: String, hf: HeightField, layout: Di
 		sites = Ruins.plan_sites(hf, layout, planet_id, GameState.seed_for("%s:ruins" % Regions.seed_key(planet_id, region)))
 	var spawned := {}
 	var hostile_n := 0
+	var slots := few_first(pool)   # v4.7: the few new species first, then the cycle over the others
+	if not slots.is_empty() and pool.any(func(sp): return not _few(sp)):
+		pool = pool.filter(func(sp): return not _few(sp))
 	for i in COUNT:
-		var sp: Dictionary = pool[i % pool.size()]
+		var sp: Dictionary = slots[i] if i < slots.size() else pool[(i - slots.size()) % pool.size()]
 		if spawned.get(sp["id"], 0) >= int(sp.get("max", 9999)):
 			continue   # giants are rare
 		var hostile := _hostile(sp)
@@ -67,6 +71,21 @@ static func spawn(parent: Node3D, planet_id: String, hf: HeightField, layout: Di
 		spawned[sp["id"]] = spawned.get(sp["id"], 0) + 1
 	_spawn_swimmers(parent, swimmers, hf, layout, player, out, Regions.seed_key(planet_id, region))   # after the land animals
 	return out
+
+## v4.7: the slots before the cycle. The v4.7 species are few (max 2-5), so a turn of the cycle over
+## the whole pool would leave most of their slots empty and the map short of animals. They come first,
+## each up to its max, and the cycle shares the rest of COUNT among the planet's other species as
+## before. With no v4.7 species in the pool the map is as in v4.6.
+static func few_first(pool: Array) -> Array:
+	var slots := []
+	for sp in pool:
+		if _few(sp):
+			for k in int(sp.get("max", 1)):
+				slots.append(sp)
+	return slots
+
+static func _few(sp: Dictionary) -> bool:
+	return sp.get("added", "") == "v4.7"
 
 ## v4.4: the creature node for a species (the animal-form horrors have their own behaviour).
 static func new_creature(sp: Dictionary) -> Creature:
