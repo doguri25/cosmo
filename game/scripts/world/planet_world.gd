@@ -289,9 +289,15 @@ func player_shelter_at(pos: Vector3) -> bool:
 			return true
 	return false
 
+## v4.7: the shield's radius when the hazard under way wore it (HazardDirector sets it before the wear,
+## clears it when the hazard is over): the shelter that wears the extension out still covers the
+## explorer for that hazard. 0 otherwise.
+var pod_cover_r := 0.0
+
 ## Inside the pod's shield: POD_SHELTER_R, wider with the shield extension (v4.6: by its level).
 func in_pod_shelter(pos: Vector3) -> bool:
-	return Vector2(pos.x - _pod_pos.x, pos.z - _pod_pos.z).length() < GameState.gear("pod_shield")
+	var r := maxf(GameState.gear("pod_shield"), pod_cover_r)
+	return Vector2(pos.x - _pod_pos.x, pos.z - _pod_pos.z).length() < r
 
 ## In the ring only the shield extension covers: inside it, beyond the pod's own POD_SHELTER_R.
 func in_pod_ring(pos: Vector3) -> bool:

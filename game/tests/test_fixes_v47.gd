@@ -267,3 +267,35 @@ func test_a_codex_left_mid_build_stops_building() -> void:
 		frames += 1
 	assert_eq(g.get_child_count(), codex.size(), "and the rest after")
 	term.queue_free()
+
+# ------------------------------------------------------------------ found on the way
+## Found with B3: taking shelter in the pod's extended shield during a hazard wears the extension 4 %
+## (once a hazard). When that wear broke it, the shield shrank to the pod's own 8 m on the next frame
+## and the explorer, still where the shelter was taken, stood in the hazard. Now the shelter that wears
+## the extension out covers the explorer until that hazard is over; the next hazard finds it broken.
+func test_the_shelter_that_breaks_the_pod_shield_still_covers_that_hazard() -> void:
+	GameState.set_item("pod_shield", 1, 3.0)   # one shelter (4 %) wears it out
+	var w = await _load("solaris")
+	var hd: HazardDirector = null
+	for c in w.get_children():
+		if c is HazardDirector:
+			hd = c
+	assert_true(hd != null, "Solaris has its hazards")
+	hd.set_process(false)
+	var ring: Vector3 = w.pod_position() + Vector3(9.0, 0, 0)   # beyond the pod's 8 m, inside Lv1's 10 m
+	w.player.global_position = Vector3(ring.x, w.hf.height_at(ring.x, ring.z) + 1.0, ring.z)
+	var pos: Vector3 = w.player.global_position
+	assert_true(w.in_pod_ring(pos), "in the ring the extension adds")
+	var flare: HazardEvent = hd.event("solar_flare")
+	flare.force_active()
+	hd._process(0.1)
+	assert_true(GameState.is_broken("pod_shield"), "this shelter wore the extension out")
+	hd._process(0.1)
+	assert_true(w.player_shelter_at(pos), "still sheltered through the hazard it was taken for")
+	flare.state = HazardEvent.IDLE
+	hd._process(0.1)
+	assert_false(w.player_shelter_at(pos), "after it: the pod's own 8 m")
+	flare.force_active()
+	hd._process(0.1)
+	assert_false(w.player_shelter_at(pos), "the next hazard finds it broken")
+	await _drop(w)
