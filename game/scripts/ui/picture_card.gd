@@ -146,6 +146,7 @@ func _build_info(c: Dictionary, side: VBoxContainer) -> void:
 	_info = ScrollContainer.new()
 	_info.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_info.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	UIStyle.touch_scroll(_info)
 	side.add_child(_info)
 	var iv := VBoxContainer.new()
 	iv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -217,6 +218,7 @@ func _build_quiz_box(side: VBoxContainer) -> void:
 	var sc := ScrollContainer.new()
 	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	UIStyle.touch_scroll(sc)
 	_quiz_box.add_child(sc)
 	var qv := VBoxContainer.new()
 	qv.size_flags_horizontal = Control.SIZE_EXPAND_FILL

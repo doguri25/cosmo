@@ -112,6 +112,29 @@ static func fit_tree(n: Node) -> void:
 	for b in n.find_children("*", "BaseButton", true, false):
 		(b as Control).custom_minimum_size = (b as Control).custom_minimum_size.max(m)
 
+## v4.5.2: a finger drag scrolls a ScrollContainer only once the drag reaches it, and on the way up
+## from the control under the finger a card (PanelContainer) or a button stops it
+## (MOUSE_FILTER_STOP) — a list made of cards, like the warp tab, did not scroll on a phone at all.
+## Everything inside `scroll`, now and added later, passes the drag on instead. The engine still
+## presses a button that was tapped, and not one the finger slid over to scroll.
+static func touch_scroll(scroll: ScrollContainer) -> void:
+	var pass_on := func(n: Node) -> void:
+		if n is Control and not n is ScrollBar and (n as Control).mouse_filter == Control.MOUSE_FILTER_STOP \
+				and scroll.is_ancestor_of(n):
+			(n as Control).mouse_filter = Control.MOUSE_FILTER_PASS
+	for n in scroll.find_children("*", "Control", true, false):
+		pass_on.call(n)
+	var hook := func() -> void:
+		if not scroll.get_tree().node_added.is_connected(pass_on):
+			scroll.get_tree().node_added.connect(pass_on)
+	var unhook := func() -> void:
+		if scroll.get_tree().node_added.is_connected(pass_on):
+			scroll.get_tree().node_added.disconnect(pass_on)
+	scroll.tree_entered.connect(hook)
+	scroll.tree_exiting.connect(unhook)
+	if scroll.is_inside_tree():
+		hook.call()
+
 ## display: Russo One (numbers, latin titles) · label/kicker: Chakra Petch · body/heavy: Pretendard.
 ## Latin faces fall back to Pretendard for Hangul.
 static func font(kind: String) -> Font:

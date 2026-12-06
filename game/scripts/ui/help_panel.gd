@@ -51,6 +51,7 @@ func _ready() -> void:
 	# close button), and a phone or tablet reads its touch controls first
 	_scroll = ScrollContainer.new()
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	UIStyle.touch_scroll(_scroll)
 	v.add_child(_scroll)
 	_body = VBoxContainer.new()
 	_body.add_theme_constant_override("separation", 10)
