@@ -128,7 +128,7 @@ func test_free_mode_keeps_cores_chapters_and_the_gate_ceremony() -> void:
 	GameState.start_story("researcher")
 	assert_eq(Progression.chapter_ids(), chapters, "the same chapters in both modes")
 	GameState.reset()
-	GameState.owned["jet_boots"] = true
+	GameState.set_item("jet_boots", 1)
 	for id in Sectors.core_planets("boreas"):
 		GameState.cores[id] = true
 	assert_true(Progression.gate_unlocked("boreas"), "the cores open the Boreas gate's sanctum")
