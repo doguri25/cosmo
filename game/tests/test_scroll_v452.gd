@@ -127,3 +127,86 @@ func test_no_scroll_box_stops_a_finger() -> void:
 	assert_true(sp.is_empty(), "picture card: %s" % [sp.slice(0, 6)])
 	host.queue_free()
 	await _restore()
+
+## Taps on a finger: down at `at`, small slides `wobble`, up where it ended.
+func _tap(at: Vector2, wobble: Array) -> void:
+	var t := InputEventScreenTouch.new()
+	t.position = at
+	t.pressed = true
+	await _ev(t)
+	var p := at
+	for w in wobble:
+		var d := InputEventScreenDrag.new()
+		d.relative = w
+		p += w
+		d.position = p
+		await _ev(d)
+	var u := InputEventScreenTouch.new()
+	u.position = p
+	await _ev(u)
+	for i in 2:
+		await tree.process_frame
+
+func _counted(term) -> Array:
+	var presses := [0]
+	for b in term._content.find_children("*", "Button", true, false):
+		(b as Button).pressed.connect(func(): presses[0] += 1)
+	return presses
+
+# Final review C1: the scroll box began a scroll at the first pixel a finger moved (Godot's deadzone is
+# 0), and a scroll that begins lets go of the button under the finger: a real tap wobbles a pixel or
+# two, so taps on the list's buttons often did nothing. A tap that wobbles a few pixels still presses;
+# a swipe still scrolls without pressing.
+func test_a_wobbly_tap_still_presses() -> void:
+	await _phone()
+	var term = load("res://scripts/ui/terminal.gd").new()
+	tree.root.add_child(term)
+	term.open("warp")
+	for tab in ["warp", "shop"]:
+		term.show_tab(tab)
+		for i in 3:
+			await tree.process_frame
+		var scroll := _scroll_of(term)
+		var box := scroll.get_global_rect()
+		var b: Button = term._content.find_children("*", "Button", true, false).filter(func(x): return box.encloses(x.get_global_rect()) and not x.disabled)[0]
+		var presses := [0]
+		var label := b.text   # (a press may rebuild the tab)
+		b.pressed.connect(func(): presses[0] += 1)
+		await _tap(b.get_global_rect().get_center(), [Vector2(0, 2), Vector2(1, -1), Vector2(0, 3)])
+		assert_eq(presses[0], 1, "%s tab: a tap that wobbles 4 px presses \"%s\"" % [tab, label])
+		assert_eq(scroll.scroll_vertical, 0, "%s tab: and does not scroll" % tab)
+	term.queue_free()
+	await _restore()
+
+# Final review I1: a finger that stops a gliding list (after a flick) also pressed the button it came
+# down on — a 구입, a 워프 or a quiz answer. The tap that stops the glide presses nothing; the next does.
+func test_a_tap_that_stops_a_glide_presses_nothing() -> void:
+	await _phone()
+	var term = load("res://scripts/ui/terminal.gd").new()
+	tree.root.add_child(term)
+	term.open("warp")
+	for i in 4:
+		await tree.process_frame
+	var scroll := _scroll_of(term)
+	var box := scroll.get_global_rect()
+	var presses := _counted(term)
+	var start := box.position + Vector2(box.size.x * 0.5, box.size.y * 0.8)
+	await _swipe(start, -240.0)   # a flick: the list glides on
+	var y0 := scroll.scroll_vertical
+	await tree.process_frame
+	assert_true(scroll.scroll_vertical != y0, "the list glides after the flick (%d → %d)" % [y0, scroll.scroll_vertical])
+	var b: Button = term._content.find_children("*", "Button", true, false).filter(func(x): return box.grow(-40.0).encloses(x.get_global_rect()) and not x.disabled)[0]
+	await _tap(b.get_global_rect().get_center(), [])
+	assert_eq(presses[0], 0, "the tap that stops the glide presses nothing")
+	var y1 := scroll.scroll_vertical
+	for i in 3:
+		await tree.process_frame
+	assert_eq(scroll.scroll_vertical, y1, "the glide stopped")
+	if not is_instance_valid(b):   # (pressed: the tab was rebuilt)
+		presses = _counted(term)
+		presses[0] = 0
+		b = term._content.find_children("*", "Button", true, false).filter(func(x): return box.grow(-40.0).encloses(x.get_global_rect()) and not x.disabled)[0]
+	await _tap(b.get_global_rect().get_center(), [])
+	assert_eq(presses[0], 1, "the next tap presses")
+	term.queue_free()
+	await _restore()

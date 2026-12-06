@@ -24,6 +24,7 @@ const RED := ACCENT
 # --- shape, size, type scale
 const SKEW := Vector2(-0.18, 0.0)
 const TOUCH := 48
+const TAP_SLOP_CSS := 10.0   # v4.5.2: how far a tap may wobble on a touch screen before a list scrolls
 const FS_LABEL := 16
 const FS_BODY := 18
 const FS_H2 := 24
@@ -117,6 +118,10 @@ static func fit_tree(n: Node) -> void:
 ## (MOUSE_FILTER_STOP) — a list made of cards, like the warp tab, did not scroll on a phone at all.
 ## Everything inside `scroll`, now and added later, passes the drag on instead. The engine still
 ## presses a button that was tapped, and not one the finger slid over to scroll.
+## Final review: a scroll that begins lets go of the button under the finger, and Godot's deadzone is
+## 0 — a tap that wobbled a pixel did nothing. A finger moves TAP_SLOP_CSS before the list scrolls.
+## And a tap that stops a gliding list (after a flick) only stops it, as phone lists do: it pressed
+## the button it came down on (a 구입, a 워프, a quiz answer).
 static func touch_scroll(scroll: ScrollContainer) -> void:
 	var pass_on := func(n: Node) -> void:
 		if n is Control and not n is ScrollBar and (n as Control).mouse_filter == Control.MOUSE_FILTER_STOP \
@@ -125,6 +130,7 @@ static func touch_scroll(scroll: ScrollContainer) -> void:
 	for n in scroll.find_children("*", "Control", true, false):
 		pass_on.call(n)
 	var hook := func() -> void:
+		scroll.scroll_deadzone = ceili(TAP_SLOP_CSS / maxf(css_per_px(scroll.get_viewport()), 0.01))
 		if not scroll.get_tree().node_added.is_connected(pass_on):
 			scroll.get_tree().node_added.connect(pass_on)
 	var unhook := func() -> void:
@@ -134,6 +140,19 @@ static func touch_scroll(scroll: ScrollContainer) -> void:
 	scroll.tree_exiting.connect(unhook)
 	if scroll.is_inside_tree():
 		hook.call()
+	# moving: from the drag passing the deadzone to the end of its glide; and the frame a glide ended.
+	# The press that stops a glide reaches us either still moving (the box ends the glide after this
+	# signal) or just ended: a box that follows focus ends it when the button takes focus, first.
+	var moving := [false, -1]
+	scroll.scroll_started.connect(func(): moving[0] = true)
+	scroll.scroll_ended.connect(func() -> void:
+		moving[0] = false
+		moving[1] = Engine.get_process_frames())
+	# (deferred: the button takes the finger's touch after its mouse press, and would take it again)
+	scroll.gui_input.connect(func(e: InputEvent) -> void:
+		if (moving[0] or moving[1] == Engine.get_process_frames()) and e is InputEventMouseButton \
+				and e.button_index == MOUSE_BUTTON_LEFT and e.pressed:
+			scroll.propagate_notification.call_deferred(Control.NOTIFICATION_SCROLL_BEGIN))
 
 ## display: Russo One (numbers, latin titles) · label/kicker: Chakra Petch · body/heavy: Pretendard.
 ## Latin faces fall back to Pretendard for Hangul.
