@@ -91,8 +91,8 @@ const SHOP := [
 		"wear": [2.0, 1.0], "wear_text": "행성에 착륙할 때마다 2%"},
 	{"id": "nano_mend", "name": "나노 수선젤", "cost_cr": 760, "cost_sp": 260, "cat": "gear", "resist": "",
 		"desc": "피해 없이 5초가 지나면 슈트의 찢어진 곳을 스스로 메운다.",
-		"levels": [0.2, 0.35, 0.5, 0.7, 0.9], "none": 0.0, "show": [["", "num", "슈트 초당 +%s"]],
-		"wear": [1.0, 5.0], "wear_text": "슈트를 5 고칠 때마다 1%"},
+		"levels": [0.2, 0.35, 0.5, 0.7, 0.9], "none": 0.0, "show": [["", "num", "슈트를 초당 %s%%씩 회복"]],
+		"wear": [1.0, 5.0], "wear_text": "슈트를 5% 회복할 때마다 1%"},
 	{"id": "shock_legs", "name": "낙하 완충기", "cost_cr": 600, "cost_sp": 180, "cat": "gear", "resist": "",
 		"desc": "다리에 다는 완충 장치. 더 높은 곳에서 떨어져도 다치지 않는다(기본 15 m/s).",
 		"levels": [17.0, 19.0, 21.0, 23.0, 26.0], "none": 15.0,
@@ -116,7 +116,7 @@ const SHOP := [
 	{"id": "field_analyzer", "name": "현장 분석기", "cost_cr": 740, "cost_sp": 240, "cat": "pod", "resist": "",
 		"desc": "표본 분석소의 장비를 보강해 분석 보상이 늘어난다.",
 		"levels": [1.05, 1.1, 1.15, 1.2, 1.25], "none": 1.0, "show": [["", "inc", "분석 보상 +%s%%"]],
-		"wear": [2.0, 1.0], "wear_text": "분석할 때마다 2%"},
+		"wear": [2.0, 1.0], "wear_text": "표본 하나를 분석할 때마다 2%(한 번에 최대 20%)"},
 ]
 
 const CONSUMABLES := [

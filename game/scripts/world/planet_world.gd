@@ -87,13 +87,17 @@ func load_planet(id: String, region: String = "main") -> void:
 	region_id = region if Regions.has_region(id, region) else "main"
 	planet = Regions.planet_view(id, region_id)
 	layout = Layout.get_region(id, region_id)
+	# v4.7 B1: a landing is an arrival from another planet (a warp). The same planet's map loading again
+	# (out of a cave, a flight to another region, a continued game) is no landing: every other way in
+	# sets current_planet before it loads.
+	var landing: bool = id != GameState.current_planet
 	GameState.current_planet = id
 	GameState.current_region = region_id
 	first_landing = not GameState.visited.has(id)
 	var first_region := not GameState.visited_regions.has(Regions.key(id, region_id))
 	GameState.visited[id] = true
 	GameState.visited_regions[Regions.key(id, region_id)] = true
-	if not planet.get("is_hub", false):
+	if landing and not planet.get("is_hub", false):
 		GameState.wear("exp_radar", 1.0)   # v4.6: each landing on a planet wears the AI radar (2 % at Lv1)
 	if GameState.dead:
 		GameState.respawn()
@@ -285,9 +289,15 @@ func player_shelter_at(pos: Vector3) -> bool:
 			return true
 	return false
 
+## v4.7: the shield's radius when the hazard under way wore it (HazardDirector sets it before the wear,
+## clears it when the hazard is over): the shelter that wears the extension out still covers the
+## explorer for that hazard. 0 otherwise.
+var pod_cover_r := 0.0
+
 ## Inside the pod's shield: POD_SHELTER_R, wider with the shield extension (v4.6: by its level).
 func in_pod_shelter(pos: Vector3) -> bool:
-	return Vector2(pos.x - _pod_pos.x, pos.z - _pod_pos.z).length() < GameState.gear("pod_shield")
+	var r := maxf(GameState.gear("pod_shield"), pod_cover_r)
+	return Vector2(pos.x - _pod_pos.x, pos.z - _pod_pos.z).length() < r
 
 ## In the ring only the shield extension covers: inside it, beyond the pod's own POD_SHELTER_R.
 func in_pod_ring(pos: Vector3) -> bool:

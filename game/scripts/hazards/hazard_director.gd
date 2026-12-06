@@ -392,10 +392,17 @@ func _process(dt: float) -> void:
 	# v4.6: taking shelter in the pod's extended shield while a hazard threatens wears it (4 % at Lv1):
 	# once a threat (stepping in and out at its edge is one shelter), and only in the ring the extension
 	# adds (inside the pod's own 8 m the extension is not used)
+	# v4.7: the radius is read before the wear and held for the threat (world.pod_cover_r): the shelter
+	# that wears the extension out still covers the explorer until the threat is over
 	var threat := _threatened()
+	var holds: bool = "pod_cover_r" in world
 	if not threat:
 		_pod_cover = false
+		if holds:
+			world.pod_cover_r = 0.0
 	elif not _pod_cover and sheltered and world.has_method("in_pod_ring") and world.in_pod_ring(pos):
+		if holds:
+			world.pod_cover_r = GameState.gear("pod_shield")
 		GameState.wear("pod_shield", 1.0)
 		_pod_cover = true
 	# river surges

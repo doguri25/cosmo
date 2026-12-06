@@ -48,6 +48,13 @@ var _keys: Label              # the key hints (hidden on a phone)
 var _thumb_wait: Array = []   # v4.5 §3: [TextureRect, picture id] waiting for their thumbnails, one per frame
 var _gallery := {}            # concept id -> [kicker, title] of its gallery card (updated in place)
 var _gallery_line: Label
+## v4.7 B6: the codex builds this many species cards on the frame it opens (a screenful or two at the top
+## of the list), then CODEX_PER_FRAME on each frame after until every species has its card.
+const CODEX_FIRST := 24
+const CODEX_PER_FRAME := 12
+var _codex_grid: GridContainer = null   # the codex page's grid, while cards are still to come
+var _codex_list: Array = []             # the codex being carded
+var _codex_next := 0                    # the next species of _codex_list to card
 
 func _ready() -> void:
 	layer = 20
@@ -292,6 +299,7 @@ func show_tab(t: String) -> void:
 		_last_tab = t
 	for id in _tab_buttons:
 		_tab_buttons[id].set_pressed_no_signal(id == t)
+	_codex_stop()   # (v4.7 B6: a codex page still being built is gone)
 	for c in _content.get_children():
 		_content.remove_child(c)
 		c.queue_free()
@@ -514,7 +522,7 @@ func _item_card(g: GridContainer, it: Dictionary, hub: bool, col: Color) -> void
 				Events.notify_icon("수리 완료: %s" % it["name"], Items.icon_path(id))
 			show_tab("shop"), col)
 	else:
-		_action(v, "repair", "수리할 곳이 없습니다", "수리", false, func(): pass, col)
+		_action(v, "repair", "수리할 필요가 없습니다", "수리", false, func(): pass, col)   # (v4.7 B5: durability 100 %)
 
 ## v4.6 §I: the bag: up to five of each supply, bought at the hub and used anywhere.
 func _bag() -> void:
@@ -561,20 +569,15 @@ func _tab_codex() -> void:
 	var codex := Species.codex()   # v4: with the region creatures
 	_h("생물 도감 %d / %d" % [GameState.discovered.size(), codex.size()])
 	var g := _grid()
-	for sp in codex:
-		var known: bool = GameState.discovered.has(sp["id"])
-		var pl: String = Planets.get_planet(sp["planet"])["name"]
-		if sp.has("region"):
-			pl += " · " + Regions.name_of(sp["planet"], String(sp["region"]).get_slice(":", 1))
-		var v := _card(g, Color(sp["color"]) if known else UIStyle.MUTED, 0.9 if known else 0.6)
-		if known:
-			v.add_child(UIStyle.label(sp["name"], 20, UIStyle.TEXT, "heavy"))
-			v.add_child(UIStyle.label(sp["latin"], 16, UIStyle.MUTED, "label"))
-			v.add_child(UIStyle.para("%s · %s · 발광 %s · %s" % [pl, sp["biome"], sp["wavelength"], sp["biochem"]], 16, UIStyle.PRIMARY))
-			v.add_child(UIStyle.para("%s %s" % [sp["desc"], sp["deep_note"]], 16, UIStyle.TEXT))
-		else:
-			v.add_child(UIStyle.label("??? 미확인 생물", 20, UIStyle.MUTED, "heavy"))
-			v.add_child(UIStyle.para("%s · %s 서식 — 스캐너로 등록하세요" % [pl, sp["biome"]], 16, UIStyle.MUTED))
+	# v4.7 B6: the first cards now (the top of the list: what the screen shows), the rest a few a frame
+	# (_process) — 221 cards and more in one frame made opening the codex a long frame
+	for i in mini(CODEX_FIRST, codex.size()):
+		_codex_card(g, codex[i])
+	_codex_grid = g
+	_codex_list = codex
+	_codex_next = mini(CODEX_FIRST, codex.size())
+	if _codex_next < codex.size():
+		set_process(true)
 	_h("위험 도감 · 과학 노트", UIStyle.HIGHLIGHT)
 	var any := false
 	for id in ScienceNotes.ALL:
@@ -584,6 +587,45 @@ func _tab_codex() -> void:
 			any = true
 	if not any:
 		_p("아직 마주친 위험이 없습니다. 재해를 처음 만나면 여기에 기록됩니다.", UIStyle.MUTED)
+
+## A species' codex card: what the scanner recorded, or where to look for it. Returns the card.
+func _codex_card(g: GridContainer, sp: Dictionary) -> Control:
+	var known: bool = GameState.discovered.has(sp["id"])
+	var pl: String = Planets.get_planet(sp["planet"])["name"]
+	if sp.has("region"):
+		pl += " · " + Regions.name_of(sp["planet"], String(sp["region"]).get_slice(":", 1))
+	var v := _card(g, Color(sp["color"]) if known else UIStyle.MUTED, 0.9 if known else 0.6)
+	if known:
+		v.add_child(UIStyle.label(sp["name"], 20, UIStyle.TEXT, "heavy"))
+		v.add_child(UIStyle.label(sp["latin"], 16, UIStyle.MUTED, "label"))
+		v.add_child(UIStyle.para("%s · %s · 발광 %s · %s" % [pl, sp["biome"], sp["wavelength"], sp["biochem"]], 16, UIStyle.PRIMARY))
+		v.add_child(UIStyle.para("%s %s" % [sp["desc"], sp["deep_note"]], 16, UIStyle.TEXT))
+	else:
+		v.add_child(UIStyle.label("??? 미확인 생물", 20, UIStyle.MUTED, "heavy"))
+		v.add_child(UIStyle.para("%s · %s 서식 — 스캐너로 등록하세요" % [pl, sp["biome"]], 16, UIStyle.MUTED))
+	return v.get_parent() as Control
+
+## v4.7 B6: the codex cards not built yet, CODEX_PER_FRAME a frame, while the codex page is up and the
+## terminal shows. Returns whether some are left.
+func _codex_step() -> bool:
+	if _codex_next >= _codex_list.size():
+		return false
+	if _page != "codex" or not is_instance_valid(_codex_grid) or _codex_grid.is_queued_for_deletion():
+		_codex_stop()
+		return false
+	var end := mini(_codex_next + CODEX_PER_FRAME, _codex_list.size())
+	for i in range(_codex_next, end):
+		var card := _codex_card(_codex_grid, _codex_list[i])
+		for b in card.find_children("*", "BaseButton", true, false):   # (as show_tab does for the page)
+			b.focus_mode = Control.FOCUS_ALL
+		UIStyle.fit_tree(card)
+	_codex_next = end
+	return _codex_next < _codex_list.size()
+
+func _codex_stop() -> void:
+	_codex_list = []
+	_codex_next = 0
+	_codex_grid = null
 
 func _tab_mission() -> void:
 	if GameState.mode == "story" and not GameState.story.is_empty():
@@ -826,11 +868,16 @@ func _tab_warp() -> void:
 		if not status.is_empty():
 			v.add_child(UIStyle.para(" · ".join(status), 16, UIStyle.ACCENT if locked else UIStyle.GREEN))
 		var missing := []
+		var broken := []   # v4.7 B4: a broken item does nothing there either — named as broken, not as not owned
 		for r in p["recommended"]:
 			if not GameState.has_item(r):
 				missing.append(Items.by_id(r)["name"])
+			elif GameState.is_broken(r):
+				broken.append(Items.by_id(r)["name"])
 		if not missing.is_empty():
 			v.add_child(UIStyle.para("권장 장비 없음: " + ", ".join(missing), 16, UIStyle.HIGHLIGHT))
+		if not broken.is_empty():
+			v.add_child(UIStyle.para("권장 장비 고장: " + ", ".join(broken), 16, UIStyle.ACCENT))
 		var pid: String = id
 		var rsel := warp_region(id)
 		var chips := HFlowContainer.new()   # v4 §7: planet -> region
@@ -1011,17 +1058,23 @@ func _refresh_gallery() -> void:
 		(row[0] as Label).text = where if GameState.cards_seen.has(c["id"]) else "NEW · " + where
 		(row[1] as Label).text = c["title"] + ("  ★" if int(GameState.quiz_correct.get(c["id"], 0)) >= 2 else "")
 
-## Thumbnails come in one per frame (the first look at the gallery never stalls a frame for long).
+## Thumbnails come in one per frame (the first look at the gallery never stalls a frame for long), and
+## v4.7 B6: the codex cards not built yet, CODEX_PER_FRAME a frame. Nothing while the terminal is
+## closed (opening it builds its page again).
 func _process(_dt: float) -> void:
+	if not visible:
+		set_process(false)
+		return
+	var codex_left := _codex_step()
 	while not _thumb_wait.is_empty() and not is_instance_valid(_thumb_wait[0][0]):
 		_thumb_wait.pop_front()
-	if _thumb_wait.is_empty() or not visible:
-		set_process(not _thumb_wait.is_empty() and visible)
-		return
-	var t := Illustrations.thumb(_thumb_wait[0][1])
-	if t != null:
-		(_thumb_wait[0][0] as TextureRect).texture = t
-		_thumb_wait.pop_front()
+	if not _thumb_wait.is_empty():
+		var t := Illustrations.thumb(_thumb_wait[0][1])
+		if t != null:
+			(_thumb_wait[0][0] as TextureRect).texture = t
+			_thumb_wait.pop_front()
+	if not codex_left and _thumb_wait.is_empty():
+		set_process(false)
 
 ## A concept's picture card: over the world when there is one (it holds the shield), else over the terminal.
 func _open_card(cid: String) -> void:

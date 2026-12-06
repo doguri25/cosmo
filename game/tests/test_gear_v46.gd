@@ -507,7 +507,8 @@ func test_analysis_reward_per_level_and_wear() -> void:
 		Shop.analyze_all()
 		cr.append(GameState.credits - c0)
 		if lv > 0:
-			assert_near(GameState.durability("field_analyzer"), 100.0 - 2.0 * Items.wear_level_factor(lv), 0.0001, "an analysis wears it 2 %% × the level factor (Lv%d)" % lv)
+			# (v4.7 B2: by the specimens analysed — two here)
+			assert_near(GameState.durability("field_analyzer"), 100.0 - 2.0 * 2.0 * Items.wear_level_factor(lv), 0.0001, "two specimens wear it 2 × 2 %% × the level factor (Lv%d)" % lv)
 	var raw := int(Species.by_id("volt_mantis")["value_cr"]) + int(Species.by_id("helio_lotus")["value_cr"])
 	assert_eq(cr[0], raw, "bare: the species' value")
 	for lv in range(1, 6):

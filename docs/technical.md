@@ -257,7 +257,7 @@ boot.tscn ─ boot.gd (저장 불러오기 · URL 파라미터 · 휴대폰 UI �
   - 값: 크레딧·과학 점수는 바탕과 같고, 체력은 `round(바탕 × scale_mult)`(최소 20), DNA는 바탕 DNA 끝 세 글자를 `N#V`로 바꾼다. 만든 사전은 읽기 전용이다(`ALL`의 상수처럼 공유).
   - 거대한 바탕(아비시아의 심연의 거신·공허 해파리)의 변종은 크기를 줄이고 수를 낮췄다(`mist_colossus` 최대 2, `veil_void_jelly` 최대 4).
 - **읽는 곳**: `Species.all()`은 `ALL`의 각 종 바로 뒤에 그 v4.6 변종을 끼운 목록이다(한 번 만들고 캐시). `for_planet`·`by_id`·`codex()`·`StoryCond.species()`가 이것을 읽는다. `v46()`, `v46_of(바탕 id)`. `ALL`은 v4.5.2 표 그대로다.
-  - 지역: `Regions.species_for`가 지역 목록에 있는 종마다 그 v4.6 변종을 바로 뒤에 붙인다. 지역 전용 변종(`Regions.VARIANTS`)은 늘리지 않는다. 노바 테라 외곽에 지역 변종 2종(`lakeside_lantern` 호숫가 등불버섯, `furrow_hopper` 밭고랑 뜀벌레)을 더했다. 둘 다 그 지도에 이미 있는 모델을 쓴다.
+  - 지역: `Regions.species_for`가 지역 목록에 있는 종마다 그 v4.6 변종을 바로 뒤에 붙인다. 지역 전용 변종(`Regions.VARIANTS`)은 늘리지 않는다. 노바 테라 외곽에 지역 변종 2종(`lakeside_lantern` 호숫가 등불버섯, `furrow_hopper` 밭고랑 뜀벌레)을 더했다(지역 변종 28 → 30종). 둘 다 그 지도에 이미 있는 모델을 쓴다.
   - 도감: 바탕 바로 뒤에 놓인다(188 + 거대 3 + 지역 변종 30).
   - 퀴즈 훅: v4.6 종은 바탕의 과학 노트(`note`)를 지닌다(지역 변종은 v4처럼 지운다). 첫 스캔은 `species_first`와 그 노트 퀴즈를 걸고, `FieldCards`는 그 종과 바탕 종의 그림 카드(`species:<바탕>`)를 건다.
   - 세는 곳: 장·이야기의 `scanned_n` 목표(8·6·6·3·1종)는 수만 세므로 쉬워질 뿐이다. 지역 일지는 지역 목록(변종 포함)을 세고 `discovered`가 전역이라 다른 지도에서 만난 종도 센다. 학습 배지는 종 수가 아니라 개념 퀴즈를 센다.
@@ -308,16 +308,16 @@ boot.tscn ─ boot.gd (저장 불러오기 · URL 파라미터 · 휴대폰 UI �
 | `jet_boots` | 제트 부츠 | 810/250 | 이동 +8 → +35%, 점프 ×1.06 → ×1.3, 밀림 −20 → −72%, 다른 물살 −10 → −45% | 150 m마다 1% | `Player.speed_factor`·점프, `River`(밀기·물살), `_wear_gear` |
 | `heat_coat` 외 저항 5종 | 내열·보온·방사선·내산·가스·절연 | 580~760/180~290 | 피해 −20 → −72%(`RESIST`) | 피해를 막는 2초마다 1%(일격은 2초 분량) | `GameState.resist_factor`(재해·강·바다·바위), `tick_gear` |
 | `armor_plate` | 복합 장갑판 | 720/220 | 모든 슈트 피해 −6 → −30% | 막은 피해 8마다 1% | `GameState.apply_damage` |
-| `pod_shield` | 탐사정 차폐 확장 | 540/140 | 대피 반경 10 → 18 m(없으면 8) | 재해 하나에 4%, 넓힌 고리 안에 처음 들어설 때 한 번(기본 8 m 안은 안 닳음, 고리 가장자리를 들락거려도 그 재해에는 다시 안 닳음) | `planet_world.in_pod_shelter`·`in_pod_ring`, `HazardDirector` |
+| `pod_shield` | 탐사정 차폐 확장 | 540/140 | 대피 반경 10 → 18 m(없으면 8) | 재해 하나에 4%, 넓힌 고리 안에 처음 들어설 때 한 번(기본 8 m 안은 안 닳음, 고리 가장자리를 들락거려도 그 재해에는 다시 안 닳음). v4.7: 닳기 전의 반경을 그 재해가 끝날 때까지 지킨다(`pod_cover_r`: 고장 나게 한 대피도 그 재해 동안 덮는다) | `planet_world.in_pod_shelter`·`in_pod_ring`, `HazardDirector` |
 | `rocket_suit` | 로켓 슈트 | 940/320 | 추력 ×0.6 → ×1.15(옛 = Lv4) | 분사 2초마다 1% | `RocketSuit.thrust`·`step` |
-| `warp_mk2` | 워프 드라이브 Mk.II | 760/270 | 워프 시간 −10 → −45% | 워프마다 5%(짧은 비행은 안 닳음) | `Travel.duration`·`leaving` |
-| `exp_radar` | AI 레이더망 | 680/400 | 레이더 ×1.25 → ×2.25, 재해 예고 +5 s × (배율 − 1) | 착륙마다 2%(허브 제외) | `Minimap.radar_range`, `HazardDirector.warning_lead`, `load_planet` |
-| `nano_mend` | 나노 수선젤 | 760/260 | 피해 없이 5초 뒤 슈트 초당 +0.2 → +0.9 | 슈트 5 고칠 때마다 1% | `GameState.tick_gear` |
-| `shock_legs` | 낙하 완충기 | 600/180 | 안전 낙하 17 → 26 m/s(없으면 15), 낙하 피해 −15 → −70% | 세게 착지할 때마다 3% | `Player.hard_landing`(행성·동굴) |
+| `warp_mk2` | 워프 드라이브 Mk.II | 760/270 | 워프 시간 −10 → −45% | 워프마다 5%(짧은 비행은 안 닳음). v4.7: 그 워프의 시간은 닳기 전에 읽는다(고장 나는 워프도 짧다) | `Travel.duration`·`leaving`·`trip_time` |
+| `exp_radar` | AI 레이더망 | 680/400 | 레이더 ×1.25 → ×2.25, 재해 예고 +5 s × (배율 − 1) | 착륙마다 2%(허브 제외). v4.7: 다른 행성에서 도착할 때만 — 동굴에서 나오기·지역 비행·이어 하기는 착륙이 아니다 | `Minimap.radar_range`, `HazardDirector.warning_lead`, `load_planet` |
+| `nano_mend` | 나노 수선젤 | 760/260 | 피해 없이 5초 뒤 슈트를 초당 0.2 → 0.9%씩 회복 | 슈트를 5% 회복할 때마다 1% | `GameState.tick_gear` |
+| `shock_legs` | 낙하 완충기 | 600/180 | 안전 낙하 17 → 26 m/s(없으면 15), 낙하 피해 −15 → −70% | 세게 착지할 때마다 3%. v4.7: 그 착지의 완충은 닳기 전에 읽는다 | `Player.hard_landing`(행성·동굴) |
 | `dive_kit` | 잠수 호흡기 | 580/170 | 물속 산소 소모 −10 → −50%, 헤엄 +5 → +25% | 물속 20초마다 1% | `PlanetLiquid.drown_o2`, `Player.swim_factor`, `_wear_gear` |
 | `scan_lens` | 광역 스캔 렌즈 | 560/200 | 스캔 거리 33 → 45 m(없으면 30) | 스캔마다 1% | `ExplorerTools.range_of` |
 | `capture_coil` | 포획 사거리 코일 | 600/180 | 포획 거리 18 → 26 m(없으면 16) | 포획마다 2% | `ExplorerTools.range_of` |
-| `field_analyzer` | 현장 분석기 | 740/240 | 분석 보상 +5 → +25% | 분석마다 2% | `Shop.analyze_all` |
+| `field_analyzer` | 현장 분석기 | 740/240 | 분석 보상 +5 → +25% | 표본 하나마다 2%, 한 번 분석에 최대 10개분(v4.7, `Shop.ANALYZER_WEAR_MAX`) | `Shop.analyze_all` |
 
 - 양자 스캐너 칩은 이제 속도만 올린다(스캔 거리는 광역 스캔 렌즈). 옛 `Items.RESIST_FACTOR`는 없어졌다.
 - **지속 저항 마모**: `resist_factor(channel)`가 그 프레임에 표시만 하고, 행성·동굴 `_process`의 `GameState.tick_gear(dt)`가 표시가 1프레임 안인 저항 장비를 dt만큼 닳게 한다(같은 프레임에 여러 번 불려도 한 번). 일격(`blow = true`: 재해의 타격·바위·얇은 얼음·메탄 폭발)은 그 자리에서 2초 분량.

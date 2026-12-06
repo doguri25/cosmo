@@ -165,7 +165,7 @@ func _ready() -> void:
 	low = GameState.quality == "low"
 	RenderBudget.apply_base(get_viewport(), GameState.quality)   # v4.3: the device's 3D scale and MSAA
 	_p = Regions.planet_view(target, target_region)
-	_dur = Travel.duration(short)
+	_dur = Travel.trip_time(get_tree(), short)   # v4.7 B3: as the drive gave it before this warp wore it
 	_charge = minf(1.0, _dur * 0.3)
 	_arrive = _dur * 0.3
 	if SceneCover.is_up(get_tree()):   # v4.5 §1: a warp from the world (Travel.go covered the screen)
