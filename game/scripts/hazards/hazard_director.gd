@@ -44,7 +44,7 @@ var ice_breaks := 0
 var _dunk := 0.0
 var crevasse_markers: Array = []
 var _prewarned := {}
-var _pod_cover := false               # v4.6: the explorer is in the pod's shelter while a hazard threatens
+var _pod_cover := false               # v4.6: the pod's shield extension has worn for the threat under way
 const RADAR_LEAD := 5.0               # v4.6: the AI radar's early warning (s) at its range ×2 (Lv4)
 var _geyser_fx := []
 var _crystal_lights := []
@@ -389,12 +389,15 @@ func _process(dt: float) -> void:
 	var pos := pl.global_position
 	var feet := pos - Vector3(0, Player.CAPSULE_HALF_HEIGHT, 0)
 	var sheltered: bool = world.player_shelter_at(pos) or world.in_cave()
-	# v4.6: taking shelter in the pod while a hazard threatens wears the pod's shield (4 % at Lv1), once
-	# for each time the explorer comes in
-	var pod: bool = sheltered and world.has_method("in_pod_shelter") and world.in_pod_shelter(pos) and _threatened()
-	if pod and not _pod_cover:
+	# v4.6: taking shelter in the pod's extended shield while a hazard threatens wears it (4 % at Lv1):
+	# once a threat (stepping in and out at its edge is one shelter), and only in the ring the extension
+	# adds (inside the pod's own 8 m the extension is not used)
+	var threat := _threatened()
+	if not threat:
+		_pod_cover = false
+	elif not _pod_cover and sheltered and world.has_method("in_pod_ring") and world.in_pod_ring(pos):
 		GameState.wear("pod_shield", 1.0)
-	_pod_cover = pod
+		_pod_cover = true
 	# river surges
 	if world.has_meta("river"):
 		var river: River = world.get_meta("river")

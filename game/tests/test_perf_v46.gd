@@ -141,33 +141,105 @@ func test_title_warms_nothing_while_its_sections_slide_in() -> void:
 	await tree.process_frame
 	Warmup.release()
 
-## After the intro warmed at its held cuts, the title warms nothing: it answers at once while the
-## explorer chooses (the landing's loading screen takes what is left). A title not after the intro (a
-## later visit, an intro skipped before its first cut) warms as before (the test above).
+## After the intro ran to its end, warming at its held cuts, the title warms nothing while the start
+## planet is the one the intro warmed: it answers at once while the explorer chooses (the landing's
+## loading screen takes what is left).
 func test_title_after_the_intro_cuts_warms_nothing() -> void:
+	await _intro_warmed_and_ended()
+	var title = await _title_rested("story", "")
+	var pre: WarmupPre = title.get_meta("pre")
+	assert_eq(pre.steps, 0, "the title warmed nothing")
+	title.queue_free()
+	await tree.process_frame
+	Warmup.release()
+
+## Review (v4.6): a start planet the intro did not warm (free mode: any planet) is warmed at the title's
+## pace — its draws would otherwise compile in place in the first minute of play.
+func test_title_warms_a_start_planet_the_intro_did_not() -> void:
+	await _intro_warmed_and_ended()
+	var title = await _title_rested("free", "aether")
+	var pre: WarmupPre = title.get_meta("pre")
+	assert_eq(pre.planet, "aether", "the title warms the chosen planet")
+	assert_true(pre.steps > 0, "and warms it (%d)" % pre.steps)
+	title.queue_free()
+	await tree.process_frame
+	Warmup.release()
+
+## Review (v4.6): an intro skipped part-way warmed little: the title warms at its pace.
+func test_title_after_a_skipped_intro_warms() -> void:
 	var intro = await _intro()
 	intro.start_warmup()
 	await tree.process_frame
 	intro._t = intro.SHOT_SEC
 	await tree.process_frame
 	assert_true(Warmup.cut_proxies > 0, "the intro warmed at a cut (%d)" % Warmup.cut_proxies)
+	intro.skip()
 	intro.queue_free()
 	await tree.process_frame
+	var title = await _title_rested("story", "")
+	var pre: WarmupPre = title.get_meta("pre")
+	assert_true(pre.steps > 0, "the title warms after a skipped intro (%d)" % pre.steps)
+	title.queue_free()
+	await tree.process_frame
+	Warmup.release()
+
+func _intro_warmed_and_ended() -> void:
+	var intro = await _intro()
+	intro.start_warmup()
+	await tree.process_frame
+	intro._t = intro.SHOT_SEC
+	await tree.process_frame
+	assert_true(Warmup.cut_proxies > 0, "the intro warmed at a cut (%d)" % Warmup.cut_proxies)
+	intro._finish()   # (its last still ended: not skipped)
+	intro.queue_free()
+	await tree.process_frame
+
+## A title with `mode` (and in free mode `planet`) chosen, its sections at rest, 3 s later.
+func _title_rested(mode: String, planet: String) -> Node:
 	var title = load("res://scenes/title.tscn").instantiate()
 	title.standalone = true
 	tree.root.add_child(title)
+	title.selected_mode = mode
+	if planet != "":
+		title.selected_planet = planet
 	var pre: WarmupPre = title.start_warmup()
+	title.set_meta("pre", pre)
 	var slid := 0
 	while title.sliding() and slid < 2000:
 		slid += 1
 		await tree.process_frame
-	var t0 := Time.get_ticks_msec()   # (the test above: once the sections rest it warms within this)
+	var t0 := Time.get_ticks_msec()   # (the slide-in test: once the sections rest it warms within this)
 	while Time.get_ticks_msec() - t0 < 3000:
 		await tree.process_frame
-	assert_eq(pre.steps, 0, "the title warmed nothing")
-	title.queue_free()
+	return title
+
+## Review (v4.6): the skip button is drawn above the black of a held cut (it was under it: a black
+## screen with nothing to press while the warm-up drew).
+func test_intro_skip_button_shows_over_a_held_cut() -> void:
+	var intro = await _intro()
+	assert_true(intro._skip_btn.get_index() > intro._fade.get_index(), "the skip button over the fade")
+	intro.queue_free()
 	await tree.process_frame
-	Warmup.release()
+
+## Review (v4.6): a held cut's batch is sized from the last batch's frame (about CUT_FRAME_MS a frame), the
+## first one small: on a slow device a frame of 16 compiles took seconds, the screen black and a skip
+## unanswered meanwhile.
+func test_cut_batch_follows_the_last_batch_frame() -> void:
+	assert_eq(WarmupPre.next_batch(0, 0.0), WarmupPre.CUT_FIRST, "the first batch of a session")
+	assert_true(WarmupPre.CUT_FIRST <= 4, "a small first batch (%d)" % WarmupPre.CUT_FIRST)
+	var per := WarmupPre.CUT_FRAME_MS / 12.0
+	assert_eq(WarmupPre.next_batch(4, 4 * per), 12, "as many as fit in a frame")
+	assert_eq(WarmupPre.next_batch(16, 3200.0), 1, "slow: one a frame")
+	assert_eq(WarmupPre.next_batch(4, 8.0), WarmupPre.CUT_BATCH, "fast: at most CUT_BATCH")
+	var intro = await _intro()
+	var pre: WarmupPre = intro.start_warmup()
+	await tree.process_frame
+	intro._t = intro.SHOT_SEC
+	var before: int = pre.steps
+	await tree.process_frame
+	assert_true(pre.steps - before >= 1 and pre.steps - before <= WarmupPre.CUT_FIRST, "the first held frame draws a small batch (%d)" % (pre.steps - before))
+	intro.queue_free()
+	await tree.process_frame
 
 # ------------------------------------------------------------------ after the landing
 ## A computer: no warm frame while the explorer looks around or walks; it goes on once they stand still.

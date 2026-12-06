@@ -10,10 +10,13 @@ const DT := 1.0 / 60.0
 ## A world that says whether the explorer is inside the pod's shield (HazardDirector reads it).
 class PodWorld extends "res://tests/fake_world.gd":
 	var pod_in := false
+	var pod_ring := false   # in the ring only the shield extension covers (beyond the pod's own 8 m)
 	func player_shelter_at(_p: Vector3) -> bool:
 		return pod_in
 	func in_pod_shelter(_p: Vector3) -> bool:
 		return pod_in
+	func in_pod_ring(_p: Vector3) -> bool:
+		return pod_in and pod_ring
 	func refresh_creature_labels(_sid: String) -> void:
 		pass
 
@@ -434,20 +437,32 @@ func test_sheltering_at_the_pod_in_a_hazard_wears_the_shield() -> void:
 	hd.setup(w)
 	hd.set_process(false)
 	w.pod_in = true
+	w.pod_ring = true
 	hd._process(0.1)
 	assert_near(GameState.durability("pod_shield"), 100.0, 0.0001, "no hazard: no wear")
 	w.pod_in = false
 	hd._process(0.1)
-	hd.event("solar_flare").force_active()
+	var flare: HazardEvent = hd.event("solar_flare")
+	flare.force_active()
 	w.pod_in = true
+	w.pod_ring = false
+	hd._process(0.1)
+	assert_near(GameState.durability("pod_shield"), 100.0, 0.0001, "inside the pod's own 8 m the extension is not used")
+	w.pod_ring = true
 	hd._process(0.1)
 	hd._process(0.1)
-	assert_near(GameState.durability("pod_shield"), 96.0, 0.0001, "taking shelter in a flare: 4 %")
-	w.pod_in = false
+	assert_near(GameState.durability("pod_shield"), 96.0, 0.0001, "taking shelter in the extension in a flare: 4 %")
+	for i in 5:   # stepping in and out at the shield's edge in the same flare
+		w.pod_in = false
+		hd._process(0.1)
+		w.pod_in = true
+		hd._process(0.1)
+	assert_near(GameState.durability("pod_shield"), 96.0, 0.0001, "once a hazard, however often the explorer crosses the edge")
+	flare.state = HazardEvent.IDLE
 	hd._process(0.1)
-	w.pod_in = true
+	flare.force_active()
 	hd._process(0.1)
-	assert_near(GameState.durability("pod_shield"), 92.0, 0.0001, "each time")
+	assert_near(GameState.durability("pod_shield"), 92.0, 0.0001, "the next hazard: 4 % again")
 	w.queue_free()
 
 func test_warp_drive_shortens_both_flights_and_a_warp_wears_it() -> void:
@@ -532,3 +547,12 @@ func test_landing_wears_the_radar_and_the_air_wears_the_tank() -> void:
 	await hub.load_planet("novaterra")
 	assert_near(GameState.durability("exp_radar"), 98.0, 0.0001, "the hub is no landing for the radar")
 	hub.queue_free()
+
+## Review (v4.6): the science card's worked example quotes the rocket suit's TWR at 1 G; with levels it
+## names the level it quotes, and the Lv1 suit's (which the HUD shows a new explorer).
+func test_rocket_card_quotes_the_levelled_suit() -> void:
+	var text: String = load("res://data/education.gd").CONCEPTS.filter(func(c): return c["id"] == "rocket")[0]["text"]["high"]
+	for lv in [1, 4]:
+		GameState.set_item("rocket_suit", lv)
+		var twr := RocketSuit.twr(22.0)
+		assert_true(text.contains("Lv%d" % lv) and text.contains("%.2f" % twr), "Lv%d: TWR %.2f quoted (%s)" % [lv, twr, text])

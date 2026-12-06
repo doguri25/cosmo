@@ -297,11 +297,15 @@ func test_consumables_work_anywhere() -> void:
 	GameState.set_item("jet_boots", 4, 0.0)
 	GameState.set_item("o2_tank_2", 1, 80.0)
 	assert_true(Shop.use_consumable("repair_kit"), "a kit in the field")
-	assert_near(GameState.durability("heat_coat"), 80.0, 0.001, "+50 %")
-	assert_near(GameState.durability("jet_boots"), 50.0, 0.001, "a broken one works again")
-	assert_near(GameState.durability("o2_tank_2"), 100.0, 0.001, "capped at 100 %")
-	assert_false(GameState.is_broken("jet_boots"), "fixed")
+	assert_near(GameState.durability("jet_boots"), 12.5, 0.001, "the most worn item, +50 % ÷ Lv4")
+	assert_false(GameState.is_broken("jet_boots"), "a broken one works again")
+	assert_near(GameState.durability("heat_coat"), 30.0, 0.001, "one item a kit: the others as they were")
+	assert_near(GameState.durability("o2_tank_2"), 80.0, 0.001, "one item a kit")
 	assert_eq(GameState.consumables["repair_kit"], 1, "one used")
+	GameState.set_item("o2_tank_2", 1, 10.0)
+	assert_true(Shop.use_consumable("repair_kit"), "a second kit")
+	assert_near(GameState.durability("o2_tank_2"), 60.0, 0.001, "now the most worn: +50 % at Lv1")
+	assert_near(GameState.durability("jet_boots"), 12.5, 0.001, "not this time")
 	GameState.oxygen = 30.0
 	assert_true(Shop.use_consumable("o2_capsule"), "O₂ capsule")
 	assert_near(GameState.oxygen, 70.0, 0.001, "+40 O₂")
@@ -382,3 +386,28 @@ func test_a_story_gift_is_lv1_and_never_lowers_a_level() -> void:
 	Story.director._reward({"item": "heat_coat"})
 	assert_eq(GameState.item_level("heat_coat"), 4, "a gift of owned gear keeps its level")
 	assert_eq(StoryCond.state_value("items", {}), GameState.items.keys(), "story conditions read the owned gear")
+
+
+## Review (v4.6): the repair kit mends the most worn item by 50 % ÷ its level — a field fix worth about
+## its price at any level, so the workshop's repair (priced by what the level cost) keeps its point.
+func test_repair_kit_mends_less_on_a_higher_level() -> void:
+	assert_eq([Items.kit_amount(1), Items.kit_amount(2), Items.kit_amount(4), Items.kit_amount(5)], [50.0, 25.0, 12.5, 10.0], "50 % ÷ Lv")
+	var kit := Vector2i(Items.consumable("repair_kit")["cost_cr"], 0)
+	for id in ["o2_tank_2", "rocket_suit", "warp_mk2"]:
+		var mended := Items.spent(id, 5) * (Items.kit_amount(5) * Items.REPAIR_RATE)
+		assert_true(float(mended.x) < kit.x * 2.0, "%s Lv5: a kit mends %d CR of workshop repair, near its %d CR" % [id, mended.x, kit.x])
+	assert_true(Items.consumable("repair_kit")["desc"].contains("가장 많이 닳은"), "its card says which item it mends")
+
+## Review (v4.6): a new game (any role) can buy a first gear item at the start — the first chapter and
+## every role's first mission ask for one — and, but for the mechanic's discount, only one.
+func test_a_new_game_can_buy_its_first_gear() -> void:
+	for role in load("res://data/roles.gd").ALL:
+		GameState.reset()
+		GameState.role_id = role
+		var can := Items.SHOP.filter(func(it): return Shop.can_buy(it["id"])).map(func(it): return it["id"])
+		assert_true(can.size() >= 3, "%s: a choice of first gear (%s)" % [role, can])
+		if role != "engineer":   # (the first chapter's reward may then buy more: that is earned)
+			for id in can:
+				var left := Vector2i(GameState.credits, GameState.science) - Shop.price(id)
+				var second := Items.SHOP.filter(func(it): return it["id"] != id and Shop.price(it["id"]).x <= left.x and Shop.price(it["id"]).y <= left.y)
+				assert_eq(second.size(), 0, "%s: the start money buys %s and no second item" % [role, id])

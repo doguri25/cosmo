@@ -120,15 +120,26 @@ static func can_use(id: String) -> bool:
 		"suit_patch": return GameState.suit < 100.0
 	return false
 
-## Uses one consumable, anywhere: the repair kit mends every gear item by 50 %, the O₂ capsule gives
+## The gear item a repair kit mends: the most worn (the lowest durability; of equals, the higher level).
+static func most_worn() -> String:
+	var best := ""
+	for gid in GameState.items:
+		var d := GameState.durability(gid)
+		if d >= 100.0:
+			continue
+		if best == "" or d < GameState.durability(best) or (d == GameState.durability(best) and GameState.item_level(gid) > GameState.item_level(best)):
+			best = gid
+	return best
+
+## Uses one consumable, anywhere: the repair kit mends the most worn gear item by 50 % ÷ its level, the O₂ capsule gives
 ## 40 oxygen, the suit patch 30 suit. A use with nothing to do is refused and keeps the item.
 static func use_consumable(id: String) -> bool:
 	if not can_use(id):
 		return false
 	match id:
 		"repair_kit":
-			for gid in GameState.items:
-				GameState.items[gid]["dur"] = minf(100.0, GameState.durability(gid) + 50.0)
+			var gid := most_worn()
+			GameState.items[gid]["dur"] = minf(100.0, GameState.durability(gid) + Items.kit_amount(GameState.item_level(gid)))
 		"o2_capsule":
 			GameState.refill(40.0, 0.0)
 		"suit_patch":

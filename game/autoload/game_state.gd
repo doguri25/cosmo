@@ -26,8 +26,8 @@ var forced_time := ""    # debug ?time=<slot>
 var puzzle_tries := {}   # obelisk key -> times opened this run (new numerals each retry)
 var facts := {}          # fact cards collected from market vendors ("vendor:<i>:<line>")
 var role_id := "researcher"
-var credits := 350
-var science := 100
+var credits := START_CR
+var science := START_SP
 var oxygen := 100.0
 var suit := 100.0
 var discovered := {}      # species_id -> true
@@ -128,8 +128,13 @@ func _ready() -> void:
 func seed_for(key: String) -> int:
 	return hash([run_seed, key]) & 0x7fffffff
 
+## A new game's money (v4.6 review: enough for one Lv1 gear item, of several — the first chapter and
+## every role's first mission ask for one — and not for a second).
+const START_CR := 650
+const START_SP := 200
+
 func reset() -> void:
-	role_id = "researcher"; credits = 350; science = 100; oxygen = 100.0; suit = 100.0
+	role_id = "researcher"; credits = START_CR; science = START_SP; oxygen = 100.0; suit = 100.0
 	discovered = {}; captured = []; analyzed_count = 0; cores = {}; visited = {}
 	items = {}; consumables = {}; _since_hit = 0.0; _resist_seen = {}
 	claimed = {}; journal = []; seen_notes = {}; current_planet = "novaterra"

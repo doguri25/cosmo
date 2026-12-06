@@ -59,17 +59,28 @@ func _ready() -> void:
 ## The shader warm-up behind this screen, paced (WarmupPre), resting while the sections slide in.
 func start_warmup() -> WarmupPre:
 	var pre := WarmupPre.new()
-	pre.planet_of = func(): return "novaterra" if selected_mode == "story" else (String(GameState.current_planet) if GameState.slot_progress(selected_mode) else selected_planet)
+	pre.planet_of = warm_planet
 	pre.gate = warm_gate
 	add_child(pre)
 	return pre
 
 ## v4.6 P: no warm frame while the sections slide in (on a first run a compile is a real one and showed
-## as a stall in the motion), and none at all once the intro has warmed at its held cuts this session:
+## as a stall in the motion), and none at all on the planet the intro warmed at its held cuts:
 ## the title answers at once while the explorer chooses, and the landing's loading screen takes what is
 ## left. Otherwise (a later visit, an intro skipped before its first cut) the title's pacing.
 func warm_gate() -> int:
-	return WarmupPre.NONE if sliding() or Warmup.cut_proxies > 0 else WarmupPre.PACED
+	if sliding():
+		return WarmupPre.NONE
+	# v4.6 review: rests only on the planet the intro warmed (free mode offers every planet: another one
+	# is warmed here, or its draws compile in the first minute of play), and only after an intro that ran
+	# to its end (one skipped part-way warmed little)
+	if Warmup.cut_proxies > 0 and Warmup.cut_planet != "" and Warmup.cut_planet == warm_planet():
+		return WarmupPre.NONE
+	return WarmupPre.PACED
+
+## The start planet a new or continued game in the chosen mode lands on (what the warm-up warms).
+func warm_planet() -> String:
+	return "novaterra" if selected_mode == "story" else (String(GameState.current_planet) if GameState.slot_progress(selected_mode) else selected_planet)
 
 func sliding() -> bool:
 	for c in _sections:

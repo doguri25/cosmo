@@ -120,7 +120,7 @@ const SHOP := [
 ]
 
 const CONSUMABLES := [
-	{"id": "repair_kit", "name": "현장 수리 키트", "cost_cr": 220, "cost_sp": 0, "desc": "가진 모든 장비의 내구도 +50%. 고장 난 장비도 다시 움직인다."},
+	{"id": "repair_kit", "name": "현장 수리 키트", "cost_cr": 220, "cost_sp": 0, "desc": "가장 많이 닳은 장비 하나의 내구도 +50% ÷ 레벨(Lv1 50%, Lv5 10%). 고장 난 장비도 다시 움직인다."},
 	{"id": "o2_capsule", "name": "비상 산소 캡슐", "cost_cr": 120, "cost_sp": 0, "desc": "산소 +40."},
 	{"id": "suit_patch", "name": "슈트 패치", "cost_cr": 140, "cost_sp": 0, "desc": "슈트 +30."},
 ]
@@ -130,6 +130,11 @@ static func by_id(id: String) -> Dictionary:
 		if it["id"] == id:
 			return it
 	return {}
+
+## v4.6 review: what a repair kit mends on an item of level `lv` — 50 % ÷ the level, so a kit is worth
+## about its price at any level and the workshop's repair keeps its point.
+static func kit_amount(lv: int) -> float:
+	return 50.0 / float(clampi(lv, 1, LEVEL_MAX))
 
 static func consumable(id: String) -> Dictionary:
 	for c in CONSUMABLES:

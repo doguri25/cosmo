@@ -289,6 +289,10 @@ func player_shelter_at(pos: Vector3) -> bool:
 func in_pod_shelter(pos: Vector3) -> bool:
 	return Vector2(pos.x - _pod_pos.x, pos.z - _pod_pos.z).length() < GameState.gear("pod_shield")
 
+## In the ring only the shield extension covers: inside it, beyond the pod's own POD_SHELTER_R.
+func in_pod_ring(pos: Vector3) -> bool:
+	return in_pod_shelter(pos) and Vector2(pos.x - _pod_pos.x, pos.z - _pod_pos.z).length() >= POD_SHELTER_R
+
 func in_cave() -> bool:
 	return false
 

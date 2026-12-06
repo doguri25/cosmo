@@ -25,6 +25,8 @@ var standalone := false      # tests: don't change scenes
 var warm: WarmupPre = null   # the world's shaders, warmed at the cuts
 var holds := 0               # cuts held for the warm-up (tests, perf)
 var _hold_from := -1         # ms the held cut began (-1: not held)
+var _skip_btn: Button = null
+var _skipped := false        # skipped (not ended): the title then warms at its pace (little was warmed)
 var _i := -1
 var _t := 0.0
 var _bg: TextureRect
@@ -107,6 +109,7 @@ func _ready() -> void:
 	_bar = UIStyle.bar(UIStyle.PRIMARY, 4.0)
 	box.add_child(_bar)
 	var skip_btn := UIStyle.style_button(Button.new())
+	_skip_btn = skip_btn
 	skip_btn.text = "건너뛰기  ▶"
 	skip_btn.anchor_left = 1.0
 	skip_btn.anchor_right = 1.0
@@ -121,6 +124,7 @@ func _ready() -> void:
 	_fade.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_fade)
+	move_child(skip_btn, -1)   # v4.6 review: over the black of a fade and of a held cut (there to press)
 	if not standalone:
 		Audio.music_intro()
 		WebHooks.mark("intro")
@@ -210,6 +214,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		skip()
 
 func skip() -> void:
+	_skipped = true
 	_finish()
 
 func _finish() -> void:
@@ -217,6 +222,8 @@ func _finish() -> void:
 		return
 	_done = true
 	_end_hold()
+	# v4.6 review: the title rests only on the planet the intro warmed, and only if it ran to its end
+	Warmup.cut_planet = "" if _skipped or warm == null or not is_instance_valid(warm) else warm.planet
 	GameState.intro_seen = true
 	GameState.save_game()
 	finished.emit()

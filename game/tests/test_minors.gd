@@ -72,7 +72,7 @@ func test_title_quality_and_overwrite_confirm() -> void:
 	assert_eq(GameState.credits, 999, "first press only asks")
 	assert_true(t.confirm_pending, "confirmation pending")
 	t.new_game()
-	assert_eq(GameState.credits, 350, "second press starts a new game")
+	assert_eq(GameState.credits, GameState.START_CR, "second press starts a new game")
 	t.queue_free()
 
 # 5. save sanitising extras

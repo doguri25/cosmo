@@ -548,8 +548,13 @@ func _bag_card(g: GridContainer, c: Dictionary, hub: bool) -> void:
 			Events.notify_icon("구입: %s (%d/%d)" % [c["name"], int(GameState.consumables.get(id, 0)), Items.CONSUMABLE_MAX], Items.icon_path(id))
 		show_tab("shop"), UIStyle.GREEN)
 	_action(v, "use", "어디서나 사용", "사용", Shop.can_use(id), func():
+		var mend := Shop.most_worn() if id == "repair_kit" else ""   # (the item a kit mends, named)
+		var amount := Items.kit_amount(GameState.item_level(mend)) if mend != "" else 0.0
 		if Shop.use_consumable(id):
-			Events.notify_icon("사용: " + c["name"], Items.icon_path(id))
+			if mend != "":
+				Events.notify_icon("수리 키트: %s 내구도 +%d%%" % [Items.by_id(mend)["name"], int(round(amount))], Items.icon_path(mend))
+			else:
+				Events.notify_icon("사용: " + c["name"], Items.icon_path(id))
 		show_tab("shop"), UIStyle.GREEN)
 
 func _tab_codex() -> void:

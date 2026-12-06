@@ -53,6 +53,7 @@ static var landing_proxies := 0  # proxies drawn behind the loading screen since
 static var idle_proxies := 0     # proxies drawn after landing (Idle) this session
 static var pre_proxies := 0      # proxies drawn on the title / intro screen (Pre) this session
 static var cut_proxies := 0      # of them drawn while the intro held a cut black (v4.6: the title then rests)
+static var cut_planet := ""      # the start planet the intro warmed at its cuts, if it ran to its end (the title rests on it)
 static var shared := {}          # path (or key) -> Resource: planet-independent assets made once a session
 static var trace := false        # perf probe: print each proxy and phase with a wall-clock stamp (GL shim logs)
 
@@ -1027,6 +1028,7 @@ static func release() -> void:
 	idle_proxies = 0
 	pre_proxies = 0
 	cut_proxies = 0
+	cut_planet = ""
 	_meshes.clear()
 	_tex = null
 	_tex_l8 = null

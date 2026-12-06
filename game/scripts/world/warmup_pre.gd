@@ -26,6 +26,12 @@ enum { PACED, NONE, BURST }
 ## GPU, as measured) draws one batch per held cut, and the title rests after the intro's cuts, so the
 ## landing is left no more to warm than before v4.6.
 const CUT_BATCH := 16
+## v4.6 review: a held cut's batch is sized from the last batch's frame, to about CUT_FRAME_MS a frame
+## (a frame of 16 compiles took seconds on a slow renderer: the screen black, a skip unanswered
+## meanwhile), the first one of a session CUT_FIRST. CUT_HOLD_MS is checked between frames, so a held
+## cut lasts about CUT_HOLD_MS + CUT_FRAME_MS at most.
+const CUT_FIRST := 4
+const CUT_FRAME_MS := 300.0
 var gate: Callable          # -> PACED / NONE / BURST (unset: PACED)
 
 var planet := ""            # the start planet the queue was built for
@@ -44,6 +50,8 @@ var _warp: Array = []       # [viewport, warp, draws, rig, steps left, ctx, stil
 var _frames := PackedFloat32Array()
 var _last_us := 0
 var _warm_frame := false
+var _batch_next := CUT_FIRST   # the size of the next held cut's batch
+var _batch_last := 0           # proxies the last held cut's frame drew (0: none waiting to be timed)
 var _cooldown := 0
 var _rest_until := 0
 var _last_warm_ms := -100000
@@ -190,6 +198,9 @@ func _process(_dt: float) -> void:
 		_retarget()   # another start planet later on: its draws next (the stage stays: the same variants)
 	if _warm_frame:
 		_warm_frame = false
+		if _batch_last > 0:   # the batch frame just drawn (and compiled): the next batch from its time
+			_batch_next = next_batch(_batch_last, frame_ms)
+			_batch_last = 0
 		_last_warm_ms = Time.get_ticks_msec()   # the warm frame is drawn (and compiled): the gap starts now
 		var base := _median()
 		_cooldown = clampi(int(ceil(maxf(frame_ms - base, 0.0) / maxf(base, 1.0) * DUTY)), 2, MAX_WAIT)
@@ -215,7 +226,9 @@ func _process(_dt: float) -> void:
 	if mode == NONE:
 		return
 	if mode == BURST:   # v4.6 P: nothing on screen moves: a batch now, and again next frame
-		if _step(CUT_BATCH):
+		var at := Warmup.pre_proxies
+		if _burst(_batch_next):
+			_batch_last = Warmup.pre_proxies - at
 			_warm_frame = true
 			get_viewport().disable_3d = _proxy == null
 			Warmup.stamp("pre_step:batch")
@@ -232,6 +245,21 @@ func _process(_dt: float) -> void:
 		_warm_frame = true
 		get_viewport().disable_3d = _proxy == null   # (a warp step draws in its own viewport)
 		Warmup.stamp("pre_step:" + ("proxy" if _proxy != null else "warp"))   # (perf trace)
+
+## The size of the next held cut's batch, after a batch of `last` proxies drew in a frame of `frame_ms`
+## (none yet: CUT_FIRST): as many as fit in CUT_FRAME_MS at that pace, 1..CUT_BATCH.
+static func next_batch(last: int, frame_ms: float) -> int:
+	if last <= 0:
+		return CUT_FIRST
+	var per := maxf(frame_ms / float(last), 0.001)
+	return clampi(int(floor(CUT_FRAME_MS / per)), 1, CUT_BATCH)
+
+## A held cut's frame: the warp scene's next step when one is under way, else a batch of up to `most`.
+func _burst(most: int) -> bool:
+	if not _warp.is_empty():
+		_warp_step()
+		return true
+	return _batch_step(most)
 
 func _step(batch: int = 1) -> bool:
 	if not _warp.is_empty():
