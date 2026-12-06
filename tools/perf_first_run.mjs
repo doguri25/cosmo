@@ -110,17 +110,33 @@ function pageProbe() {
     if (!C) continue;
     const P = C.prototype;
     const link = P.linkProgram;
+    // what a program draws, from its vertex source (Godot's GLES3 shaders): scene, canvas, sky,
+    // particles or other (copy, effects)
+    const kindOf = (gl, p) => {
+      try {
+        for (const sh of gl.getAttachedShaders(p) || []) {
+          if (gl.getShaderParameter(sh, 0x8b4f) !== 0x8b31) continue;   // SHADER_TYPE: VERTEX_SHADER
+          const src = gl.getShaderSource(sh) || "";
+          if (/scene_data/i.test(src)) return "scene";
+          if (/canvas_transform|CanvasData/.test(src)) return "canvas";
+          if (/particle/i.test(src)) return "particles";
+          if (/\bsky\b|sky_/i.test(src)) return "sky";
+          return "other";
+        }
+      } catch (e) { /* (a lost context) */ }
+      return "?";
+    };
     P.linkProgram = function (p) {
-      F.pending.set(p, performance.now());
+      F.pending.set(p, [performance.now(), kindOf(this, p)]);
       return link.call(this, p);
     };
     const gpp = P.getProgramParameter;
     P.getProgramParameter = function (p, pname) {
       const r = gpp.call(this, p, pname);
       if (pname === 0x8b82 && F.pending.has(p)) {   // LINK_STATUS: the link has finished
-        const t0 = F.pending.get(p);
+        const [t0, kind] = F.pending.get(p);
         F.pending.delete(p);
-        F.links.push([t0, performance.now() - t0]);
+        F.links.push([t0, performance.now() - t0, kind]);
       }
       return r;
     };
@@ -281,6 +297,7 @@ async function visit(name) {
   if (open != null) coverSpans.push([open[0], Infinity, open[1]]);
   // a frame is covered when a cover span overlaps it (a hold begins inside the frame that draws the batch)
   const coveredAt = (t, g = 0) => coverSpans.some((c) => t + g > c[0] && t < c[1]);
+  const kindCount = (lk) => { const c = {}; for (const l of lk) c[l[2]] = (c[l[2]] || 0) + 1; return c; };
   const f = res.frames;
   const phases = {};
   const longest = [];
@@ -310,11 +327,11 @@ async function visit(name) {
         const lk = res.links.filter((l) => l[0] >= t && l[0] < t + g);
         const tr = traced.filter(([at]) => at >= t && at < t + g).map(([, s]) => s);
         longest.push({ phase: ph, at_s: +((t - b[0]) / 1000).toFixed(2), ms: Math.round(g), hitch_ms: Math.round(g - med),
-          links: lk.length, link_ms: Math.round(lk.reduce((a, l) => a + l[1], 0)), ...(TRACE ? { trace: tr.slice(0, 6) } : {}) });
+          links: lk.length, link_ms: Math.round(lk.reduce((a, l) => a + l[1], 0)), kinds: kindCount(lk), ...(TRACE ? { trace: tr.slice(0, 6) } : {}) });
       }
     }
     const lk = res.links.filter((l) => l[0] >= b[0] && l[0] < b[1]);
-    phases[ph] = { dur_ms: Math.round(b[1] - b[0]), ...st, links: lk.length, link_ms: Math.round(lk.reduce((a, l) => a + l[1], 0)),
+    phases[ph] = { dur_ms: Math.round(b[1] - b[0]), ...st, links: lk.length, link_ms: Math.round(lk.reduce((a, l) => a + l[1], 0)), link_kinds: kindCount(lk),
       links_covered: lk.filter((l) => coveredAt(l[0])).length };
   }
   const outside = { frames: 0, over_100: 0, over_250: 0, max_ms: 0, hitch_100: 0, hitch_250: 0, max_hitch_ms: 0, links: 0 };
@@ -335,7 +352,7 @@ async function visit(name) {
     sources: res.shell && res.shell.sources, pack_file: res.shell && res.shell.packFile,
     quality: res.perf && res.perf.quality, load_ms: res.perf ? Math.round(res.perf.total_ms) : null,
     stages: res.perf ? Object.fromEntries(res.perf.stages.map((s) => [s.name, Math.round(s.ms)])) : null,
-    phases, outside, longest: longest.slice(0, 25),
+    phases, outside, longest: TRACE ? longest : longest.slice(0, 25),   // (traced: every frame over 100 ms, for attribution)
     covers: coverSpans.slice(0, 200).map(([a, b2, w]) => [Math.round(a), Number.isFinite(b2) ? Math.round(b2) : null, w]),
     cache_entries_last_change: cacheFull ? { at_s: +(cacheFull[0] / 1000).toFixed(1), entries: cacheFull[1] } : null,
     render: res.render, errors: errors.slice(0, 5) };
