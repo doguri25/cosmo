@@ -630,3 +630,22 @@ func test_the_story_stills_are_lossy_for_the_phone_pack() -> void:
 		assert_eq(int(cfg.get_value("params", "compress/mode", 0)), 1, f + ": lossy (compress/mode=1)")
 		assert_near(float(cfg.get_value("params", "compress/lossy_quality", 0.0)), 0.9, 0.001, f + ": quality 0.9")
 	assert_eq(n, 12, "the twelve ending stills")
+
+# ------------------------------------------------------------------ caves
+## Final review: a cave room is no place for a rooted plant. The cave guardians are the planet's
+## hostile (or cave) species, so the new snapping pitchers of Verdant's swamp and Mnemosyne's ruins
+## would stand in the rock rooms; the rooted plants ("move": "static") are left to the surface, and the
+## animal horrors still guard as in v4.4.
+func test_rooted_plants_never_guard_a_cave() -> void:
+	for pid in ["aether", "verdant", "solaris", "mnemosyne"]:
+		GameState.reset()
+		var cw = load("res://scripts/cave/cave_world.gd").new()
+		cw.headless_fast = true
+		tree.root.add_child(cw)
+		await tree.process_frame
+		cw.build(pid)
+		assert_true(not cw.creatures.is_empty(), pid + ": the cave has its guardians")
+		for c in cw.creatures:
+			assert_true(c.species["move"] != "static", "%s: %s is rooted and does not guard a cave room" % [pid, c.species["id"]])
+		cw.queue_free()
+		await tree.process_frame
