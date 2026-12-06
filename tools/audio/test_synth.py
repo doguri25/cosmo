@@ -193,3 +193,25 @@ def test_v44_horror_files():
     s = np.abs(np.fft.rfft(x))
     f = np.fft.rfftfreq(len(x), 1 / 44100)
     assert float(np.sum(s[f > 1000]) / np.sum(s)) > 0.6, "the clicks are bright and dry"
+
+
+def test_v47_horror_plant_files():
+    """v4.7 sounds (synth.v47_horror_plants(), registered the way __main__ builds them): the eye bloom's
+    lids shutting, the pitcher pods breathing, gaping and snapping, each with variants and a cave version,
+    at 44.1 kHz with the right length and level. The snap is a sharp attack (its loudest moment within
+    0.15 s of its start); the breath is a slow swell (its loudest stretch well inside it)."""
+    names = synth.v47_horror_plants()
+    for base, nv in (("creature_shut", 2), ("creature_breath", 2), ("creature_gape", 2), ("creature_snap", 3)):
+        for v in range(nv):
+            nm = base if v == 0 else "%s_%d" % (base, v)
+            assert nm in names and nm.replace(base, base + "_cave") in names, nm
+    for name in names:
+        test_file_exists_44k(name)
+        test_duration_and_peak(name)
+    x = np.abs(decode("creature_snap")[:, 0])
+    assert int(np.argmax(x)) < 0.15 * 44100, "the snap is sudden"
+    b = decode("creature_breath")[:, 0]
+    w = int(0.1 * 44100)
+    rms = np.sqrt(np.convolve(b ** 2, np.ones(w) / w, "valid"))
+    k = int(np.argmax(rms)) / 44100.0
+    assert 0.4 < k < len(b) / 44100.0 - 0.3, "the breath swells and fades (%.2f s)" % k
