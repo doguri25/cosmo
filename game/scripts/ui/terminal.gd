@@ -327,7 +327,7 @@ func _animate_cards() -> void:
 func _stamp(t: String) -> int:
 	if t != "shop":
 		return -1
-	return hash([GameState.credits, GameState.science, GameState.owned, GameState.captured.size(), GameState.role_id, _in_hub(), _narrow])
+	return hash([GameState.credits, GameState.science, GameState.items, GameState.consumables, GameState.oxygen < 100.0, GameState.suit < 100.0, GameState.captured.size(), GameState.role_id, _in_hub(), _narrow])
 
 # ------------------------------------------------------------------ helpers
 func _h(text: String, col: Color = UIStyle.PRIMARY) -> void:
@@ -388,10 +388,13 @@ func _in_hub() -> bool:
 	return GameState.current_planet == "novaterra" and GameState.current_region == "main" and (world == null or not world.has_method("in_cave") or not world.in_cave())
 
 # ------------------------------------------------------------------ tabs
+## v4.6 §I: the shop is also the bag. Off the hub the workshop and the lab are shut, but the
+## supplies in the bag are used from here anywhere.
 func _tab_shop() -> void:
 	var hub := _in_hub()
 	if not hub:
-		_p("상점과 표본 분석소는 노바 테라에서만 이용할 수 있습니다. 탐사정에서 노바 테라로 워프하세요.", UIStyle.HIGHLIGHT)
+		_p("상점·정비소와 표본 분석소는 노바 테라에서만 열립니다. 가방의 소모품은 어디서나 쓸 수 있습니다.", UIStyle.HIGHLIGHT)
+		_bag()
 	var lab := _card(_content, UIStyle.GREEN)
 	var lh := HBoxContainer.new()
 	lh.add_theme_constant_override("separation", 16)
@@ -414,7 +417,9 @@ func _tab_shop() -> void:
 	lh.add_child(ab)
 	var disc := float(GameState.role()["discount"])
 	if disc < 1.0:
-		_p("정비사 할인 40% 적용 중", UIStyle.GREEN, 17)
+		_p("정비사 할인 40% 적용 중 · 구입, 강화, 수리, 소모품 모두", UIStyle.GREEN, 17)
+	if hub:
+		_bag()
 	for cat in [["resist", "위험 저항 장비"], ["gear", "탐사 장비"], ["pod", "탐사정 개조"]]:
 		_h(cat[1], CAT_COLOR[cat[0]])
 		var g := _grid()
@@ -422,11 +427,32 @@ func _tab_shop() -> void:
 			if it["cat"] == cat[0]:
 				_item_card(g, it, hub, CAT_COLOR[cat[0]])
 
+func _price_text(p: Vector2i) -> String:
+	return "%d CR · %d SP" % [p.x, p.y] if p.y > 0 else "%d CR" % p.x
+
+## A line of a card: what it costs or does, and its button (named for the tests: buy / upgrade /
+## repair / use).
+func _action(v: VBoxContainer, nm: String, text: String, btn: String, enabled: bool, cb: Callable, col: Color) -> void:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 10)
+	var l := UIStyle.para(text, 16, UIStyle.TEXT if enabled else UIStyle.MUTED)
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	h.add_child(l)
+	var b := _button(btn, enabled, cb, col)
+	b.name = nm
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(b)
+	v.add_child(h)
+
+## v4.6 §I: a gear card: its level, what it does now and at the next level, its durability (a bar,
+## "고장" at 0 %), and buy / upgrade / repair with their prices. All three only at the hub.
 func _item_card(g: GridContainer, it: Dictionary, hub: bool, col: Color) -> void:
 	var id: String = it["id"]
-	var pr := Shop.price(id)
-	var owned := GameState.has_item(id)
+	var lv := GameState.item_level(id)
+	var owned := lv > 0
 	var v := _card(g, col)
+	v.get_parent().name = "item_" + id
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", 12)
 	v.add_child(top)
@@ -437,26 +463,94 @@ func _item_card(g: GridContainer, it: Dictionary, hub: bool, col: Color) -> void
 	var name_l := UIStyle.label(it["name"], 20, UIStyle.TEXT, "heavy")
 	name_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tv.add_child(name_l)
-	if owned:
-		tv.add_child(UIStyle.kicker("OWNED · 보유", UIStyle.GREEN))
-	else:
-		var price := HBoxContainer.new()
-		price.add_theme_constant_override("separation", 10)
-		price.add_child(UIStyle.label("%d CR" % pr.x, 18, UIStyle.HIGHLIGHT, "display"))
-		price.add_child(UIStyle.label("%d SP" % pr.y, 18, UIStyle.PRIMARY, "display"))
-		tv.add_child(price)
+	var lvl := HBoxContainer.new()
+	lvl.add_theme_constant_override("separation", 10)
+	lvl.add_child(UIStyle.kicker("Lv %d/%d" % [lv, Items.LEVEL_MAX] + ("" if owned else " · 미보유"), UIStyle.GREEN if owned else UIStyle.MUTED))
+	if owned and GameState.is_broken(id):
+		var bl := UIStyle.label("고장", 18, UIStyle.ACCENT, "heavy")
+		bl.name = "broken"
+		lvl.add_child(bl)
+	tv.add_child(lvl)
 	top.add_child(tv)
+	if not owned:
+		v.add_child(UIStyle.para("Lv1 · " + Items.effect_text(id, 1), 16, UIStyle.TEXT))
+	else:
+		v.add_child(UIStyle.para("현재 · " + Items.effect_text(id, lv) + (" (꺼짐)" if GameState.is_broken(id) else ""), 16, UIStyle.TEXT))
+		if lv < Items.LEVEL_MAX:
+			v.add_child(UIStyle.para("Lv%d → %s" % [lv + 1, Items.effect_text(id, lv + 1)], 16, UIStyle.GREEN))
 	var desc := UIStyle.para(it["desc"], 16, UIStyle.MUTED)
 	desc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(desc)
-	var b := _button("보유 중" if owned else "구입", hub and Shop.can_buy(id), func():
+	if not owned:
+		_action(v, "buy", "Lv1 · " + _price_text(Shop.price(id)), "구입", hub and Shop.can_buy(id), func():
+			if Shop.buy(id):
+				Events.notify_icon("구입: %s Lv1" % it["name"], Items.icon_path(id))
+			show_tab("shop"), col)
+		return
+	var dur := GameState.durability(id)
+	var dcol := UIStyle.GREEN if dur >= 50.0 else (UIStyle.HIGHLIGHT if dur >= Items.WEAR_LOW else UIStyle.ACCENT)
+	var dh := HBoxContainer.new()
+	dh.add_theme_constant_override("separation", 10)
+	dh.add_child(UIStyle.label("내구도 %d%%" % ceili(dur), 16, dcol, "label"))
+	var bar := UIStyle.bar(dcol, 10.0)
+	bar.name = "durability"
+	bar.max_value = 100.0
+	bar.value = dur
+	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	dh.add_child(bar)
+	v.add_child(dh)
+	v.add_child(UIStyle.para("마모 · " + String(it["wear_text"]), 16, UIStyle.MUTED))
+	if lv < Items.LEVEL_MAX:
+		_action(v, "upgrade", "Lv%d 강화 · %s" % [lv + 1, _price_text(Shop.upgrade_price(id))], "강화", hub and Shop.can_upgrade(id), func():
+			if Shop.upgrade(id):
+				Events.notify_icon("강화: %s Lv%d" % [it["name"], GameState.item_level(id)], Items.icon_path(id))
+			show_tab("shop"), col)
+	else:
+		_action(v, "upgrade", "최대 레벨입니다", "강화", false, func(): pass, col)
+	if dur < 100.0:
+		_action(v, "repair", "수리 → 100%% · %s" % _price_text(Shop.repair_price(id)), "수리", hub and Shop.can_repair(id), func():
+			if Shop.repair(id):
+				Events.notify_icon("수리 완료: %s" % it["name"], Items.icon_path(id))
+			show_tab("shop"), col)
+	else:
+		_action(v, "repair", "수리할 곳이 없습니다", "수리", false, func(): pass, col)
+
+## v4.6 §I: the bag: up to five of each supply, bought at the hub and used anywhere.
+func _bag() -> void:
+	_h("가방 · 소모품", UIStyle.GREEN)
+	var g := _grid()
+	for c in Items.CONSUMABLES:
+		_bag_card(g, c, _in_hub())
+
+func _bag_card(g: GridContainer, c: Dictionary, hub: bool) -> void:
+	var id: String = c["id"]
+	var n := int(GameState.consumables.get(id, 0))
+	var v := _card(g, UIStyle.GREEN)
+	v.get_parent().name = "bag_" + id
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 12)
+	v.add_child(top)
+	top.add_child(UIStyle.icon(Items.icon_path(id), 72.0))
+	var tv := VBoxContainer.new()
+	tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tv.alignment = BoxContainer.ALIGNMENT_CENTER
+	var name_l := UIStyle.label(c["name"], 20, UIStyle.TEXT, "heavy")
+	name_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tv.add_child(name_l)
+	tv.add_child(UIStyle.kicker("가방 %d/%d" % [n, Items.CONSUMABLE_MAX], UIStyle.GREEN if n > 0 else UIStyle.MUTED))
+	top.add_child(tv)
+	var desc := UIStyle.para(c["desc"], 16, UIStyle.MUTED)
+	desc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(desc)
+	_action(v, "buy", _price_text(Shop.price(id)), "구입", hub and Shop.can_buy(id), func():
 		if Shop.buy(id):
-			Events.notify_icon("구입: " + it["name"], Items.icon_path(id))
-			if world and world.player:
-				world.player.speed_mult = float(GameState.role()["speed_mult"]) * (1.3 if GameState.has_item("jet_boots") else 1.0)
-		show_tab("shop"), col)
-	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	v.add_child(b)
+			Events.notify_icon("구입: %s (%d/%d)" % [c["name"], int(GameState.consumables.get(id, 0)), Items.CONSUMABLE_MAX], Items.icon_path(id))
+		show_tab("shop"), UIStyle.GREEN)
+	_action(v, "use", "어디서나 사용", "사용", Shop.can_use(id), func():
+		if Shop.use_consumable(id):
+			Events.notify_icon("사용: " + c["name"], Items.icon_path(id))
+		show_tab("shop"), UIStyle.GREEN)
 
 func _tab_codex() -> void:
 	var codex := Species.codex()   # v4: with the region creatures
