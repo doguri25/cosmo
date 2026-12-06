@@ -38,6 +38,13 @@ static func ms_of(stage_name: String) -> float:
 			s += float(st["ms"])
 	return s
 
+## v4.6 P: a moment nothing on screen moves on purpose (the intro held black between two stills while
+## shaders compile). On the web: window.__exolens_cover, so tools/perf_first_run.mjs counts its frames
+## apart from the ones a person watches move.
+static func cover(on: bool, why: String) -> void:
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("window.__exolens_cover = {on: %s, why: '%s'}" % ["true" if on else "false", why])
+
 ## {"total_ms", "stages": [...]} (and on the web: window.__exolens_perf, for tools/perf_web.mjs).
 static func report(extra: Dictionary = {}) -> Dictionary:
 	var out := {"total_ms": total_ms(), "stages": stages.duplicate(true)}

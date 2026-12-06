@@ -17,6 +17,13 @@ const DUTY := 1.5           # after a warm frame that overshot the median by x, 
 const MAX_WAIT := 120       # frames: the longest wait after one warm frame
 const MIN_GAP_MS := 400     # wall-clock ms at least between two warm frames
 const INPUT_REST_MS := 1000 # ms of rest after a key, a button, a touch or the pointer moving
+## v4.6 P: when the screen lets the warm-up draw (`gate`). PACED: the title's rules above (a warm frame,
+## then a wait in proportion, a rest after input). NONE: not now (the intro's stills move: a compile
+## would show as a stall in the zoom and the captions). BURST: every frame, a batch of up to CUT_BATCH
+## proxies of one light state (the intro held black between two stills: nothing on screen moves).
+enum { PACED, NONE, BURST }
+const CUT_BATCH := 8
+var gate: Callable          # -> PACED / NONE / BURST (unset: PACED)
 
 var planet := ""            # the start planet the queue was built for
 var quality := ""
@@ -195,6 +202,15 @@ func _process(_dt: float) -> void:
 	get_viewport().disable_3d = true
 	if SceneCover.of(get_tree()) != null:
 		return   # v4.5: the game is starting (its cover is coming up): no warm frame now
+	var mode: int = gate.call() if gate.is_valid() else PACED
+	if mode == NONE:
+		return
+	if mode == BURST:   # v4.6 P: nothing on screen moves: a batch now, and again next frame
+		if _step(CUT_BATCH):
+			_warm_frame = true
+			get_viewport().disable_3d = _proxy == null
+			Warmup.stamp("pre_step:batch")
+		return
 	if _cooldown > 0:
 		_cooldown -= 1
 		return
@@ -206,11 +222,14 @@ func _process(_dt: float) -> void:
 	if _step():
 		_warm_frame = true
 		get_viewport().disable_3d = _proxy == null   # (a warp step draws in its own viewport)
+		Warmup.stamp("pre_step:" + ("proxy" if _proxy != null else "warp"))   # (perf trace)
 
-func _step() -> bool:
+func _step(batch: int = 1) -> bool:
 	if not _warp.is_empty():
 		_warp_step()
 		return true
+	if batch > 1:
+		return _batch_step(batch)
 	while not queue.is_empty():
 		var item: Dictionary = queue.pop_front()
 		if item.has("warp"):
@@ -245,6 +264,58 @@ func _step() -> bool:
 		_proxy = p
 		return true
 	return false
+
+## v4.6 P: up to `most` proxies in one frame, all in the light state of the first item waiting (a draw's
+## shadow pass is a state of its own here), side by side in front of the camera (Warmup._grid, as the
+## loading screen draws them). The queue's head alternates states (a draw's first-frame states one after
+## another), so the batch takes the items in that state from further down too, up to the warp scene;
+## the others keep their places. The warp scene, when its turn comes, is a step of its own.
+func _batch_step(most: int) -> bool:
+	var todo := []
+	var state = null
+	var i := 0
+	while i < queue.size() and todo.size() < most:
+		var item: Dictionary = queue[i]
+		if item.has("warp"):
+			if not todo.is_empty() or i > 0:
+				break
+			queue.remove_at(0)
+			if warp_reached_ms < 0:
+				warp_reached_ms = Time.get_ticks_msec() - started_ms
+			_warp_begin(item["warp"])
+			if not _warp.is_empty():
+				return true
+			continue
+		var r: Dictionary = item["r"]
+		if Warmup.drawn_in(r["sig"], item["state"]):
+			queue.remove_at(i)
+			continue
+		if state != null and item["state"] != state:
+			i += 1
+			continue
+		queue.remove_at(i)
+		if not _entries.has(r["sig"]):
+			_entries[r["sig"]] = Warmup.entry_of(r)
+		var e: Dictionary = _entries[r["sig"]]
+		if e.is_empty():
+			continue
+		state = item["state"]
+		todo.append(e)
+	if todo.is_empty():
+		return false
+	var shadow_only := {}
+	if state == "shadow":
+		for e in todo:
+			shadow_only[e["sig"]] = true
+	var group := Node3D.new()
+	group.name = "Batch"
+	_rig.add_child(group)
+	Warmup.set_lights(_rig.get_node("WarmupLights"), "" if state == "shadow" else state)
+	Warmup._grid(group, todo, "" if state == "shadow" else state, "pre-cut", shadow_only)
+	Warmup.pre_proxies += Warmup.last_proxies
+	steps += Warmup.last_proxies
+	_proxy = group
+	return true
 
 func _median() -> float:
 	if _frames.is_empty():

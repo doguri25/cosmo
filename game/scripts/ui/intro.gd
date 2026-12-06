@@ -15,7 +15,16 @@ const SHOTS := [
 	{"img": 6, "kicker": "EXO-LENS ARCADIA", "caption": "코어가 모일 때마다, 설계자의 별길이 한 구간씩 열린다.", "zoom": [1.12, 1.0], "pan": [Vector2(0, 0), Vector2(0, 0.02)]},
 ]
 
+## v4.6 P: the black between two stills (and after the last) is held at most this long (wall clock)
+## while the shader warm-up draws behind it. The stills themselves move with no compile under them: on a
+## first run every compile is a real one (no GPU program cache yet), and a warm frame in the zoom or the
+## captions showed as a stall every half second (docs/perf/v4.6-first-run.md).
+const CUT_HOLD_MS := 1500
+
 var standalone := false      # tests: don't change scenes
+var warm: WarmupPre = null   # the world's shaders, warmed at the cuts
+var holds := 0               # cuts held for the warm-up (tests, perf)
+var _hold_from := -1         # ms the held cut began (-1: not held)
 var _i := -1
 var _t := 0.0
 var _bg: TextureRect
@@ -116,8 +125,26 @@ func _ready() -> void:
 		Audio.music_intro()
 		WebHooks.mark("intro")
 		if not get_tree().has_meta("no_prewarm"):
-			add_child(WarmupPre.new())   # v4.2 §8 (T7b): the world's shaders warm behind the stills
+			start_warmup()   # v4.2 §8 (T7b): the world's shaders warm behind the stills (v4.6: at the cuts)
 	_next()
+
+## The shader warm-up behind the intro, drawing only while a cut is held black (warm_gate).
+func start_warmup() -> WarmupPre:
+	warm = WarmupPre.new()
+	warm.gate = warm_gate
+	add_child(warm)
+	return warm
+
+func warm_gate() -> int:
+	return WarmupPre.BURST if _hold_from >= 0 else WarmupPre.NONE
+
+func _warm_left() -> bool:
+	return warm != null and is_instance_valid(warm) and not warm.is_done()
+
+func _end_hold() -> void:
+	if _hold_from >= 0:
+		_hold_from = -1
+		PerfMarks.cover(false, "cut")
 
 func _layer() -> TextureRect:
 	var tr := TextureRect.new()
@@ -146,6 +173,12 @@ func _next() -> void:
 func _process(dt: float) -> void:
 	if _done or _i >= SHOTS.size():
 		return
+	if _hold_from >= 0:   # a held cut: black, the warm-up draws (this frame too) until its time is up
+		if _warm_left() and Time.get_ticks_msec() - _hold_from < CUT_HOLD_MS:
+			return
+		_end_hold()
+		_next()
+		return
 	_t += minf(dt, 0.1)   # a long frame (a warm-up frame on a slow renderer) does not eat a still's caption time
 	var s: Dictionary = SHOTS[_i]
 	var f := clampf(_t / SHOT_SEC, 0.0, 1.0)
@@ -160,6 +193,11 @@ func _process(dt: float) -> void:
 	_kicker.modulate.a = _caption.modulate.a
 	_bar.value = ((_i + f) / SHOTS.size()) * 100.0
 	if _t >= SHOT_SEC:
+		if _warm_left():   # faded to black: hold the cut while the warm-up draws
+			_hold_from = Time.get_ticks_msec()
+			holds += 1
+			PerfMarks.cover(true, "cut")
+			return
 		_next()
 
 func _apply(tr: TextureRect, z: float, pan: Vector2, sz: Vector2) -> void:
@@ -178,6 +216,7 @@ func _finish() -> void:
 	if _done:
 		return
 	_done = true
+	_end_hold()
 	GameState.intro_seen = true
 	GameState.save_game()
 	finished.emit()
