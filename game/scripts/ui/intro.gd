@@ -19,7 +19,7 @@ const SHOTS := [
 ## while the shader warm-up draws behind it. The stills themselves move with no compile under them: on a
 ## first run every compile is a real one (no GPU program cache yet), and a warm frame in the zoom or the
 ## captions showed as a stall every half second (docs/perf/v4.6-first-run.md).
-const CUT_HOLD_MS := WarmupPre.CUT_HOLD_MS   # (this session's: WarmupPre.hold_ms)
+const CUT_HOLD_MS := WarmupPre.CUT_HOLD_MS   # (this session's: WarmupPre.hold_for(quality); v4.7: 2 s at low)
 ## v4.7 P: a held cut holds on the still that is ending, not on black (on a first run a black held cut
 ## sat for seconds and looked frozen: docs/perf/v4.7-first-run.md). Where the still would start to fade
 ## (HOLD_AT) it stops, dims over DIM_SEC under its kept caption, and a small note says the next scene is
@@ -271,7 +271,7 @@ func _process(dt: float) -> void:
 				_show_held()
 				_set_note(_held)
 			return
-		elif Time.get_ticks_msec() - _hold_from < WarmupPre.hold_ms:
+		elif Time.get_ticks_msec() - _hold_from < WarmupPre.hold_for(GameState.quality):
 			return   # (the warm-up draws a batch this frame too)
 		else:
 			_end_hold()   # time's up: the still goes on to its fade-out, still dimmed

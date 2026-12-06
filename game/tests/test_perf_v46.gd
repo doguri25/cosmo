@@ -77,7 +77,7 @@ func test_intro_warms_a_batch_while_a_cut_is_held() -> void:
 	await tree.process_frame
 	assert_true(pre.steps > before, "the next frame of the hold warms again (%d)" % (pre.steps - before))
 	# the hold's time runs out: the still fades out, the next one comes, no more warm frames while it moves
-	intro._hold_from -= intro.CUT_HOLD_MS
+	intro._hold_from -= WarmupPre.hold_for(GameState.quality)   # (v4.7: 2 s at low quality)
 	await tree.process_frame
 	assert_eq(intro._hold_from, -1, "no longer held")
 	var t0 := Time.get_ticks_msec()
@@ -354,12 +354,14 @@ func test_cut_tuning_args() -> void:
 	var Boot = load("res://scripts/boot.gd")
 	Boot.apply_args({"cut_hold": "3000", "cut_frame": "900", "cut_first": "8"})
 	assert_eq(WarmupPre.hold_ms, 3000, "the hold")
+	assert_eq(WarmupPre.hold_for("low"), 3000, "the hold at low quality too (v4.7)")
 	assert_eq(WarmupPre.next_batch(0, 0.0), 8, "the first batch")
 	assert_eq(WarmupPre.next_batch(1, 300.0), 3, "the frame target")
 	Boot.apply_args({"cut_hold": "x", "cut_frame": "-5", "cut_first": "0"})
 	assert_eq(WarmupPre.hold_ms, 3000, "a bad hold is ignored")
 	assert_eq(WarmupPre.next_batch(0, 0.0), 8, "a bad first batch is ignored")
 	WarmupPre.hold_ms = WarmupPre.CUT_HOLD_MS
+	WarmupPre.hold_low_ms = WarmupPre.CUT_HOLD_LOW_MS
 	WarmupPre.frame_target_ms = WarmupPre.CUT_FRAME_MS
 	WarmupPre.first_batch = WarmupPre.CUT_FIRST
 	assert_eq(WarmupPre.next_batch(0, 0.0), WarmupPre.CUT_FIRST, "back to the defaults")

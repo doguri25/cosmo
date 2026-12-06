@@ -20,6 +20,10 @@ func _intro() -> Node:
 	intro.standalone = true   # (no scene change; the warm-up is started by hand)
 	tree.root.add_child(intro)
 	await tree.process_frame
+	# a held cut's start is a tick count (-1: none), and the tests wind it back by a hold's length:
+	# the clock has to be past that first, or it reads as no hold and the hold starts over
+	while Time.get_ticks_msec() < WarmupPre.CUT_HOLD_LOW_MS * 3:
+		await tree.process_frame
 	return intro
 
 ## Frames until the held cut's batch frames begin ([frames waited, the note's alpha in the frame before]).
@@ -75,7 +79,7 @@ func test_intro_hold_ends_with_a_fade_to_the_next_still() -> void:
 	intro._t = intro.HOLD_AT
 	await _until_batches(intro, pre)
 	assert_true(intro._hold_from >= 0, "held")
-	intro._hold_from -= WarmupPre.hold_ms   # the hold's time runs out
+	intro._hold_from -= WarmupPre.hold_for(GameState.quality)   # the hold's time runs out
 	await tree.process_frame
 	assert_eq(intro._hold_from, -1, "no longer held")
 	var after: int = pre.steps
@@ -108,7 +112,7 @@ func test_intro_loads_the_next_still_as_the_hold_ends() -> void:
 	intro._t = intro.HOLD_AT
 	await _until_batches(intro, pre)
 	assert_true(intro._upcoming.is_empty(), "nothing loaded ahead while the cut is held")
-	intro._hold_from -= WarmupPre.hold_ms   # the hold's time runs out
+	intro._hold_from -= WarmupPre.hold_for(GameState.quality)   # the hold's time runs out
 	await tree.process_frame
 	assert_eq(intro._i, 0, "still on the held shot")
 	var bg := "res://assets/intro/shot%d_bg.png" % intro.SHOTS[1]["img"]
@@ -138,13 +142,38 @@ func test_intro_draws_the_dim_only_while_a_still_is_held() -> void:
 	intro._t = intro.HOLD_AT
 	await _until_batches(intro, pre)
 	assert_true(intro._dim.visible and intro._dim.color.a > 0.2, "the held still is dimmed")
-	intro._hold_from -= WarmupPre.hold_ms   # the hold's time runs out
+	intro._hold_from -= WarmupPre.hold_for(GameState.quality)   # the hold's time runs out
 	var t0 := Time.get_ticks_msec()
 	while intro._i == 0 and Time.get_ticks_msec() - t0 < 10000:
 		await tree.process_frame
 	assert_eq(intro._i, 1, "the next still")
 	await tree.process_frame
 	assert_false(intro._dim.visible, "no dim layer drawn over the next still")
+	intro.queue_free()
+	await tree.process_frame
+
+## At low quality (a phone) a cut is held 2 s, not 1.5 s. Measured on a phone (software GL): a held
+## cut's first batch frame takes about as long as the hold, so a cut draws either two batch frames or one,
+## and v4.6's own runs fell either way (two: 180–192 GL links warmed in the intro, a 4.8–6.3 s loading
+## screen; one: 137–157, 6.5–9.0 s). With the hold on the dimmed still those frames came out a little
+## longer (1.5–1.7 s against 1.3–1.45 s; not from what the screen shows — a black hold screen measured the
+## same) and all four runs fell the short way: 135–157, 7.0–8.5 s. Held 2 s: 183–191, 6.3–6.9 s.
+## A computer keeps 1.5 s (its first visit's loading screen was already no longer than before).
+func test_intro_holds_a_cut_longer_at_low_quality() -> void:
+	assert_eq(WarmupPre.hold_for("high"), WarmupPre.CUT_HOLD_MS, "a computer: 1.5 s")
+	assert_eq(WarmupPre.hold_for("low"), WarmupPre.CUT_HOLD_LOW_MS, "a phone")
+	assert_eq(WarmupPre.CUT_HOLD_LOW_MS, 2000, "2 s")
+	var intro = await _intro()   # (low quality)
+	var pre: WarmupPre = intro.start_warmup()
+	await tree.process_frame
+	intro._t = intro.HOLD_AT
+	await _until_batches(intro, pre)
+	intro._hold_from -= WarmupPre.CUT_HOLD_MS + 50
+	await tree.process_frame
+	assert_true(intro._hold_from >= 0, "still held after 1.5 s at low quality")
+	intro._hold_from -= WarmupPre.CUT_HOLD_LOW_MS
+	await tree.process_frame
+	assert_eq(intro._hold_from, -1, "the hold ends after 2 s")
 	intro.queue_free()
 	await tree.process_frame
 
@@ -237,7 +266,7 @@ func test_warm_record_covers_the_v47_horrors() -> void:
 ## Turning around at the landing spot draws nothing the landing's loading screen left cold: every draw
 ## the view all round shows (in the light states it is drawn in, its shadow pass) was warmed behind the
 ## loading screen. Measured on a second visit (no intro, so nothing warmed at its cuts): turning right
-## in the first half-minute compiled 61 GL links in one 8.5–8.9 s frame on a computer (high quality) —
+## in the first half-minute compiled about 60 GL links in one 8–11 s frame on a computer (high quality) —
 ## the draws beside and behind the first frame's view.
 func test_landing_warms_the_view_all_round() -> void:
 	expect_error("material_get_instance_shader_parameters")   # dummy renderer noise

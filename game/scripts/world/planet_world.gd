@@ -1150,7 +1150,7 @@ static func _on_animal(nodes: Array) -> bool:
 ## in some turn is not also listed for its shadow pass alone (its lit draw compiles that too). The
 ## loading screen draws them after the first frame's and what is at hand (warms_around). Measured on a
 ## visit without the intro (a second visit): turning right in the first half-minute of play compiled the
-## draws beside and behind the landing view in place, 61 GL links in one 8.5–8.9 s frame on a computer
+## draws beside and behind the landing view in place, about 60 GL links in one 8–11 s frame on a computer
 ## (docs/perf/v4.7-first-run.md).
 const AROUND_STEPS := 8
 ## Whether this landing's loading screen draws the view all round (around_draws): at high quality (a

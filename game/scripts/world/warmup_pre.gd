@@ -34,10 +34,17 @@ const CUT_BATCH := 16
 ## screen, more compiles in play); a full first batch and frames of about 2 s kept both under.
 const CUT_FIRST := CUT_BATCH
 const CUT_FRAME_MS := 2000.0
-const CUT_HOLD_MS := 1500      # the longest a cut is held black (the intro checks it between frames)
+const CUT_HOLD_MS := 1500      # the longest a cut is held (the intro checks it between frames)
+## v4.7 P: at low quality (a phone's default) a cut is held 2 s. On a phone's software GL a cut's first
+## batch frame takes about as long as a 1.5 s hold, so a cut draws two batch frames or one; with the hold on
+## the dimmed still those frames came out a little longer (1.5–1.7 s against 1.3–1.45 s) and every run drew
+## one: the intro warmed fewer programs and the first landing's loading screen grew. Held 2 s it warmed as
+## many as v4.6 at its best (docs/perf/v4.7-first-run.md).
+const CUT_HOLD_LOW_MS := 2000
 ## The held cuts' settings in this session: the constants, or a web build's ?cut_hold / cut_frame /
-## cut_first (perf: tools/perf_first_run.mjs QUERY=..., several settings from one build)
+## cut_first (perf: tools/perf_first_run.mjs QUERY=..., several settings from one build; cut_hold sets both holds)
 static var hold_ms := CUT_HOLD_MS
+static var hold_low_ms := CUT_HOLD_LOW_MS
 static var frame_target_ms := CUT_FRAME_MS
 static var first_batch := CUT_FIRST
 var gate: Callable          # -> PACED / NONE / BURST (unset: PACED)
@@ -265,6 +272,10 @@ func _process(_dt: float) -> void:
 		_warm_frame = true
 		get_viewport().disable_3d = _proxy == null   # (a warp step draws in its own viewport)
 		Warmup.stamp("pre_step:" + ("proxy" if _proxy != null else "warp"))   # (perf trace)
+
+## How long a cut is held at this quality (ms).
+static func hold_for(quality: String) -> int:
+	return hold_low_ms if quality == "low" else hold_ms
 
 ## The size of the next held cut's batch, after a batch of `last` proxies drew in a frame of `frame_ms`
 ## (none yet: CUT_FIRST): as many as fit in CUT_FRAME_MS at that pace, 1..CUT_BATCH.
