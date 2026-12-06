@@ -613,3 +613,20 @@ func test_the_warm_up_record_covers_the_new_plants() -> void:
 			GameState.quality = q0
 			await _free(w)
 	GameState.quality = q0
+
+# ------------------------------------------------------------------ the phone pack
+## H4: the two plant models and their sounds took the phone pack over its 180 MB budget (182.0 MB). The
+## ending stills (1280x720 renders, 12 of them) were stored losslessly, about 0.56 MB each; as lossy
+## WebP at quality 0.9, as the v4.6 shop icons, they keep 43-48 dB PSNR and the pack ends near 176 MB.
+func test_the_story_stills_are_lossy_for_the_phone_pack() -> void:
+	var dir := DirAccess.open("res://assets/story")
+	var n := 0
+	for f in dir.get_files():
+		if not f.ends_with(".png.import"):
+			continue
+		n += 1
+		var cfg := ConfigFile.new()
+		assert_eq(cfg.load("res://assets/story/" + f), OK, f)
+		assert_eq(int(cfg.get_value("params", "compress/mode", 0)), 1, f + ": lossy (compress/mode=1)")
+		assert_near(float(cfg.get_value("params", "compress/lossy_quality", 0.0)), 0.9, 0.001, f + ": quality 0.9")
+	assert_eq(n, 12, "the twelve ending stills")
