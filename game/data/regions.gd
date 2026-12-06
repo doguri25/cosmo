@@ -31,7 +31,7 @@ const REGIONS := {
 	"novaterra": [
 		{"id": "main", "name": "도시와 시장", "desc": "인류의 거점 도시와 시장 거리. 정비소·분석소·임무 게시판이 있다."},
 		{"id": "outskirts", "name": "외곽 개척지", "desc": "도시 밖 개척민의 밭과 호숫가. 노바 테라의 토착 생물이 처음 기록되는 곳이다.",
-			"hazards": [], "species": ["frontier_lantern", "frontier_hopper"],
+			"hazards": [], "species": ["frontier_lantern", "frontier_hopper", "lakeside_lantern", "furrow_hopper"],
 			"weather_weights": {"clear": 0.5, "rain": 0.25, "dust": 0.15, "spore": 0.1},
 			"props": {"alien_tree_jungle": 1.6, "rock_b": 1.4},
 			"speciality": {"name": "개척지 토종 씨앗", "desc": "외곽 밭에서 처음 싹을 틔운 노바 테라 토종 작물의 씨앗."},
@@ -248,6 +248,16 @@ const VARIANTS := [
 		"biome": "외곽 개척지 밭", "color": "#fde68a", "desc": "개척지 밭 가장자리에 자라는 토착 발광 버섯.", "deep_note": "밤마다 일정하게 빛나서 개척민이 밤길 표지로 쓴다."},
 	{"id": "frontier_hopper", "base": "sand_scarab", "region": "novaterra:outskirts", "zone": "plains", "max": 30, "name": "들판 뜀벌레", "latin": "Saltator terrae",
 		"biome": "외곽 들판", "color": "#86efac", "desc": "풀숲에서 튀어 오르는 초록 갑충.", "deep_note": "뒷다리 근육에 탄성 단백질이 있어 몸길이의 40배를 뛴다."},
+	# v4.6 §C: Nova Terra has no species of its own, so its outskirts get two more region creatures
+	# (the same two models as above: no new draw on this map)
+	{"id": "lakeside_lantern", "base": "spore_lantern", "added": "v4.6", "region": "novaterra:outskirts", "zone": "shore", "max": 30, "scale_mult": 0.8,
+		"name": "호숫가 등불버섯", "latin": "Luciferis ripicola", "biome": "외곽 호숫가", "color": "#a5f3fc", "wavelength": "485nm",
+		"desc": "호숫가 젖은 흙에 줄지어 자라는 푸른 등불버섯.",
+		"deep_note": "버섯은 껍질이 없어 몸의 물이 쉽게 날아간다. 그래서 물가처럼 늘 축축한 곳에 모여 자란다."},
+	{"id": "furrow_hopper", "base": "sand_scarab", "added": "v4.6", "region": "novaterra:outskirts", "zone": "basin", "max": 30, "scale_mult": 0.8, "speed_mult": 1.2,
+		"name": "밭고랑 뜀벌레", "latin": "Saltator sulci", "biome": "외곽 밭고랑", "color": "#facc15", "wavelength": "575nm",
+		"desc": "밭을 가는 개척민 뒤를 따라다니며 갈아엎은 흙에서 씨앗과 애벌레를 주워 먹는 노란 갑충.",
+		"deep_note": "흙을 갈아엎으면 땅속 먹이가 드러난다. 지구의 갈매기와 백로도 쟁기나 트랙터 뒤를 따라다니며 먹이를 줍는다."},
 	{"id": "tide_mycelia", "base": "lumina_mycelia", "region": "aether:tidal", "zone": "shore", "name": "갯벌 루미나 버섯", "latin": "Mycelium luminosa litoralis",
 		"biome": "조석 갯벌", "color": "#67e8f9", "desc": "썰물 때 드러나는 갯벌에 퍼지는 루미나 버섯의 변종.", "deep_note": "소금기를 견디려고 갓이 두껍고, 밀물에 잠기면 빛을 끈다."},
 	{"id": "storm_medusa", "base": "crysta_medusa", "region": "aether:highland", "zone": "plains", "name": "폭풍 수정해파리", "latin": "Medusa silicea procellae",
@@ -374,17 +384,25 @@ static func planet_view(pid: String, rid: String) -> Dictionary:
 	return out
 
 ## Creatures of a region: the planet's own list in "main" (unchanged), else the region's list
-## (ids that do not exist yet — colossi, Lyra creatures before their worlds — are skipped).
+## (ids that do not exist yet — colossi, Lyra creatures before their worlds — are skipped). v4.6 §C:
+## a listed species brings its v4.6 variants along (right after it), so every region doubles too.
 static func species_for(pid: String, rid: String) -> Array:
 	var r := get_region(pid, rid)
 	if rid == MAIN or r.is_empty():
 		return Species.for_planet(pid)
 	var out := []
+	var seen := {}
 	var src: Array = r["species"] if r.has("species") else Species.for_planet(pid).map(func(s): return s["id"])
 	for id in src + r.get("species_extra", []):
 		var s := Species.by_id(id)
-		if not s.is_empty() and not out.any(func(o): return o["id"] == id):
-			out.append(s)
+		if s.is_empty() or seen.has(id):
+			continue
+		seen[id] = true
+		out.append(s)
+		for n in Species.v46_of(String(id)):
+			if not seen.has(n["id"]):
+				seen[n["id"]] = true
+				out.append(n)
 	return out
 
 ## Hazards of a region: all of the planet's in "main"; else the listed ids plus the planet's v4
@@ -435,8 +453,10 @@ static func _build(v: Dictionary) -> Dictionary:
 	var out: Dictionary = base.duplicate(true)
 	out.erase("note")   # science notes stay with the original species
 	for k in v:
-		if k != "base":
+		if k != "base" and k != "scale_mult":
 			out[k] = v[k]
+	if v.has("scale_mult"):   # v4.6: the size against the base, as for the v4.6 species (species.gd build_v46)
+		out["scale"] = snappedf(float(base.get("scale", 1.0)) * float(v["scale_mult"]), 0.01)
 	out["planet"] = String(v["region"]).get_slice(":", 0)
 	out["variant_of"] = v["base"]
 	out["value_cr"] = int(round(float(base["value_cr"]) * 1.15))

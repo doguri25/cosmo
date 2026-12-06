@@ -371,11 +371,17 @@ func collect_core() -> void:
 	if GameState.cores.has(planet_id):
 		Events.notify("이 행성의 코어는 이미 회수했습니다.")
 		return
+	var sec := Sectors.of_planet(planet_id)
+	if Sectors.is_gate(planet_id) and not Progression.gate_unlocked(sec):
+		# v4.6 §F: free exploration flies to a gate world early; its sanctum stays sealed until the
+		# sector's cores are in (the story never gets here before that), so chapters keep their order
+		Audio.play("ui_error", -10.0)
+		Events.notify("관문 성소의 봉인이 닫혀 있습니다 — %s의 봉인 코어 %d/%d개가 모두 필요합니다." % [Sectors.name_of(sec), Sectors.cores_collected(sec), Sectors.core_total(sec)])
+		return
 	GameState.cores[planet_id] = true
 	Audio.play("core_get")
 	var mult := float(GameState.role()["core_mult"])
 	var g := GameState.add_rewards(int(500 * mult), int(400 * mult))
-	var sec := Sectors.of_planet(planet_id)
 	var got := Sectors.cores_collected(sec)
 	var total := Sectors.core_total(sec)
 	GameState.add_journal("봉인 코어 회수: " + planet["name"], "%s 코어 %d/%d. 설계자의 기록 조각이 흘러나온다." % [Sectors.name_of(sec), got, total])

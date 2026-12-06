@@ -672,10 +672,7 @@ func select_warp_region(pid: String, rid: String) -> void:
 			show_tab("warp")
 
 func _warp_locked(pid: String) -> bool:
-	if pid == GameState.current_planet:
-		return false
-	var sec := Sectors.of_planet(pid)
-	return not Sectors.is_open(sec) or (Sectors.is_gate(pid) and not Progression.gate_unlocked(sec))
+	return Travel.route_locked(pid)   # (never in free exploration, v4.6 §F)
 
 ## Warp to the chosen region of pid (another planet), or fly to another region of this one.
 func warp_to(pid: String) -> void:
@@ -704,8 +701,8 @@ func _tab_warp() -> void:
 	var g := _grid()
 	for id in Planets.ORDER:
 		var p: Dictionary = Planets.ALL[id]
-		var sec_open: bool = Sectors.is_open(Sectors.of_planet(id))
-		var locked: bool = not sec_open or (Sectors.is_gate(id) and not Progression.gate_unlocked(Sectors.of_planet(id)))
+		var sec_open: bool = Sectors.is_open(Sectors.of_planet(id))   # (every sector in free exploration)
+		var locked: bool = Travel.route_locked(id)
 		var here: bool = id == GameState.current_planet
 		var v := _card(g, UIStyle.ACCENT if locked else UIStyle.VIOLET, 0.9)
 		var head := HBoxContainer.new()

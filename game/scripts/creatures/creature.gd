@@ -22,11 +22,16 @@ const DRAW_RANGE := 240.0          # ordinary creatures: drawn to 240 m, animate
 const ANIM_RANGE := 260.0
 const GIANT_SCALE := 3.0           # leviathan, void jelly: seen from afar (spec v3 §12)
 const GIANT_RANGE := 600.0         # giants are drawn and keep walking / bobbing to 600 m
+## v4.6 §C (twice the creatures) fallback 1: at low quality the far ones stop animating sooner (they are
+## still drawn to DRAW_RANGE / GIANT_RANGE, standing still)
+const ANIM_RANGE_LOW := 150.0
+const GIANT_ANIM_LOW := 300.0
 
 const MODEL_DIR := "res://assets/models/creatures/creature_%s.glb"
 const LOD_DIR := "res://assets/models/creatures/creature_%s_lod.glb"   # v4.2: one-piece far model
 const LOD_NEAR := 32.0             # the far model is drawn beyond this (x scale / 1.5 for big species;
-const LOD_NEAR_LOW := 20.0         # phones switch sooner; giants keep the full model to GIANT_RANGE)
+const LOD_NEAR_LOW := 14.0         # low quality switches sooner: lod_near_for). v4.6 §C fallback 2: 20 -> 14 m
+                                   # at low quality, and there giants with a far model switch too
 
 # v4.2 swimmers
 const SWIM_MIN_DEPTH := 1.0        # never closer to the surface than this (m)
@@ -88,9 +93,13 @@ var _vel := Vector3.ZERO     # swimmers
 var _flee_t := 0.0
 var _absorb_note := 0.0
 var _run_blocked := false    # v4.3: a charger's run to the explorer crosses water (_charge_blocked)
+var speed_mult := 1.0        # v4.6 §C: a variant's movement speed against its base (species "speed_mult")
+var anim_range := ANIM_RANGE # animated this close to the explorer (anim_range_for)
 
 func setup(sp: Dictionary, pos: Vector3, field, wl: float, phase: float) -> void:
 	species = sp
+	speed_mult = float(sp.get("speed_mult", 1.0))
+	anim_range = anim_range_for(sp, GameState.quality)
 	home = pos
 	hf = field
 	water_level = wl
@@ -126,9 +135,7 @@ func setup(sp: Dictionary, pos: Vector3, field, wl: float, phase: float) -> void
 	var far_end := GIANT_RANGE if is_giant() else DRAW_RANGE
 	if is_swimmer():
 		far_end = minf(far_end, SWIM_RANGE)
-	var lod_at := 0.0
-	if not is_giant() and ResourceLoader.exists(LOD_DIR % sp["archetype"]):
-		lod_at = (LOD_NEAR_LOW if GameState.quality == "low" else LOD_NEAR) * maxf(1.0, s / 1.5)
+	var lod_at := lod_near_for(sp, GameState.quality) if ResourceLoader.exists(LOD_DIR % sp["archetype"]) else 0.0
 	for mi in _model.find_children("*", "MeshInstance3D", true, false):
 		mi.visibility_range_end = lod_at if lod_at > 0.0 else far_end
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -156,6 +163,24 @@ func setup(sp: Dictionary, pos: Vector3, field, wl: float, phase: float) -> void
 		_build_warn_glow(s)
 	if is_swimmer():
 		_vel = Vector3(sin(phase), 0.0, cos(phase)) * 0.3
+
+## How far from the explorer a species is animated: giants 600 m, swimmers 160 m, the others 260 m;
+## at low quality at most 300 m for giants and 150 m for the others (v4.6 fallback 1).
+static func anim_range_for(sp: Dictionary, quality: String) -> float:
+	var giant := float(sp.get("scale", 1.0)) >= GIANT_SCALE
+	var r := GIANT_RANGE if giant else (SWIM_RANGE if sp.get("move", "") == "swim" else ANIM_RANGE)
+	if quality == "low":
+		r = minf(r, GIANT_ANIM_LOW if giant else ANIM_RANGE_LOW)
+	return r
+
+## Where the far model takes over (0: never) for a species whose kind has one: LOD_NEAR (low quality
+## LOD_NEAR_LOW) x scale / 1.5 for big species. Giants keep their full model, except at low quality
+## (v4.6 fallback 2).
+static func lod_near_for(sp: Dictionary, quality: String) -> float:
+	var s := float(sp.get("scale", 1.0))
+	if s >= GIANT_SCALE and quality != "low":
+		return 0.0
+	return (LOD_NEAR_LOW if quality == "low" else LOD_NEAR) * maxf(1.0, s / 1.5)
 
 ## Huge species (scale >= 3: leviathan, void jelly) are landmarks seen across the plains.
 func is_giant() -> bool:
@@ -296,8 +321,7 @@ func _process(dt: float) -> void:
 	var dist_p := 9999.0
 	if player:
 		dist_p = global_position.distance_to(player.global_position)
-		var far := GIANT_RANGE if is_giant() else (SWIM_RANGE if is_swimmer() else ANIM_RANGE)
-		if dist_p > far:
+		if dist_p > anim_range:
 			return   # far away: skip animation (giants stay alive on the horizon)
 	_call_cd -= dt
 	_absorb_note -= dt
@@ -318,11 +342,11 @@ func _process(dt: float) -> void:
 			if brain != null and brain.state != "wander":
 				_fly_hostile(dt, dist_p)
 			else:
-				var a := _t * 0.25 + _phase
+				var a := _t * 0.25 * speed_mult + _phase
 				var target := home + Vector3(cos(a) * 14.0, 5.0 + sin(_t * 0.7 + _phase) * 1.5, sin(a) * 14.0)
 				_face(target - position)
 				position = position.lerp(target, clampf(dt * 1.5, 0, 1))
-			_flap(2.2 if brain == null or brain.phase != "strike" else 0.6)
+			_flap((2.2 if brain == null or brain.phase != "strike" else 0.6) * speed_mult)
 		"ground", "patrol":
 			_walk(dt, dist_p)
 		"swim":
@@ -349,6 +373,7 @@ func _animate_parts(dt: float, dist_p: float) -> void:
 		var rate := 1.4
 		if brain != null and brain.state in ["chase", "retreat"]:
 			rate = 4.2   # running
+		rate *= speed_mult
 		for i in _legs.size():
 			(_legs[i] as Node3D).rotation.x = sin(_t * rate + i * PI / 3.0) * 0.32
 	if _pulse:
@@ -381,7 +406,7 @@ func _walk(dt: float, dist_p: float) -> void:
 	var speed := (5.5 if state == "chase" else 1.6) * (1.0 if species["move"] == "patrol" else 0.6)
 	if float(species.get("scale", 1.0)) >= 3.0:
 		speed = 2.2
-	_step_ground(to, speed, dt)
+	_step_ground(to, speed * speed_mult, dt)
 
 func _pick_wander_target() -> void:
 	var r := 18.0 if species["move"] == "patrol" else 7.0
@@ -612,7 +637,7 @@ func _strike_move(dt: float, speed: float) -> Vector3:
 	return step
 
 func _chase_speed() -> float:
-	return 5.5 * (1.0 if species["move"] == "patrol" else 0.75)
+	return 5.5 * (1.0 if species["move"] == "patrol" else 0.75) * speed_mult
 
 func _walk_hostile(dt: float, dist_p: float) -> void:
 	var pp := player.global_position if player else home
@@ -624,7 +649,7 @@ func _walk_hostile(dt: float, dist_p: float) -> void:
 				_pick_wander_target()
 			var to := _target - position
 			to.y = 0.0
-			_step_ground(to, 1.6 * (1.0 if species["move"] == "patrol" else 0.6), dt)
+			_step_ground(to, 1.6 * (1.0 if species["move"] == "patrol" else 0.6) * speed_mult, dt)
 		"alert":
 			_step_ground(Vector3.ZERO, 0.0, dt, to_p)
 		"chase":
@@ -685,18 +710,18 @@ func _fly_hostile(dt: float, dist_p: float) -> void:
 					if brain.phase == "recover":
 						want = position + Vector3(0, 3.0, 0) - _strike_dir * 2.0
 					var to := want - position
-					position += to.normalized() * minf(to.length(), 7.0 * dt)
+					position += to.normalized() * minf(to.length(), 7.0 * speed_mult * dt)
 					_face(pp - position)
 				"windup":
 					_face(pp - position)
 				"strike":
-					position += _strike_move(dt, 16.0)
+					position += _strike_move(dt, 16.0 * speed_mult)
 					if position.y < _fly_floor(position.x, position.z):
 						position.y = _fly_floor(position.x, position.z)
 						brain.end_strike()
 		"retreat":
 			var to := hover + Vector3(0, 10.0, 0) - position
-			position += to.normalized() * minf(to.length(), 8.0 * dt)
+			position += to.normalized() * minf(to.length(), 8.0 * speed_mult * dt)
 			_face(to)
 	position.y = maxf(position.y, _fly_floor(position.x, position.z))
 
@@ -823,7 +848,7 @@ func _swim(dt: float, dist_p: float) -> void:
 	var near := player != null and dist_p < SWIM_SENSE and explorer_in_water()
 	var temper: String = species.get("temper", "shy")
 	var pp := player.global_position if player else home
-	var speed: float = float(SWIM_SPEED.get(species.get("swim", "solo"), 1.4)) * float(species.get("scale", 1.0))
+	var speed: float = float(SWIM_SPEED.get(species.get("swim", "solo"), 1.4)) * float(species.get("scale", 1.0)) * speed_mult
 	_flee_t = maxf(0.0, _flee_t - dt)
 	var target := _target
 	if brain != null and brain.state != "wander":

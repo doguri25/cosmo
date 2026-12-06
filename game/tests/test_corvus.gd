@@ -10,6 +10,7 @@ const CaveWorld = preload("res://scripts/cave/cave_world.gd")
 
 func test_corvus_opens_after_boreas_gate() -> void:
 	GameState.reset()
+	GameState.start_story(GameState.role_id)   # v4.6 §F: the sector locks are the story's (free exploration opens all)
 	assert_true(Sectors.is_open("boreas"), "first sector always open")
 	assert_false(Sectors.is_open("corvus"), "Corvus closed before the Boreas gate")
 	assert_false(Travel.can_go("mnemosyne"), "cannot warp to Corvus yet")
@@ -32,6 +33,7 @@ func test_chapters_include_corvus() -> void:
 
 func test_corvus_save_roundtrip() -> void:
 	GameState.reset()
+	GameState.start_story(GameState.role_id)   # (story: Corvus opens by the Boreas gate)
 	GameState.cores["architect"] = true
 	GameState.cores["mnemosyne"] = true
 	Progression.check()
@@ -43,13 +45,14 @@ func test_corvus_save_roundtrip() -> void:
 	assert_true(Sectors.is_open("corvus"), "Corvus still open after loading")
 	GameState.reset()
 
-func test_title_starts_in_first_sector_only() -> void:
+## v4.6 §F: free exploration may start on a Corvus world, never on its gate (the story starts at Nova Terra).
+func test_title_offers_corvus_worlds_but_not_the_gate() -> void:
 	var t = load("res://scenes/title.tscn").instantiate()
 	t.standalone = true
 	tree.root.add_child(t)
 	await tree.process_frame
 	for id in NEW:
-		assert_false(t.planet_buttons.has(id), id + " is not a starting world")
+		assert_eq(t.planet_buttons.has(id), not Sectors.is_gate(id), id + (" is not a starting world" if Sectors.is_gate(id) else " is a starting world"))
 	t.queue_free()
 
 func test_new_planets_complete() -> void:

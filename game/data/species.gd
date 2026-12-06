@@ -17,6 +17,10 @@ extends RefCounted
 ## worlds it lives on; "planet" is the first one that exists in this build). They are not in the
 ## ordinary spawn pool (for_planet); colossi_for() lists them and scripts/creatures/colossus.gd
 ## drives them (move "colossal").
+## v4.6 §C: species_v46.gd adds as many species to each planet as it had (94 → 188), each a variant of
+## one of the planet's species ("base": same model, movement and behaviour; own colour, size, speed,
+## zone, numbers and texts). all() is ALL with each v4.6 species right after its base; the pools,
+## the codex and the counting conditions read all(), ALL stays the v4.5.2 table.
 
 const ARCHETYPES := ["jelly", "mantis", "beetle", "manta", "flower", "mushroom", "cactus", "worm", "ooze", "drake",
 	"leviathan", "eye_flower", "flesh_tree", "void_jelly", "sentinel",
@@ -139,15 +143,83 @@ const ALL := [
 	{"id": "echo_strider", "added": "v4.4", "horror": "mimic", "note": "mimicry", "planet": "mnemosyne", "zone": "ruins", "name": "메아리걸음새", "latin": "Echopes imitator", "biome": "유적 돌기둥 사이", "wavelength": "560nm", "biochem": "탄소 83%/칼슘 17%", "value_cr": 400, "value_sp": 270, "max_hp": 100, "color": "#5fd3c4", "hide": "#cfc8b8", "dna": "AXG-TCC-GX2-TAX-CGA", "desc": "눈이 없고 머리 양옆에 커다란 귀 깔때기가 달린, 키 큰 새. 발끝이 발가락이 아니라 신발 밑창처럼 넓적하다.", "deep_note": "탐사자가 걸으면 몇 걸음 뒤에서 탐사자와 똑같은 발소리를 내며 따라 걷고, 멈추면 함께 멈춘다. 들은 소리를 그대로 흉내 내는 습성이다.", "archetype": "echo_bird", "move": "ground", "aggressive": false, "scale": 1.0, "max": 2},
 ]
 
-static func by_id(id: String) -> Dictionary:
+const V46 = preload("res://data/species_v46.gd")
+
+static var _all: Array = []
+static var _index: Dictionary = {}
+static var _of_base: Dictionary = {}   # base id -> its v4.6 species
+
+## Every species of the ordinary table: ALL with each v4.6 species right after its base (v4.6 §C).
+## Built once (the HUD and the spawner ask often).
+static func all() -> Array:
+	if not _all.is_empty():
+		return _all
+	var after := {}   # base id -> its v4.6 species, in table order
+	for i in V46.VARIANTS.size():
+		var v: Dictionary = V46.VARIANTS[i]
+		var base := _in_all(String(v["base"]))
+		if base.is_empty():
+			continue
+		if not after.has(v["base"]):
+			after[v["base"]] = []
+		after[v["base"]].append(build_v46(v, base, i))
+	var out := []
+	for s in ALL:
+		out.append(s)
+		out.append_array(after.get(s["id"], []))
+	for s in out:
+		_index[s["id"]] = s
+	_of_base = after
+	_all = out
+	return out
+
+## The v4.6 species alone (built), in all() order.
+static func v46() -> Array:
+	return all().filter(func(s): return s.get("added", "") == "v4.6")
+
+## The v4.6 species made from one base species ([] for none).
+static func v46_of(base_id: String) -> Array:
+	all()
+	return _of_base.get(base_id, [])
+
+static func _in_all(id: String) -> Dictionary:
 	for s in ALL:
 		if s["id"] == id:
 			return s
+	return {}
+
+## A v4.6 species as a full entry: the base species with the entry's overrides. "scale_mult" sizes
+## the base's scale (and its max_hp with it, at least 20); the values (CR / SP) stay the base's.
+## "speed_mult" reaches Creature.setup. Unlike a region variant it keeps the base's science note
+## (group_rules, buoyancy, projectile ...: the same body and behaviour), so its first scan opens that
+## note and its quiz when the base has not yet (a note opens once).
+static func build_v46(v: Dictionary, base: Dictionary, i: int) -> Dictionary:
+	var out: Dictionary = base.duplicate(true)
+	for k in v:
+		if k != "scale_mult":
+			out[k] = v[k]
+	var m := float(v.get("scale_mult", 1.0))
+	out["scale"] = snappedf(float(base.get("scale", 1.0)) * m, 0.01)
+	out["speed_mult"] = float(v.get("speed_mult", 1.0))
+	out["max_hp"] = maxi(20, roundi(float(base["max_hp"]) * m))
+	out["value_cr"] = int(base["value_cr"])
+	out["value_sp"] = int(base["value_sp"])
+	out["added"] = "v4.6"
+	out["variant_of"] = String(base["id"])
+	out["dna"] = String(base["dna"]).left(-3) + "N%dV" % (i % 10)
+	out.make_read_only()   # shared like the ALL entries (constants): nobody changes a species
+	return out
+
+static func by_id(id: String) -> Dictionary:
+	all()
+	if _index.has(id):
+		return _index[id]
 	return load("res://data/regions.gd").variant(id)   # v4 region-only variants (regions.gd)
 
-## Every codex entry: the species above plus the region variants of existing planets (v4 §7).
+## Every codex entry: every species (v4.6 ones after their base) plus the region variants of existing
+## planets (v4 §7).
 static func codex() -> Array:
-	return ALL + load("res://data/regions.gd").variants()
+	return all() + load("res://data/regions.gd").variants()
 
 ## The gate world: it hosts every planet's species (for_planet). v4.3: CreatureSpawner keeps its
 ## share of hostile animals down to the other worlds' level (gate_pool).
@@ -155,7 +227,7 @@ const GATE := "architect"
 
 static func for_planet(planet_id: String) -> Array:
 	var out := []
-	for s in ALL:
+	for s in all():
 		if s.get("colossal", false):
 			continue   # v4 §5: colossi are spawned by Colossus, never in the ordinary pool or caves
 		if planet_id == GATE or s["planet"] == planet_id:

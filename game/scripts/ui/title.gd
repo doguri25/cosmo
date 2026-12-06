@@ -202,7 +202,7 @@ func _build() -> void:
 	pr.add_theme_constant_override("h_separation", 10)
 	pr.add_theme_constant_override("v_separation", 10)
 	_section(v, pr)
-	for id in Sectors.start_planets():   # new games start in the first sector
+	for id in Sectors.start_planets("free"):   # free exploration starts on any planet but a gate (v4.6 §F)
 		var p: Dictionary = Planets.ALL[id]
 		var b := _card_button(Vector2(220 if not narrow else 236, 84), UIStyle.VIOLET)
 		var inner: VBoxContainer = b.get_child(0)

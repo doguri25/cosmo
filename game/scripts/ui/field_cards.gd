@@ -13,6 +13,7 @@ extends RefCounted
 
 const Education = preload("res://data/education.gd")
 const Illustrations = preload("res://data/illustrations.gd")
+const Species = preload("res://data/species.gd")
 
 const GAP := 90.0
 const SETTLE := 12.0
@@ -100,6 +101,10 @@ static func _look(world: Node) -> void:
 		for sid in GameState.discovered:
 			if not _species.has(sid):
 				trigger("species:" + String(sid))
+				var sp: Dictionary = Species.by_id(String(sid))
+				# v4.6 §C: a v4.6 species brings its base's cards too (region variants stay as in v4)
+				if sp.get("added", "") == "v4.6" and sp.has("variant_of") and not sp.has("region"):
+					trigger("species:" + String(sp["variant_of"]))
 		_species = GameState.discovered.duplicate()
 	if GameState.seen_notes.size() != _notes_n:
 		_notes_n = GameState.seen_notes.size()

@@ -128,6 +128,7 @@ func test_lyra_opens_after_the_corvus_gate() -> void:
 	assert_eq(Sectors.ALL["lyra"]["status"], "open", "Lyra is open")
 	assert_eq(Sectors.gate_of("lyra"), "nyx", "Nyx-0 is the Lyra gate")
 	assert_eq(Sectors.core_planets("lyra"), ["thalassia", "meteora"], "two Lyra core worlds, in order")
+	GameState.start_story(GameState.role_id)   # v4.6 §F: the sector locks are the story's
 	_clear_sector("boreas")
 	assert_false(Sectors.is_open("lyra"), "Lyra closed before the Corvus gate")
 	assert_false(Travel.can_go("thalassia"), "no route to Thalassia yet")
@@ -317,8 +318,8 @@ func test_lyra_caves_and_cores() -> void:
 func test_lyra_species() -> void:
 	var names := {}
 	for id in NEW:
-		var sp: Array = Species.for_planet(id).filter(func(s): return not s.get("colossal", false) and s.get("added", "") != "v4.2")
-		assert_eq(sp.size(), 4, id + " has four new species")   # (v4.2 species: test_species_v42.gd)
+		var sp: Array = Species.for_planet(id).filter(func(s): return not s.get("colossal", false) and not s.get("added", "") in ["v4.2", "v4.6"])
+		assert_eq(sp.size(), 4, id + " has four new species")   # (v4.2 species: test_species_v42.gd, v4.6: test_species_v46.gd)
 		var zones := {}
 		var guard := false
 		for s in sp:
@@ -344,7 +345,7 @@ func test_lyra_species() -> void:
 		"leviathan", "eye_flower", "flesh_tree", "void_jelly", "sentinel"]
 	for id in NEW:
 		for s in Species.for_planet(id):
-			if not s.get("colossal", false) and s.get("added", "") != "v4.2":
+			if not s.get("colossal", false) and not s.get("added", "") in ["v4.2", "v4.6"]:
 				assert_false(old.has(s["archetype"]), s["id"] + " has its own model")
 
 # ------------------------------------------------------------------ hazards

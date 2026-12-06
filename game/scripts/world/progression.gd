@@ -98,10 +98,12 @@ static func gate_report(sector: String) -> Dictionary:
 const LATE_OPENED := ["lyra"]
 
 ## A late-opened sector the player can reach but was never shown the gate screen for, or "".
-## Story shows that gate screen once (seen_notes "sector_open:<id>").
+## Story shows that gate screen once (seen_notes "sector_open:<id>"). By the gate chain, not by
+## Sectors.is_open: free exploration opens every sector at once (v4.6 §F) and a new game must not get
+## the catch-up screen.
 static func unannounced_sector() -> String:
 	for s in LATE_OPENED:
-		if Sectors.ALL.has(s) and Sectors.ALL[s]["status"] == "open" and Sectors.is_open(s) \
+		if Sectors.ALL.has(s) and Sectors.ALL[s]["status"] == "open" and Sectors.unlocked_by_gates(s) \
 				and not GameState.seen_notes.has("sector_open:" + s):
 			return s
 	return ""
