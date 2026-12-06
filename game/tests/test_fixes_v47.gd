@@ -73,3 +73,44 @@ func test_the_analyzer_wears_by_the_specimens_up_to_a_cap() -> void:
 	assert_near(GameState.durability("field_analyzer"), 100.0 - 2.0 * cap, 0.0001, "a big batch wears no more than the cap")
 	var text: String = Items.by_id("field_analyzer")["wear_text"]
 	assert_true(text.contains("표본") and text.contains("2%") and text.contains("%d%%" % (2 * cap)), "the card says per specimen and the cap: " + text)
+
+# ------------------------------------------------------------------ B3 the use that wears gear out
+## B3: the effect is read before the wear: the hard landing that wears the shock legs out is still
+## cushioned by them.
+func test_the_landing_that_breaks_the_shock_legs_is_still_cushioned() -> void:
+	GameState.set_item("shock_legs", 1, 2.0)   # one landing (3 %) wears them out
+	GameState.suit = 100.0
+	var dmg := Player.hard_landing(25.0)
+	assert_near(dmg, (25.0 - 17.0) * 3.0 * 0.85, 0.0001, "the Lv1 legs still take the landing that breaks them")
+	assert_near(GameState.suit, 100.0 - dmg, 0.0001, "the suit takes only what the legs let through")
+	assert_true(GameState.is_broken("shock_legs"), "and then they are broken")
+	GameState.set_item("shock_legs", 1, 2.0)
+	assert_near(Player.hard_landing(16.0), 0.0, 0.0001, "a landing the legs make safe is safe though it breaks them")
+	assert_true(GameState.is_broken("shock_legs"), "broken after it")
+	assert_near(Player.hard_landing(25.0), (25.0 - 15.0) * 3.0, 0.0001, "the next landing is a bare one")
+
+## B3: the warp that wears the Mk.II drive out is still the drive's short warp (the warp scene keeps
+## the time the drive gave when the explorer left).
+func test_the_warp_that_breaks_the_drive_is_still_short() -> void:
+	GameState.set_item("warp_mk2", 5, 3.0)   # one warp (5 % × 0.7 at Lv5) wears it out
+	var short_warp: float = Travel.WARP_TIME * float(Items.by_id("warp_mk2")["levels"][4])
+	assert_true(Travel.go(tree, "aether"), "the warp starts")
+	SceneCover.drop(tree)   # (the test runner keeps its own scene)
+	assert_true(GameState.is_broken("warp_mk2"), "the warp wore the drive out")
+	var w = load("res://scenes/warp.tscn").instantiate()
+	w.change_scene = false
+	tree.root.add_child(w)
+	w.set_process(false)
+	assert_near(w.duration(), short_warp, 0.0001, "this warp still takes the Lv5 drive's time")
+	w.queue_free()
+	await tree.process_frame
+	var w2 = load("res://scenes/warp.tscn").instantiate()   # the next warp: the broken drive
+	w2.change_scene = false
+	tree.root.add_child(w2)
+	w2.set_process(false)
+	assert_near(w2.duration(), Travel.WARP_TIME, 0.0001, "the next warp is a bare one")
+	w2.queue_free()
+	await tree.process_frame
+	for m in ["warp_target", "warp_region", "warp_time"]:
+		if tree.has_meta(m):
+			tree.remove_meta(m)

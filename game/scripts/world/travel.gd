@@ -32,9 +32,23 @@ static func duration(short: bool = false) -> float:
 	return (SHORT_FLIGHT if short else WARP_TIME) * GameState.gear("warp_mk2")
 
 ## v4.6: a warp to another planet wears the Mk.II drive (5 % at Lv1); a short flight does not.
-static func leaving(target: String) -> void:
-	if not is_short(target):
+## v4.7 B3: returns the trip's time as the drive gives it before this warp wears it — the warp that
+## wears the drive out is still the drive's warp (Travel.go keeps it for the warp scene: trip_time).
+static func leaving(target: String) -> float:
+	var short := is_short(target)
+	var t := duration(short)
+	if not short:
 		GameState.wear("warp_mk2", 1.0)
+	return t
+
+## v4.7 B3: the time of the trip the warp scene flies: the one Travel.go kept when the explorer left
+## (once), or the drive's time now (a warp scene with no departure: the tests).
+static func trip_time(tree: SceneTree, short: bool) -> float:
+	var t := -1.0
+	if tree != null and tree.has_meta("warp_time"):
+		t = float(tree.get_meta("warp_time"))
+		tree.remove_meta("warp_time")
+	return t if t > 0.0 else duration(short)
 
 static func go(tree: SceneTree, target: String, region: String = "main") -> bool:
 	if GameState.dead:
@@ -56,7 +70,7 @@ static func go(tree: SceneTree, target: String, region: String = "main") -> bool
 		return false
 	if SceneCover.is_up(tree):
 		return false   # (a second press while the warp scene comes)
-	leaving(target)
+	tree.set_meta("warp_time", leaving(target))
 	GameState.save_game()
 	tree.set_meta("warp_target", target)
 	tree.set_meta("warp_region", region)

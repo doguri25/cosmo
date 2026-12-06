@@ -206,10 +206,11 @@ static func fall_damage(speed: float) -> float:
 
 ## A landing faster than FALL_SAFE_SPEED (landed_hard): the shock legs take it (and wear 3 % at Lv1),
 ## the suit takes what is left as a blow. Both worlds land through this. Returns the damage.
+## v4.7 B3: the legs' cushion is read before they wear — the landing that wears them out is still cushioned.
 static func hard_landing(speed: float) -> float:
+	var dmg := fall_damage(speed)
 	if speed > FALL_SAFE_SPEED:
 		GameState.wear("shock_legs", 1.0)
-	var dmg := fall_damage(speed)
 	if dmg > 0.0:
 		GameState.apply_damage(dmg, 0.0, "추락", true)
 	return dmg

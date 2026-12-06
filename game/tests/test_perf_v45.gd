@@ -247,6 +247,7 @@ func test_a_warp_press_covers_the_screen_before_the_scene_changes() -> void:
 	assert_true(SceneCover.of(tree) == null, "dropped")
 	tree.remove_meta("warp_target")
 	tree.remove_meta("warp_region")
+	tree.remove_meta("warp_time")   # (v4.7 B3: the trip's time Travel.go keeps for the warp scene)
 
 ## The warp's heavy build (the ship model, the tunnel, the effects, its shaders' first draw) runs a part a
 ## frame while the cover is opaque; the trip's clock, its sounds and its cards start when the cover lifts.
