@@ -277,6 +277,7 @@ func _process(_dt: float) -> void:
 	if _step():
 		_warm_frame = true
 		last_step_frame = Engine.get_process_frames()
+		Warmup.stamp("idle_step:" + last_kind)   # (perf trace: what each warm frame did)
 
 ## One warm-up step: the next proxy (or warp proxy) is drawn this frame. False when nothing could be
 ## placed now (the explorer looks at the sky).

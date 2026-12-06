@@ -69,6 +69,8 @@ func _route(args: Dictionary) -> void:
 		t.set_meta("perf_action", args["perf"])
 	if args.get("prewarm", "") == "0":   # perf: the title / intro without their shader warm-up (T7b)
 		t.set_meta("no_prewarm", true)
+	if args.get("warm_trace", "") == "1":   # v4.6 P perf: each warm-up step to the console (tools/perf_first_run.mjs TRACE=1)
+		Warmup.trace = true
 	var planet: String = args.get("planet", "")
 	if Planets.ALL.has(planet) and String(args.get("title_dwell", "")).is_valid_int():
 		# v4.2 §8 (T7b) perf: the title screen for that many ms (its shader warm-up runs), then the planet
