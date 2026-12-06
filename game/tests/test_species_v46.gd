@@ -46,12 +46,13 @@ func test_every_planet_has_twice_its_v452_species() -> void:
 	var total := 0
 	for pid in OWN_V452:
 		assert_eq(_own(Species.ALL, pid).size(), OWN_V452[pid], pid + ": the v4.5.2 table is unchanged")
-		assert_eq(_own(Species.all(), pid).size(), 2 * OWN_V452[pid], pid + ": twice its own species")
+		var v47 := _own(Species.v47(), pid).size()   # v4.7 adds its horror species (test_horror_v47)
+		assert_eq(_own(Species.all(), pid).size(), 2 * OWN_V452[pid] + v47, pid + ": twice its own species (and v4.7's)")
 		assert_eq(_own(Species.v46(), pid).size(), OWN_V452[pid], pid + ": as many new species as it had")
 		total += OWN_V452[pid]
 	assert_eq(total, 94, "94 own species in v4.5.2")
 	assert_eq(Species.v46().size(), 94, "94 new species")
-	assert_eq(Species.for_planet(Species.GATE).size(), 188, "the gate world hosts them all")
+	assert_eq(Species.for_planet(Species.GATE).size(), 188 + Species.v47().size(), "the gate world hosts them all (v4.7's too)")
 	for pid in Planets.ORDER:
 		if not OWN_V452.has(pid):
 			assert_eq(Species.for_planet(pid).size(), 0, pid + " has no species of its own")
@@ -142,7 +143,7 @@ func test_each_planet_keeps_its_hostile_share_and_zones() -> void:
 func test_the_codex_lists_each_new_species_after_its_base() -> void:
 	var all := Species.all()
 	var codex := Species.codex()
-	assert_eq(codex.size(), 188 + 3 + Regions.variants().size(), "the codex: 188 species, 3 colossi, the region variants")
+	assert_eq(codex.size(), 188 + Species.v47().size() + 3 + Regions.variants().size(), "the codex: 188 species, v4.7's, 3 colossi, the region variants")
 	for s in Species.v46():
 		var i := all.find(s)
 		assert_true(i > 0, s["id"] + " is in the codex")

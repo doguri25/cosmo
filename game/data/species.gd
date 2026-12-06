@@ -21,6 +21,10 @@ extends RefCounted
 ## one of the planet's species ("base": same model, movement and behaviour; own colour, size, speed,
 ## zone, numbers and texts). all() is ALL with each v4.6 species right after its base; the pools,
 ## the codex and the counting conditions read all(), ALL stays the v4.5.2 table.
+## v4.7 §H: species_v47.gd adds ten cosmic horrors to Aether, Verdant, Solaris and Mnemosyne — two rooted
+## plants on new archetypes (eye_bloom: behaviour "heed"; maw_pitcher: "snap", hostile) and eight variants
+## of the v4.4 horrors and of those plants (built by build_v47 as build_v46 builds the v4.6 ones). all()
+## puts them after their planet's last species.
 
 const ARCHETYPES := ["jelly", "mantis", "beetle", "manta", "flower", "mushroom", "cactus", "worm", "ooze", "drake",
 	"leviathan", "eye_flower", "flesh_tree", "void_jelly", "sentinel",
@@ -30,7 +34,9 @@ const ARCHETYPES := ["jelly", "mantis", "beetle", "manta", "flower", "mushroom",
 	# v4.2 — new species (tools/blender/gen_v42_species.py): land, hostile and underwater animals
 	"thorn_boar", "bloat_spitter", "crest_grazer", "shoal_fish", "ribbon_eel", "veil_ray", "lantern_drifter", "reef_fan", "fang_pike",
 	# v4.4 — animal-form horrors (tools/blender/gen_v44_horrors.py)
-	"eye_antler", "split_hound", "stilt_hare", "hollow_stag", "echo_bird"]
+	"eye_antler", "split_hound", "stilt_hare", "hollow_stag", "echo_bird",
+	# v4.7 — plant-form horrors (tools/blender/gen_v47_horror_plants.py)
+	"eye_bloom", "maw_pitcher"]
 
 const ALL := [
 	{"id": "lumina_mycelia", "planet": "aether", "zone": "shore", "name": "루미나 버섯군체", "latin": "Mycelium luminosa", "biome": "바다 연안", "wavelength": "488nm", "biochem": "탄소 84%/규소 16%", "value_cr": 180, "value_sp": 120, "max_hp": 60, "color": "#22f2e0", "dna": "ATG-CGT-X9A-TTC-GGA", "desc": "바다 연안 습지에 군락을 이루는 대형 발광 균류.", "deep_note": "488nm 빛을 내며 연안 토양의 중금속을 분해한다.", "archetype": "mushroom", "move": "static", "aggressive": false, "scale": 1.6},
@@ -144,6 +150,7 @@ const ALL := [
 ]
 
 const V46 = preload("res://data/species_v46.gd")
+const V47 = preload("res://data/species_v47.gd")
 
 static var _all: Array = []
 static var _index: Dictionary = {}
@@ -167,10 +174,58 @@ static func all() -> Array:
 	for s in ALL:
 		out.append(s)
 		out.append_array(after.get(s["id"], []))
+	out = _with_v47(out)
 	for s in out:
 		_index[s["id"]] = s
 	_of_base = after
 	_all = out
+	return out
+
+## v4.7 §H: the list with each v4.7 species after the last species of its planet (BASE before VARIANTS,
+## in table order), so the codex shows them among their planet's own.
+static func _with_v47(list: Array) -> Array:
+	var news := []
+	for b in V47.BASE:
+		var e: Dictionary = b.duplicate(true)
+		e.make_read_only()
+		news.append(e)
+	for i in V47.VARIANTS.size():
+		var v: Dictionary = V47.VARIANTS[i]
+		var base := _in_all(String(v["base"]))
+		for e in news:
+			if base.is_empty() and e["id"] == v["base"]:
+				base = e
+		if not base.is_empty():
+			news.append(build_v47(v, base, i))
+	var last := {}   # planet -> index of its last species in list
+	for k in list.size():
+		last[list[k]["planet"]] = k
+	var after := {}  # index -> v4.7 species to put after it
+	var tail := []
+	for e in news:
+		if last.has(e["planet"]):
+			if not after.has(last[e["planet"]]):
+				after[last[e["planet"]]] = []
+			after[last[e["planet"]]].append(e)
+		else:
+			tail.append(e)
+	var out := []
+	for k in list.size():
+		out.append(list[k])
+		out.append_array(after.get(k, []))
+	return out + tail
+
+## The v4.7 species alone (built), in all() order.
+static func v47() -> Array:
+	return all().filter(func(s): return s.get("added", "") == "v4.7")
+
+## A v4.7 variant as a full entry, as build_v46 makes a v4.6 one (the base's model, behaviour, hostility,
+## science note and values; the entry's planet, zone, size, speed, colours and texts).
+static func build_v47(v: Dictionary, base: Dictionary, i: int) -> Dictionary:
+	var out := build_v46(v, base, i).duplicate(true)
+	out["added"] = "v4.7"
+	out["dna"] = String(base["dna"]).left(-3) + "W%dV" % (i % 10)
+	out.make_read_only()
 	return out
 
 ## The v4.6 species alone (built), in all() order.

@@ -22,6 +22,20 @@ extends Creature
 ##           with the explorer's own footstep sound played from where it stands, keeping FOLLOW_D m off
 ##           (following, or backing away, in their rhythm). It stands perfectly still otherwise and
 ##           never calls.
+## v4.7 §H1, rooted plants (move "static": they never take a step):
+##   heed    (eye_bloom) eyes on stalks instead of buds. Within HEED_R each eye turns after the explorer, one
+##           after another (EYE_LAG), its stalk bending a little toward where it looks (a sunflower after the
+##           sun); they blink as one species on the shared clock. Closer than SHUT_R, or under the scanner,
+##           every lid shuts tight with a wet sound and the stalks shrink back and bow away (a touched
+##           mimosa); they open again REOPEN_SEC after the explorer has stayed beyond REOPEN_R. A scan still
+##           finishes. Bulb_i is nested under Stalk_i and Lid_i under Bulb_i (bulbs, stalks, lids).
+##   snap    (maw_pitcher, hostile; HostileBrain with all its rules) three pods that breathe and puff a pale
+##           spore mist when left alone. In its territory the pods bend toward the explorer and gape, the
+##           throats glowing behind the warning light (a gaping sound); in the windup the pod nearest the
+##           explorer rears back with its lip bristling (a louder gape), then lunges about a metre and snaps
+##           shut in SNAP_TIME as the bite (a snap). It never walks, chases or slides, so stepping out of its
+##           reach always escapes it; in retreat the mouths purse and the pods shrink back. Rim_i (the lip)
+##           is nested under Pod_i (pods, rims).
 ## "look": "ultra_black" (with any behaviour): the Skin materials swallow the light — near black, fully
 ## rough, no specular, no rim pass. Only uniform values change, so the shader is the one the plain
 ## materials use (nothing new for the warm-up).
@@ -56,6 +70,29 @@ const FOLLOW_D := 12.0
 const FOLLOW_SENSE := 40.0
 const FOLLOW_LEASH := 110.0
 const ULTRA_BLACK := Color(0.012, 0.012, 0.014)
+# v4.7 heed
+const HEED_R := 40.0                   # the eyes follow the explorer this close
+const SHUT_R := 5.0                    # ... and shut tight closer than this
+const REOPEN_R := 6.0                  # they open again only once the explorer is beyond this
+const REOPEN_SEC := 2.5                # ... and has stayed there this long
+const SCAN_HOLD := 0.25                # s a scanner's touch keeps them shut
+const EYE_RATE := 1.2                  # rad/s an eye turns (and nods)
+const EYE_LAG := 0.2                   # s each eye follows after the one before it
+const LID_SHUT_RATE := 6.0             # shutting is quick (closures per second) ...
+const LID_OPEN_RATE := 1.2             # ... opening slow
+const STALK_LEAN := 0.12               # rad a stalk bends toward where its eye looks
+const COWER_SCALE := 0.76              # shut: the stalks shrink back ...
+const COWER_LEAN := 0.22               # ... and bow away from the explorer
+# v4.7 snap
+const SNAP_LEAN := 0.14                # rad the pods bend toward the explorer as they warn
+const SNAP_REAR := 0.38                # ... the nearest one rears back in the windup
+const SNAP_LUNGE := 0.5                # ... and lunges forward past upright as it bites
+const SNAP_TIME := 0.1                 # s: the bite snaps shut this fast (a flytrap closes in about 0.1 s)
+const BREATH_SEC := 4.6                # one slow breath of the pods
+const BREATH_AMP := 0.035
+const BREATH_R := 30.0                 # the breathing is heard this close
+const SPORE_SEC := 1.6                 # the spore puff of an out-breath
+const SPORE_COLOR := Color(0.88, 0.9, 0.8)
 
 static var clock_override := -1.0      # tests drive the shared clock
 static var _herds := {}                # "<parent id>|<species id>" -> {members, seg, dir, walk}
@@ -83,6 +120,38 @@ var _echoes: Array = []                # times (_t) of the strides still to take
 var _stride_from := Vector3.ZERO
 var _stride_to := Vector3.ZERO
 var _stride_t := -1.0
+# v4.7 heed
+var stalks: Array = []
+var bulbs: Array = []
+var lids: Array = []
+var _stalk_rest: Array = []            # Transform3D of each stalk
+var _rest_aim: Array = []              # [yaw, pitch] of each eye left alone (outward), creature space
+var _yaw: Array = []                   # each eye's gaze (world yaw, pitch)
+var _pitch: Array = []
+var _hist: Array = []                  # the explorer's eye, newest first, one every EYE_LAG s
+var _hist_t := 0.0
+var _shut := false
+var _lid := 0.0
+var _reopen_wait := 0.0
+var _scan_t := INF
+var _follow := false
+var _lean_k := 0.0
+var _cower := 0.0
+# v4.7 snap
+var pods: Array = []
+var rims: Array = []
+var _pod_rest: Array = []
+var _rim_rest: Array = []
+var _pod_dir: Array = []               # each pod's outward way (creature space, flat)
+var _lean: Array = []                  # each pod's lean toward the explorer (rad)
+var _strike_from := 0.0
+var _mouth := 0.0
+var _purse := 0.0
+var _size := 1.0
+var _breath_ph := 0.0
+var _breath_last := 0.0
+var _spores: Sprite3D = null
+var _spore_t := INF
 
 static var _frame := -1
 static var _frame_t := 0.0
@@ -121,6 +190,13 @@ func setup(sp: Dictionary, pos: Vector3, field, wl: float, phase: float) -> void
 		"mimic":
 			_call_cd = INF   # silent but for the footsteps it copies
 			_heard = Audio.footsteps
+		"heed":
+			_call_cd = INF   # silent but for its lids
+			_blink_mats = _materials_named("GlowEye")
+			_setup_heed()
+		"snap":
+			_call_cd = INF   # it breathes instead of calling
+			_setup_snap(float(sp.get("scale", 1.0)))
 
 ## The explorer is looking at it: within WATCH_R and WATCH_DEG of the view direction.
 func watched() -> bool:
@@ -139,7 +215,7 @@ func _process(dt: float) -> void:
 	if horror == "stalk" and brain != null:
 		_watched = _sees_me()
 		_no_attack = _safety_no_attack or _watched
-	if horror == "gaze" and not _blink_mats.is_empty():
+	if horror in ["gaze", "heed"] and not _blink_mats.is_empty():
 		_blink()
 	super._process(dt)
 
@@ -170,6 +246,22 @@ func _think(dt: float, dist_p: float) -> void:
 				_cue("click", 3.0)   # the knees chatter as it gathers itself
 			"split":
 				_cue("split", 1.0)
+	if brain.strike_started and horror == "snap" and not pods.is_empty():
+		_strike_from = _lean[nearest_pod()]
+		_cue("snap", 2.0)
+
+## The snapper's warning cry is its mouths gaping (louder as it winds up).
+func _cry(louder := 0.0) -> void:
+	if horror == "snap":
+		_cue("gape", louder)
+		return
+	super._cry(louder)
+
+## A scanner's touch shuts the eye bloom (the scan still counts).
+func receive_scan(amount: float) -> bool:
+	if horror == "heed":
+		_scan_t = 0.0
+	return super.receive_scan(amount)
 
 func _cue(name: String, db: float = 0.0) -> void:
 	cues.append(name)
@@ -184,6 +276,8 @@ func _cue(name: String, db: float = 0.0) -> void:
 			Audio.play_at("creature_split", aim_point(), -4.0 + db)
 		"step":
 			Audio.play_at("step_" + Audio.last_footstep, global_position, -6.0 + db, 45.0)
+		"shut", "gape", "snap", "breath":
+			Audio.play_at("creature_" + name, aim_point() + Vector3(0, 0.4, 0), -5.0 + db)
 
 # ------------------------------------------------------------------ movement
 func _walk(dt: float, dist_p: float) -> void:
@@ -236,6 +330,8 @@ func _animate_parts(dt: float, dist_p: float) -> void:
 			_herd_pose(dt)
 		"mimic":
 			_mimic_pose(dt, dist_p)
+		"heed":
+			_heed(dt, dist_p)
 
 func _gaze_head(dt: float, dist_p: float) -> void:
 	if head == null:
@@ -261,7 +357,12 @@ func pose_gaze(deg: float) -> void:
 	head.rotation.z = -signf(yaw) * GAZE_TILT * smoothstep(deg_to_rad(80.0), deg_to_rad(150.0), absf(yaw))
 
 func _pose_hostile(dt: float) -> void:
+	var sy := _model.scale.y
 	super._pose_hostile(dt)
+	if horror == "snap":
+		_model.scale.y = sy   # a plant does not crouch: its pods move instead
+		_snap_pose(dt)
+		return
 	if horror != "split" or _face_l == null:
 		return
 	var want := 0.0
@@ -558,3 +659,242 @@ func _mimic_pose(dt: float, dist_p: float) -> void:
 	if head:
 		var tilt := 0.35 if player != null and dist_p < FOLLOW_SENSE else 0.0   # the head cocked to listen
 		head.rotation.z = lerpf(head.rotation.z, tilt, clampf(dt * 3.0, 0.0, 1.0))
+
+# ------------------------------------------------------------------ v4.7 plants: the parts
+## A part's transform in the model's space (through the parents it has under _model).
+func _in_model(n: Node3D) -> Transform3D:
+	var xf := Transform3D.IDENTITY
+	var p: Node = n
+	while p != null and p != _model:
+		xf = (p as Node3D).transform * xf
+		p = p.get_parent()
+	return xf
+
+## Moves a part under another (it then turns with it), keeping its place.
+func _nest(child: Node3D, parent: Node3D) -> void:
+	if child.get_parent() == parent:
+		return
+	var xf := _in_model(parent).affine_inverse() * _in_model(child)
+	child.get_parent().remove_child(child)
+	parent.add_child(child)
+	child.transform = xf
+
+# ------------------------------------------------------------------ heed: eyes on stalks
+func _setup_heed() -> void:
+	for i in 8:
+		var st := _model.find_child("Stalk_%d" % i, true, false) as Node3D
+		var bu := _model.find_child("Bulb_%d" % i, true, false) as Node3D
+		var li := _model.find_child("Lid_%d" % i, true, false) as Node3D
+		if st == null or bu == null or li == null:
+			break
+		_nest(bu, st)
+		_nest(li, bu)
+		stalks.append(st)
+		bulbs.append(bu)
+		lids.append(li)
+		_stalk_rest.append(st.transform)
+		var tip := _in_model(bu).origin   # left alone, an eye looks out over its own stalk, a little up
+		_rest_aim.append([atan2(tip.x, tip.z), 0.2])
+		_yaw.append(wrapf(rotation.y + atan2(tip.x, tip.z), -PI, PI))
+		_pitch.append(0.2)
+
+## The eyes follow the explorer (within HEED_R, while open).
+func tracking() -> bool:
+	return _follow
+
+## Shut against the explorer (near, or scanning it), not a blink.
+func eyes_shut() -> bool:
+	return _shut
+
+## How far the lids are closed (0 open .. 1 shut): shut against the explorer, or the species' blink.
+func lids_closed() -> float:
+	return maxf(_lid, 1.0 - eye_open(now()))
+
+func _heed(dt: float, dist_p: float) -> void:
+	if bulbs.is_empty():
+		return
+	_scan_t += dt
+	if (player != null and dist_p < SHUT_R) or _scan_t < SCAN_HOLD:
+		if not _shut:
+			_shut = true
+			_cue("shut")
+		_reopen_wait = 0.0
+	elif _shut:
+		if player == null or dist_p > REOPEN_R:
+			_reopen_wait += dt
+			if _reopen_wait >= REOPEN_SEC:
+				_shut = false
+		else:
+			_reopen_wait = 0.0
+	_lid = move_toward(_lid, 1.0 if _shut else 0.0, (LID_SHUT_RATE if _shut else LID_OPEN_RATE) * dt)
+	_follow = player != null and dist_p < HEED_R and not _shut
+	# where each eye looks: the explorer's eye now (the first), as it was a moment earlier (the next ...)
+	var target: Vector3 = player.global_position + Vector3(0, 0.6, 0) if player != null else global_position
+	_hist_t += dt
+	if _hist.is_empty() or _hist_t >= EYE_LAG:
+		_hist_t = 0.0 if _hist.is_empty() else _hist_t - EYE_LAG
+		_hist.push_front(target)
+		if _hist.size() > bulbs.size():
+			_hist.pop_back()
+	_lean_k = move_toward(_lean_k, 1.0 if _follow else 0.0, 1.5 * dt)
+	_cower = lerpf(_cower, 1.0 if _shut else 0.0, clampf(dt * (6.0 if _shut else 1.5), 0.0, 1.0))
+	var inv := global_transform.basis.orthonormalized().inverse()
+	var away := Vector3.ZERO
+	if player != null:
+		away = inv * (global_position - player.global_position)
+		away.y = 0.0
+		away = away.normalized() if away.length() > 0.01 else Vector3.ZERO
+	var close := lids_closed()
+	for i in bulbs.size():
+		var bulb := bulbs[i] as Node3D
+		var want_yaw: float = rotation.y + float(_rest_aim[i][0])
+		var want_pitch: float = _rest_aim[i][1]
+		if _follow:
+			var to: Vector3 = (target if i == 0 else _hist[mini(i, _hist.size() - 1)]) - bulb.global_position
+			want_yaw = atan2(to.x, to.z)
+			want_pitch = atan2(to.y, Vector2(to.x, to.z).length())
+		if not _shut:
+			var r := EYE_RATE * dt
+			_yaw[i] = wrapf(float(_yaw[i]) + clampf(wrapf(want_yaw - float(_yaw[i]), -PI, PI), -r, r), -PI, PI)
+			_pitch[i] = move_toward(float(_pitch[i]), clampf(want_pitch, -0.9, 0.9), r)
+		# the stalk bends toward where its eye looks, or shrinks back and bows away from the explorer
+		var gaze := inv * Vector3(sin(_yaw[i]), 0.0, cos(_yaw[i]))
+		var lean := gaze * STALK_LEAN * _lean_k + away * COWER_LEAN * _cower
+		var rest: Transform3D = _stalk_rest[i]
+		var b := rest.basis * lerpf(1.0, COWER_SCALE, _cower)
+		if lean.length() > 0.001:
+			b = Basis(Vector3.UP.cross(lean.normalized()).normalized(), lean.length()) * b
+		(stalks[i] as Node3D).transform = Transform3D(b, rest.origin)
+		var look := Basis.from_euler(Vector3(-float(_pitch[i]), float(_yaw[i]), 0.0))
+		bulb.basis = (stalks[i] as Node3D).global_transform.basis.orthonormalized().inverse() * look
+		(lids[i] as Node3D).basis = Basis(Vector3.RIGHT, PI * close)
+
+# ------------------------------------------------------------------ snap: the pitcher pods
+func _setup_snap(s: float) -> void:
+	for i in 8:
+		var pod := _model.find_child("Pod_%d" % i, true, false) as Node3D
+		var rim := _model.find_child("Rim_%d" % i, true, false) as Node3D
+		if pod == null or rim == null:
+			break
+		_nest(rim, pod)
+		pods.append(pod)
+		rims.append(rim)
+		_pod_rest.append(pod.transform)
+		_rim_rest.append(rim.transform)
+		var m := pod.transform * rim.position
+		_pod_dir.append(Vector3(m.x, 0.0, m.z).normalized())
+		_lean.append(0.0)
+	_breath_ph = fposmod(_phase * 0.37, 1.0)
+	_breath_last = _breath_ph
+	if _warn_glow:
+		_warn_glow.position = Vector3(0, 1.5 * s, 0)   # among the mouths
+		_spores = _warn_glow.duplicate() as Sprite3D   # the same kind of sprite: nothing new to warm
+		_spores.name = "Spores"
+		_spores.material_override = _warn_glow.material_override.duplicate()
+		(_spores.material_override as StandardMaterial3D).albedo_color = Color(SPORE_COLOR, 0.0)
+		_spores.position = Vector3(0, 1.7 * s, 0)
+		_spores.visible = false
+		add_child(_spores)
+
+## How wide the mouths gape (0 shut .. 1 wide).
+func mouth_open() -> float:
+	return _mouth
+
+## The pod that faces the explorer most (the one that bites).
+func nearest_pod() -> int:
+	if pods.is_empty() or player == null:
+		return 0
+	var to := global_transform.affine_inverse() * player.global_position
+	to.y = 0.0
+	var best := 0
+	for i in pods.size():
+		if (_pod_dir[i] as Vector3).dot(to) > (_pod_dir[best] as Vector3).dot(to):
+			best = i
+	return best
+
+## How far the biting pod leans toward the explorer (rad; < 0: rearing back).
+func pod_lean() -> float:
+	return _lean[nearest_pod()] if not _lean.is_empty() else 0.0
+
+func spores_shown() -> bool:
+	return _spores != null and _spores.visible
+
+func _snap_pose(dt: float) -> void:
+	if pods.is_empty():
+		return
+	var to := Vector3.BACK
+	if player != null:
+		to = global_transform.affine_inverse() * player.global_position
+		to.y = 0.0
+		to = to.normalized() if to.length() > 0.05 else Vector3.BACK
+	var axis := Vector3.UP.cross(to).normalized()
+	var near := nearest_pod()
+	var calm: bool = brain.state in ["wander", "idle"]
+	# breathing: the pods swell and sink; each out-breath puffs a little spore mist
+	var ph := fposmod(_breath_ph + _t / BREATH_SEC, 1.0)
+	var was := _breath_last
+	_breath_last = ph
+	if calm and was < 0.5 and ph >= 0.5:
+		_spore_t = 0.0
+		if player != null and global_position.distance_to(player.global_position) < BREATH_R:
+			_cue("breath")
+	var lean_all := 0.0
+	var lean_near := 0.0
+	var mouth := 0.1 + 0.08 * maxf(0.0, sin(ph * TAU))
+	var purse := 0.0
+	var size := 1.0 + BREATH_AMP * sin(ph * TAU)
+	var rate := 3.0
+	match brain.state:
+		"alert", "chase":   # the pods bend toward the explorer and gape
+			lean_all = SNAP_LEAN * 0.6
+			lean_near = SNAP_LEAN
+			mouth = 0.7 + 0.1 * sin(_t * 5.0)
+			size = 1.04
+			rate = 8.0
+			match brain.phase:
+				"windup":   # the nearest pod rears back, the lip bristling
+					lean_all = -0.1
+					lean_near = -SNAP_REAR
+					mouth = 1.0
+					size = 1.07
+				"recover":
+					lean_near = 0.05
+					mouth = 0.25
+					rate = 3.0
+		"retreat":   # the mouths purse, the pods shrink back
+			lean_all = -0.12
+			lean_near = -0.12
+			mouth = 0.0
+			purse = 1.0
+			size = 0.82
+			rate = 5.0
+	var k := clampf(dt * rate, 0.0, 1.0)
+	for i in pods.size():
+		_lean[i] = lerpf(_lean[i], lean_near if i == near else lean_all, k)
+	if brain.phase == "strike":   # the bite: a lunge and a snap shut, in SNAP_TIME
+		var u := smoothstep(0.0, SNAP_TIME, brain.phase_t)
+		_lean[near] = lerpf(_strike_from, SNAP_LUNGE, u)
+		_mouth = 1.0 - u
+	else:
+		_mouth = lerpf(_mouth, mouth, clampf(dt * 6.0, 0.0, 1.0))
+	_purse = lerpf(_purse, purse, clampf(dt * 5.0, 0.0, 1.0))
+	_size = lerpf(_size, size, clampf(dt * 3.0, 0.0, 1.0))
+	for i in pods.size():
+		var rest: Transform3D = _pod_rest[i]
+		(pods[i] as Node3D).transform = Transform3D(Basis(axis, _lean[i]) * (rest.basis * _size), rest.origin)
+		var rr: Transform3D = _rim_rest[i]
+		(rims[i] as Node3D).transform = Transform3D(rr.basis * (1.0 + 0.45 * _mouth - 0.35 * _purse), rr.origin)
+	_spore_pose(dt)
+
+func _spore_pose(dt: float) -> void:
+	if _spores == null:
+		return
+	_spore_t += dt
+	var on := _spore_t < SPORE_SEC
+	_spores.visible = on
+	if on:
+		var u := _spore_t / SPORE_SEC
+		var s := float(species.get("scale", 1.0))
+		_spores.position = Vector3(0, (1.7 + 0.6 * u) * s, 0)
+		_spores.scale = Vector3.ONE * (0.7 + 1.2 * u) * s
+		(_spores.material_override as StandardMaterial3D).albedo_color = Color(SPORE_COLOR, 0.32 * sin(PI * u))

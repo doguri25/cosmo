@@ -513,6 +513,13 @@ const QUIZ := [
 	{"id": "q_mimic_e1", "concept": "strange_animals", "level": "elementary", "q": "카메라 찰칵 소리까지 흉내 내는 새는?", "choices": ["금조(거문고새)", "펭귄", "타조", "닭"], "answer": 0, "why": "금조는 다른 새 노래는 물론 카메라 셔터, 전기톱 소리까지 그대로 따라 해요."},
 	{"id": "q_mimic_m1", "concept": "strange_animals", "level": "middle", "q": "새가 다른 동물의 소리를 흉내 내어 얻는 이익으로 알맞지 않은 것은?", "choices": ["짝에게 노래 실력을 뽐낸다", "다른 동물을 속여 먹이를 얻는다", "흉내 낸 동물로 몸이 바뀐다", "경쟁자를 쫓아낸다"], "answer": 2, "why": "소리 흉내는 구애, 속임, 영역 다툼에 쓰인다. 흉내를 낸다고 몸이 바뀌지는 않는다."},
 	{"id": "q_mimic_h1", "concept": "strange_animals", "level": "high", "q": "음성 학습(들은 소리를 기억해 자기 발성을 고치는 능력)에 대한 설명으로 옳은 것은?", "choices": ["모든 포유류가 가진다", "명금류·앵무류·벌새, 일부 고래·박쥐, 사람 등에서 따로따로 진화했다", "곤충에게 가장 흔하다", "한 조상에게서 한 번만 생겨 모든 새에 퍼졌다"], "answer": 1, "why": "음성 학습은 드물고, 서로 먼 무리에서 여러 번 따로 진화했다(수렴). 닭이나 비둘기처럼 대부분의 새는 노래를 배우지 않는다."},
+	# v4.7 — the plant-form horrors' notes (the plant card: plants move and feed too)
+	{"id": "q_tracking_e1", "concept": "plant_growth", "level": "elementary", "q": "미모사 잎을 손가락으로 살짝 건드리면 어떻게 될까요?", "choices": ["잎이 쑥쑥 자라요", "잎을 쏙 접어요", "꽃이 피어요", "잎 색이 빨개져요"], "answer": 1, "why": "미모사는 건드리면 잎 밑동 세포에서 물이 빠져 잎을 접어요. 시간이 지나 물이 다시 차면 잎이 펴져요."},
+	{"id": "q_tracking_m1", "concept": "plant_growth", "level": "middle", "q": "미모사의 잎이 건드리자마자 접히는 까닭으로 가장 알맞은 것은?", "choices": ["잎이 그 자리에서 빠르게 자라서", "잎자루 밑동 세포에서 물이 빠져 팽압이 줄어서", "바람에 날려서", "잎이 말라 죽어서"], "answer": 1, "why": "잎자루 밑 세포에서 물이 빠져나가면 세포를 팽팽하게 받치던 압력(팽압)이 줄어 잎이 접힌다. 물이 다시 차면 펴진다."},
+	{"id": "q_tracking_h1", "concept": "plant_growth", "level": "high", "q": "어린 해바라기 줄기가 해를 따라 휘는 것과 미모사의 잎 접힘을 비교한 것으로 옳은 것은?", "choices": ["둘 다 근육이 줄어들어 일어난다", "해바라기는 세포가 자라는 정도의 차이로 휘는 생장 운동, 미모사는 팽압이 바뀌어 빠르게 되돌릴 수 있는 운동이다", "둘 다 세포가 죽었다가 새로 생겨 일어난다", "해바라기는 팽압 운동, 미모사는 생장 운동이다"], "answer": 1, "why": "해바라기 줄기는 한쪽 면의 세포가 다른 쪽보다 더 길게 자라 휜다(생장 운동). 미모사는 이온과 물이 빠져 팽압이 떨어지며 수 초 만에 접히고, 물이 다시 차면 펴진다."},
+	{"id": "q_carnivore_e1", "concept": "plant_growth", "level": "elementary", "q": "파리지옥이 잎을 탁 닫는 것은 언제일까요?", "choices": ["해가 뜰 때", "잎 안쪽의 감각털을 벌레가 건드릴 때", "비가 그쳤을 때", "꽃이 질 때"], "answer": 1, "why": "파리지옥 잎 안쪽에는 가는 감각털이 있어요. 벌레가 이 털을 두 번 건드리면 잎이 눈 깜짝할 사이에 닫혀요."},
+	{"id": "q_carnivore_m1", "concept": "plant_growth", "level": "middle", "q": "벌레를 잡아먹는 식물이 주로 흙에 질소가 모자란 늪에 사는 것과 가장 관계 깊은 것은?", "choices": ["벌레를 잡아 모자란 질소를 보충한다", "광합성을 전혀 하지 않는다", "뿌리로 벌레를 잡는다", "물을 싫어한다"], "answer": 0, "why": "식충식물도 광합성으로 양분을 만들지만, 몸을 만드는 데 필요한 질소가 흙에 모자라 벌레에서 얻어 보충한다."},
+	{"id": "q_carnivore_h1", "concept": "plant_growth", "level": "high", "q": "파리지옥의 덫이 감각털이 두 번 자극되어야 닫히는 까닭으로 가장 알맞은 것은?", "choices": ["한 번의 자극으로는 너무 빨라 닫을 수 없어서", "빗방울이나 먼지 같은 우연한 자극에 에너지를 헛되이 쓰지 않으려고", "벌레가 두 마리여야 먹을 수 있어서", "두 번째 자극 때만 햇빛이 들어와서"], "answer": 1, "why": "덫을 닫고 다시 여는 데는 에너지와 시간이 많이 든다. 약 20초 안에 두 번 자극될 때만 닫으면 살아 있는 먹이일 가능성이 높아 헛된 닫힘이 줄어든다."},
 	# --- v4.5: the new picture cards, one more elementary question for every older card, and picture
 	# questions ("picture": the illustration shown, "hide": the label replaced by "?" — the answer is that label)
 	{"id": "q_water_cycle_e1", "concept": "water_cycle", "level": "elementary", "q": "바닷물이 하늘로 올라갈 때는 어떤 모습일까요?", "choices": ["하얀 얼음 덩어리", "작은 모래 알갱이", "물고기 떼", "보이지 않는 수증기"], "answer": 3, "why": "햇빛을 받은 바닷물은 눈에 보이지 않는 수증기가 되어 올라가요. 이것을 증발이라고 해요."},
@@ -861,6 +868,9 @@ const HOOKS := {
 	"note:deimatic": ["q_deimatic_e1", "q_deimatic_m1", "q_deimatic_h1"],
 	"note:ultra_black": ["q_black_e1", "q_black_m1", "q_black_h1"],
 	"note:mimicry": ["q_mimic_e1", "q_mimic_m1", "q_mimic_h1"],
+	# v4.7 — the plant-form horrors' notes
+	"note:plant_tracking": ["q_tracking_e1", "q_tracking_m1", "q_tracking_h1"],
+	"note:carnivorous_plant": ["q_carnivore_e1", "q_carnivore_m1", "q_carnivore_h1"],
 }
 
 ## v4.5 §3 field cards: concept card -> the moments that bring it up once on the HUD ("planet:<id>" the first

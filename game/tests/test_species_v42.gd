@@ -77,7 +77,8 @@ func test_every_new_species_opens_a_note_with_a_lens_quiz() -> void:
 
 func test_six_new_archetype_models() -> void:
 	var v44 := Species.ALL.filter(func(s): return s.get("added", "") == "v4.4").map(func(s): return s["archetype"])   # test_horrors_v44
-	var fresh := Species.ARCHETYPES.filter(func(a): return not OLD_ARCHETYPES.has(a) and not v44.has(a))
+	var v47 := Species.V47.BASE.map(func(s): return s["archetype"])   # v4.7's plant horrors: test_horror_v47
+	var fresh := Species.ARCHETYPES.filter(func(a): return not OLD_ARCHETYPES.has(a) and not v44.has(a) and not v47.has(a))
 	assert_true(fresh.size() >= 6, "6+ new archetypes (%d)" % fresh.size())
 	for a in fresh:
 		assert_true(new_species().any(func(s): return s["archetype"] == a), a + " is used by a new species")

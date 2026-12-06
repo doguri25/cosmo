@@ -321,6 +321,8 @@ const FOR_NOTE := {
 	"deimatic": "camouflage",
 	"ultra_black": "camouflage",
 	"mimicry": "sound",
+	"plant_tracking": "plant_growth",      # v4.7: plants move ...
+	"carnivorous_plant": "plant_growth",   # ... and feed
 }
 
 ## Tests and screenshots read their placeholder pictures (<id>.jpg + <id>.json) from here instead of DIR.
