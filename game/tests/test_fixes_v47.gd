@@ -114,3 +114,46 @@ func test_the_warp_that_breaks_the_drive_is_still_short() -> void:
 	for m in ["warp_target", "warp_region", "warp_time"]:
 		if tree.has_meta(m):
 			tree.remove_meta(m)
+
+# ------------------------------------------------------------------ B4 recommended gear
+## The labels of the warp tab's card for a planet (found by its name).
+func _warp_card_texts(term, pid: String) -> Array:
+	var pname: String = load("res://data/planets.gd").ALL[pid]["name"]
+	for pc in term._content.find_children("*", "PanelContainer", true, false):
+		var texts := []
+		for l in pc.find_children("*", "Label", true, false):
+			texts.append(l.text)
+		if texts.has(pname):
+			return texts
+	return []
+
+## B4: the warp tab's "권장 장비 없음" counts a broken recommended item as missing, and says it is broken
+## rather than not owned.
+func test_recommended_gear_counts_broken_gear_as_missing() -> void:
+	var Planets = load("res://data/planets.gd")
+	var pid := ""
+	for id in Planets.ORDER:
+		if Planets.ALL[id]["recommended"].size() >= 2:
+			pid = id
+			break
+	assert_true(pid != "", "a planet that recommends two items or more")
+	var rec: Array = Planets.ALL[pid]["recommended"]
+	var broken_name: String = Items.by_id(rec[0])["name"]
+	var missing_name: String = Items.by_id(rec[1])["name"]
+	GameState.current_planet = "novaterra"
+	GameState.set_item(rec[0], 3, 0.0)   # owned, broken
+	for i in range(2, rec.size()):
+		GameState.set_item(rec[i], 1)     # owned, working
+	var term = load("res://scripts/ui/terminal.gd").new()
+	tree.root.add_child(term)
+	term.open("warp")
+	var texts := _warp_card_texts(term, pid)
+	assert_true(not texts.is_empty(), "the warp tab has %s's card" % pid)
+	assert_true(texts.has("권장 장비 없음: " + missing_name), "the item not owned is missing: %s" % [texts])
+	assert_true(texts.has("권장 장비 고장: " + broken_name), "the broken item is named as broken: %s" % [texts])
+	GameState.set_item(rec[0], 3)   # repaired
+	term.show_tab("warp")
+	texts = _warp_card_texts(term, pid)
+	assert_false(texts.any(func(t): return String(t).begins_with("권장 장비 고장")), "a working item is not broken: %s" % [texts])
+	assert_true(texts.has("권장 장비 없음: " + missing_name), "the missing one still is")
+	term.queue_free()

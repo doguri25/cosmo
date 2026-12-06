@@ -826,11 +826,16 @@ func _tab_warp() -> void:
 		if not status.is_empty():
 			v.add_child(UIStyle.para(" · ".join(status), 16, UIStyle.ACCENT if locked else UIStyle.GREEN))
 		var missing := []
+		var broken := []   # v4.7 B4: a broken item does nothing there either — named as broken, not as not owned
 		for r in p["recommended"]:
 			if not GameState.has_item(r):
 				missing.append(Items.by_id(r)["name"])
+			elif GameState.is_broken(r):
+				broken.append(Items.by_id(r)["name"])
 		if not missing.is_empty():
 			v.add_child(UIStyle.para("권장 장비 없음: " + ", ".join(missing), 16, UIStyle.HIGHLIGHT))
+		if not broken.is_empty():
+			v.add_child(UIStyle.para("권장 장비 고장: " + ", ".join(broken), 16, UIStyle.ACCENT))
 		var pid: String = id
 		var rsel := warp_region(id)
 		var chips := HFlowContainer.new()   # v4 §7: planet -> region
