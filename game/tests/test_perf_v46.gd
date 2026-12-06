@@ -3,11 +3,31 @@ extends "res://tests/test_case.gd"
 ##  * the intro's stills move with no shader compile under them: the warm-up draws only while the screen
 ##    is held black between two stills (a cut), several proxies in one frame there, for at most
 ##    CUT_HOLD_MS of wall clock a cut;
+##  * the title warms nothing while its sections slide in;
+##  * after a landing the background warm-up waits, on a computer as on a phone, for the explorer to
+##    stand still: a warm frame while walking or looking around showed as a stall in play.
 ## Counters and frame orders only (no absolute times: the machine running the tests may be busy).
 
 func after_each(_t) -> void:
+	WarmupIdle.mobile_override = -1
+	WarmupIdle.start_delay_ms = WarmupIdle.START_DELAY_MS
 	GameState.quality = "high"
 	Warmup.release()
+
+func _world(id: String, quality: String) -> Node:
+	GameState.reset()
+	GameState.quality = quality
+	var w = load("res://scripts/world/planet_world.gd").new()
+	w.headless_fast = false
+	tree.root.add_child(w)
+	await tree.process_frame
+	await w.load_planet(id)
+	return w
+
+func _free(w: Node) -> void:
+	w.queue_free()
+	await tree.process_frame
+	await tree.process_frame
 
 func _intro() -> Node:
 	Warmup.release()
@@ -96,3 +116,59 @@ func test_intro_skip_during_a_held_cut() -> void:
 	assert_eq(intro._hold_from, -1, "the hold ends with it")
 	intro.queue_free()
 	await tree.process_frame
+
+# ------------------------------------------------------------------ the title
+## While the title's sections slide in, nothing warms; once they rest it warms as before (paced).
+func test_title_warms_nothing_while_its_sections_slide_in() -> void:
+	Warmup.release()
+	GameState.reset()
+	var title = load("res://scenes/title.tscn").instantiate()
+	title.standalone = true
+	tree.root.add_child(title)
+	var pre: WarmupPre = title.start_warmup()
+	assert_true(title.sliding(), "the sections slide in")
+	var slid := 0
+	while title.sliding() and slid < 2000:
+		slid += 1
+		await tree.process_frame
+	assert_true(slid > 5, "(the slide-in took %d frames)" % slid)
+	assert_eq(pre.steps, 0, "nothing warmed while they slid in")
+	var t0 := Time.get_ticks_msec()
+	while pre.steps == 0 and Time.get_ticks_msec() - t0 < 3000:
+		await tree.process_frame
+	assert_true(pre.steps > 0, "it warms once they rest")
+	title.queue_free()
+	await tree.process_frame
+	Warmup.release()
+
+# ------------------------------------------------------------------ after the landing
+## A computer: no warm frame while the explorer looks around or walks; it goes on once they stand still.
+func test_computer_warm_up_rests_while_the_explorer_moves() -> void:
+	WarmupIdle.mobile_override = 0
+	WarmupIdle.start_delay_ms = 0
+	Warmup.release()
+	var w = await _world("aether", "high")
+	var idle: WarmupIdle = w.warm_idle
+	assert_false(idle._mobile, "the computer policy")
+	w.player.set_look(w.player.yaw, -0.3)   # (ground in view: a place for proxies)
+	for i in 40:
+		await tree.process_frame
+	assert_true(not idle.is_done(), "work left (%d queued)" % idle.queue.size())
+	var steps := idle.steps
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 2500:
+		w.player.add_look(0.004, 0.0)   # the mouse looking around
+		await tree.process_frame
+	assert_eq(idle.steps, steps, "no warm-up while looking around")
+	assert_eq(idle.paused_reason, "moving", "it waits for the explorer")
+	w.player.input_move = Vector2(0, 1)   # walking
+	t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 2000:
+		await tree.process_frame
+	assert_eq(idle.steps, steps, "nor while walking")
+	w.player.input_move = Vector2.ZERO
+	t0 = Time.get_ticks_msec()
+	while idle.steps == steps and Time.get_ticks_msec() - t0 < 8000:
+		await tree.process_frame
+	assert_true(idle.steps > steps, "it goes on once the explorer stands still")
+	await _free(w)

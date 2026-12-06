@@ -539,6 +539,7 @@ func test_idle_warmup_waits_while_busy_and_hides() -> void:
 	Warmup.release()
 	var w = await _world("aether", false)
 	var idle: WarmupIdle = w.warm_idle
+	idle._moved_ms -= WarmupIdle.STILL_MS   # (v4.6: it waits for the explorer to stand still a while)
 	assert_eq(idle._reason(), "", "idle frames: it may warm")
 	w.tools.holding = true
 	assert_eq(idle._reason(), "tool", "a tool in use: wait")

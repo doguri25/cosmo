@@ -44,9 +44,7 @@ func _ready() -> void:
 		WebHooks.mark("title")
 		# v4.2 §8 (T7b): the world's shaders warm behind this screen while the explorer chooses
 		if not get_tree().has_meta("no_prewarm"):   # (perf ?prewarm=0: the screen without it)
-			var pre := WarmupPre.new()
-			pre.planet_of = func(): return "novaterra" if selected_mode == "story" else (String(GameState.current_planet) if GameState.slot_progress(selected_mode) else selected_planet)
-			add_child(pre)
+			start_warmup()
 		var auto: Dictionary = get_tree().get_meta("title_autostart", {})
 		if not auto.is_empty():   # perf (?title_dwell=): this screen for that many wall-clock ms, then the planet
 			get_tree().remove_meta("title_autostart")
@@ -57,6 +55,27 @@ func _ready() -> void:
 					_go(auto["planet"])
 			get_tree().process_frame.connect(check)
 			tree_exiting.connect(func(): get_tree().process_frame.disconnect(check))
+
+## The shader warm-up behind this screen, paced (WarmupPre), resting while the sections slide in.
+func start_warmup() -> WarmupPre:
+	var pre := WarmupPre.new()
+	pre.planet_of = func(): return "novaterra" if selected_mode == "story" else (String(GameState.current_planet) if GameState.slot_progress(selected_mode) else selected_planet)
+	pre.gate = warm_gate
+	add_child(pre)
+	return pre
+
+## v4.6 P: no warm frame while the sections slide in (on a first run a compile is a real one and showed
+## as a stall in the motion); then the title's pacing.
+func warm_gate() -> int:
+	return WarmupPre.NONE if sliding() else WarmupPre.PACED
+
+func sliding() -> bool:
+	for c in _sections:
+		if is_instance_valid(c) and c.has_meta("slide_tween"):
+			var tw = c.get_meta("slide_tween")
+			if tw is Tween and (tw as Tween).is_valid() and (tw as Tween).is_running():
+				return true
+	return false
 
 ## Single-column (phones in portrait, narrow windows) or two-column layout.
 func is_portrait() -> bool:

@@ -19,6 +19,10 @@ extends Node
 ## v4.5 §1: what is at hand (the tool effects) is warmed behind the loading screen now; this starts
 ## START_DELAY_MS after it (the first seconds are the explorer's), and a menu moment picks the first
 ## at-hand or warp item wherever it is in the queue (#5: it waited behind a world item at the head).
+## v4.6 P: on a computer too it warms only once the explorer has stood still STILL_MS (as phones since
+## v4.3). On a first run every compile is a real one (no GPU program cache yet), and a warm frame while
+## walking or looking around showed as a stall in play, like the in-place compile it was meant to save
+## (docs/perf/v4.6-first-run.md).
 
 const DEPTH := 1.6          # m: a proxy sits this far beyond the ground along its view ray
 const UNDER := 0.9          # m: and at least this far under the ground
@@ -36,7 +40,7 @@ const MIN_GAP_MS := 300     # wall-clock ms at least between two warm frames (a 
 static var mobile_override := -1   # tests: 1 a phone, 0 not, -1 ask the device
 const START_DELAY_MS := 3000       # v4.5: no warm frame this soon after the loading screen (the explorer looks around)
 static var start_delay_ms := START_DELAY_MS   # tests: 0 starts at once
-const STILL_MS := 1500      # a phone: warm only once the explorer has stood still this long (no walk, no look)
+const STILL_MS := 1500      # warm only once the explorer has stood still this long (no walk, no look; v4.6: a computer too)
 const MOBILE_GAP_MS := 1000 # a phone: wall-clock ms at least between two warm frames
 
 static func is_mobile() -> bool:
@@ -186,8 +190,8 @@ func _reason() -> String:
 		if talk != null and is_instance_valid(talk) and not talk._typed():
 			return "typing"   # (review M5) a warm frame would make the typed line jump
 		return ""   # a phone: a still moment (_step keeps to what is at hand)
-	if _mobile and Time.get_ticks_msec() - _moved_ms < STILL_MS:
-		return "moving"   # a phone: a warm frame (hundreds of ms there) would show as a stall in play
+	if Time.get_ticks_msec() - _moved_ms < STILL_MS:
+		return "moving"   # a warm frame would show as a stall in play (v4.6 P: a computer too)
 	if GameState.dead:
 		return "down"
 	var t = world.get("tools")
@@ -199,10 +203,11 @@ func _reason() -> String:
 	return ""
 
 var _mobile := false
-var _moved_ms := 0            # when the explorer last walked or looked around (phones)
+var _moved_ms := 0            # when the explorer last walked or looked around
 var _pose := Vector4.INF
 
-## Phones: notes when the explorer walks (the move pad, or moving at all) or looks around (a drag).
+## Notes when the explorer walks (the move pad, the keys, or moving at all) or looks around (a drag, the
+## mouse, the arrow keys).
 func _watch_motion() -> void:
 	var p = world.get("player") if world != null and is_instance_valid(world) else null
 	if p == null or not is_instance_valid(p):
@@ -223,8 +228,8 @@ func _menu_moment() -> bool:
 	return _mobile and world != null and is_instance_valid(world) and world.get("ui_open") == true
 
 func _process(_dt: float) -> void:
+	_watch_motion()
 	if _mobile:
-		_watch_motion()
 		var menu := _menu_moment()
 		if menu != _menu_was:
 			_menu_was = menu
