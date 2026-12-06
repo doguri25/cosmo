@@ -523,8 +523,8 @@ func _place_edu_card(sz: Vector2 = Vector2.ZERO) -> float:
 		var under := maxf(top, _vitals_bottom() + 8.0)
 		if under + _card_fold_h <= sz.y * 0.25:
 			top = under
-		if card == science_card and _banner_lines > 1:
-			ch = _fit_banner_lines(top, sz)
+	if card == science_card and _banner_lines > 1:
+		ch = _fit_banner_lines(top, sz)
 	card.position = Vector2(_card_x, top)
 	card.size = Vector2(_card_w, ch)
 	return top + ch + CARD_GAP
@@ -534,21 +534,32 @@ func _vitals_bottom() -> float:
 	var row: Control = rocket_box if rocket_box.visible else suit_bar.get_parent()
 	return row.get_global_rect().end.y
 
-## Portrait, the banner unfolded by 자세히: as many of its lines as keep it above a hazard band under the
-## panels and above the middle of the screen. Returns its height.
+## The banner unfolded by 자세히: in portrait as many of its lines as keep it above a hazard band under
+## the panels and above the middle of the screen (elsewhere all BANNER_LINES). The lines are counted
+## from the font at the text's narrowest width (as _band_height does), so the count holds on the frame
+## the banner unfolds and the label changes only when the count does. Returns the banner's height.
 func _fit_banner_lines(top: float, sz: Vector2) -> float:
-	var limit := sz.y * 0.5
-	if warn_band.visible and not _band_on_top:
-		limit = minf(limit, warn_band.position.y - 8.0)
 	var n := _banner_lines
+	if _mode == "portrait":
+		var limit := sz.y * 0.5
+		if warn_band.visible and not _band_on_top:
+			limit = minf(limit, warn_band.position.y - 8.0)
+		# what the text may take: the room less the rest of the banner (its title, margins)
+		var room := limit - top - (science_card.get_combined_minimum_size().y - note_body.get_combined_minimum_size().y)
+		while n > 1 and _body_lines_h(n) > room:
+			n -= 1
 	if note_body.max_lines_visible != n:
 		_limit_lines(note_body, n)
-	var ch := science_card.get_combined_minimum_size().y
-	while n > 1 and top + ch > limit:
-		n -= 1
-		_limit_lines(note_body, n)
-		ch = science_card.get_combined_minimum_size().y
-	return ch
+	return science_card.get_combined_minimum_size().y
+
+## The height of the banner text's first `n` lines at the width it is given (the label's line gaps too).
+func _body_lines_h(n: int) -> float:
+	var f: Font = note_body.get_theme_font("font")
+	var fs := note_body.get_theme_font_size("font_size")
+	var brk := TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE   # AUTOWRAP_WORD_SMART
+	var h := f.get_multiline_string_size(note_body.text, HORIZONTAL_ALIGNMENT_LEFT, note_body.custom_minimum_size.x, fs, n, brk).y
+	var lines := maxi(1, roundi(h / f.get_height(fs)))
+	return h + float(lines - 1) * note_body.get_theme_constant("line_spacing")
 
 ## v4.5.1 (M1): the target readout sits right of the reticle; where that runs into the touch buttons
 ## (square and fold screens), left of it.
@@ -934,9 +945,13 @@ static func _wrap(text: String, size: int, col: Color, lines: int = 0) -> Label:
 
 ## Shows at most `lines` lines of a wrapping label (0: all), the last cut with "…". (A wrapping label
 ## that may trim has no height without a line limit: trimming goes with the limit only.)
+## v4.5.1: Godot 4.7 keeps a wrapping label's height until the label reshapes, and a new line limit
+## alone does not reshape it; passing through "no trimming" makes it measure the new limit at once.
 static func _limit_lines(l: Label, lines: int) -> void:
 	l.max_lines_visible = lines if lines > 0 else -1
-	l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS if lines > 0 else TextServer.OVERRUN_NO_TRIMMING
+	l.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+	if lines > 0:
+		l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 
 func _build_status() -> void:
 	status_panel = PanelContainer.new()

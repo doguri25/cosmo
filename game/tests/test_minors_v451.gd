@@ -142,6 +142,35 @@ func test_portrait_banner_leaves_vitals_menu_and_band_in_sight() -> void:
 				assert_true(b.end.y <= sz.y * 0.25 + 0.5, "%s: above the middle of the view (bottom %.0f)" % [what, b.end.y])
 		await _done(got[0])
 
+# M3 (final review): 자세히 on a portrait phone with the hazard band under the panels and a real note with
+# no picture card, driven by frames only as in the game. The unfolded banner stays above the band and
+# shows as many lines as fit there (more than one): Godot 4.7 kept a wrapping label's height when only
+# its line limit changed, so the banner kept its full height over the band with one line showing.
+func test_unfolded_banner_shows_what_fits_above_the_band() -> void:
+	var old_level: String = GameState.edu_level
+	GameState.edu_level = "high"
+	for s in [["iPhone 14 portrait", 390, 763], ["Android portrait", 412, 915]]:
+		var got: Array = await _touch_hud(s)
+		var hud = got[2]
+		Events.hazard_warning.emit("crevasse", 6.0, "빙하 틈 감지 — 발밑을 확인하세요")
+		Events.science_note.emit("crevasse")
+		for i in 3:
+			await tree.process_frame
+		hud._on_more()
+		for i in 4:
+			await tree.process_frame
+		var nb: Label = hud.note_body
+		var b: Rect2 = hud.science_card.get_global_rect()
+		var band: Rect2 = hud.warn_band.get_global_rect()
+		assert_true(hud.warn_band.is_visible_in_tree() and not hud._band_on_top, "%s: the band under the panels" % s[0])
+		assert_true(nb.get_line_count() > nb.get_visible_line_count(), "%s: a note longer than the room (%d lines)" % [s[0], nb.get_line_count()])
+		assert_false(b.intersects(band), "%s: the unfolded banner stays above the band (%s vs %s)" % [s[0], b, band])
+		assert_true(nb.get_visible_line_count() > 1, "%s: and shows more than its folded line (%d)" % [s[0], nb.get_visible_line_count()])
+		var line := nb.get_line_height() + nb.get_theme_constant("line_spacing")
+		assert_true(b.end.y + line > band.position.y - 8.0, "%s: as many lines as fit (bottom %.0f, a line %.0f, band at %.0f)" % [s[0], b.end.y, line, band.position.y])
+		await _done(got[0])
+	GameState.edu_level = old_level
+
 # M4: the touch menu drawer covered the radar, the hazard band and the banner (every landscape screen).
 # On every touch screen, on a busy moment, the open drawer stays clear of the status column, the radar
 # and its info line, the band, the banner, the tool bar, the touch buttons and the middle of the view.
