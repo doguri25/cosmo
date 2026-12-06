@@ -51,6 +51,7 @@ const TITLE_S = Number(process.env.TITLE_S || 12);
 const CPU = Number(process.env.CPU || 1);
 const SEED = process.env.SEED || "1234";
 const TRACE = process.env.TRACE === "1";
+const QUERY = (process.env.QUERY || "").replace(/^[?&]+/, "");   // extra URL params (v4.6: cut_hold=, cut_frame=, cut_first=)
 const LOCAL = 10;   // frames before and after a frame that set its local pace (stall_*)
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 const PORT = Number(process.env.PORT || 8769);
@@ -236,7 +237,7 @@ async function visit(name) {
   const trace = [];
   if (TRACE) page.on("console", (m) => { const s = m.text(); if (/^(WARM_P|PROBE_T) /.test(s)) trace.push(s); });
   const shot = async (tag) => { if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, `${process.env.LABEL || "run"}-${packArg}-${name}-${tag}.png`) }).catch(() => {}); };
-  const url = `${BASE}?seed=${SEED}${MOBILE ? "&pack=mobile" : ""}${TRACE ? "&warm_trace=1" : ""}`;
+  const url = `${BASE}?seed=${SEED}${MOBILE ? "&pack=mobile" : ""}${TRACE ? "&warm_trace=1" : ""}${QUERY ? "&" + QUERY : ""}`;
   const t0 = Date.now();
   await page.goto(url);
   const first = await waitScene(page, ["intro", "title"], 900000);

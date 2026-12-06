@@ -32,6 +32,12 @@ const CUT_BATCH := 16
 ## cut lasts about CUT_HOLD_MS + CUT_FRAME_MS at most.
 const CUT_FIRST := 4
 const CUT_FRAME_MS := 300.0
+const CUT_HOLD_MS := 1500      # the longest a cut is held black (the intro checks it between frames)
+## The held cuts' settings in this session: the constants, or a web build's ?cut_hold / cut_frame /
+## cut_first (perf: tools/perf_first_run.mjs QUERY=..., several settings from one build)
+static var hold_ms := CUT_HOLD_MS
+static var frame_target_ms := CUT_FRAME_MS
+static var first_batch := CUT_FIRST
 var gate: Callable          # -> PACED / NONE / BURST (unset: PACED)
 
 var planet := ""            # the start planet the queue was built for
@@ -50,7 +56,7 @@ var _warp: Array = []       # [viewport, warp, draws, rig, steps left, ctx, stil
 var _frames := PackedFloat32Array()
 var _last_us := 0
 var _warm_frame := false
-var _batch_next := CUT_FIRST   # the size of the next held cut's batch
+var _batch_next := first_batch   # the size of the next held cut's batch
 var _batch_last := 0           # proxies the last held cut's frame drew (0: none waiting to be timed)
 var _cooldown := 0
 var _rest_until := 0
@@ -250,9 +256,9 @@ func _process(_dt: float) -> void:
 ## (none yet: CUT_FIRST): as many as fit in CUT_FRAME_MS at that pace, 1..CUT_BATCH.
 static func next_batch(last: int, frame_ms: float) -> int:
 	if last <= 0:
-		return CUT_FIRST
+		return first_batch
 	var per := maxf(frame_ms / float(last), 0.001)
-	return clampi(int(floor(CUT_FRAME_MS / per)), 1, CUT_BATCH)
+	return clampi(int(floor(frame_target_ms / per)), 1, CUT_BATCH)
 
 ## A held cut's frame: the warp scene's next step when one is under way, else a batch of up to `most`.
 func _burst(most: int) -> bool:

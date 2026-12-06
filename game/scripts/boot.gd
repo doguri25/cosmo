@@ -36,6 +36,13 @@ static func apply_args(args: Dictionary) -> void:
 		GameState.forced_time = args["time"]
 	if args.get("skip_intro", "") == "1":
 		GameState.intro_seen = true
+	# v4.6 perf: the intro's held cuts (tools/perf_first_run.mjs QUERY=...); bad values are ignored
+	if String(args.get("cut_hold", "")).is_valid_int() and int(args["cut_hold"]) >= 0:
+		WarmupPre.hold_ms = int(args["cut_hold"])
+	if String(args.get("cut_frame", "")).is_valid_float() and float(args["cut_frame"]) > 0.0:
+		WarmupPre.frame_target_ms = float(args["cut_frame"])
+	if String(args.get("cut_first", "")).is_valid_int() and int(args["cut_first"]) >= 1:
+		WarmupPre.first_batch = mini(int(args["cut_first"]), WarmupPre.CUT_BATCH)
 
 ## terminal=<tab> opens that terminal tab once the planet has loaded (web smoke test).
 ## Unknown tabs are ignored.

@@ -333,3 +333,19 @@ func test_cut_batch_draws_no_shadow_only_proxy() -> void:
 	host.queue_free()
 	await tree.process_frame
 	Warmup.release()
+
+## Perf (v4.6 integration): ?cut_hold=<ms>&cut_frame=<ms>&cut_first=<n> tune the held cuts of one web
+## build (tools/perf_first_run.mjs QUERY=...), so several settings are measured without rebuilding.
+func test_cut_tuning_args() -> void:
+	var Boot = load("res://scripts/boot.gd")
+	Boot.apply_args({"cut_hold": "3000", "cut_frame": "900", "cut_first": "8"})
+	assert_eq(WarmupPre.hold_ms, 3000, "the hold")
+	assert_eq(WarmupPre.next_batch(0, 0.0), 8, "the first batch")
+	assert_eq(WarmupPre.next_batch(1, 300.0), 3, "the frame target")
+	Boot.apply_args({"cut_hold": "x", "cut_frame": "-5", "cut_first": "0"})
+	assert_eq(WarmupPre.hold_ms, 3000, "a bad hold is ignored")
+	assert_eq(WarmupPre.next_batch(0, 0.0), 8, "a bad first batch is ignored")
+	WarmupPre.hold_ms = WarmupPre.CUT_HOLD_MS
+	WarmupPre.frame_target_ms = WarmupPre.CUT_FRAME_MS
+	WarmupPre.first_batch = WarmupPre.CUT_FIRST
+	assert_eq(WarmupPre.next_batch(0, 0.0), WarmupPre.CUT_FIRST, "back to the defaults")

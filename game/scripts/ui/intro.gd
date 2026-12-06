@@ -19,7 +19,7 @@ const SHOTS := [
 ## while the shader warm-up draws behind it. The stills themselves move with no compile under them: on a
 ## first run every compile is a real one (no GPU program cache yet), and a warm frame in the zoom or the
 ## captions showed as a stall every half second (docs/perf/v4.6-first-run.md).
-const CUT_HOLD_MS := 1500
+const CUT_HOLD_MS := WarmupPre.CUT_HOLD_MS   # (this session's: WarmupPre.hold_ms)
 
 var standalone := false      # tests: don't change scenes
 var warm: WarmupPre = null   # the world's shaders, warmed at the cuts
@@ -178,7 +178,7 @@ func _process(dt: float) -> void:
 	if _done or _i >= SHOTS.size():
 		return
 	if _hold_from >= 0:   # a held cut: black, the warm-up draws (this frame too) until its time is up
-		if _warm_left() and Time.get_ticks_msec() - _hold_from < CUT_HOLD_MS:
+		if _warm_left() and Time.get_ticks_msec() - _hold_from < WarmupPre.hold_ms:
 			return
 		_end_hold()
 		_next()
