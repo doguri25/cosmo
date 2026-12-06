@@ -175,8 +175,9 @@ func test_note_card_sits_at_the_top() -> void:
 			if mode == "wide":
 				assert_true(card.end.y < sz.y * 0.45, "%s card in the top part (bottom %.0f)" % [t2, card.end.y])
 				assert_true(card.size.x >= sz.x * 0.44 and card.size.x <= sz.x * 0.53, "%s about half the width (%.0f)" % [t2, card.size.x])
-			elif mode == "portrait":
-				assert_true(card.size.x >= sz.x * 0.9, "%s nearly full width (%.0f)" % [t2, card.size.x])
+			elif mode == "portrait":   # v4.5.1 (M3): from the left edge to the radar column, clear of it
+				assert_true(card.size.x >= sz.x * 0.6, "%s most of the width (%.0f)" % [t2, card.size.x])
+				assert_false(card.intersects(radar), "%s card clear of the radar column (%s vs %s)" % [t2, card, radar])
 				assert_true(card.end.y < sz.y * 0.25, "%s at the very top (%.0f)" % [t2, card.end.y])
 			if with_band:
 				assert_false(card.intersects(hud.warn_band.get_global_rect()), "%s card under the hazard band" % t2)

@@ -143,6 +143,8 @@ var _mission_left := 0.0
 var _menu_left := 0.0
 var _quest_head := ""             # the mission's first line as last shown (a change unfolds it)
 var _taps := {}                   # finger index -> [position, msec] for a tap on the status panel
+var _banner_lines := 1            # the banner text's lines as asked (1; BANNER_LINES after 자세히)
+var _card_fold_h := 0.0           # the open education card's height before 자세히 (v4.5.1 M3)
 var reticle: Reticle              # tool modes (spec v3.2 §4)
 var edge_tint: EdgeTint           # faint red screen edge while the laser fires
 var threat_mark: ThreatMark       # v4.2 §6.3: direction and distance of a warning / attacking animal
@@ -235,6 +237,9 @@ func apply_layout(sz: Vector2) -> void:
 	var span := card_span(sz, _mode, 16.0 + _panel_w + 16.0, 16.0 + maxf(_map_px + 16.0, _info_w) + 16.0)
 	_card_x = span.x
 	_card_w = span.y
+	if _mode == "portrait":   # v4.5.1 (M3): left of the radar and the menu button under it
+		var col := maxf(_radar.get_combined_minimum_size().x, menu_button.get_combined_minimum_size().x if touch != null else 0.0)
+		_card_w = sz.x - 16.0 - col - CARD_GAP - _card_x
 	_size_banner()
 	_size_info_body()
 	# compass: centred on the reticle, slim
@@ -362,9 +367,10 @@ func _layout_dynamic(dt: float) -> void:
 	_place_right_column(sz)
 	compass.visible = _mode == "wide" and not warn_band.visible
 	_place_band(sz)
-	_place_edu_card()
+	_place_edu_card(sz)
 	if touch != null:
 		_place_touch(sz)
+	_place_target(sz)
 	_place_notices(sz, dt)
 	if menu_drawer.visible:
 		_place_menu(sz)
@@ -491,12 +497,17 @@ func edu_card() -> Control:
 		return science_card
 	return info_card if info_card.visible else null
 
-## Places the open education card at the top: under the band or the compass (wide and cramped), at
-## the very top in portrait. Returns the y under it (0: none open).
-func _place_edu_card() -> float:
+## Places the open education card at the top: under the band or the compass (wide and cramped). In
+## portrait (v4.5.1 M3) left of the radar column and under the O₂ and suit rows, so the vitals and the
+## menu button stay in sight — at the very top (under a band there) where that would reach into the
+## middle of the view (near-square screens); unfolded by 자세히 it keeps above a band under the panels.
+## Returns the y under it (0: none open).
+func _place_edu_card(sz: Vector2 = Vector2.ZERO) -> float:
 	var card := edu_card()
 	if card == null:
 		return 0.0
+	if sz == Vector2.ZERO:
+		sz = get_viewport().get_visible_rect().size
 	var top := 16.0
 	if _mode == "portrait" and warn_band.visible and _band_on_top:
 		top = warn_band.position.y + warn_band.size.y + 8.0
@@ -506,9 +517,51 @@ func _place_edu_card() -> float:
 		elif compass.visible:
 			top = compass.offset_bottom + 8.0
 	var ch := card.get_combined_minimum_size().y
+	if card != science_card or _banner_lines <= 1:
+		_card_fold_h = ch
+	if _mode == "portrait":
+		var under := maxf(top, _vitals_bottom() + 8.0)
+		if under + _card_fold_h <= sz.y * 0.25:
+			top = under
+		if card == science_card and _banner_lines > 1:
+			ch = _fit_banner_lines(top, sz)
 	card.position = Vector2(_card_x, top)
 	card.size = Vector2(_card_w, ch)
 	return top + ch + CARD_GAP
+
+## The bottom of the vitals in the status panel (the O₂ and suit rows, the fuel row when it shows).
+func _vitals_bottom() -> float:
+	var row: Control = rocket_box if rocket_box.visible else suit_bar.get_parent()
+	return row.get_global_rect().end.y
+
+## Portrait, the banner unfolded by 자세히: as many of its lines as keep it above a hazard band under the
+## panels and above the middle of the screen. Returns its height.
+func _fit_banner_lines(top: float, sz: Vector2) -> float:
+	var limit := sz.y * 0.5
+	if warn_band.visible and not _band_on_top:
+		limit = minf(limit, warn_band.position.y - 8.0)
+	var n := _banner_lines
+	if note_body.max_lines_visible != n:
+		_limit_lines(note_body, n)
+	var ch := science_card.get_combined_minimum_size().y
+	while n > 1 and top + ch > limit:
+		n -= 1
+		_limit_lines(note_body, n)
+		ch = science_card.get_combined_minimum_size().y
+	return ch
+
+## v4.5.1 (M1): the target readout sits right of the reticle; where that runs into the touch buttons
+## (square and fold screens), left of it.
+func _place_target(sz: Vector2) -> void:
+	var w := _target_box.get_combined_minimum_size().x
+	var left := 34.0
+	if touch != null and touch_rects.has("bounds"):
+		var r := Rect2(sz * 0.5 + Vector2(left, _target_box.offset_top), _target_box.get_combined_minimum_size())
+		if r.grow(12.0).intersects(touch_rects["bounds"]):
+			left = -34.0 - w
+	if _target_box.offset_left != left:
+		_target_box.offset_left = left
+		_target_box.offset_right = left + w
 
 ## The banner's text width: the card less its picture and its 자세히.
 func _size_banner() -> void:
@@ -634,27 +687,52 @@ func _place_menu(sz: Vector2) -> void:
 	var sb: StyleBox = menu_drawer.get_theme_stylebox("panel")
 	var pad := sb.get_minimum_size()
 	var screen := Rect2(Vector2.ZERO, sz)
-	var avoid := [Rect2(sz * 0.25, sz * 0.5), menu_button.get_global_rect().grow(8.0)]
+	var avoid := [Rect2(sz * 0.25, sz * 0.5), menu_button.get_global_rect().grow(8.0), _hot_rect]
 	if touch_rects.has("bounds"):
 		avoid.append((touch_rects["bounds"] as Rect2).grow(12.0))
+	var status := _left.get_global_rect()
+	# v4.5.1 (M4): first clear of what is read while it is open too — the status column, the radar and
+	# its info line, the hazard band, the open education card, the notices, the prompt and the tool bar
+	var keep := [status, _radar.get_global_rect(), _radar_info.get_global_rect(), _hot_rect]
+	for c in [warn_band, science_card, info_card, quiz_toast, capture_card, interact_label]:
+		if c.is_visible_in_tree():
+			keep.append(c.get_global_rect())
+	for t in toast_box.get_children():
+		if t.visible:
+			keep.append(Rect2(t.global_position, t.size))
+	var grid := func(cols: int) -> Vector2:
+		var rows := ceili(5.0 / cols)
+		return Vector2(cols * item.x + (cols - 1) * 8.0, rows * item.y + (rows - 1) * 8.0) + pad
 	var tries := []
 	for cols in [5, 3, 2]:
-		var rows := ceili(5.0 / cols)
-		var s := Vector2(cols * item.x + (cols - 1) * 8.0, rows * item.y + (rows - 1) * 8.0) + pad
+		var s: Vector2 = grid.call(cols)
 		tries.append([cols, Rect2(Vector2(sz.x - 16.0 - s.x, 16.0), s)])
 		tries.append([cols, Rect2(Vector2(16.0, 16.0), s)])
 	var cs := Vector2(item.x, 5.0 * item.y + 32.0) + pad
 	var mb := menu_button.get_global_rect()
 	tries.append([1, Rect2(Vector2(sz.x - 16.0 - cs.x, mb.end.y + 8.0), cs)])
-	var status := _left.get_global_rect()
+	if warn_band.is_visible_in_tree():   # under a band that runs the width (portrait)
+		tries.append([1, Rect2(Vector2(sz.x - 16.0 - cs.x, maxf(mb.end.y, warn_band.get_global_rect().end.y) + 8.0), cs)])
+	var under_left := status.end.y   # under the status column and a card at the top left (portrait)
+	for c in [science_card, info_card]:
+		if c.is_visible_in_tree():
+			under_left = maxf(under_left, c.get_global_rect().end.y)
+	for cols in [2, 1]:   # there, beside the middle (square screens, small phones): nearer the edge if need be
+		var s: Vector2 = grid.call(cols)
+		tries.append([cols, Rect2(Vector2(clampf(sz.x * 0.25 - s.x, 4.0, 16.0), under_left + 8.0), s)])
+	for cols in [5, 3, 2]:   # the bottom left corner (the joystick's side: the drawer shields the world)
+		var s: Vector2 = grid.call(cols)
+		tries.append([cols, Rect2(Vector2(16.0, sz.y - 16.0 - s.y), s)])
 	var pick: Array = tries[0]
 	var found := false
-	for pass_n in 2:
+	for pass_n in 3:   # clear of all that; then of the status column; then of the middle and the buttons
 		for t in tries:
 			var r: Rect2 = t[1]
 			if not screen.encloses(r) or avoid.any(func(a): return (a as Rect2).intersects(r)):
 				continue
-			if pass_n == 0 and r.intersects(status):
+			if pass_n == 0 and keep.any(func(a): return (a as Rect2).grow(8.0).intersects(r)):
+				continue
+			if pass_n == 1 and r.intersects(status):
 				continue
 			pick = t
 			found = true
@@ -1276,6 +1354,9 @@ static func _is_action(event: InputEvent, action: String) -> bool:
 func _input(event: InputEvent) -> void:
 	if touch == null or not event is InputEventScreenTouch:
 		return
+	if world != null and world.get("ui_open") == true:   # v4.5.1 (M2): a menu or a picture card is over the HUD
+		_taps.clear()
+		return
 	if event.pressed:
 		if menu_drawer.visible and not menu_drawer.get_global_rect().has_point(event.position) \
 				and not menu_button.get_global_rect().has_point(event.position):
@@ -1768,6 +1849,7 @@ func show_banner(title: String, body: String, concept_id: String = "", note_id: 
 	_note_current = [title, body, concept_id, note_id]
 	note_title.text = title
 	note_body.text = body
+	_banner_lines = 1
 	_limit_lines(note_body, 1)
 	_note_id = note_id
 	_note_concept = concept_id
@@ -1844,6 +1926,7 @@ func _on_more() -> void:
 		_close_note()   # the banner gives way to the picture card
 		world.open_picture_card(c)
 		return
+	_banner_lines = BANNER_LINES
 	_limit_lines(note_body, BANNER_LINES)   # no picture: the whole note in the banner
 	note_more.visible = false
 	_size_banner()
