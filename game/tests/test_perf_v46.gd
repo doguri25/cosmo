@@ -221,15 +221,19 @@ func test_intro_skip_button_shows_over_a_held_cut() -> void:
 	intro.queue_free()
 	await tree.process_frame
 
-## Review (v4.6): a held cut's batch is sized from the last batch's frame (about CUT_FRAME_MS a frame), the
-## first one small: on a slow device a frame of 16 compiles took seconds, the screen black and a skip
-## unanswered meanwhile.
+## Review (v4.6): a held cut's batch is sized from the last batch's frame (about CUT_FRAME_MS a frame):
+## on a slow device a frame of 16 compiles took seconds, the screen black and a skip unanswered meanwhile.
+## Integration measurement (docs/perf/v4.6-first-run.md): a small first batch or a frame target of 0.3 s
+## left so much to the landing that its loading screen was longer than before v4.6 (desktop 18.9~22.1 s
+## against 19.7 s, phone 7.3~8.3 s against 5.2 s) and play compiled more; a full first batch with frames
+## of up to about 2 s kept both under (16.6 s, 4.9 s).
 func test_cut_batch_follows_the_last_batch_frame() -> void:
 	assert_eq(WarmupPre.next_batch(0, 0.0), WarmupPre.CUT_FIRST, "the first batch of a session")
-	assert_true(WarmupPre.CUT_FIRST <= 4, "a small first batch (%d)" % WarmupPre.CUT_FIRST)
+	assert_eq(WarmupPre.CUT_FIRST, WarmupPre.CUT_BATCH, "a full first batch: the start planet's first frame draws")
+	assert_true(WarmupPre.CUT_FRAME_MS >= 1500.0 and WarmupPre.CUT_FRAME_MS <= 2500.0, "frames of about 2 s (%d ms)" % WarmupPre.CUT_FRAME_MS)
 	var per := WarmupPre.CUT_FRAME_MS / 12.0
 	assert_eq(WarmupPre.next_batch(4, 4 * per), 12, "as many as fit in a frame")
-	assert_eq(WarmupPre.next_batch(16, 3200.0), 1, "slow: one a frame")
+	assert_eq(WarmupPre.next_batch(4, 4 * WarmupPre.CUT_FRAME_MS), 1, "slow: one a frame")
 	assert_eq(WarmupPre.next_batch(4, 8.0), WarmupPre.CUT_BATCH, "fast: at most CUT_BATCH")
 	var intro = await _intro()
 	var pre: WarmupPre = intro.start_warmup()
@@ -237,7 +241,7 @@ func test_cut_batch_follows_the_last_batch_frame() -> void:
 	intro._t = intro.SHOT_SEC
 	var before: int = pre.steps
 	await tree.process_frame
-	assert_true(pre.steps - before >= 1 and pre.steps - before <= WarmupPre.CUT_FIRST, "the first held frame draws a small batch (%d)" % (pre.steps - before))
+	assert_true(pre.steps - before >= 1 and pre.steps - before <= WarmupPre.CUT_FIRST, "the first held frame draws a batch of up to CUT_FIRST (%d)" % (pre.steps - before))
 	intro.queue_free()
 	await tree.process_frame
 

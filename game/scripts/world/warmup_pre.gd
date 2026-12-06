@@ -29,9 +29,11 @@ const CUT_BATCH := 16
 ## v4.6 review: a held cut's batch is sized from the last batch's frame, to about CUT_FRAME_MS a frame
 ## (a frame of 16 compiles took seconds on a slow renderer: the screen black, a skip unanswered
 ## meanwhile), the first one of a session CUT_FIRST. CUT_HOLD_MS is checked between frames, so a held
-## cut lasts about CUT_HOLD_MS + CUT_FRAME_MS at most.
-const CUT_FIRST := 4
-const CUT_FRAME_MS := 300.0
+## cut lasts about CUT_HOLD_MS + CUT_FRAME_MS at most (after the first). Measured (docs/perf/v4.6-first-run.md):
+## a small first batch or 0.3 s frames left the landing more to warm than before v4.6 (a longer loading
+## screen, more compiles in play); a full first batch and frames of about 2 s kept both under.
+const CUT_FIRST := CUT_BATCH
+const CUT_FRAME_MS := 2000.0
 const CUT_HOLD_MS := 1500      # the longest a cut is held black (the intro checks it between frames)
 ## The held cuts' settings in this session: the constants, or a web build's ?cut_hold / cut_frame /
 ## cut_first (perf: tools/perf_first_run.mjs QUERY=..., several settings from one build)
