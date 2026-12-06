@@ -588,8 +588,8 @@ func _tab_codex() -> void:
 	if not any:
 		_p("아직 마주친 위험이 없습니다. 재해를 처음 만나면 여기에 기록됩니다.", UIStyle.MUTED)
 
-## A species' codex card: what the scanner recorded, or where to look for it.
-func _codex_card(g: GridContainer, sp: Dictionary) -> void:
+## A species' codex card: what the scanner recorded, or where to look for it. Returns the card.
+func _codex_card(g: GridContainer, sp: Dictionary) -> Control:
 	var known: bool = GameState.discovered.has(sp["id"])
 	var pl: String = Planets.get_planet(sp["planet"])["name"]
 	if sp.has("region"):
@@ -603,6 +603,7 @@ func _codex_card(g: GridContainer, sp: Dictionary) -> void:
 	else:
 		v.add_child(UIStyle.label("??? 미확인 생물", 20, UIStyle.MUTED, "heavy"))
 		v.add_child(UIStyle.para("%s · %s 서식 — 스캐너로 등록하세요" % [pl, sp["biome"]], 16, UIStyle.MUTED))
+	return v.get_parent() as Control
 
 ## v4.7 B6: the codex cards not built yet, CODEX_PER_FRAME a frame, while the codex page is up and the
 ## terminal shows. Returns whether some are left.
@@ -614,7 +615,10 @@ func _codex_step() -> bool:
 		return false
 	var end := mini(_codex_next + CODEX_PER_FRAME, _codex_list.size())
 	for i in range(_codex_next, end):
-		_codex_card(_codex_grid, _codex_list[i])
+		var card := _codex_card(_codex_grid, _codex_list[i])
+		for b in card.find_children("*", "BaseButton", true, false):   # (as show_tab does for the page)
+			b.focus_mode = Control.FOCUS_ALL
+		UIStyle.fit_tree(card)
 	_codex_next = end
 	return _codex_next < _codex_list.size()
 
