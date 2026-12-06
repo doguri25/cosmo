@@ -170,7 +170,7 @@ func test_off_the_hub_only_use_works() -> void:
 	assert_false(_btn(_bag("o2_capsule"), "use").disabled, "an O2 capsule works anywhere")
 	assert_true(_btn(_bag("suit_patch"), "use").disabled, "no patch in the bag (and the suit is whole)")
 	_btn(_bag("repair_kit"), "use").pressed.emit()
-	assert_near(GameState.durability("heat_coat"), 90.0, 0.01, "the kit mended the coat")
+	assert_near(GameState.durability("heat_coat"), 65.0, 0.01, "the kit mended the coat (+50 % ÷ Lv2)")
 	assert_eq(int(GameState.consumables["repair_kit"]), 1, "one kit used")
 	assert_true(_texts(_bag("repair_kit")).contains("1/5"), "the bag follows: %s" % _texts(_bag("repair_kit")))
 	_btn(_bag("o2_capsule"), "use").pressed.emit()
