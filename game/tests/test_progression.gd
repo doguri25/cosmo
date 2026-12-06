@@ -5,7 +5,7 @@ func before_each(_t) -> void:
 
 func test_chapter_advances_on_purchase_and_cores() -> void:
 	assert_eq(Progression.current_chapter()["id"], "ch1_ready", "starts at ch1")
-	GameState.owned["heat_coat"] = true
+	GameState.set_item("heat_coat", 4)
 	var claimed := Progression.check()
 	assert_eq(claimed, ["ch1_ready"], "ch1 claimed")
 	assert_eq(Progression.current_chapter()["id"], "boreas_core_1", "now first core chapter")
@@ -16,7 +16,7 @@ func test_chapter_advances_on_purchase_and_cores() -> void:
 
 func test_rewards_paid_once() -> void:
 	var cr0 := GameState.credits
-	GameState.owned["heat_coat"] = true
+	GameState.set_item("heat_coat", 4)
 	Progression.check()
 	Progression.check()
 	assert_eq(GameState.credits, cr0 + 320, "ch1 reward once (researcher credit x1)")
@@ -29,7 +29,7 @@ func test_architect_unlocks_at_five_cores() -> void:
 	assert_true(Progression.gate_unlocked("boreas"), "all sector cores: open")
 
 func test_ending_after_architect_core() -> void:
-	GameState.owned["heat_coat"] = true
+	GameState.set_item("heat_coat", 4)
 	for id in ["aether", "verdant", "solaris", "pyro", "glacies", "architect"]:
 		GameState.cores[id] = true
 	Progression.check()
@@ -42,8 +42,8 @@ func test_buy_deducts_with_engineer_discount() -> void:
 	GameState.credits = 1000
 	GameState.science = 500
 	assert_true(Shop.buy("heat_coat"), "bought")
-	assert_eq(GameState.credits, 1000 - int(round(380 * 0.6)), "40% discount on CR")
-	assert_eq(GameState.science, 500 - int(round(120 * 0.6)), "40% discount on SP")
+	assert_eq(GameState.credits, 1000 - int(round(680 * 0.6)), "40% discount on CR (v4.6 Lv1 price)")
+	assert_eq(GameState.science, 500 - int(round(220 * 0.6)), "40% discount on SP")
 	assert_true(GameState.has_item("heat_coat"), "owned")
 
 func test_cannot_buy_twice_or_without_funds() -> void:
@@ -76,5 +76,5 @@ func test_travel_locked_planet_refused() -> void:
 
 func test_warp_duration_upgrade() -> void:
 	assert_near(Travel.duration(), 4.0, 0.001, "base warp")
-	GameState.owned["warp_mk2"] = true
+	GameState.set_item("warp_mk2", 4)
 	assert_near(Travel.duration(), 2.4, 0.001, "Mk.II warp")

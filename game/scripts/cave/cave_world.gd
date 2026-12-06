@@ -120,13 +120,13 @@ func build(id: String) -> void:
 	player = Player.new()
 	player.configure(planet)
 	player.in_cave = true
-	player.speed_mult = float(GameState.role()["speed_mult"]) * (1.3 if GameState.has_item("jet_boots") else 1.0)
+	player.speed_mult = float(GameState.role()["speed_mult"])   # (the jet boots: Player.speed_factor)
 	add_child(player)
 	respawn_player()
 	player.flashlight.visible = true
 	player.flashlight.light_energy = 5.0
 	player.flashlight.spot_range = 55.0
-	player.landed_hard.connect(func(s): GameState.apply_damage((s - Player.FALL_SAFE_SPEED) * 3.0, 0.0, "추락", true))
+	player.landed_hard.connect(func(s): Player.hard_landing(s))   # v4.6: through the shock legs
 	_spawn_guardians()
 	tools = ExplorerTools.new()
 	tools.world = self
@@ -513,6 +513,7 @@ func _process(dt: float) -> void:
 			near = it["prompt"]
 	Events.interact_prompt.emit(near)
 	FieldCards.tick(self, hud, dt)   # v4.5 §3: a field card when its time comes
+	GameState.tick_gear(dt)   # v4.6: resist gear wear, the nano mend
 	GameState.autosave(dt)   # v4.4: as on the surface (the planet is the cave's: a load lands at its pod)
 
 ## A world freed with a menu open (a warp chosen in the terminal) leaves no shield behind.

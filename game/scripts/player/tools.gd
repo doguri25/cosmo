@@ -66,11 +66,12 @@ func select(tool_id: String) -> void:
 		active = tool_id
 		Events.notify({"scanner": "스캐너 선택 — 생물을 겨누고 누르고 있으세요", "capture": "포획기 선택 — 약해진 생물을 생포합니다", "laser": "레이저 선택 — 위험 생물 제압"}[tool_id])
 
+## v4.6: the scan lens and the capture coil reach further (by level); the quantum chip is speed only.
 func range_of(tool_id: String) -> float:
-	var r: float = RANGE[tool_id]
-	if tool_id == "scanner" and GameState.has_item("quantum_scan"):
-		r *= 1.5
-	return r
+	match tool_id:
+		"scanner": return GameState.gear("scan_lens")
+		"capture": return GameState.gear("capture_coil")
+	return RANGE[tool_id]
 
 ## Reach of a tool against a target: v4 §5 the scanner reaches colossi up to Colossus.SCAN_RANGE.
 func range_for(tool_id: String, c) -> float:
@@ -82,11 +83,11 @@ func rate(tool_id: String) -> float:
 	var role := GameState.role()
 	match tool_id:
 		"scanner":
-			return BASE_RATE["scanner"] * float(role["scan_mult"]) * (1.6 if GameState.has_item("quantum_scan") else 1.0)
+			return BASE_RATE["scanner"] * float(role["scan_mult"]) * GameState.gear("quantum_scan")
 		"capture":
-			return BASE_RATE["capture"] * float(role["capture_mult"]) * (1.6 if GameState.has_item("stasis_amp") else 1.0)
+			return BASE_RATE["capture"] * float(role["capture_mult"]) * GameState.gear("stasis_amp")
 		"laser":
-			return LASER_DPS * float(role["dmg_mult"]) * (2.0 if GameState.has_item("plasma_core") else 1.0)
+			return LASER_DPS * float(role["dmg_mult"]) * GameState.gear("plasma_core")
 	return 0.0
 
 ## Applies tool_id to a creature for dt seconds. Returns true when the action completed.
@@ -100,6 +101,8 @@ func apply_tool_to(tool_id: String, c: Creature, dt: float) -> bool:
 				return false
 			if c.receive_scan(rate("scanner") * dt):
 				GameState.discovered[sid] = true
+				GameState.wear("quantum_scan", 1.0)   # v4.6: a finished scan wears the chip and the lens
+				GameState.wear("scan_lens", 1.0)
 				GameState.queue_quiz("species_first")
 				var note: String = c.species.get("note", "")
 				if note != "" and not GameState.seen_notes.has(note):   # giants, glowing species
@@ -118,6 +121,8 @@ func apply_tool_to(tool_id: String, c: Creature, dt: float) -> bool:
 		"capture":
 			if c.receive_capture(rate("capture") * dt):
 				GameState.captured.append(c.species["id"])
+				GameState.wear("stasis_amp", 1.0)   # v4.6: a capture wears the core and the coil
+				GameState.wear("capture_coil", 1.0)
 				Events.captured.emit(c.species["id"])   # HUD "포획 완료" card (name, colour, analysis hint)
 				Audio.play("capture")
 				Events.quest_changed.emit()
@@ -152,6 +157,7 @@ func _process(dt: float) -> void:
 	else:
 		Events.target_info.emit("", "", 0.0)
 	_beam.visible = holding and active == "laser"
+	_wear_tools(dt, _beam.visible)
 	_update_lights(cam, dt)
 	Audio.scanning(holding and active == "scanner" and target is Creature and not GameState.discovered.has(target.species["id"]))
 	Audio.capture_beam(holding and active == "capture" and target is Creature)
@@ -162,6 +168,11 @@ func _process(dt: float) -> void:
 		ToolFX.span(_beam, from, to)   # stretched from the emitter to the impact (scale set last)
 		if world.has_method("on_laser"):
 			world.on_laser(to)
+
+## v4.6: the laser's power core wears while it fires (1 % per 3 s at Lv1).
+func _wear_tools(dt: float, firing_now: bool) -> void:
+	if firing_now and not GameState.menu_open:
+		GameState.wear("plasma_core", dt)
 
 ## The reticle readout for a creature (name, distance, scan / capture / health).
 ## v4 §5: a colossus cannot be ranged by the laser or the capture tool ("거리 측정 불가").

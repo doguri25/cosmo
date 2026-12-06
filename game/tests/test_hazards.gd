@@ -49,7 +49,7 @@ func test_resist_item_applies() -> void:
 	hd.configure(Hazards.for_planet("solaris"), [])
 	hd.event("solar_flare").force_active()
 	var base: float = hd.exposure(Vector3.ZERO, false)["suit"]
-	GameState.owned["rad_shield"] = true
+	GameState.set_item("rad_shield", 4)
 	assert_near(hd.exposure(Vector3.ZERO, false)["suit"], base * 0.35, 0.0001, "rad shield")
 	hd.free()
 

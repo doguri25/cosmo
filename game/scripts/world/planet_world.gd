@@ -93,6 +93,8 @@ func load_planet(id: String, region: String = "main") -> void:
 	var first_region := not GameState.visited_regions.has(Regions.key(id, region_id))
 	GameState.visited[id] = true
 	GameState.visited_regions[Regions.key(id, region_id)] = true
+	if not planet.get("is_hub", false):
+		GameState.wear("exp_radar", 1.0)   # v4.6: each landing on a planet wears the AI radar (2 % at Lv1)
 	if GameState.dead:
 		GameState.respawn()
 	var quality: String = GameState.quality
@@ -155,7 +157,7 @@ func load_planet(id: String, region: String = "main") -> void:
 
 	player = Player.new()
 	player.configure(planet)
-	player.speed_mult = float(GameState.role()["speed_mult"]) * (1.3 if GameState.has_item("jet_boots") else 1.0)
+	player.speed_mult = float(GameState.role()["speed_mult"])   # (the jet boots: Player.speed_factor)
 	add_child(player)
 	player.global_position = spawn
 	player.set_look(PI, -0.05)
@@ -272,8 +274,7 @@ func cave_position() -> Vector3:
 ## where the explorer wakes up again (spawn_point, 12 m from the pod) — a death in acid rain or a flare
 ## woke up in it and died again before reaching the pod. Plus the hooks' shelters (ruins, the hub, caves).
 func player_shelter_at(pos: Vector3) -> bool:
-	var r := POD_SHELTER_R * (2.0 if GameState.has_item("pod_shield") else 1.0)
-	if Vector2(pos.x - _pod_pos.x, pos.z - _pod_pos.z).length() < r:
+	if in_pod_shelter(pos):
 		return true
 	if hf != null and layout.has("landing"):
 		var sp := spawn_point()
@@ -283,6 +284,10 @@ func player_shelter_at(pos: Vector3) -> bool:
 		if pos.distance_to(s["pos"]) < s["r"]:
 			return true
 	return false
+
+## Inside the pod's shield: POD_SHELTER_R, wider with the shield extension (v4.6: by its level).
+func in_pod_shelter(pos: Vector3) -> bool:
+	return Vector2(pos.x - _pod_pos.x, pos.z - _pod_pos.z).length() < GameState.gear("pod_shield")
 
 func in_cave() -> bool:
 	return false
@@ -667,10 +672,7 @@ func _process(dt: float) -> void:
 		return
 	_sync_mouse_lock(dt)
 	player.controls_enabled = not ui_open and not GameState.dead
-	# passive oxygen drain on unbreathable worlds
-	var drain := float(planet["o2_drain"])
-	if drain > 0.0 and not player_shelter_at(player.global_position):
-		GameState.apply_damage(0.0, drain * dt, "산소 고갈")
+	_drain_air(dt)
 	# sea / lake liquid (lava sea on Pyro, liquid methane on Glacies, drowning in water)
 	_apply_sea(dt)
 	# pod refill
@@ -684,7 +686,17 @@ func _process(dt: float) -> void:
 			item["c"].revive()
 			_respawn_queue.erase(item)
 	FieldCards.tick(self, hud, dt)   # v4.5 §3: a field card when its time comes
+	GameState.tick_gear(dt)   # v4.6: resist gear wear, the nano mend
 	GameState.autosave(dt)   # v4.4: progress kept without a landing (closing the tab lost it)
+
+## Passive oxygen drain on unbreathable worlds, outside shelter; the O₂ tank wears while it works
+## there (v4.6: 1 % per 30 s at Lv1).
+func _drain_air(dt: float) -> void:
+	var drain := float(planet["o2_drain"])
+	if drain > 0.0 and not player_shelter_at(player.global_position):
+		GameState.apply_damage(0.0, drain * dt, "산소 고갈")
+		if not GameState.menu_open:
+			GameState.wear("o2_tank_2", dt)
 
 ## A world freed with a menu open (a warp chosen in the terminal) leaves no shield behind.
 func _exit_tree() -> void:
@@ -835,9 +847,8 @@ func world_has_river_here() -> bool:
 	return _in_any_river(player.global_position - Vector3(0, Player.CAPSULE_HALF_HEIGHT, 0))
 
 func _on_landed_hard(speed: float) -> void:
-	var dmg := (speed - Player.FALL_SAFE_SPEED) * 3.0
-	GameState.apply_damage(dmg, 0.0, "추락", true)
-	Events.screen_flash.emit(Color(1, 0.3, 0.2), 0.4)
+	if Player.hard_landing(speed) > 0.0:   # v4.6: through the shock legs
+		Events.screen_flash.emit(Color(1, 0.3, 0.2), 0.4)
 
 # ------------------------------------------------------------------ HUD queries
 func telemetry_text() -> String:

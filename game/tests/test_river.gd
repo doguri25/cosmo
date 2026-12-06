@@ -44,7 +44,7 @@ func test_flashflood_dry_until_surge() -> void:
 func test_resist_item_reduces_damage() -> void:
 	var r := _straight("lava")
 	var base: float = r.effects(Vector3(0, 3.5, 50))["suit"]
-	GameState.owned["heat_coat"] = true
+	GameState.set_item("heat_coat", 4)
 	var resisted: float = r.effects(Vector3(0, 3.5, 50))["suit"]
 	assert_near(resisted, base * 0.35, 0.001, "heat coat cuts lava damage to 35%")
 	r.free()

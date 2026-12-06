@@ -40,7 +40,7 @@ func test_load_v2_save_migrates() -> void:
 	assert_eq(GameState.cores.size(), 2, "cores kept")
 
 func test_after_gate_next_signal() -> void:
-	GameState.owned["heat_coat"] = true
+	GameState.set_item("heat_coat", 4)
 	for id in ["aether", "verdant", "solaris", "pyro", "glacies", "architect"]:
 		GameState.cores[id] = true
 	Progression.check()

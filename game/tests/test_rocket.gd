@@ -32,7 +32,7 @@ func test_no_item_no_thrust() -> void:
 
 func test_thrust_lifts_on_earthlike() -> void:
 	var w = await _fake("aether")
-	GameState.owned["rocket_suit"] = true
+	GameState.set_item("rocket_suit", 4)
 	assert_true(RocketSuit.twr(w.player.gravity) > 1.0, "TWR above 1 at 0.88 G")
 	var v := _fly(w, 40, true)
 	assert_true(v > 0.5, "the suit climbs (v = %.2f)" % v)
@@ -42,7 +42,7 @@ func test_thrust_lifts_on_earthlike() -> void:
 func test_terminus_cannot_climb() -> void:
 	var w = await _fake("aether")
 	w.player.configure({"gravity_g": 1.6})
-	GameState.owned["rocket_suit"] = true
+	GameState.set_item("rocket_suit", 4)
 	assert_true(RocketSuit.twr(w.player.gravity) < 1.0, "TWR below 1 at 1.6 G")
 	var thrust := _fly(w, 40, true)
 	w.player.rocket.fuel = RocketSuit.FUEL_MAX
@@ -54,7 +54,7 @@ func test_terminus_cannot_climb() -> void:
 func test_fuel_drains_and_recharges() -> void:
 	var r := RocketSuit.new()
 	GameState.reset()
-	GameState.owned["rocket_suit"] = true
+	GameState.set_item("rocket_suit", 4)
 	for i in 30:
 		r.step(0.1, true, false)
 	assert_true(r.fuel < RocketSuit.FUEL_MAX - RocketSuit.BURN * 2.0, "fuel drains while thrusting: %.1f" % r.fuel)
@@ -68,7 +68,7 @@ func test_fuel_drains_and_recharges() -> void:
 
 func test_rocket_fuel_empty_stops() -> void:
 	var w = await _fake("aether")
-	GameState.owned["rocket_suit"] = true
+	GameState.set_item("rocket_suit", 4)
 	var thrust_full := _fly(w, 40, true)
 	w.player.rocket.fuel = 0.0
 	var empty := _fly(w, 40, true)
@@ -84,7 +84,7 @@ func test_hud_fuel_only_with_item() -> void:
 	tree.root.add_child(hud)
 	hud._process(0.016)
 	assert_false(hud.rocket_box.visible, "no fuel gauge without the suit")
-	GameState.owned["rocket_suit"] = true
+	GameState.set_item("rocket_suit", 4)
 	hud._process(0.016)
 	assert_true(hud.rocket_box.visible, "fuel gauge with the suit")
 	assert_true(hud.rocket_twr.text.contains("추력"), "explains thrust-to-weight: " + hud.rocket_twr.text)
@@ -124,7 +124,7 @@ func test_rocket_braking_softens_landing() -> void:
 	var w = await _fake("aether")
 	var unbraked: Array = await _land(w, 20.0, 18.0, false)
 	assert_eq(unbraked.size(), 1, "an unbraked 20 m fall at 18 m/s lands hard")
-	GameState.owned["rocket_suit"] = true
+	GameState.set_item("rocket_suit", 4)
 	w.player.rocket.fuel = RocketSuit.FUEL_MAX
 	var braked: Array = await _land(w, 20.0, 18.0, true)
 	assert_eq(braked, [], "braking with the rocket before touchdown lands safely (reported %s)" % [braked])
@@ -137,7 +137,7 @@ func test_rocket_shakes_camera_slightly() -> void:
 	w.player.shake = 0.0
 	_fly(w, 40, true)
 	assert_true(is_zero_approx(w.player.shake), "no suit, no shake")
-	GameState.owned["rocket_suit"] = true
+	GameState.set_item("rocket_suit", 4)
 	_fly(w, 40, true)
 	assert_true(w.player.rocket.thrusting, "firing")
 	assert_true(w.player.shake > 0.0 and w.player.shake <= 0.12, "slight shake while firing (%.3f)" % w.player.shake)

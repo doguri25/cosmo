@@ -19,7 +19,7 @@ boot.tscn ─ boot.gd (저장 불러오기 · URL 파라미터 · 휴대폰 UI �
 ## 2. 오토로드
 | 이름 | 파일 | 하는 일 |
 |---|---|---|
-| `GameState` | `autoload/game_state.gd` | 모든 진행 상태(자원, 도감, 코어, 장 보상, 장비, 노트, 퀴즈, 실험, 상식 카드), 저장·불러오기(`to_dict`/`from_dict`, 형식 버전 3, 옛 저장 이전), 피해·보급·사망. **실행 시드** `run_seed`(저장 안 함)와 `seed_for(key)` |
+| `GameState` | `autoload/game_state.gd` | 모든 진행 상태(자원, 도감, 코어, 장 보상, 장비, 노트, 퀴즈, 실험, 상식 카드), 저장·불러오기(`to_dict`/`from_dict`, 형식 버전 4, 옛 저장 이전). v4.6: 장비 레벨·내구도(`items`, `gear()`·`wear()`·`tick_gear()`)와 소모품(`consumables`), 피해·보급·사망. **실행 시드** `run_seed`(저장 안 함)와 `seed_for(key)` |
 | `Events` | `autoload/events.gd` | 시스템 사이 신호: 토스트, 렌즈 대사, 재해 경보, 과학 노트, 터미널/지도/도움말 열기, 정보 카드, 퀴즈 알림 등 |
 | `Story` | `autoload/story.gd` | `quest_changed`마다 `Progression.check()`로 완료된 장 보상을 주고 다음 장 무전을 띄움. 관문을 열면 관문 화면 |
 | `Audio` | `autoload/audio.gd` | 소리 재생 전부(v3.2, §5.1): 버스·위치음·발소리·호흡·날씨·루프·워프 소리 일정 |
@@ -32,7 +32,7 @@ boot.tscn ─ boot.gd (저장 불러오기 · URL 파라미터 · 휴대폰 UI �
 | `species.gd` | 생물 97종: 일반 94종 + 거대 생물 3종. v4.2에서 40종(육상 21·수중 19), v4.4에서 동물형 호러 6종이 늘었다. 행성·서식지·모형 원형(`ARCHETYPES` 44개)·크기·공격성·`note`. v4.2 필드: 호전 종의 `attack`·`territory`, 수중 종의 `swim`·`depth`·`temper`·`school`. v4.4 필드: `horror`(행동), `look`, 구역 `ruins`(§4.v44a) | |
 | `globes.gd` | v4.2: 우주에서 본 14개 행성의 지도 경로와 모습(`LOOK`: 구름 양·구름 채널·발광·반짝임·조석 고정) | |
 | `hazards.gd` | 재해 정의(범위·피해 종류·주기·경보·플레어·날씨·바람·흔들림 등 공통 필드, 파일 머리 설명) | |
-| `items.gd` · `roles.gd` · `quests.gd` | 상점 장비, 역할 6종(배율), 장 문구 | |
+| `items.gd` · `roles.gd` · `quests.gd` | 상점 장비 22종(Lv1~5 효과표·마모·가격)과 소모품 3종(§4.v46), 역할 6종(배율, v4.6 `wear_mult`), 장 문구 | |
 | `science_notes.gd` | 과학 노트(중등 본문 + 초등·고등 `levels`), `text(id, level)` | |
 | `education.gd` | 개념 카드 26 · 퀴즈 · 용어 사전 · 퀴즈 훅(`hazard:<id>`, `planet:<id>`, `species_first`, `time:night`) | |
 | `layout.gd` + `world_layout.json` | 행성별 착륙지·강·건널목·동굴·재해 구역·유적 후보 | `tools/terrain/make_layout.py` |
@@ -235,6 +235,43 @@ boot.tscn ─ boot.gd (저장 불러오기 · URL 파라미터 · 휴대폰 UI �
 - **시장 소품**(`gen_v42_market.py`): `stall`·`crate_stack`·`fruit_basket`·`holo_sign`을 같은 이름·크기·원점·발자국으로 다시 만들었다(846~6,452 삼각형). 가판대는 시장이 재질별 단색으로 칠하므로(`Cloth*`·`Glow*`) 디테일이 기하에 있고, 나머지는 512² 텍스처를 쓴다.
 - **상점 시설**(`NovaTerra.SHOPS`, `_place_shop`): `mission_board`(엘레나 뒤), `workshop`(빅터 뒤), `specimen_lab`(분석 드론 아래). 군중 길에서 0.8 m 넘게 떨어져 있다.
 - **텍스처 압축**: GLB에서 뽑힌 텍스처는 `tools/blender/vram_textures.py`가 `.import`를 `compress/mode=2`·밉맵으로 바꾼다.
+
+### v4.6 장비
+사용자 요청: 아이템을 너무 쉽게 산다 → 종류를 늘리고, 처음 효과는 낮게 두고 레벨업으로 올리며, 가격을 조정하고, 일정 횟수 쓰면 수리해야 한다.
+
+- **데이터**(`data/items.gd`): 장비마다 `levels`(Lv1~Lv5 값 다섯 개)와 `none`(없거나 고장일 때의 값), 효과가 둘 이상이면 `sub`(같은 모양: 제트 부츠의 `jump`·`resist`·`current`, 낙하 완충기의 `fall`, 잠수 호흡기의 `swim`). `show`가 카드의 효과 문구를 만든다(`Items.effect_text(id, lv)`). `wear = [Lv1의 %, 사용 단위 몇 개마다]`.
+- **가격**: Lv1 = 옛 가격 × 1.8(10 단위 반올림). Lv2~Lv5 강화 = Lv1 × 1.0 / 1.6 / 2.5 / 4.0(`UPGRADE_MULT`). 수리 = 잃은 % × 그 레벨까지 쓴 돈(`Items.spent`) × 0.003(`REPAIR_RATE`). 정비사 할인 ×0.6은 구입·강화·수리·소모품 모두에 붙는다.
+- **마모**: `GameState.wear(id, 사용량)` = `wear[0] × 사용량 / wear[1]` × 레벨 계수(Lv1 1.0 → Lv5 0.7, 사이는 선형) × 역할 `wear_mult`(정비사 0.75). 20% 아래로 처음 내려갈 때 알림 한 번, 0%가 되면 고장 알림(`Events.notify_icon`, 한국어). 고장 난 장비는 `gear()`가 `none` 값을 주어 효과가 꺼지고, 카드에 "고장"이 뜬다. `has_item`은 그대로 "가졌는가"(고장 포함)다.
+- **효과 자리**: 효과를 쓰는 곳은 모두 `GameState.gear(id, part)`를 읽고, 쓰는 순간 `wear()`를 부른다.
+
+| id | 이름 | Lv1 가격(CR/SP) | Lv1 → Lv5 | 마모(Lv1) | 효과·마모 자리 |
+|---|---|---|---|---|---|
+| `o2_tank_2` | 고압 산소통 Mk.II | 540/0 | 산소 소모 −10 → −45% | 30초마다 1% | `GameState.o2_factor`, `planet_world._drain_air`(산소가 줄어드는 행성, 대피소 밖) |
+| `quantum_scan` | 양자 스캐너 칩 | 500/220 | 스캔 속도 +15 → +75% | 스캔마다 2% | `ExplorerTools.rate`, 스캔 완료 |
+| `stasis_amp` | 강화 포획 코어 | 630/180 | 포획 속도 +15 → +75% | 포획마다 3% | `ExplorerTools.rate`, 포획 완료 |
+| `plasma_core` | 고출력 레이저 | 720/220 | 위력 ×1.25 → ×2.3 | 쏘는 3초마다 1% | `ExplorerTools.rate`, `_wear_tools` |
+| `jet_boots` | 제트 부츠 | 810/250 | 이동 +8 → +35%, 점프 ×1.06 → ×1.3, 밀림 −20 → −72%, 다른 물살 −10 → −45% | 150 m마다 1% | `Player.speed_factor`·점프, `River`(밀기·물살), `_wear_gear` |
+| `heat_coat` 외 저항 5종 | 내열·보온·방사선·내산·가스·절연 | 580~760/180~290 | 피해 −20 → −72%(`RESIST`) | 피해를 막는 2초마다 1%(일격은 2초 분량) | `GameState.resist_factor`(재해·강·바다·바위), `tick_gear` |
+| `armor_plate` | 복합 장갑판 | 720/220 | 모든 슈트 피해 −6 → −30% | 막은 피해 8마다 1% | `GameState.apply_damage` |
+| `pod_shield` | 탐사정 차폐 확장 | 540/140 | 대피 반경 10 → 18 m(없으면 8) | 재해 중 대피마다 4% | `planet_world.in_pod_shelter`, `HazardDirector` |
+| `rocket_suit` | 로켓 슈트 | 940/320 | 추력 ×0.6 → ×1.15(옛 = Lv4) | 분사 2초마다 1% | `RocketSuit.thrust`·`step` |
+| `warp_mk2` | 워프 드라이브 Mk.II | 760/270 | 워프 시간 −10 → −45% | 워프마다 5%(짧은 비행은 안 닳음) | `Travel.duration`·`leaving` |
+| `exp_radar` | AI 레이더망 | 680/400 | 레이더 ×1.25 → ×2.25, 재해 예고 +5 s × (배율 − 1) | 착륙마다 2%(허브 제외) | `Minimap.radar_range`, `HazardDirector.warning_lead`, `load_planet` |
+| `nano_mend` | 나노 수선젤 | 760/260 | 피해 없이 5초 뒤 슈트 초당 +0.2 → +0.9 | 슈트 5 고칠 때마다 1% | `GameState.tick_gear` |
+| `shock_legs` | 낙하 완충기 | 600/180 | 안전 낙하 17 → 26 m/s(없으면 15), 낙하 피해 −15 → −70% | 세게 착지할 때마다 3% | `Player.hard_landing`(행성·동굴) |
+| `dive_kit` | 잠수 호흡기 | 580/170 | 물속 산소 소모 −10 → −50%, 헤엄 +5 → +25% | 물속 20초마다 1% | `PlanetLiquid.drown_o2`, `Player.swim_factor`, `_wear_gear` |
+| `scan_lens` | 광역 스캔 렌즈 | 560/200 | 스캔 거리 33 → 45 m(없으면 30) | 스캔마다 1% | `ExplorerTools.range_of` |
+| `capture_coil` | 포획 사거리 코일 | 600/180 | 포획 거리 18 → 26 m(없으면 16) | 포획마다 2% | `ExplorerTools.range_of` |
+| `field_analyzer` | 현장 분석기 | 740/240 | 분석 보상 +5 → +25% | 분석마다 2% | `Shop.analyze_all` |
+
+- 양자 스캐너 칩은 이제 속도만 올린다(스캔 거리는 광역 스캔 렌즈). 옛 `Items.RESIST_FACTOR`는 없어졌다.
+- **지속 저항 마모**: `resist_factor(channel)`가 그 프레임에 표시만 하고, 행성·동굴 `_process`의 `GameState.tick_gear(dt)`가 표시가 1프레임 안인 저항 장비를 dt만큼 닳게 한다(같은 프레임에 여러 번 불려도 한 번). 일격(`blow = true`: 재해의 타격·바위·얇은 얼음·메탄 폭발)은 그 자리에서 2초 분량.
+- **소모품**(`Items.CONSUMABLES`, 레벨·마모 없음, 종류마다 최대 5개): 현장 수리 키트 220 CR(모든 장비 +50%), 비상 산소 캡슐 120 CR(산소 +40), 슈트 패치 140 CR(슈트 +30). 허브에서 사고 어디서나 쓴다. 할 일이 없으면(모두 100%) 쓰지 않고 남긴다.
+- **상점**(`world/shop.gd`): `price`·`can_buy`·`buy`(장비는 Lv1), `upgrade_price`·`can_upgrade`·`upgrade`, `repair_price`·`can_repair`·`repair`, `can_use`·`use_consumable`. 구입·강화·수리는 노바 테라 본 지도(동굴 밖)에서만(`Shop.at_hub`).
+- **UI**(`terminal.gd` 상점 탭): 장비 카드 = 아이콘·이름·`Lv n/5`(고장이면 "고장")·현재 효과·다음 레벨 효과·설명·내구도 막대와 %·마모 문구·구입(Lv1 가격) 또는 강화·수리 줄(가격과 버튼). 최대 레벨은 "최대 레벨입니다". 가방 칸(소모품 카드: 개수 n/5, 구입, 사용)은 허브에서는 분석소 아래, 밖에서는 맨 위. 허브 밖에서는 "사용"만 열린다. 막대는 `MOUSE_FILTER_IGNORE`, 버튼은 스크롤 상자의 `touch_scroll`이 PASS로 바꾼다(v4.5.2 손가락 스크롤 규칙, `test_scroll_v452`). 페이지 재사용 도장(`_stamp`)에 장비·소모품·산소/슈트 가득 여부가 들어가 내구도가 바뀌면 다시 짓는다.
+- **저장 v4**: 내구도는 정수 %로 올려 저장한다(자동 저장이 매 프레임 바뀌는 값을 쓰지 않게, 고장 아닌 장비가 고장으로 저장되지 않게). 불러올 때 레벨은 1~5로 자르고, 숫자가 아닌 레벨은 버리고, 내구도가 없거나 숫자가 아니면 100, 알 수 없는 id·개수는 버린다. 이야기 보상 장비는 Lv1로 주고 이미 가진 레벨을 낮추지 않는다.
+- **아이콘**: 새 10종(`armor_plate`·`nano_mend`·`shock_legs`·`dive_kit`·`scan_lens`·`capture_coil`·`field_analyzer`·`repair_kit`·`o2_capsule`·`suit_patch`)은 `tools/blender/render_icons.py`(Cycles, 256×256)의 독자 모형.
+- **테스트**: `test_items_v46`(데이터·가격·마모·수리·소모품·저장), `test_gear_v46`(효과 자리마다 실제 시스템에서 레벨별 값과 고장 시 꺼짐, 마모), `test_shop_ui_v46`(카드·가방·허브 밖·손가락 스크롤).
 
 ### 4.v43a 미룬 게임플레이 문제 (v4.3 #1~#10)
 v4.2 최종 검토에서 미룬 것. 테스트는 `test_minors_v43.gd`.
@@ -726,7 +763,7 @@ v4.2 최종 검토에서 미룬 것. 테스트는 `test_minors_v43.gd`.
 - **타이틀 역할 카드**: 주인공 초상화(`assets/portraits/<역할>.png`)를 보여 준다.
 
 ## 8. 저장
-- `user://save.json`(웹은 IndexedDB). 형식 버전 3. 불러올 때 모든 값을 검사한다: 알 수 없는 id는 버림, 숫자가 아니면 기본값, v2 장 id(`ch2_core1`…)는 새 id로 이전.
+- `user://save.json`(웹은 IndexedDB). 형식 버전 4(v4.6: `items: {id: {"lv", "dur"}}`, `consumables: {id: 개수}` — v3의 `owned`는 Lv3·100%로 옮긴다, §4.v46). 불러올 때 모든 값을 검사한다: 알 수 없는 id는 버림, 숫자가 아니면 기본값, v2 장 id(`ch2_core1`…)는 새 id로 이전.
 - 저장하지 않는 것: `run_seed`, `run_times`, `forced_time`, `puzzle_tries`(실행마다 새로움).
 - **언제 저장하나**: 착륙·워프·동굴 출입·코어·상점·장 완료·대화 닫기·구조 비콘 때. v4.4부터 그 사이에도: 월드(행성·동굴)가 프레임마다 `GameState.autosave(dt)`를 부르고, `AUTOSAVE_SEC`(5초)마다 저장 칸에 들어갈 내용(`saved_at` 빼고)이 마지막으로 쓴 것과 다르면 쓴다. 게임이 초점을 잃거나(탭 숨김, 휴대폰 앱 전환: `NOTIFICATION_APPLICATION_FOCUS_OUT`·`WM_WINDOW_FOCUS_OUT`·`APPLICATION_PAUSED`) 창이 닫힐 때(`WM_CLOSE_REQUEST`)는 바로 쓴다. 웹에서 이 저장은 엔진의 메모리 파일 시스템에 쓰이고 IndexedDB에는 다음 메인 루프 프레임에 들어가는데, 숨은 페이지는 프레임을 돌리지 않는다. 그래서 숨기며 저장 칸을 localStorage에도 복사하고 부팅 때 더 새 것을 되돌린다(§11.v44). 그것도 못 하면(사생활 모드 등) 잃는 것은 마지막 자동 저장 뒤(5초 안)뿐이다. 쓰러진 동안과 이야기 대화가 월드를 멈춘 동안은 쓰지 않는다(선택지는 장면이 끝나기 전에 적용되므로, 그때 쓰면 불러올 때 장면이 다시 나와 두 번 적용된다). 불러오기는 늘 착륙지에서 시작한다(동굴·물속·워프 중이어도). 비용(늦은 게임의 상태 15 KB, 헤드리스 데스크톱): 비교 0.2 ms, 쓰기 1 ms(바뀐 때만).
 - 소리 설정(v4.1): `user://settings.json`(`GameState.settings_path()`)에 따로 두어 스토리·자유 두 칸이 함께 쓴다. 바꿀 때마다 바로 저장하고, 파일이 없으면 옛 저장의 `audio`를 한 번 옮긴다(저장 칸에도 사본이 남는다).

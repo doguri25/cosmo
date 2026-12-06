@@ -43,7 +43,7 @@ var sinking := false                  # on the bottom of a liquid lighter than t
 var sliding := false                  # on ground too steep to stand on
 var move_factor := 1.0                # speed factor applied last step (surface × slope × liquid), HUD
 var steep_flips := 0                  # times the too-steep state changed (tests: no flicker)
-var speed_mult := 1.0                 # role + items
+var speed_mult := 1.0                 # the role's (v4.6: the jet boots are read each step, speed_factor())
 var slow_factor := 1.0                # hazards set this each frame; reset after use
 var external_gravity_scale := 1.0     # gravity anomalies
 var in_cave := false
@@ -181,11 +181,38 @@ func breath_seconds() -> float:
 	var w := get_parent()
 	if w != null and w.get("planet") is Dictionary:
 		drain = float(w.planet.get("o2_drain", 0.0))
-	return GameState.oxygen / ((PlanetLiquid.DROWN_O2 + drain) * maxf(GameState.o2_factor(), 0.01))
+	return GameState.oxygen / ((PlanetLiquid.drown_o2() + drain) * maxf(GameState.o2_factor(), 0.01))
 
 ## Swimming straight up (strokes or Space, m/s): Space never rises slower than this, at any gravity.
 func rise_speed() -> float:
-	return move_speed * speed_mult * Surfaces.SWIM_SPEED
+	return move_speed * speed_factor() * swim_factor()
+
+## The walking speed factor: the role's and the jet boots' (v4.6: read each step, so boots that break
+## or are upgraded change the stride at once, on the surface and in caves alike).
+func speed_factor() -> float:
+	return speed_mult * GameState.gear("jet_boots")
+
+## Swimming speed (of walking): the suit's own, faster with the dive kit (v4.6).
+func swim_factor() -> float:
+	return Surfaces.SWIM_SPEED * GameState.gear("dive_kit", "swim")
+
+## v4.6: the fall speed the legs take without harm — FALL_SAFE_SPEED, more with the shock legs.
+static func safe_fall_speed() -> float:
+	return GameState.gear("shock_legs")
+
+## The suit damage of landing at `speed` m/s: 3 per m/s over the safe speed, less with the shock legs.
+static func fall_damage(speed: float) -> float:
+	return maxf(0.0, speed - safe_fall_speed()) * 3.0 * GameState.gear("shock_legs", "fall")
+
+## A landing faster than FALL_SAFE_SPEED (landed_hard): the shock legs take it (and wear 3 % at Lv1),
+## the suit takes what is left as a blow. Both worlds land through this. Returns the damage.
+static func hard_landing(speed: float) -> float:
+	if speed > FALL_SAFE_SPEED:
+		GameState.wear("shock_legs", 1.0)
+	var dmg := fall_damage(speed)
+	if dmg > 0.0:
+		GameState.apply_damage(dmg, 0.0, "추락", true)
+	return dmg
 
 ## Review (v4.2): the suit stops a dive that the breath left could not bring back up from — with a
 ## margin — so a dive by the on-screen rules is never an oxygen trap.
@@ -209,7 +236,17 @@ func swim_status() -> String:
 		if stroke > 0:
 			return "물속 · 위로 헤엄치는 중 · %s" % breath
 		return "물속 · 슈트가 떠오르는 중 · %s · %s" % [breath, head_under_hint()]
-	return "수영 · 이동 %d%% · Space 위로 · 아래를 보며 W 잠수" % int(round(Surfaces.SWIM_SPEED * 100.0))
+	return "수영 · 이동 %d%% · Space 위로 · 아래를 보며 W 잠수" % int(round(swim_factor() * 100.0))
+
+## v4.6: the jet boots wear by the ground walked (1 % per 150 m at Lv1), the dive kit by the time the
+## helmet is under (1 % per 20 s) — only while each works, and not behind a menu.
+func _wear_gear(dt: float, walking: bool) -> void:
+	if GameState.menu_open:
+		return
+	if walking and GameState.gear("jet_boots") > 1.0:
+		GameState.wear("jet_boots", Vector2(velocity.x, velocity.z).length() * dt)
+	if swimming and GameState.gear("dive_kit") < 1.0 and head_under():
+		GameState.wear("dive_kit", dt)
 
 ## Reads the ground and liquid under the feet from the world (planet, cave or test world).
 func _sense() -> void:
@@ -275,13 +312,13 @@ func _physics_process(dt: float) -> void:
 	var deep := liquid_depth > PlayerPhysics.SWIM_DEPTH and dens > 0.0
 	swimming = deep and PlayerPhysics.floats(liquid_kind)
 	sinking = deep and not swimming
-	var spd := move_speed * speed_mult * slow_factor * (1.6 if sprint else 1.0)
+	var spd := move_speed * speed_factor() * slow_factor * (1.6 if sprint else 1.0)
 	var vh := Vector2(velocity.x, velocity.z)
 	var was_steep := sliding
 	sliding = false
 	var can_jump := on_floor and not swimming
 	if swimming:
-		move_factor = Surfaces.SWIM_SPEED
+		move_factor = swim_factor()
 		vh = PlayerPhysics.approach(vh, dir2 * spd * move_factor, PlayerPhysics.SWIM_ACCEL, dt)
 	elif on_floor:
 		var a_max := PlayerPhysics.traction(float(surf["mu"]), g)
@@ -334,7 +371,7 @@ func _physics_process(dt: float) -> void:
 		elif swimming and mv.y > 0.3 and absf(pitch) > DIVE_PITCH:
 			# v4.2 §6.4: swimming forward while looking down dives (looking up, rises) along the view;
 			# the suit's float bladder waits while the explorer strokes
-			velocity.y = move_toward(velocity.y, sin(pitch) * spd * Surfaces.SWIM_SPEED, (PlayerPhysics.SWIM_ACCEL + g) * dt)
+			velocity.y = move_toward(velocity.y, sin(pitch) * spd * swim_factor(), (PlayerPhysics.SWIM_ACCEL + g) * dt)
 			stroke = -1 if pitch < 0.0 else 1
 		elif swimming and head_under():
 			# the suit's float bladder: with the helmet under it lifts on its own (Space is faster)
@@ -357,7 +394,7 @@ func _physics_process(dt: float) -> void:
 	if not jump:
 		_jump_latch = false
 	if jump and can_jump and not _jump_latch:
-		velocity.y = jump_vel * (1.25 if GameState.has_item("jet_boots") else 1.0)
+		velocity.y = jump_vel * GameState.gear("jet_boots", "jump")
 		jump_count += 1
 		Audio.play("jump", -10.0)
 	velocity += _impulse
@@ -383,6 +420,7 @@ func _physics_process(dt: float) -> void:
 	if on_floor:
 		_fall_speed = 0.0
 	_was_on_floor = on_floor
+	_wear_gear(dt, on_floor and mv.length() > 0.05)
 	if absf(global_position.x) > WORLD_LIMIT or absf(global_position.z) > WORLD_LIMIT:
 		global_position.x = clampf(global_position.x, -WORLD_LIMIT, WORLD_LIMIT)
 		global_position.z = clampf(global_position.z, -WORLD_LIMIT, WORLD_LIMIT)

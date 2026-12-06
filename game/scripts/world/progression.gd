@@ -45,7 +45,7 @@ static func chapter_ids() -> Array:
 
 static func is_complete(ch: Dictionary, planets: Dictionary = {}) -> bool:
 	match ch.get("kind", ""):
-		"ready": return GameState.owned.size() >= 1
+		"ready": return GameState.items.size() >= 1
 		"core": return Sectors.cores_collected(ch["sector"], planets) >= int(ch["k"])
 		"gate": return GameState.cores.has(Sectors.gate_of(ch["sector"]))
 	return false   # a signal is an open thread for the next update
