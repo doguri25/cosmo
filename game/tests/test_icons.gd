@@ -6,6 +6,8 @@ func test_every_item_and_tool_has_icon() -> void:
 	var ids := []
 	for it in Items.SHOP:
 		ids.append(it["id"])
+	for c in Items.CONSUMABLES:   # v4.6 §I: the supplies in the bag
+		ids.append(c["id"])
 	for t in ["scanner", "capture", "laser"]:
 		ids.append("tool_" + t)
 	for id in ids:
