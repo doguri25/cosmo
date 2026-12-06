@@ -154,10 +154,11 @@ func test_intro_draws_the_dim_only_while_a_still_is_held() -> void:
 
 ## At low quality (a phone) a cut is held 2 s, not 1.5 s. Measured on a phone (software GL): a held
 ## cut's first batch frame takes about as long as the hold, so a cut draws either two batch frames or one,
-## and v4.6's own runs fell either way (two: 180–192 GL links warmed in the intro, a 4.8–6.3 s loading
-## screen; one: 137–157, 6.5–9.0 s). With the hold on the dimmed still those frames came out a little
-## longer (1.5–1.7 s against 1.3–1.45 s; not from what the screen shows — a black hold screen measured the
-## same) and all four runs fell the short way: 135–157, 7.0–8.5 s. Held 2 s: 183–191, 6.3–6.9 s.
+## and v4.6's own runs fell either way (two: 180–192 GL links warmed in the intro and 3–9 left to the first
+## landing's loading screen; one: 137–157 and 28–41). With the hold on the dimmed still those frames came
+## out a little longer (1.5–1.7 s against 1.3–1.45 s; not from what the screen shows — a black hold screen
+## measured the same) and four runs of five drew one: 135–157 links, a 7.0–8.5 s loading screen.
+## Held 2 s (six runs): 180–211 links, 5.4–6.9 s, against v4.6's 4.8–9.0 s.
 ## A computer keeps 1.5 s (its first visit's loading screen was already no longer than before).
 func test_intro_holds_a_cut_longer_at_low_quality() -> void:
 	assert_eq(WarmupPre.hold_for("high"), WarmupPre.CUT_HOLD_MS, "a computer: 1.5 s")

@@ -37,7 +37,7 @@ const CUT_FRAME_MS := 2000.0
 const CUT_HOLD_MS := 1500      # the longest a cut is held (the intro checks it between frames)
 ## v4.7 P: at low quality (a phone's default) a cut is held 2 s. On a phone's software GL a cut's first
 ## batch frame takes about as long as a 1.5 s hold, so a cut draws two batch frames or one; with the hold on
-## the dimmed still those frames came out a little longer (1.5–1.7 s against 1.3–1.45 s) and every run drew
+## the dimmed still those frames came out a little longer (1.5–1.7 s against 1.3–1.45 s) and most runs drew
 ## one: the intro warmed fewer programs and the first landing's loading screen grew. Held 2 s it warmed as
 ## many as v4.6 at its best (docs/perf/v4.7-first-run.md).
 const CUT_HOLD_LOW_MS := 2000
