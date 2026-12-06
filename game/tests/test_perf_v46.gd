@@ -172,3 +172,64 @@ func test_computer_warm_up_rests_while_the_explorer_moves() -> void:
 		await tree.process_frame
 	assert_true(idle.steps > steps, "it goes on once the explorer stands still")
 	await _free(w)
+
+# ------------------------------------------------------------------ what the screens before the landing warm
+## The start planet's draws the first frame does not draw (what comes into view as the explorer walks)
+## come unlit right after the first frame's draws, before what is at hand in every light state (the
+## landing's loading screen warms that in any case): measured, they compiled in place in the first
+## minute of play.
+func test_pre_queue_puts_the_planet_unlit_before_what_is_at_hand() -> void:
+	for q in ["high", "low"]:
+		Warmup.release()
+		var start := "novaterra"
+		var queue: Array = WarmupPre.build_queue(start, q)
+		var last_rest := -1
+		var first_hand := -1
+		var rest := 0
+		for i in queue.size():
+			var it: Dictionary = queue[i]
+			if it.has("warp"):
+				break
+			var r: Dictionary = it["r"]
+			if r.get("first", {}).has(start):
+				continue
+			if float(r["planets"][start]) <= 0.0:
+				if first_hand < 0:
+					first_hand = i
+			elif it["state"] in ["", "shadow"]:
+				last_rest = i
+				rest += 1
+		assert_true(rest > 0 and first_hand >= 0, "%s: both in the queue (%d unlit, at hand from %d)" % [q, rest, first_hand])
+		assert_true(last_rest < first_hand, "%s: the planet unlit (last at %d) before what is at hand (from %d)" % [q, last_rest, first_hand])
+	Warmup.release()
+
+## A held cut's batch draws a caster unlit with its shadow pass, not the shadow pass on a proxy of its own.
+func test_cut_batch_draws_no_shadow_only_proxy() -> void:
+	Warmup.release()
+	GameState.reset()
+	GameState.quality = "high"
+	var host := Node.new()
+	tree.root.add_child(host)
+	var pre := WarmupPre.new()
+	pre.planet_of = func(): return "novaterra"
+	pre.gate = func(): return WarmupPre.BURST
+	host.add_child(pre)
+	pre.set_process(false)
+	var shadows := func(): return pre.queue.filter(func(it): return it.get("state", "") == "shadow").size()
+	assert_true(shadows.call() > 0, "(shadow passes queued: %d)" % shadows.call())
+	var guard := 0
+	while shadows.call() > 0 and guard < 200:   # batches until no shadow pass is left in the queue
+		guard += 1
+		if pre._proxy != null:
+			pre._proxy.free()
+			pre._proxy = null
+		pre._step(WarmupPre.CUT_BATCH)
+	assert_eq(shadows.call(), 0, "the shadow passes are done (%d batches, %d proxies)" % [guard, pre.steps])
+	var shadow_only := 0
+	for sig in Warmup._drawn:
+		if Warmup._drawn[sig] & 16 != 0 and Warmup._drawn[sig] & 15 == 0:
+			shadow_only += 1
+	assert_eq(shadow_only, 0, "no draw has only its shadow pass")
+	host.queue_free()
+	await tree.process_frame
+	Warmup.release()

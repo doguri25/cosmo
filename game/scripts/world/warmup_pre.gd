@@ -22,7 +22,9 @@ const INPUT_REST_MS := 1000 # ms of rest after a key, a button, a touch or the p
 ## would show as a stall in the zoom and the captions). BURST: every frame, a batch of up to CUT_BATCH
 ## proxies of one light state (the intro held black between two stills: nothing on screen moves).
 enum { PACED, NONE, BURST }
-const CUT_BATCH := 8
+## A batch of 12: a software renderer (no GPU, as measured) draws one batch per held cut; the start
+## planet unlit before what is at hand (build_queue) then leaves the landing no more to warm than before.
+const CUT_BATCH := 12
 var gate: Callable          # -> PACED / NONE / BURST (unset: PACED)
 
 var planet := ""            # the start planet the queue was built for
@@ -108,8 +110,11 @@ func _begin() -> void:
 
 ## What to warm for this start planet and quality, in order (each recipe once per light state not
 ## drawn yet): what the first frame at the planet's landing spot draws (in the light states it draws
-## them in), the rest of the planet's draws (closest to the landing spot first), the warp scene, then
-## the other planets' draws (the most shared first).
+## them in), the rest of the planet's draws unlit (closest to the landing spot first), what is at hand
+## in every state, the rest of the planet's light states, the warp scene, then the other planets' draws
+## (the most shared first). v4.6 P: the planet unlit before what is at hand — the landing's loading
+## screen warms what is at hand in any case (v4.5), while a draw that comes into view as the explorer
+## walks compiled in place in the first minute of play (measured on a first run).
 static func build_queue(start: String, q: String) -> Array:
 	var rec: Array = Warmup.recorded(q)
 	var mine := []
@@ -131,6 +136,9 @@ static func build_queue(start: String, q: String) -> Array:
 		for st in r.get("first", {}).get(start, []):
 			if not Warmup.drawn_in(r["sig"], st):
 				add.call(r, st)
+	for r in mine:   # the rest of the planet unlit, closest first (v4.6 P: what comes into view first)
+		if float(r["planets"][start]) > 0.0 and not queued.has(r["sig"] + "#") and not Warmup.drawn_in(r["sig"], ""):
+			add.call(r, "")
 	for r in mine:   # what is at hand (the tools' effects, the explorer's own: recorded at 0 m) in every state
 		if float(r["planets"][start]) <= 0.0:
 			for st in Warmup.STATES:
@@ -265,13 +273,15 @@ func _step(batch: int = 1) -> bool:
 		return true
 	return false
 
-## v4.6 P: up to `most` proxies in one frame, all in the light state of the first item waiting (a draw's
-## shadow pass is a state of its own here), side by side in front of the camera (Warmup._grid, as the
-## loading screen draws them). The queue's head alternates states (a draw's first-frame states one after
-## another), so the batch takes the items in that state from further down too, up to the warp scene;
-## the others keep their places. The warp scene, when its turn comes, is a step of its own.
+## v4.6 P: up to `most` proxies in one frame, all in the light state of the first item waiting, side by
+## side in front of the camera (Warmup._grid, as the loading screen draws them). The queue's head
+## alternates states (a draw's first-frame states one after another), so the batch takes the items in
+## that state from further down too, up to the warp scene; the others keep their places. A caster's
+## shadow pass is drawn with its unlit draw (the shadow pass had a frame of its own only so that no one
+## paced frame compiled both). The warp scene, when its turn comes, is a step of its own.
 func _batch_step(most: int) -> bool:
 	var todo := []
+	var have := {}
 	var state = null
 	var i := 0
 	while i < queue.size() and todo.size() < most:
@@ -287,10 +297,11 @@ func _batch_step(most: int) -> bool:
 				return true
 			continue
 		var r: Dictionary = item["r"]
-		if Warmup.drawn_in(r["sig"], item["state"]):
+		var st: String = "" if item["state"] == "shadow" else item["state"]
+		if Warmup.drawn_in(r["sig"], item["state"]) or (st == state and have.has(r["sig"])):
 			queue.remove_at(i)
 			continue
-		if state != null and item["state"] != state:
+		if state != null and st != state:
 			i += 1
 			continue
 		queue.remove_at(i)
@@ -299,19 +310,16 @@ func _batch_step(most: int) -> bool:
 		var e: Dictionary = _entries[r["sig"]]
 		if e.is_empty():
 			continue
-		state = item["state"]
+		state = st
+		have[r["sig"]] = true
 		todo.append(e)
 	if todo.is_empty():
 		return false
-	var shadow_only := {}
-	if state == "shadow":
-		for e in todo:
-			shadow_only[e["sig"]] = true
 	var group := Node3D.new()
 	group.name = "Batch"
 	_rig.add_child(group)
-	Warmup.set_lights(_rig.get_node("WarmupLights"), "" if state == "shadow" else state)
-	Warmup._grid(group, todo, "" if state == "shadow" else state, "pre-cut", shadow_only)
+	Warmup.set_lights(_rig.get_node("WarmupLights"), state)
+	Warmup._grid(group, todo, state, "pre-cut")
 	Warmup.pre_proxies += Warmup.last_proxies
 	steps += Warmup.last_proxies
 	_proxy = group
