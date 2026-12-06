@@ -26,7 +26,7 @@ static func planets() -> Dictionary:
 	return load("res://data/planets.gd").ALL
 
 static func species() -> Array:
-	return load("res://data/species.gd").ALL
+	return load("res://data/species.gd").all()   # v4.6 §C: the new species count as well
 
 static func hazards() -> Array:
 	return load("res://data/hazards.gd").DEFS

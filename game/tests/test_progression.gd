@@ -66,6 +66,7 @@ func test_analyze_captured_gives_rewards() -> void:
 	assert_true(GameState.credits > cr0 and GameState.science > sp0, "rewards paid")
 
 func test_travel_locked_planet_refused() -> void:
+	GameState.start_story(GameState.role_id)   # v4.6 §F: the locks are the story's (free exploration opens all)
 	assert_false(Travel.can_go("architect"), "architect locked without cores")
 	assert_false(Travel.go(tree, "architect"), "go refused")
 	assert_false(Travel.can_go("mars"), "unknown planet refused")
@@ -73,6 +74,7 @@ func test_travel_locked_planet_refused() -> void:
 	for id in ["aether", "verdant", "solaris", "pyro", "glacies"]:
 		GameState.cores[id] = true
 	assert_true(Travel.can_go("architect"), "architect open after 5 cores")
+	GameState.reset()
 
 func test_warp_duration_upgrade() -> void:
 	assert_near(Travel.duration(), 4.0, 0.001, "base warp")

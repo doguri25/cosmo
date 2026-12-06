@@ -56,6 +56,7 @@ func test_weather_resumes_forecast_after_hazard() -> void:
 # 2 ---------------------------------------------------------------------------
 func test_corvus_saves_before_gate_and_v2() -> void:
 	GameState.reset()
+	GameState.start_story(GameState.role_id)   # v4.6 §F: the sector locks are the story's
 	var d := GameState.to_dict()
 	GameState.reset()
 	GameState.from_dict(d)
@@ -65,7 +66,8 @@ func test_corvus_saves_before_gate_and_v2() -> void:
 		"claimed": ["ch2_core1", "ch3_core2", "ch4_core3", "ch5_core4", "ch6_core5", "ch7_architect"], "visited": ["novaterra", "architect"]}
 	GameState.from_dict(v2)
 	assert_true(GameState.claimed.has("boreas_gate"), "v2 gate chapter migrates")
-	assert_true(Sectors.is_open("corvus"), "a v2 save with the gate cleared opens Corvus")
+	assert_true(Sectors.unlocked_by_gates("corvus"), "a v2 save with the gate cleared opens Corvus")
+	GameState.mode = "story"   # (a v2 save is free exploration, where every route is open: the story's locks)
 	assert_true(Travel.can_go("mnemosyne"), "and can warp there after loading")
 	assert_false(Travel.can_go("lumen"), "the Corvus gate still needs Corvus cores")
 	GameState.reset()

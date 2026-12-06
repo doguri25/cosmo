@@ -94,6 +94,7 @@ func test_terminal_weight() -> void:
 
 func test_open_planets() -> void:
 	GameState.reset()
+	GameState.start_story(GameState.role_id)   # v4.6 §F: the story's locks (free exploration: test_free_mode_v46)
 	var open: Array = Sectors.open_planets()
 	assert_true(open.has("aether") and not open.has("mnemosyne"), "only Boreas at the start")
 	assert_false(open.has("architect"), "the gate needs its cores")
@@ -104,7 +105,7 @@ func test_open_planets() -> void:
 	t.standalone = true
 	tree.root.add_child(t)
 	await tree.process_frame
-	assert_eq(t.planet_buttons.keys(), Sectors.start_planets(), "the title offers the start planets")
+	assert_eq(t.planet_buttons.keys(), Sectors.start_planets("free"), "the title offers the free exploration start planets")
 	t.queue_free()
 	GameState.reset()
 

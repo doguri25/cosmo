@@ -11,14 +11,18 @@ const WARP_TIME := 4.0         # seconds of a warp (× the Mk.II drive's level: 
 static func can_go(target: String, region: String = "main") -> bool:
 	if not Planets.ALL.has(target) or not Regions.has_region(target, region):
 		return false
-	if target == GameState.current_planet:
-		return true   # the regions of the planet we stand on are always open
+	return not route_locked(target)
+
+## The route to a known planet is closed: its sector is not open yet, or it is a gate world whose
+## sector cores are not all in. Never for the planet we stand on (its regions are always open), never in
+## free exploration (v4.6 §F, Sectors.all_open). The warp tab shows its lock by this.
+static func route_locked(target: String) -> bool:
+	if target == GameState.current_planet or Sectors.all_open():
+		return false
 	var sec := Sectors.of_planet(target)
 	if not Sectors.is_open(sec):
-		return false
-	if Sectors.is_gate(target) and not Progression.gate_unlocked(sec):
-		return false
-	return true
+		return true
+	return Sectors.is_gate(target) and not Progression.gate_unlocked(sec)
 
 ## A trip to another region of the planet we are on: a short flight, not a warp.
 static func is_short(target: String) -> bool:

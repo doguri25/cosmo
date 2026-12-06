@@ -1080,17 +1080,28 @@ func tool_light_draws(draws: Array, planned: Dictionary) -> Dictionary:
 			have[st + "|" + e["sig"]] = true
 	var out := {}
 	var dist := {}
+	var near_states := []
 	for e in draws:
 		var nodes: Array = seen.get(e["sig"], [])
 		if nodes.is_empty() or Warmup.under_any(e, [tools.fx, player]):
 			continue   # (shadow casters out of view take no light; what is at hand has its own pass)
 		var d := Warmup.distance_of({"nodes": nodes}, eye)
+		# v4.6 §C: animals walk into the scanner's cone after landing (twice as many now): an animal's
+		# draw in view takes the tool lights' states wherever it stands
+		var roams := _on_animal(nodes)
 		var adds := []
-		if d < ExplorerTools.RANGE["scanner"]:
+		if d < ExplorerTools.RANGE["scanner"] or roams:
 			adds.append("s")
-		if d < ExplorerTools.RANGE["laser"] + 7.0:
+		if d < ExplorerTools.RANGE["laser"] + 7.0 or roams:
 			adds.append("o")
-		for st in Warmup.lit_states(nodes, lights):
+		var states: Array = Warmup.lit_states(nodes, lights)
+		if roams:   # (and it may come to stand in any light the lamps near the landing give)
+			if near_states.is_empty():
+				near_states = Warmup.states_near(player.global_position, ExplorerTools.RANGE["laser"], Warmup.lights_under(self))
+			for st in near_states:
+				if not states.has(st):
+					states.append(st)
+		for st in states:
 			for a in adds:
 				var st2 := ("o" if st.contains("o") or a == "o" else "") + ("s" if st.contains("s") or a == "s" else "")
 				if have.has(st2 + "|" + e["sig"]) or Warmup.drawn_in(e["sig"], st2):
@@ -1103,6 +1114,16 @@ func tool_light_draws(draws: Array, planned: Dictionary) -> Dictionary:
 	for st in out:
 		out[st].sort_custom(func(a, b): return dist[a["sig"]] < dist[b["sig"]])
 	return out
+
+## Whether one of `nodes` belongs to an animal (a Creature, not a colossus).
+static func _on_animal(nodes: Array) -> bool:
+	for n in nodes:
+		var p: Node = n
+		while p != null:
+			if p is Creature:
+				return not (p is Colossus)
+			p = p.get_parent()
+	return false
 
 ## The draws (from Warmup.draws) the first frame from the explorer's eye draws and has not drawn in that
 ## light state this session, by light state ("", "o", "s", "os"; "shadow": only casting a shadow into

@@ -151,7 +151,7 @@ func test_region_variants_join_the_codex() -> void:
 		assert_true(Species.ARCHETYPES.has(s["archetype"]), "model exists: " + s["id"])
 	var v := Regions.variants()
 	assert_true(v.size() >= 21, "a region creature for every region of the existing planets (%d)" % v.size())
-	assert_eq(codex.size(), Species.ALL.size() + v.size(), "codex = species + region variants")
+	assert_eq(codex.size(), Species.all().size() + v.size(), "codex = species (with the v4.6 ones) + region variants")
 	var tide := Species.by_id("tide_mycelia")
 	assert_eq(tide.get("region", ""), "aether:tidal", "a variant lives in its region")
 	assert_eq(tide.get("planet", ""), "aether", "on its planet")
@@ -311,6 +311,7 @@ func test_inter_region_travel_keeps_progress() -> void:
 
 func test_travel_rules_for_regions() -> void:
 	GameState.reset()
+	GameState.start_story(GameState.role_id)   # v4.6 §F: a locked planet is a story lock
 	GameState.current_planet = "aether"
 	GameState.current_region = "main"
 	assert_true(Travel.can_go("aether", "tidal"), "another region of this planet")

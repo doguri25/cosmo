@@ -12,8 +12,11 @@ extends RefCounted
 ## with at most GATE_CAVE_HOSTILES hostile species round its cave mouth.
 
 const Species = preload("res://data/species.gd")
-const COUNT := 96
-const SWIM_SPECIES_MAX := 4      # the gate world hosts every planet's species: at most this many swimmers
+## v4.6 §C: twice the animals of v4.5.2 (96): every planet has twice the species, each about as many
+## as before. The swimmers double the same way (each new swimmer species has its own "max"), so the
+## per-species "max" stays and only the cap on swimmer species per map doubles.
+const COUNT := 192
+const SWIM_SPECIES_MAX := 8      # the gate world hosts every planet's species: at most this many swimmers
 const GARDEN := [3, 5]           # seabed garden: this many animals round one spot
 const CAVE_ZONE_R := 90.0        # zone "cave": this far round the cave entrance
 const GATE_HOSTILE_SHARE := 0.25   # v4.3: the gate world's land animals, at most about this share hostile (other worlds: median ~0.26)

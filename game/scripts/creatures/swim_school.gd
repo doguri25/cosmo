@@ -41,6 +41,7 @@ var _aim_at := Vector3.INF     # a single fish's position while it is captured (
 
 func setup(sp: Dictionary, pos: Vector3, field, wl: float, phase: float) -> void:
 	species = sp
+	speed_mult = float(sp.get("speed_mult", 1.0))   # v4.6 §C (this setup does not call Creature's)
 	home = pos
 	hf = field
 	water_level = wl
@@ -237,7 +238,7 @@ func step(dt: float, dist_p: float = 9999.0) -> void:
 	if _boid_acc >= 1.0 / hz:
 		rules(_boid_acc)
 		_boid_acc = 0.0
-	var top := FLEE if _flee_t > 0.0 else CRUISE
+	var top := (FLEE if _flee_t > 0.0 else CRUISE) * speed_mult
 	for i in count:
 		var v := fish_vel[i]
 		if v.length() > top:

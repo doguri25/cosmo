@@ -57,5 +57,5 @@ func announce_open_sectors() -> void:
 
 func _mark_announced() -> void:
 	for s in Sectors.ORDER:
-		if Sectors.is_open(s):
+		if Sectors.unlocked_by_gates(s):   # (the gate chain: free exploration opens every sector at once)
 			GameState.seen_notes["sector_open:" + s] = true
