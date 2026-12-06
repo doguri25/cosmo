@@ -1,8 +1,8 @@
 extends "res://tests/test_case.gd"
 ## v4.6 P: the first run after downloading (docs/perf/v4.6-first-run.md, technical §5.v46).
 ##  * the intro's stills move with no shader compile under them: the warm-up draws only while the screen
-##    is held black between two stills (a cut), several proxies in one frame there, for at most
-##    CUT_HOLD_MS of wall clock a cut;
+##    is held between two stills (a cut; v4.7: on the dimmed still with a note, not on black), several
+##    proxies in one frame there, for at most CUT_HOLD_MS of wall clock a cut;
 ##  * the title warms nothing while its sections slide in, nor at all after the intro warmed at its cuts;
 ##  * after a landing the background warm-up waits, on a computer as on a phone, for the explorer to
 ##    stand still: a warm frame while walking or looking around showed as a stall in play.
@@ -59,35 +59,46 @@ func test_intro_warms_nothing_while_a_still_moves() -> void:
 	intro.queue_free()
 	await tree.process_frame
 
-## At the end of a still (the screen faded to black) the cut is held: the warm-up draws a batch of
-## proxies in one frame, the screen stays black and the shot stays; once CUT_HOLD_MS has passed the
-## next still fades in and the warm-up stops again.
-func test_intro_warms_a_batch_while_a_cut_is_held_black() -> void:
+## At the end of a still the cut is held: the warm-up draws a batch of proxies in one frame and the shot
+## stays; once CUT_HOLD_MS has passed the still fades out, the next one fades in and the warm-up stops
+## again. (v4.7 P: held on the dimmed still with a note, not on black — test_perf_v47.)
+func test_intro_warms_a_batch_while_a_cut_is_held() -> void:
 	var intro = await _intro()
 	var pre: WarmupPre = intro.start_warmup()
 	await tree.process_frame
 	intro._t = intro.SHOT_SEC
-	var before: int = pre.steps
 	await tree.process_frame
 	assert_eq(intro.holds, 1, "the cut is held")
+	var drawn: int = await _until_batch(pre)
 	assert_eq(intro._i, 0, "on the same shot while held")
-	assert_true(intro._fade.color.a >= 1.0, "the screen is black (fade %.2f)" % intro._fade.color.a)
-	assert_true(pre.steps - before > 1, "a batch of proxies in a frame (%d)" % (pre.steps - before))
-	assert_true(pre.steps - before <= WarmupPre.CUT_BATCH, "at most a batch a frame (%d)" % (pre.steps - before))
-	before = pre.steps
+	assert_true(drawn > 1, "a batch of proxies in a frame (%d)" % drawn)
+	assert_true(drawn <= WarmupPre.CUT_BATCH, "at most a batch a frame (%d)" % drawn)
+	var before: int = pre.steps
 	await tree.process_frame
 	assert_true(pre.steps > before, "the next frame of the hold warms again (%d)" % (pre.steps - before))
-	# the hold's time runs out: the next still, and no more warm frames while it moves
+	# the hold's time runs out: the still fades out, the next one comes, no more warm frames while it moves
 	intro._hold_from -= intro.CUT_HOLD_MS
 	await tree.process_frame
-	assert_eq(intro._i, 1, "the next still")
 	assert_eq(intro._hold_from, -1, "no longer held")
+	var t0 := Time.get_ticks_msec()
+	while intro._i == 0 and Time.get_ticks_msec() - t0 < 10000:
+		await tree.process_frame
+	assert_eq(intro._i, 1, "the next still")
 	await tree.process_frame
 	var after: int = pre.steps
 	await _frames_for(WarmupPre.MIN_GAP_MS * 3, func(): intro._t = 3.0)
 	assert_eq(pre.steps, after, "nothing warms while the next still moves")
 	intro.queue_free()
 	await tree.process_frame
+
+## v4.7 P: a held cut's first batch frame comes once its still has dimmed and its note shows: the
+## proxies drawn by then (waits up to 10 s).
+func _until_batch(pre: WarmupPre) -> int:
+	var before: int = pre.steps
+	var t0 := Time.get_ticks_msec()
+	while pre.steps == before and Time.get_ticks_msec() - t0 < 10000:
+		await tree.process_frame
+	return pre.steps - before
 
 ## With nothing left to warm the cuts are not held.
 func test_intro_holds_no_cut_when_the_warm_up_is_done() -> void:
@@ -171,7 +182,7 @@ func test_title_after_a_skipped_intro_warms() -> void:
 	intro.start_warmup()
 	await tree.process_frame
 	intro._t = intro.SHOT_SEC
-	await tree.process_frame
+	await _until_batch(intro.warm)
 	assert_true(Warmup.cut_proxies > 0, "the intro warmed at a cut (%d)" % Warmup.cut_proxies)
 	intro.skip()
 	intro.queue_free()
@@ -188,7 +199,7 @@ func _intro_warmed_and_ended() -> void:
 	intro.start_warmup()
 	await tree.process_frame
 	intro._t = intro.SHOT_SEC
-	await tree.process_frame
+	await _until_batch(intro.warm)
 	assert_true(Warmup.cut_proxies > 0, "the intro warmed at a cut (%d)" % Warmup.cut_proxies)
 	intro._finish()   # (its last still ended: not skipped)
 	intro.queue_free()
@@ -239,9 +250,8 @@ func test_cut_batch_follows_the_last_batch_frame() -> void:
 	var pre: WarmupPre = intro.start_warmup()
 	await tree.process_frame
 	intro._t = intro.SHOT_SEC
-	var before: int = pre.steps
-	await tree.process_frame
-	assert_true(pre.steps - before >= 1 and pre.steps - before <= WarmupPre.CUT_FIRST, "the first held frame draws a batch of up to CUT_FIRST (%d)" % (pre.steps - before))
+	var drawn: int = await _until_batch(pre)
+	assert_true(drawn >= 1 and drawn <= WarmupPre.CUT_FIRST, "the first held frame draws a batch of up to CUT_FIRST (%d)" % drawn)
 	intro.queue_free()
 	await tree.process_frame
 

@@ -1,0 +1,188 @@
+extends "res://tests/test_case.gd"
+## v4.7 P: the first run after downloading, again (docs/perf/v4.7-first-run.md, technical §5.v47).
+##  * a cut the intro holds for the shader warm-up holds on the still that is ending, dimmed, its caption
+##    kept, with a small "다음 장면 준비 중…" note — not on black, which looked frozen for seconds on a
+##    first run. The note is on screen before the first batch frame (a frame that compiles shows the
+##    frame before it meanwhile); when the hold's time is up the still fades out and the next one comes.
+##    The warm-up's proxies stay under the opaque backing and the still; the skip button stays usable.
+## Counters and frame orders only (no absolute times: the machine running the tests may be busy).
+
+func after_each(_t) -> void:
+	WarmupIdle.start_delay_ms = WarmupIdle.START_DELAY_MS
+	GameState.quality = "high"
+	Warmup.release()
+
+func _intro() -> Node:
+	Warmup.release()
+	GameState.reset()
+	GameState.quality = "low"
+	var intro = load("res://scenes/intro.tscn").instantiate()
+	intro.standalone = true   # (no scene change; the warm-up is started by hand)
+	tree.root.add_child(intro)
+	await tree.process_frame
+	return intro
+
+## Frames until the held cut's batch frames begin ([frames waited, the note's alpha in the frame before]).
+func _until_batches(intro: Node, pre: WarmupPre) -> Array:
+	var frames := 0
+	var note_before := 0.0
+	var steps: int = pre.steps
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 10000:
+		note_before = intro._note.modulate.a if intro._note.visible else 0.0
+		await tree.process_frame
+		frames += 1
+		if pre.steps > steps:
+			break
+	return [frames, note_before]
+
+# ------------------------------------------------------------------ the held cut
+## The still that is ending stays on screen while the cut is held: dimmed, its caption kept, a small
+## note says the next scene is being prepared; and the note is drawn before the first batch frame.
+func test_intro_holds_on_the_dimmed_still_with_a_note() -> void:
+	var intro = await _intro()
+	var pre: WarmupPre = intro.start_warmup()
+	await tree.process_frame
+	assert_false(intro._note.visible and intro._note.modulate.a > 0.0, "no note while the still plays")
+	intro._t = intro.HOLD_AT
+	await tree.process_frame
+	assert_eq(intro.holds, 1, "the cut is held")
+	assert_eq(pre.steps, 0, "no warm frame yet: the still dims and the note comes in first")
+	var r: Array = await _until_batches(intro, pre)
+	assert_true(pre.steps > 0, "the batch frames begin (after %d frames)" % r[0])
+	assert_true(r[1] >= 0.99, "the note was fully on screen in the frame before the first batch frame (%.2f)" % r[1])
+	assert_eq(intro._i, 0, "on the same shot while held")
+	assert_true(intro._bg.visible and intro._bg.texture != null, "the still is on screen")
+	assert_true(intro._fade.color.a < 0.5, "not faded to black (fade %.2f)" % intro._fade.color.a)
+	assert_true(intro._dim.color.a > 0.2, "the still is dimmed (%.2f)" % intro._dim.color.a)
+	assert_true(intro._caption.modulate.a > 0.5, "the caption is kept (%.2f)" % intro._caption.modulate.a)
+	assert_true(intro._note.visible and intro._note.modulate.a >= 0.99, "the note shows")
+	assert_true(intro._note.text.contains("준비 중"), "it says the next scene is being prepared (%s)" % intro._note.text)
+	assert_true(intro._note.get_index() > intro._dim.get_index(), "the note over the dim")
+	# the 3D proxies drawn now stay hidden: an opaque backing under an opaque still (nothing translucent)
+	assert_true(intro._backing.visible and intro._backing.color.a >= 1.0, "an opaque backing under everything")
+	assert_eq(intro._backing.get_index(), 0, "the backing is the bottom layer")
+	assert_true(intro._bg.modulate.a >= 1.0 and intro._bg.self_modulate.a >= 1.0, "the still is opaque")
+	intro.queue_free()
+	await tree.process_frame
+
+## When the hold's time is up the note goes, the still fades out to black and the next still comes in;
+## nothing warms while it moves.
+func test_intro_hold_ends_with_a_fade_to_the_next_still() -> void:
+	var intro = await _intro()
+	var pre: WarmupPre = intro.start_warmup()
+	await tree.process_frame
+	intro._t = intro.HOLD_AT
+	await _until_batches(intro, pre)
+	assert_true(intro._hold_from >= 0, "held")
+	intro._hold_from -= WarmupPre.hold_ms   # the hold's time runs out
+	await tree.process_frame
+	assert_eq(intro._hold_from, -1, "no longer held")
+	var after: int = pre.steps
+	var darkest := 0.0
+	var t0 := Time.get_ticks_msec()
+	while intro._i == 0 and Time.get_ticks_msec() - t0 < 10000:
+		await tree.process_frame
+		darkest = maxf(darkest, intro._fade.color.a)   # (the frame that ends a still draws it black)
+	assert_eq(intro._i, 1, "the next still")
+	assert_true(darkest >= 0.999, "the held still faded out to black before it (%.3f)" % darkest)
+	assert_eq(pre.steps, after, "no warm frame while the still faded out")
+	assert_true(not intro._note.visible or intro._note.modulate.a <= 0.0, "the note is gone")
+	assert_true(intro._dim.color.a <= 0.0, "the next still is not dimmed")
+	assert_eq(intro.holds, 1, "one hold")
+	await _frames_for(WarmupPre.MIN_GAP_MS * 3, func(): intro._t = 3.0)
+	assert_eq(pre.steps, after, "nothing warms while the next still moves")
+	intro.queue_free()
+	await tree.process_frame
+
+## The skip button stays over the held still, its dim and its note, and skips.
+func test_intro_skip_works_during_the_hold() -> void:
+	var intro = await _intro()
+	var pre: WarmupPre = intro.start_warmup()
+	await tree.process_frame
+	intro._t = intro.HOLD_AT
+	await _until_batches(intro, pre)
+	var btn: Button = intro._skip_btn
+	assert_true(btn.is_visible_in_tree() and not btn.disabled, "the skip button is there")
+	assert_true(btn.get_index() > intro._note.get_index() and btn.get_index() > intro._dim.get_index() \
+		and btn.get_index() > intro._fade.get_index(), "over the dim, the note and the fade")
+	assert_eq(intro._note.mouse_filter, Control.MOUSE_FILTER_IGNORE, "the note takes no clicks")
+	assert_eq(intro._dim.mouse_filter, Control.MOUSE_FILTER_IGNORE, "the dim takes no clicks")
+	var done := [false]
+	intro.finished.connect(func(): done[0] = true)
+	btn.pressed.emit()
+	assert_true(done[0], "skipped")
+	assert_eq(intro._hold_from, -1, "the hold ends with it")
+	intro.queue_free()
+	await tree.process_frame
+
+## With nothing left to warm, a still plays to its end and fades as before (no hold, no note).
+func test_intro_without_warm_up_left_neither_holds_nor_shows_the_note() -> void:
+	var intro = await _intro()
+	var pre: WarmupPre = intro.start_warmup()
+	pre.drain()
+	intro._t = intro.HOLD_AT
+	var seen_note := false
+	var t0 := Time.get_ticks_msec()
+	while intro._i == 0 and Time.get_ticks_msec() - t0 < 10000:
+		if intro._note.visible and intro._note.modulate.a > 0.0:
+			seen_note = true
+		await tree.process_frame
+	assert_eq(intro.holds, 0, "no hold")
+	assert_false(seen_note, "no note")
+	assert_eq(intro._i, 1, "the next still")
+	intro.queue_free()
+	await tree.process_frame
+
+# ------------------------------------------------------------------ the v4.7 horrors
+func _world(id: String, fast: bool, quality: String) -> Node:
+	GameState.reset()
+	GameState.quality = quality
+	var w = load("res://scripts/world/planet_world.gd").new()
+	w.headless_fast = fast
+	tree.root.add_child(w)
+	await tree.process_frame
+	await w.load_planet(id)
+	return w
+
+func _free(w: Node) -> void:
+	w.queue_free()
+	await tree.process_frame
+	await tree.process_frame
+
+## The record (data/warm_draws.json) knows every draw of the ten v4.7 horrors (two new plant models) on
+## the four planets they live on, at both qualities: the screens before a landing (the intro's held cuts,
+## the title) warm them, and the landing's loading screen and the idle warm-up find them in its lists —
+## none is left to compile in place for want of a record.
+func test_warm_record_covers_the_v47_horrors() -> void:
+	expect_error("material_get_instance_shader_parameters")   # dummy renderer noise
+	expect_error("Parameter \"material\" is null")
+	for q in ["high", "low"]:
+		var known := {}
+		for r in Warmup.recorded(q):
+			known[r["sig"]] = r.get("planets", {})
+		for id in ["aether", "verdant", "solaris", "mnemosyne"]:
+			Warmup.release()
+			var w = await _world(id, true, q)
+			var species := {}
+			var missing := []
+			for c in w.creatures:
+				if not is_instance_valid(c) or c.get("species") == null or c.species.get("added", "") != "v4.7":
+					continue
+				species[c.species["id"]] = true
+				for e in Warmup.draws(c, w.warm_context()):
+					if Warmup.recipe(e).is_empty():
+						continue
+					if not known.has(e["sig"]) or not known[e["sig"]].has(id):
+						missing.append("%s %s %s" % [c.species["id"], e["node"].name, e["sig"].substr(0, 70)])
+			assert_true(species.size() > 0, "%s (%s): v4.7 horrors on the map (%s)" % [id, q, species.keys()])
+			assert_eq(missing, [], "%s (%s): every v4.7 horror draw recorded for the planet" % [id, q])
+			await _free(w)
+	GameState.quality = "high"
+
+func _frames_for(ms: int, each: Callable = Callable()) -> void:
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < ms:
+		if each.is_valid():
+			each.call()
+		await tree.process_frame
