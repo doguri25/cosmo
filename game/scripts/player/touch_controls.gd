@@ -31,8 +31,7 @@ var _look_id := -1
 var _origin := Vector2.ZERO
 var _knob := Vector2.ZERO
 var _last_look := Vector2.ZERO
-var _aim_id := -1                  # v4.5.1: the finger that pressed 사용 (only it aims)
-var _last_aim := Vector2.ZERO      # where that finger was last (on the canvas, not the button: the HUD moves it)
+var _use_fingers := {}             # v4.5.2: index -> last spot on the canvas of each finger on 사용, in press order
 var _held := {}                    # act -> true while its button is down
 var _pad: Control
 
@@ -54,9 +53,11 @@ func _ready() -> void:
 		b.add_theme_font_size_override("font_size", 20)
 		b.focus_mode = Control.FOCUS_NONE
 		b.button_down.connect(func(): _button(act, true))
-		b.button_up.connect(func(): _button(act, false))
-		if act == "use":
+		if act == "use":   # v4.5.2 (D5): held while any finger is on it
+			b.button_up.connect(func(): if _use_fingers.is_empty(): _button(act, false))
 			b.gui_input.connect(_aim)
+		else:
+			b.button_up.connect(func(): _button(act, false))
 		add_child(b)
 		buttons[act] = b
 	get_viewport().size_changed.connect(_on_resize)
@@ -161,27 +162,39 @@ func _button(act: String, down: bool) -> void:
 			if down:
 				world.interact()
 
-## Hold 사용 and slide to aim (the finger belongs to the button, the GUI sends its drags here).
-## v4.5.1: only the finger that pressed 사용 aims (the GUI also sends here the drags of a finger with no
+## Hold 사용 and slide to aim (the fingers belong to the button, the GUI sends their drags here).
+## v4.5.1: only a finger that pressed 사용 aims (the GUI also sends here the drags of a finger with no
 ## control of its own that slides over the button, such as the walking thumb), and by how far it really
 ## moved since its last spot. Never by the drag's `relative`: the web build measures that from the last
 ## spot of whichever finger came in the same place of the browser's list of changed touches, so with a
 ## thumb on the joystick a twitch of the 사용 finger came as the gap between the two fingers.
 ## The spots are kept on the canvas, not in the button's own space: the HUD may move the button while it
 ## is held (a long hazard band re-lays the touch buttons out), and that must not count as a slide.
+## v4.5.2 (D5): every finger on 사용 is kept. Godot's button lets go when the finger that pressed it
+## lifts, even with another still on it: 사용 stays held until the last one lifts, and the latest finger
+## still down aims (the one left takes over from its own spot).
 func _aim(event: InputEvent) -> void:
 	var at: Vector2 = (buttons["use"] as Control).get_global_transform_with_canvas() * event.position
 	if event is InputEventScreenTouch:
 		if event.pressed:
-			_aim_id = event.index
-			_last_aim = at
-		elif event.index == _aim_id:
-			_aim_id = -1
-	elif event is InputEventScreenDrag and event.index == _aim_id:
-		var d: Vector2 = at - _last_aim
-		_last_aim = at
-		if _held.get("use", false) and _can_steer():
+			_use_fingers.erase(event.index)   # to the end of the order
+			_use_fingers[event.index] = at
+		else:
+			_lift_use(event.index)
+	elif event is InputEventScreenDrag and _use_fingers.has(event.index):
+		var d: Vector2 = at - _use_fingers[event.index]
+		_use_fingers[event.index] = at
+		if event.index == _use_fingers.keys().back() and _held.get("use", false) and _can_steer():
 			world.player.add_look(d.x * LOOK, d.y * LOOK)
+
+## A finger on 사용 lifted (or came down somewhere else: its lift was lost). The last one lets go of
+## 사용 once the button itself is up (the button's own release comes before or after this one).
+func _lift_use(index: int) -> void:
+	if not _use_fingers.has(index):
+		return
+	_use_fingers.erase(index)
+	if _use_fingers.is_empty() and _held.get("use", false) and not (buttons["use"] as BaseButton).button_pressed:
+		_button("use", false)
 
 ## The world takes steering only with no menu open, no pause, alive.
 func _can_steer() -> bool:
@@ -197,7 +210,7 @@ func release_all() -> void:
 		world.player.input_move = Vector2.ZERO
 	_move_id = -1
 	_look_id = -1
-	_aim_id = -1
+	_use_fingers.clear()
 	for act in _held.keys():
 		if _held[act]:
 			_button(act, false)
@@ -228,14 +241,17 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		if event.pressed:
 			show_controls()
+			# v4.5.2 (D3): the same index down again before its lift arrived starts afresh (on 사용 the
+			# button takes it again; anywhere else it does not aim)
+			_lift_use(event.index)
 		elif event.index == _move_id:
 			_move_id = -1
 			world.player.input_move = Vector2.ZERO
 			_pad.queue_redraw()
 		elif event.index == _look_id:
 			_look_id = -1
-		if not event.pressed and event.index == _aim_id:   # lifted off the button
-			_aim_id = -1
+		if not event.pressed:   # lifted, on 사용 or off it
+			_lift_use(event.index)
 	elif event is InputEventScreenDrag:
 		if event.index == _move_id:
 			var d: Vector2 = event.position - _origin
