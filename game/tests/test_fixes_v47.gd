@@ -52,3 +52,24 @@ func test_the_radar_wears_once_a_landing_not_each_map_load() -> void:
 	w = await _load("aether")   # a warp to another planet: a landing
 	assert_near(GameState.durability("exp_radar"), 96.0, 0.0001, "landing on Aether: 2 % again")
 	await _drop(w)
+
+# ------------------------------------------------------------------ B2 the field analyzer
+## B2: the field analyzer wears 2 % (Lv1) for each specimen it analyses, as its card says; one analysis
+## wears it for at most Shop.ANALYZER_WEAR_MAX specimens.
+func test_the_analyzer_wears_by_the_specimens_up_to_a_cap() -> void:
+	GameState.claimed["ch1_ready"] = true   # (owning gear finishes the first chapter: keep its reward out)
+	GameState.set_item("field_analyzer", 1)
+	GameState.captured = ["volt_mantis", "helio_lotus", "volt_mantis"]
+	assert_eq(Shop.analyze_all(), 3, "three analysed")
+	assert_near(GameState.durability("field_analyzer"), 94.0, 0.0001, "three specimens: 3 × 2 %")
+	var cap: int = Shop.ANALYZER_WEAR_MAX
+	assert_true(cap >= 5 and cap <= 20, "a cap of a few specimens (%d)" % cap)
+	GameState.set_item("field_analyzer", 1)
+	var many := []
+	for i in cap + 5:
+		many.append("volt_mantis")
+	GameState.captured = many
+	Shop.analyze_all()
+	assert_near(GameState.durability("field_analyzer"), 100.0 - 2.0 * cap, 0.0001, "a big batch wears no more than the cap")
+	var text: String = Items.by_id("field_analyzer")["wear_text"]
+	assert_true(text.contains("표본") and text.contains("2%") and text.contains("%d%%" % (2 * cap)), "the card says per specimen and the cap: " + text)

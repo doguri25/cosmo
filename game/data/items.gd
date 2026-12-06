@@ -116,7 +116,7 @@ const SHOP := [
 	{"id": "field_analyzer", "name": "현장 분석기", "cost_cr": 740, "cost_sp": 240, "cat": "pod", "resist": "",
 		"desc": "표본 분석소의 장비를 보강해 분석 보상이 늘어난다.",
 		"levels": [1.05, 1.1, 1.15, 1.2, 1.25], "none": 1.0, "show": [["", "inc", "분석 보상 +%s%%"]],
-		"wear": [2.0, 1.0], "wear_text": "분석할 때마다 2%"},
+		"wear": [2.0, 1.0], "wear_text": "표본 하나를 분석할 때마다 2%(한 번에 최대 20%)"},
 ]
 
 const CONSUMABLES := [

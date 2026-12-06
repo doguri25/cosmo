@@ -152,8 +152,13 @@ static func use_consumable(id: String) -> bool:
 	GameState.changed.emit()
 	return true
 
+## v4.7 B2: one analysis wears the field analyzer for this many specimens at most (Lv1: 2 % each, so at
+## most 20 %) — a hoard brought in at once does not break a fresh analyzer.
+const ANALYZER_WEAR_MAX := 10
+
 ## Analyses every captured specimen. Returns how many were analysed. The field analyzer adds its
-## share to the reward and wears once per analysis.
+## share to every specimen's reward (read first: the batch that wears it out still gets it), then wears
+## by the specimens analysed, up to ANALYZER_WEAR_MAX.
 static func analyze_all() -> int:
 	var n := 0
 	var total := Vector2i.ZERO
@@ -169,7 +174,7 @@ static func analyze_all() -> int:
 	GameState.captured.clear()
 	GameState.analyzed_count += n
 	if n > 0:
-		GameState.wear("field_analyzer", 1.0)
+		GameState.wear("field_analyzer", float(mini(n, ANALYZER_WEAR_MAX)))
 		GameState.add_journal("표본 %d개 정밀 분석" % n, "보상 +%d CR, +%d SP. 생물 DNA에서 설계자의 반복 패턴이 확인되었다." % [total.x, total.y])
 		Events.quest_changed.emit()
 		GameState.save_game()
