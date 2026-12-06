@@ -15,9 +15,9 @@ dest_files=["res://.godot/imported/capture_coil.png-adf9f120df9dcb960b03a8e59ae3
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.9
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

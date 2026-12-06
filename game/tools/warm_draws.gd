@@ -78,7 +78,7 @@ func _initialize() -> void:
 			print("warm_draws: %s %s — %d draws so far" % [q, id, order.size()])
 		out[q] = order.map(func(s): return by[s])
 	var f := FileAccess.open("res://data/warm_draws.json", FileAccess.WRITE)
-	f.store_string(JSON.stringify(out, "\t", false) + "\n")
+	f.store_string(JSON.stringify(out, "", false) + "\n")   # compact: the record ships in both packs (v4.6: the phone pack budget)
 	f.close()
 	print("warm_draws: wrote res://data/warm_draws.json (high %d, low %d)" % [out["high"].size(), out["low"].size()])
 	wu.release()
