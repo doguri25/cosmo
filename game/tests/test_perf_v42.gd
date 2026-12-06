@@ -322,12 +322,21 @@ func test_shaders_kept_between_landings() -> void:
 
 ## T7b: behind the loading screen only what the first frame draws; the rest waits for idle frames.
 ## v4.5 §1: and what the explorer has at hand (the tool effects, the explorer's own), in every light state.
-func test_loading_warms_only_what_the_first_frame_draws() -> void:
+## v4.7 P: and what the view all round the landing spot draws (the first minute's turns compiled it in
+## place) — what is out of that view still waits.
+func test_loading_warms_only_the_view_from_the_landing_spot() -> void:
 	Warmup.release()
 	var w = await _world("aether", false)
 	var draws := Warmup.draws(w, w.warm_context())
 	var seen := Warmup.seen(w.player.camera, draws, w.sky.sun)
 	assert_true(not seen.is_empty(), "the first frame draws something (%d)" % seen.size())
+	var around := {}   # what turning on the spot brings into view (the loading screen's eight looks)
+	var yaw0: float = w.player.yaw
+	var steps: int = w.AROUND_STEPS
+	for k in steps:
+		w.player.set_look(yaw0 - TAU * k / steps, w.player.pitch)
+		around.merge(Warmup.seen(w.player.camera, draws, w.sky.sun))
+	w.player.set_look(yaw0, w.player.pitch)
 	var lights := Warmup.lights_under(w)
 	var hand := {}
 	for e in Warmup.draws(w.tools.fx, w.warm_context()) + Warmup.draws(w.player, w.warm_context()):
@@ -338,8 +347,8 @@ func test_loading_warms_only_what_the_first_frame_draws() -> void:
 		elif seen.has(e["sig"]):
 			for st in (Warmup.lit_states(seen[e["sig"]], lights) if not seen[e["sig"]].is_empty() else ["shadow"]):
 				assert_true(Warmup.drawn_in(e["sig"], st), "%s (in view) warmed behind the loading screen in state '%s'" % [e["node"].name, st])
-		else:
-			assert_false(Warmup.is_drawn(e["sig"]), "%s (out of view) left for after the landing" % e["node"].name)
+		elif not around.has(e["sig"]):
+			assert_false(Warmup.is_drawn(e["sig"]), "%s (out of view all round) left for after the landing" % e["node"].name)
 	assert_true(Warmup.landing_proxies < draws.size() * 4, "fewer proxies than draws × light states (%d)" % Warmup.landing_proxies)
 	for item in w.warm_idle.queue:
 		if item.has("e"):
@@ -360,9 +369,9 @@ func test_loading_warms_only_what_the_first_frame_draws() -> void:
 		if not item.has("e"):
 			continue
 		var sig = item["e"]["sig"]
-		var rest: bool = world_sigs.has(sig) and not hand.has(sig) and not seen.has(sig)
+		var rest: bool = world_sigs.has(sig) and not hand.has(sig) and not seen.has(sig) and not around.has(sig)
 		if i < warp_at:
-			assert_false(rest, "%s (out of view, not at hand) waits until after the warp" % item["e"]["node"].name)
+			assert_false(rest, "%s (out of view all round, not at hand) waits until after the warp" % item["e"]["node"].name)
 		elif rest:
 			rest_after += 1
 	assert_true(rest_after > 0, "the out-of-view world comes after the warp (%d)" % rest_after)

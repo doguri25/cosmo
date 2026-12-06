@@ -1027,11 +1027,15 @@ func _warm_up(term: Node) -> void:
 			if not hand.has(st):
 				hand[st] = []
 			hand[st].append_array(lit[st])
+	# v4.7 P: then the view all round the landing spot (what turning around brings into view)
+	var around := around_draws(draws, [groups, hand]) if warms_around() else {}
 	var total := 0
 	for st in groups:
 		total += groups[st].size()
 	for st in hand:
 		total += hand[st].size()
+	for st in around:
+		total += around[st].size()
 	if total == 0 and screen_fx != null:
 		await get_tree().process_frame
 	if total > 0:
@@ -1045,12 +1049,13 @@ func _warm_up(term: Node) -> void:
 			first_shadow[e["sig"]] = true
 		for st in groups:
 			passes.append([st, groups[st], first_shadow])
-		for st in hand:
-			var only := {}
-			if st == "shadow":
-				for e in hand[st]:
-					only[e["sig"]] = true
-			passes.append([st, hand[st], only])
+		for more in [hand, around]:
+			for st in more:
+				var only := {}
+				if st == "shadow":
+					for e in more[st]:
+						only[e["sig"]] = true
+				passes.append([st, more[st], only])
 		var stage := Warmup.stage(self, player.global_position)
 		(stage.get_node("WarmCam") as Camera3D).current = true
 		var done := 0
@@ -1138,6 +1143,58 @@ static func _on_animal(nodes: Array) -> bool:
 				return not (p is Colossus)
 			p = p.get_parent()
 	return false
+
+## v4.7 P: the view all round the landing spot — what the explorer's eye, turned about in AROUND_STEPS
+## steps (its pitch kept), draws and the first frame does not, by light state as first_frame_draws gives
+## them, less the (state, draw) pairs the `planned` groups hold; the nearest turns first. A draw seen lit
+## in some turn is not also listed for its shadow pass alone (its lit draw compiles that too). The
+## loading screen draws them after the first frame's and what is at hand (warms_around). Measured on a
+## visit without the intro (a second visit): turning right in the first half-minute of play compiled the
+## draws beside and behind the landing view in place, 61 GL links in one 8.5–8.9 s frame on a computer
+## (docs/perf/v4.7-first-run.md).
+const AROUND_STEPS := 8
+## Whether this landing's loading screen draws the view all round (around_draws): at high quality (a
+## computer), unless the intro's held cuts warmed this planet this session — they warm its view all
+## round right after the first frame's draws (WarmupPre.build_queue), and drawing what they left here too
+## made a first visit's loading screen longer than before v4.7 (measured: +1.7 s on a computer). At low
+## (a phone) not: measured, a first visit compiled nothing turning round, and warming the view all round
+## at the landing doubled a second visit's loading screen (7 → 15 s) for a longest frame of 1.0–3.4 s.
+func warms_around() -> bool:
+	return WarmupPre.AROUND_EARLY.has(GameState.quality) and Warmup.cut_planet != planet_id
+func around_draws(draws: Array, planned: Array = []) -> Dictionary:
+	var have := {}
+	for groups in planned:
+		for st in groups:
+			for e in groups[st]:
+				have[st + "|" + e["sig"]] = true
+	var lit := {}   # sigs listed lit (planned or here)
+	for key in have:
+		if not key.begins_with("shadow|"):
+			lit[key.substr(key.find("|") + 1)] = true
+	var out := {}
+	var yaw0 := player.yaw
+	var pitch0 := player.pitch
+	for k in range(1, AROUND_STEPS):
+		# right and left in turn, the nearest turns first: 45° right, 45° left, 90° right ... behind
+		var turn := TAU / AROUND_STEPS * floorf((k + 1) / 2.0) * (1.0 if k % 2 == 1 else -1.0)
+		player.set_look(yaw0 - turn, pitch0)
+		var g := first_frame_draws(draws)
+		for st in g:
+			for e in g[st]:
+				if have.has(st + "|" + e["sig"]):
+					continue
+				have[st + "|" + e["sig"]] = true
+				if st != "shadow":
+					lit[e["sig"]] = true
+				if not out.has(st):
+					out[st] = []
+				out[st].append(e)
+	player.set_look(yaw0, pitch0)
+	if out.has("shadow"):
+		out["shadow"] = out["shadow"].filter(func(e): return not lit.has(e["sig"]))
+		if out["shadow"].is_empty():
+			out.erase("shadow")
+	return out
 
 ## The draws (from Warmup.draws) the first frame from the explorer's eye draws and has not drawn in that
 ## light state this session, by light state ("", "o", "s", "os"; "shadow": only casting a shadow into

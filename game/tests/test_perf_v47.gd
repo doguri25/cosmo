@@ -180,6 +180,142 @@ func test_warm_record_covers_the_v47_horrors() -> void:
 			await _free(w)
 	GameState.quality = "high"
 
+# ------------------------------------------------------------------ the landing
+## Turning around at the landing spot draws nothing the landing's loading screen left cold: every draw
+## the view all round shows (in the light states it is drawn in, its shadow pass) was warmed behind the
+## loading screen. Measured on a second visit (no intro, so nothing warmed at its cuts): turning right
+## in the first half-minute compiled 61 GL links in one 8.5–8.9 s frame on a computer (high quality) —
+## the draws beside and behind the first frame's view.
+func test_landing_warms_the_view_all_round() -> void:
+	expect_error("material_get_instance_shader_parameters")   # dummy renderer noise
+	expect_error("Parameter \"material\" is null")
+	WarmupIdle.start_delay_ms = 1000000   # (nothing warms after the landing meanwhile)
+	Warmup.release()
+	var w = await _world("novaterra", false, "high")
+	var left := _left_all_round(w)
+	assert_eq(left, [], "every draw in view all round warmed (%d left)" % left.size())
+	await _free(w)
+
+## ... but not at low quality (a phone: measured, its first visit compiled nothing turning round, and
+## warming the view all round doubled its second visit's loading screen), nor after the intro's held cuts
+## warmed this planet (they warm the view all round right after the first frame's draws: drawing it at
+## the landing too made the first landing's loading screen longer than before).
+func test_landing_leaves_the_view_all_round_at_low_and_after_the_intro() -> void:
+	expect_error("material_get_instance_shader_parameters")   # dummy renderer noise
+	expect_error("Parameter \"material\" is null")
+	WarmupIdle.start_delay_ms = 1000000
+	Warmup.release()
+	var w = await _world("novaterra", false, "low")
+	assert_true(_left_all_round(w).size() > 0, "low: the view all round is left for after the landing")
+	await _free(w)
+	Warmup.release()
+	Warmup.cut_planet = "novaterra"   # (the intro ran to its end warming it)
+	w = await _world("novaterra", false, "high")
+	assert_true(_left_all_round(w).size() > 0, "after the intro's cuts: the view all round is left to them")
+	await _free(w)
+
+## The (direction, state, draw) the view all round the explorer draws and has not drawn yet.
+func _left_all_round(w: Node) -> Array:
+	var draws: Array = Warmup.draws(w, w.warm_context())
+	var yaw0: float = w.player.yaw
+	var pitch0: float = w.player.pitch
+	var left := []
+	for k in 8:
+		w.player.set_look(yaw0 - TAU * k / 8.0, pitch0)
+		var g: Dictionary = w.first_frame_draws(draws)
+		for st in g:
+			for e in g[st]:
+				left.append("%d° [%s] %s" % [k * 45, st, e["node"].name])
+	w.player.set_look(yaw0, pitch0)
+	return left
+
+## The record (data/warm_draws.json) knows, for the start planets, what the view all round the landing
+## spot draws beyond the first frame ("around": the light states, a shadow pass alone as unlit), as a
+## landing's loading screen lists it (PlanetWorld.around_draws).
+func test_warm_record_knows_the_view_all_round_the_start_planets() -> void:
+	expect_error("material_get_instance_shader_parameters")   # dummy renderer noise
+	expect_error("Parameter \"material\" is null")
+	for q in ["high", "low"]:
+		var rec := {}
+		for r in Warmup.recorded(q):
+			rec[r["sig"]] = r
+		for id in ["novaterra", "aether"]:
+			Warmup.release()
+			var w = await _world(id, true, q)
+			var draws: Array = Warmup.draws(w, w.warm_context())
+			var around: Dictionary = w.around_draws(draws, [w.first_frame_draws(draws)])
+			var n := 0
+			var missing := []
+			for st in around:
+				for e in around[st]:
+					if Warmup.recipe(e).is_empty():
+						continue
+					n += 1
+					var r: Dictionary = rec.get(e["sig"], {})
+					var want: String = "" if st == "shadow" else st
+					if not r.get("around", {}).get(id, []).has(want) and not r.get("first", {}).get(id, []).has(want):
+						missing.append("[%s] %s %s" % [st, e["node"].name, e["sig"].substr(0, 60)])
+			assert_true(n > 0, "%s (%s): the view all round draws more than the first frame (%d)" % [id, q, n])
+			assert_eq(missing, [], "%s (%s): the record knows it — run: xvfb-run -a tools/godot.sh --path game --rendering-driver opengl3 -s res://tools/warm_draws.gd" % [id, q])
+			await _free(w)
+	GameState.quality = "high"
+
+## The screens before a landing (the intro's held cuts, the title) warm the start planet's view all
+## round right after its first frame's draws, before the rest of the planet, at high quality: on a first
+## visit the intro's cuts warm it instead of the landing's loading screen.
+func test_pre_queue_puts_the_view_all_round_after_the_first_frame() -> void:
+	for q in ["high"]:
+		Warmup.release()
+		var start := "novaterra"
+		var queue: Array = WarmupPre.build_queue(start, q)
+		var last_view := -1
+		var first_rest := -1
+		var views := 0
+		for i in queue.size():
+			var it: Dictionary = queue[i]
+			if it.has("warp"):
+				break
+			if it["state"] == "shadow":
+				continue   # (a caster's shadow pass goes with its first state)
+			var r: Dictionary = it["r"]
+			if float(r["planets"][start]) <= 0.0:
+				continue   # (what is at hand comes later in every state: the landing warms it in any case)
+			var st: String = it["state"]
+			if r.get("first", {}).get(start, []).has(st) or r.get("around", {}).get(start, []).has(st):
+				last_view = i
+				if not r.get("first", {}).get(start, []).has(st):
+					views += 1
+			elif first_rest < 0:
+				first_rest = i
+		assert_true(views > 0, "%s: the view all round is queued (%d)" % [q, views])
+		assert_true(last_view < first_rest, "%s: all of it (last at %d) before the rest of the planet (from %d)" % [q, last_view, first_rest])
+	Warmup.release()
+
+## At low quality the queue keeps v4.6's order (the first frame, then the planet unlit): measured on a
+## phone, the view all round put first pushed what is at hand out of the intro's cuts and into a longer
+## loading screen, and its first visit compiled nothing turning round.
+func test_pre_queue_at_low_keeps_the_planet_unlit_after_the_first_frame() -> void:
+	Warmup.release()
+	var start := "novaterra"
+	var queue: Array = WarmupPre.build_queue(start, "low")
+	var seen_rest := false
+	var early := []
+	for it in queue:
+		if it.has("warp"):
+			break
+		var r: Dictionary = it["r"]
+		var st: String = it["state"]
+		if st == "shadow" or float(r["planets"][start]) <= 0.0 or r.get("first", {}).get(start, []).has(st):
+			continue
+		if st == "":
+			seen_rest = true
+			break
+		if r.get("around", {}).get(start, []).has(st):
+			early.append("[%s] %s" % [st, r["sig"].substr(0, 50)])
+	assert_true(seen_rest, "the planet unlit is queued")
+	assert_eq(early, [], "no lit state of the view all round before the planet unlit")
+	Warmup.release()
+
 func _frames_for(ms: int, each: Callable = Callable()) -> void:
 	var t0 := Time.get_ticks_msec()
 	while Time.get_ticks_msec() - t0 < ms:

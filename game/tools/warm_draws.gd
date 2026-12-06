@@ -3,7 +3,8 @@ extends SceneTree
 ## (spec v4.2 §8, T7b): data/warm_draws.json — per quality, each distinct draw (Warmup.recipe: its
 ## shader file, or its material's key flags and texture slots, its mesh's vertex layout) with the
 ## planets that draw it, how far from the landing spot, and the light states the first frame there
-## draws it in. Run it in a real renderer (multimesh bounds need one) after changing what a world draws
+## draws it in, and (v4.7 P, "around") the light states the view all round the landing spot draws it in
+## beyond the first frame (PlanetWorld.around_draws). Run it in a real renderer (multimesh bounds need one) after changing what a world draws
 ## (a model, a material, a shader); test_perf_v42 fails while a start planet's world draws something
 ## the record lacks.
 ##   xvfb-run -a tools/godot.sh --path game --rendering-driver opengl3 -s res://tools/warm_draws.gd
@@ -31,6 +32,7 @@ func _initialize() -> void:
 			var eye: Vector3 = w.player.camera.global_position
 			var draws: Array = wu.draws(w, wu.world_context(q))
 			var first: Dictionary = w.first_frame_draws(draws)
+			var around: Dictionary = w.around_draws(draws, [first])   # v4.7 P: the view all round the landing spot
 			for e in draws:
 				var r: Dictionary = wu.recipe(e)
 				if r.is_empty():
@@ -53,6 +55,15 @@ func _initialize() -> void:
 					states.append("")
 				if not states.is_empty():
 					by[r["sig"]]["first"][id] = states
+				var seen := []   # what the view all round draws beyond the first frame (a shadow pass alone: unlit)
+				for st in around:
+					var as_st: String = "" if st == "shadow" else st
+					if around[st].has(e) and not seen.has(as_st):
+						seen.append(as_st)
+				if not seen.is_empty():
+					if not by[r["sig"]].has("around"):
+						by[r["sig"]]["around"] = {}
+					by[r["sig"]]["around"][id] = seen
 			# drawn only once something happens: a hostile's spit (made when it spits)
 			var spits := false
 			for c in w.creatures:

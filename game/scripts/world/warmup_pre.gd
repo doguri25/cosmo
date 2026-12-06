@@ -131,7 +131,14 @@ func _begin() -> void:
 ## in every state, the rest of the planet's light states, the warp scene, then the other planets' draws
 ## (the most shared first). v4.6 P: the planet unlit before what is at hand — the landing's loading
 ## screen warms what is at hand in any case (v4.5), while a draw that comes into view as the explorer
-## walks compiled in place in the first minute of play (measured on a first run).
+## walks compiled in place in the first minute of play (measured on a first run). v4.7 P: at high
+## quality, what the view all round the landing spot draws (recorded "around") right after the first
+## frame's draws — turning round in the first minute compiled it in place (a 5 s frame on a first visit,
+## 8.7 s on a second); the intro's held cuts warm it, and the landing's loading screen draws what is left
+## of it only when they did not run (PlanetWorld.warms_around). At low quality the order stays: measured
+## on a phone, the view all round put first pushed what is at hand out of the intro's cuts and into a
+## longer loading screen, and a first visit compiled nothing turning round.
+const AROUND_EARLY := ["high"]
 static func build_queue(start: String, q: String) -> Array:
 	var rec: Array = Warmup.recorded(q)
 	var mine := []
@@ -153,6 +160,11 @@ static func build_queue(start: String, q: String) -> Array:
 		for st in r.get("first", {}).get(start, []):
 			if not Warmup.drawn_in(r["sig"], st):
 				add.call(r, st)
+	for r in mine:   # v4.7 P: then the view all round the landing spot (high: AROUND_EARLY)
+		if AROUND_EARLY.has(q) and float(r["planets"][start]) > 0.0:
+			for st in r.get("around", {}).get(start, []):
+				if not queued.has(r["sig"] + "#" + st) and not Warmup.drawn_in(r["sig"], st):
+					add.call(r, st)
 	for r in mine:   # the rest of the planet unlit, closest first (v4.6 P: what comes into view first)
 		if float(r["planets"][start]) > 0.0 and not queued.has(r["sig"] + "#") and not Warmup.drawn_in(r["sig"], ""):
 			add.call(r, "")
