@@ -1154,13 +1154,15 @@ static func _on_animal(nodes: Array) -> bool:
 ## (docs/perf/v4.7-first-run.md).
 const AROUND_STEPS := 8
 ## Whether this landing's loading screen draws the view all round (around_draws): at high quality (a
-## computer), unless the intro's held cuts warmed this planet this session — they warm its view all
+## computer), unless the intro's held cuts warmed this map (its planet's main map) this session — they warm its view all
 ## round right after the first frame's draws (WarmupPre.build_queue), and drawing what they left here too
 ## made a first visit's loading screen longer than before v4.7 (measured: +1.7 s on a computer). At low
 ## (a phone) not: measured, a first visit compiled nothing turning round, and warming the view all round
 ## at the landing doubled a second visit's loading screen (7 → 15 s) for a longest frame of 1.0–3.4 s.
 func warms_around() -> bool:
-	return WarmupPre.AROUND_EARLY.has(GameState.quality) and Warmup.cut_planet != planet_id
+	# v4.7.1: the intro warms the start planet's main map (WarmupPre: planet_view(planet, "main")), so another
+	# region of that planet draws its view all round here too
+	return WarmupPre.AROUND_EARLY.has(GameState.quality) and (Warmup.cut_planet != planet_id or region_id != Regions.MAIN)
 func around_draws(draws: Array, planned: Array = []) -> Dictionary:
 	var have := {}
 	for groups in planned:

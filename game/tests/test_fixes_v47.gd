@@ -198,7 +198,8 @@ func _content_texts(term) -> Array:
 
 ## B6: opening the codex builds at most CODEX_FIRST cards on that frame (the top of the list: what the
 ## screen shows) and the rest CODEX_PER_FRAME a frame after it, in the codex order; the page around the
-## cards (the count, the hazard notes) is there at once, and the scrolled page grows to the whole list.
+## cards (the count, the hazard notes) is built at once (v4.7.1: the notes are shown once the last card is
+## in, test_the_codex_notes_wait_for_the_cards), and the scrolled page grows to the whole list.
 func test_the_codex_builds_its_cards_over_frames() -> void:
 	var codex := Species.codex()
 	for s in codex:

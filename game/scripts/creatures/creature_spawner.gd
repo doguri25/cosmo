@@ -47,7 +47,10 @@ static func spawn(parent: Node3D, planet_id: String, hf: HeightField, layout: Di
 		sites = Ruins.plan_sites(hf, layout, planet_id, GameState.seed_for("%s:ruins" % Regions.seed_key(planet_id, region)))
 	var spawned := {}
 	var hostile_n := 0
-	var slots := few_first(pool)   # v4.7: the few new species first, then the cycle over the others
+	# v4.7: the few new species first, then the cycle over the others. v4.7.1: not at the gate world, which
+	# hosts every planet's species: there they take their turn in the cycle like the rest (first, they were
+	# its commonest animals)
+	var slots := [] if gate else few_first(pool)
 	if not slots.is_empty() and pool.any(func(sp): return not _few(sp)):
 		pool = pool.filter(func(sp): return not _few(sp))
 	for i in COUNT:

@@ -55,6 +55,7 @@ const CODEX_PER_FRAME := 12
 var _codex_grid: GridContainer = null   # the codex page's grid, while cards are still to come
 var _codex_list: Array = []             # the codex being carded
 var _codex_next := 0                    # the next species of _codex_list to card
+var _codex_tail: Array = []             # v4.7.1: the page below the cards (the hazard notes), hidden until the last card is in
 
 func _ready() -> void:
 	layer = 20
@@ -578,6 +579,7 @@ func _tab_codex() -> void:
 	_codex_next = mini(CODEX_FIRST, codex.size())
 	if _codex_next < codex.size():
 		set_process(true)
+	var tail_from := _content.get_child_count()
 	_h("위험 도감 · 과학 노트", UIStyle.HIGHLIGHT)
 	var any := false
 	for id in ScienceNotes.ALL:
@@ -587,6 +589,11 @@ func _tab_codex() -> void:
 			any = true
 	if not any:
 		_p("아직 마주친 위험이 없습니다. 재해를 처음 만나면 여기에 기록됩니다.", UIStyle.MUTED)
+	# v4.7.1: built now, shown once the last card is in (they slid down the page as the cards came in)
+	if _codex_next < codex.size():
+		_codex_tail = _content.get_children().slice(tail_from)
+		for n in _codex_tail:
+			(n as CanvasItem).visible = false
 
 ## A species' codex card: what the scanner recorded, or where to look for it. Returns the card.
 func _codex_card(g: GridContainer, sp: Dictionary) -> Control:
@@ -620,12 +627,18 @@ func _codex_step() -> bool:
 			b.focus_mode = Control.FOCUS_ALL
 		UIStyle.fit_tree(card)
 	_codex_next = end
+	if _codex_next >= _codex_list.size():
+		for n in _codex_tail:
+			if is_instance_valid(n):
+				(n as CanvasItem).visible = true
+		_codex_tail = []
 	return _codex_next < _codex_list.size()
 
 func _codex_stop() -> void:
 	_codex_list = []
 	_codex_next = 0
 	_codex_grid = null
+	_codex_tail = []
 
 func _tab_mission() -> void:
 	if GameState.mode == "story" and not GameState.story.is_empty():

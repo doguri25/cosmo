@@ -145,6 +145,7 @@ var _rim_rest: Array = []
 var _pod_dir: Array = []               # each pod's outward way (creature space, flat)
 var _lean: Array = []                  # each pod's lean toward the explorer (rad)
 var _strike_from := 0.0
+var _biter := -1                       # v4.7.1: the snapper's biting pod, picked as it winds up (-1: none)
 var _mouth := 0.0
 var _purse := 0.0
 var _size := 1.0
@@ -246,8 +247,12 @@ func _think(dt: float, dist_p: float) -> void:
 				_cue("click", 3.0)   # the knees chatter as it gathers itself
 			"split":
 				_cue("split", 1.0)
+			"snap":   # v4.7.1: the pod facing the explorer now bites, to the end of the recover
+				_biter = nearest_pod()
+	if _biter >= 0 and not (brain.phase in ["windup", "strike", "recover"]):
+		_biter = -1
 	if brain.strike_started and horror == "snap" and not pods.is_empty():
-		_strike_from = _lean[nearest_pod()]
+		_strike_from = _lean[biting_pod()]
 		_cue("snap", 2.0)
 
 ## The snapper's warning cry is its mouths gaping (louder as it winds up).
@@ -312,7 +317,7 @@ func _walk_hostile(dt: float, dist_p: float) -> void:
 
 func _chase_speed() -> float:
 	if horror == "stalk" and brain != null and brain.state == "chase":
-		return CREEP_SPEED * brain.speed_mult   # v4.7 §H3: slower on a gentler map
+		return CREEP_SPEED * speed_mult * brain.speed_mult   # v4.7 §H3: slower on a gentler map; v4.7.1: and a slower variant
 	return super._chase_speed()
 
 # ------------------------------------------------------------------ poses
@@ -812,9 +817,15 @@ func nearest_pod() -> int:
 			best = i
 	return best
 
+## v4.7.1: the pod that bites: the one picked as the windup started, until the recover ends (an explorer
+## stepping round the plant mid-bite moved the bite to another pod: one sprang back, another jumped
+## forward); otherwise the one facing the explorer most.
+func biting_pod() -> int:
+	return _biter if _biter >= 0 and _biter < pods.size() else nearest_pod()
+
 ## How far the biting pod leans toward the explorer (rad; < 0: rearing back).
 func pod_lean() -> float:
-	return _lean[nearest_pod()] if not _lean.is_empty() else 0.0
+	return _lean[biting_pod()] if not _lean.is_empty() else 0.0
 
 func spores_shown() -> bool:
 	return _spores != null and _spores.visible
@@ -828,7 +839,7 @@ func _snap_pose(dt: float) -> void:
 		to.y = 0.0
 		to = to.normalized() if to.length() > 0.05 else Vector3.BACK
 	var axis := Vector3.UP.cross(to).normalized()
-	var near := nearest_pod()
+	var near := biting_pod()
 	var calm: bool = brain.state in ["wander", "idle"]
 	# breathing: the pods swell and sink; each out-breath puffs a little spore mist
 	var ph := fposmod(_breath_ph + _t / BREATH_SEC, 1.0)
