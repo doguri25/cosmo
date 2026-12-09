@@ -994,6 +994,18 @@ func _hold_world(on: bool) -> void:
 ## frames (WarmupIdle), or was warmed on the title screen (WarmupPre). The shaders are kept for the session.
 var warm_idle: WarmupIdle = null
 var render_budget: RenderBudget = null
+## v4.7.1 P: what the last landing's loading screen drew (tests, the perf probe): frames, proxies per
+## light state, how many of them came from the recorded view all round (filling a frame's room), and the
+## frames it would have drawn without those.
+var warm_frames := 0
+var warm_counts := {}
+var around_filled := 0
+var warm_frames_without_around := 0
+## v4.7.1 P1/P3: where the loading screen does not draw the whole view all round (after the intro's held
+## cuts at high; at low with no intro this session), the most draws of the recorded view all round it
+## puts in the room a light state's last frame leaves (no frame more), by quality. Measured on a first
+## run (docs/perf/v4.7.1-first-run.md): each costs its compile in that frame, 0.2–0.4 s on a computer.
+const AROUND_FILL := {"high": 6, "low": 16}
 
 func warm_context() -> String:
 	return Warmup.world_context(GameState.quality)
@@ -1027,41 +1039,34 @@ func _warm_up(term: Node) -> void:
 			if not hand.has(st):
 				hand[st] = []
 			hand[st].append_array(lit[st])
+	PerfMarks.mark("warm_lists")   # (v4.7.1 P: what listing the draws costs, apart from drawing them)
 	# v4.7 P: then the view all round the landing spot (what turning around brings into view)
 	var around := around_draws(draws, [groups, hand]) if warms_around() else {}
+	PerfMarks.mark("warm_around")
+	# the first frame's draws, then (v4.5) what the explorer has at hand in the light states it may meet
+	# near the landing: the tool effects, waiting hidden until used. A tool used in the first second after
+	# landing — while moving, when the idle warm-up rests — finds its shaders compiled (spec v4.5 §1); the
+	# idle warm-up does its other light states first. v4.7.1 P5: one run of frames per light state.
+	var passes := warm_passes([groups, hand, around])
+	warm_frames_without_around = 0
+	for p in passes:
+		warm_frames_without_around += ceili(p[1].size() / float(WARM_PER_FRAME))
+	around_filled = _fill_around(passes, draws) if fills_around() else 0
 	var total := 0
-	for st in groups:
-		total += groups[st].size()
-	for st in hand:
-		total += hand[st].size()
-	for st in around:
-		total += around[st].size()
+	for p in passes:
+		total += p[1].size()
+	warm_frames = 0
+	warm_counts = {}
 	if total == 0 and screen_fx != null:
 		await get_tree().process_frame
 	if total > 0:
-		# the first frame's draws, then (v4.5) what the explorer has at hand in the light states it may
-		# meet near the landing: the tool effects, waiting hidden until used. A tool used in the first
-		# second after landing — while moving, when the idle warm-up rests — finds its shaders compiled
-		# (spec v4.5 §1); the idle warm-up does its other light states first.
-		var passes := []   # [state, draws, shadow-only sigs]
-		var first_shadow := {}
-		for e in groups.get("shadow", []):
-			first_shadow[e["sig"]] = true
-		for st in groups:
-			passes.append([st, groups[st], first_shadow])
-		for more in [hand, around]:
-			for st in more:
-				var only := {}
-				if st == "shadow":
-					for e in more[st]:
-						only[e["sig"]] = true
-				passes.append([st, more[st], only])
 		var stage := Warmup.stage(self, player.global_position)
 		(stage.get_node("WarmCam") as Camera3D).current = true
 		var done := 0
 		for p in passes:
 			var st: String = p[0]
 			var list: Array = p[1]
+			warm_counts[st] = list.size()
 			var i := 0
 			while i < list.size():   # a few per frame, so the bar keeps moving while the shaders compile
 				_set_loading(0.96 + 0.04 * done / maxf(1.0, total), "탐사 장비 준비 중…")
@@ -1069,6 +1074,7 @@ func _warm_up(term: Node) -> void:
 				Warmup.stage_draw(stage, batch, "" if st == "shadow" else st, p[2])
 				i += batch.size()
 				done += batch.size()
+				warm_frames += 1
 				await get_tree().process_frame
 		player.camera.current = true
 		stage.queue_free()
@@ -1081,7 +1087,7 @@ func _warm_up(term: Node) -> void:
 	PerfMarks.mark("warmup")
 	Warmup.stamp("warm_idle")
 	warm_idle = WarmupIdle.new()
-	warm_idle.setup(self, draws, player.global_position, at_hand, first)
+	warm_idle.setup(self, draws, player.global_position, at_hand, first, idle_soon(around))
 	add_child(warm_idle)
 
 ## At high quality the tools light the world: the scanner's cone (a spot light, as far as it reaches) and
@@ -1197,6 +1203,101 @@ func around_draws(draws: Array, planned: Array = []) -> Dictionary:
 		if out["shadow"].is_empty():
 			out.erase("shadow")
 	return out
+
+## v4.7.1 P5: the loading screen's passes from its lists ([the first frame's, what is at hand, the view all
+## round], each {state: [draws]}): one per light state, in the order the states first come, each the lists'
+## draws in that order — [state, draws, shadow-only sigs]. Measured on a second visit (software GL): a pass
+## per list and state drew twelve frames where eight do, and a frame costs 0.25–0.5 s besides its compiles.
+## The shadow passes (a draw only casting the sun's shadow into the view) are one pass of their own.
+static func warm_passes(lists: Array) -> Array:
+	var by := {}
+	var order := []
+	for groups in lists:
+		for st in groups:
+			if not by.has(st):
+				by[st] = []
+				order.append(st)
+			by[st].append_array(groups[st])
+	var out := []
+	for st in order:
+		var only := {}
+		if st == "shadow":
+			for e in by[st]:
+				only[e["sig"]] = true
+		out.append([st, by[st], only])
+	return out
+
+## v4.7.1 P1/P3: whether the loading screen fills its frames' room with the recorded view all round (it
+## does not draw the whole of it, warms_around): at high, after the intro's held cuts warmed this map (what
+## they left of it); at low, when the intro did not warm it this session (a second visit) — after the
+## intro a phone's first visit compiled nothing turning round (v4.7).
+func fills_around() -> bool:
+	if warms_around() or region_id != Regions.MAIN or not AROUND_FILL.has(GameState.quality):
+		return false
+	return GameState.quality == "high" or Warmup.cut_planet != planet_id
+
+## The recorded view all round this landing spot (data/warm_draws.json "around", the start planets' main
+## maps): {sig: [light states]}; {} elsewhere.
+func recorded_around() -> Dictionary:
+	var out := {}
+	if region_id != Regions.MAIN:
+		return out
+	for r in Warmup.recorded(str(GameState.quality)):
+		var sts: Array = r.get("around", {}).get(planet_id, [])
+		if not sts.is_empty():
+			out[r["sig"]] = sts
+	return out
+
+## v4.7.1 P2/P3: what the idle warm-up does right after the first frame's other light states, before the
+## warp ({sig: [states]}, WarmupIdle.setup's `soon`): the view all round the landing spot (`around`, the
+## loading screen's list, or else the record). At high every light state left — turning round and scanning
+## or shooting there puts its draws in the tool lights' states (the scanner's spot, the laser's omni). At
+## low (the tool lights stay off on a phone) the states it is recorded in: what the loading screen left.
+func idle_soon(around: Dictionary) -> Dictionary:
+	var sigs := {}
+	for st in around:
+		for e in around[st]:
+			sigs[e["sig"]] = []
+	if sigs.is_empty():
+		sigs = recorded_around()
+	if GameState.quality == "high":
+		for sig in sigs:
+			sigs[sig] = Warmup.STATES + ["shadow"]
+	return sigs
+
+## Puts draws of the recorded view all round (the world's own draws, in a recorded light state not drawn
+## nor listed yet, closest to the landing spot first) in the room each light state's last frame leaves,
+## AROUND_FILL[quality] at most in all. Returns how many.
+func _fill_around(passes: Array, draws: Array) -> int:
+	var rec := recorded_around()
+	if rec.is_empty():
+		return 0
+	var listed := {}
+	for p in passes:
+		for e in p[1]:
+			listed[p[0] + "|" + e["sig"]] = true
+	var eye := player.camera.global_position
+	var cand := draws.filter(func(e): return rec.has(e["sig"]))
+	var dist := {}
+	for e in cand:
+		dist[e["sig"]] = Warmup.distance_of(e, eye)
+	cand.sort_custom(func(a, b): return dist[a["sig"]] < dist[b["sig"]])
+	var most: int = AROUND_FILL[GameState.quality]
+	var n := 0
+	for p in passes:
+		var st: String = p[0]
+		var room: int = (WARM_PER_FRAME - p[1].size() % WARM_PER_FRAME) % WARM_PER_FRAME
+		if st == "shadow" or room == 0:
+			continue
+		for e in cand:
+			if room == 0 or n >= most:
+				break
+			if rec[e["sig"]].has(st) and not listed.has(st + "|" + e["sig"]) and not Warmup.drawn_in(e["sig"], st):
+				p[1].append(e)
+				listed[st + "|" + e["sig"]] = true
+				room -= 1
+				n += 1
+	return n
 
 ## The draws (from Warmup.draws) the first frame from the explorer's eye draws and has not drawn in that
 ## light state this session, by light state ("", "o", "s", "os"; "shadow": only casting a shadow into

@@ -78,7 +78,11 @@ signal finished
 ## states of what the first frame drew (`first`: sigs; the tool lights and the flashlight reach those
 ## first), then what this planet draws only on use, then (once a session) the warp scene — a machine
 ## the explorer may start any time — then the rest of the world, closest to `from` first.
-func setup(w: Node, entries: Array, from: Vector3, at_hand: Array = [], first: Dictionary = {}) -> void:
+## v4.7.1 P2/P3: `soon` ({sig: [light states]}) right after the first frame's other states: the view all
+## round the landing spot — at high in every state left (turning round and scanning or shooting there puts
+## its draws in the tool lights' states), at low in the states it is recorded in (what the loading screen
+## left of it).
+func setup(w: Node, entries: Array, from: Vector3, at_hand: Array = [], first: Dictionary = {}, soon: Dictionary = {}) -> void:
 	world = w
 	name = "WarmupIdle"
 	_hand_roots = at_hand
@@ -100,7 +104,7 @@ func setup(w: Node, entries: Array, from: Vector3, at_hand: Array = [], first: D
 			# a draw drawn over everything (no depth test) would show through the ground: it is drawn
 			# in a small hidden viewport of this world instead (far above, out of the explorer's view)
 			var item := {"e": e, "state": st, "aside": Warmup.shows_through(e), "hand": rank[e["sig"]] == 0.0}
-			(queue if rank[e["sig"]] < 100000.0 else rest).append(item)
+			(queue if rank[e["sig"]] < 100000.0 or soon.get(e["sig"], []).has(st) else rest).append(item)
 	# what this planet draws only once something happens (a hostile's spit), from the record
 	var have := {}
 	for e in entries:

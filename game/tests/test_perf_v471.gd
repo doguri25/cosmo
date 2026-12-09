@@ -3,7 +3,20 @@ extends "res://tests/test_case.gd"
 ##  * the title after the intro (it warms nothing there) sets no warm-up stage up and draws no 3D frame:
 ##    the frame that builds it drew the stage's sky for nothing — the transition frame outside the
 ##    covers (P6);
+##  * the landing's loading screen draws each light state in one run of frames — the first frame's draws,
+##    what is at hand and the view all round together — not a short frame per list (P5);
+##  * where it does not draw the whole view all round (after the intro's held cuts; at low quality), it
+##    fills the room left in a light state's last frame with the recorded view all round the landing spot
+##    (P1, P3/F7); the idle warm-up takes the rest of that view, and its other light states (the tool
+##    lights: scanner and laser), before the warp (P2/F6).
 ## Counters and frame orders only (no absolute times: the machine running the tests may be busy).
+
+const PW = preload("res://scripts/world/planet_world.gd")
+var _pw: Script = load("res://scripts/world/planet_world.gd")
+
+## The most draws of the recorded view all round a loading screen puts in its frames' room, by quality.
+func _fill_most(q: String) -> int:
+	return int(_pw.get_script_constant_map().get("AROUND_FILL", {}).get(q, 0))
 
 func after_each(_t) -> void:
 	WarmupIdle.mobile_override = -1
@@ -12,6 +25,21 @@ func after_each(_t) -> void:
 	Warmup.cut_planet = ""
 	Warmup.cut_proxies = 0
 	Warmup.release()
+
+func _world(id: String, quality: String, fast := false) -> Node:
+	GameState.reset()
+	GameState.quality = quality
+	var w = load("res://scripts/world/planet_world.gd").new()
+	w.headless_fast = fast
+	tree.root.add_child(w)
+	await tree.process_frame
+	await w.load_planet(id)
+	return w
+
+func _free(w: Node) -> void:
+	w.queue_free()
+	await tree.process_frame
+	await tree.process_frame
 
 # ------------------------------------------------------------------ the title after the intro
 ## The intro ran to its end warming the start planet at its held cuts: the title warms nothing (v4.6), so
@@ -59,3 +87,179 @@ func test_title_after_the_intro_draws_no_3d_frame_of_its_own() -> void:
 	assert_true(pre.get_child_count() > 0, "the stage set up at once")
 	title.queue_free()
 	await tree.process_frame
+
+# ------------------------------------------------------------------ the landing's loading screen
+## The passes the loading screen draws: one per light state, in the order the states first come (the
+## first frame's, then what is at hand, then the view all round), each list in that order; the shadow
+## passes alone are a pass of their own (drawn unlit, shadow only).
+func test_loading_passes_are_merged_by_light_state() -> void:
+	var e := func(s: String) -> Dictionary: return {"sig": s}
+	var groups := {"shadow": [e.call("a")], "": [e.call("b")], "o": [e.call("c")]}
+	var hand := {"": [e.call("d")], "o": [e.call("f")], "s": [e.call("g")], "shadow": [e.call("h")]}
+	var around := {"o": [e.call("i")], "": [e.call("j")]}
+	var passes: Array = _pw.call("warm_passes", [groups, hand, around])
+	var got := []
+	for p in passes:
+		got.append([p[0], p[1].map(func(x): return x["sig"]), p[2].keys()])
+	assert_eq(got, [["shadow", ["a", "h"], ["a", "h"]], ["", ["b", "d", "j"], []], ["o", ["c", "f", "i"], []], ["s", ["g"], []]],
+		"one pass per light state, the lists in order, the shadow pass shadow only")
+
+## A landing at high quality with no intro this session (a second visit): the loading screen draws the
+## first frame's draws, what is at hand and the view all round in one run of frames per light state —
+## measured on a second visit (software GL), twelve frames where eight do, and a frame costs 0.25–0.5 s
+## besides its compiles.
+func test_loading_draws_each_light_state_in_one_run_of_frames() -> void:
+	expect_error("material_get_instance_shader_parameters")   # dummy renderer noise
+	expect_error("Parameter \"material\" is null")
+	WarmupIdle.start_delay_ms = 1000000
+	Warmup.release()
+	var w = await _world("novaterra", "high")
+	assert_true(w.warms_around(), "(a second visit: the view all round at the landing)")
+	var want := 0
+	for st in w.warm_counts:
+		want += ceili(w.warm_counts[st] / float(PW.WARM_PER_FRAME))
+	assert_true(w.warm_counts.size() >= 3, "several light states drawn (%s)" % [w.warm_counts])
+	assert_eq(w.warm_frames, want, "one run of frames per light state (%s)" % [w.warm_counts])
+	await _free(w)
+
+## The recorded view all round the landing spot (data/warm_draws.json "around") for this landing, as
+## the world's own draws: {sig: [states]} not drawn yet.
+func _around_left(w: Node) -> Dictionary:
+	var out := {}
+	for e in Warmup.draws(w, w.warm_context()):
+		for st in w.recorded_around().get(e["sig"], []):
+			if not Warmup.drawn_in(e["sig"], st):
+				if not out.has(e["sig"]):
+					out[e["sig"]] = []
+				out[e["sig"]].append(st)
+	return out
+
+## Low quality (a phone), no intro this session (a second visit): the loading screen does not draw the
+## whole view all round (measured in v4.7: it doubled the loading screen), but fills the room left in a
+## light state's last frame with the recorded view all round the landing spot — no frame more — and the
+## idle warm-up takes the rest of it first, before the warp (F7: the low record's "around" is used).
+## Measured on a phone's second visit: turning left compiled it in 1.0–3.4 s frames.
+func test_low_landing_fills_its_frames_with_the_recorded_view_all_round() -> void:
+	expect_error("material_get_instance_shader_parameters")   # dummy renderer noise
+	expect_error("Parameter \"material\" is null")
+	WarmupIdle.start_delay_ms = 1000000
+	Warmup.release()
+	var rec_n := 0
+	for r in Warmup.recorded("low"):
+		if not r.get("around", {}).get("novaterra", []).is_empty():
+			rec_n += 1
+	assert_true(rec_n > 10, "the low record knows the view all round novaterra's landing (%d)" % rec_n)
+	var w = await _world("novaterra", "low")
+	assert_false(w.warms_around(), "(low: not the whole view all round)")
+	assert_true(w.around_filled > 0, "the loading screen filled its frames with some of it (%d)" % w.around_filled)
+	var want := 0
+	for st in w.warm_counts:
+		want += ceili(w.warm_counts[st] / float(PW.WARM_PER_FRAME))
+	assert_eq(w.warm_frames, want, "no frame more for it (%s)" % [w.warm_counts])
+	assert_eq(w.warm_frames, w.warm_frames_without_around, "the frames it would have drawn without it")
+	_assert_around_before_the_warp(w, "low")
+	await _free(w)
+
+## ... but not after the intro's held cuts at low (a phone's first visit compiled nothing turning round,
+## v4.7; its first landing must not get longer).
+func test_low_landing_after_the_intro_leaves_the_view_all_round() -> void:
+	expect_error("material_get_instance_shader_parameters")   # dummy renderer noise
+	expect_error("Parameter \"material\" is null")
+	WarmupIdle.start_delay_ms = 1000000
+	Warmup.release()
+	Warmup.cut_planet = "novaterra"
+	var w = await _world("novaterra", "low")
+	assert_eq(w.around_filled, 0, "nothing of the view all round behind a first visit's loading screen")
+	await _free(w)
+
+## High quality after the intro's held cuts (a first visit): what they left of the view all round fills
+## the room in the loading screen's last frames, no frame more (P1: within its time budget), and the idle
+## warm-up takes the rest of it before the warp.
+func test_high_landing_after_the_intro_fills_its_frames_with_what_the_cuts_left() -> void:
+	expect_error("material_get_instance_shader_parameters")   # dummy renderer noise
+	expect_error("Parameter \"material\" is null")
+	WarmupIdle.start_delay_ms = 1000000
+	Warmup.release()
+	Warmup.cut_planet = "novaterra"
+	var w = await _world("novaterra", "high")
+	assert_false(w.warms_around(), "(after the intro: not the whole view all round)")
+	assert_true(w.around_filled > 0, "the loading screen filled its frames with some of it (%d)" % w.around_filled)
+	assert_true(w.around_filled <= _fill_most("high"), "at most %d at high (%d)" % [_fill_most("high"), w.around_filled])
+	assert_eq(w.warm_frames, w.warm_frames_without_around, "no frame more for it")
+	_assert_around_before_the_warp(w, "high")
+	await _free(w)
+
+## Every recorded view-all-round draw left after the loading screen is in the idle queue before the warp.
+func _assert_around_before_the_warp(w: Node, q: String) -> void:
+	var left := _around_left(w)
+	assert_true(left.size() > 0, "%s: some of the view all round left for the idle frames" % q)
+	var early := {}
+	for it in w.warm_idle.queue:
+		if it.has("warp"):
+			break
+		if it.has("e"):
+			early[it["e"]["sig"] + "#" + it["state"]] = true
+	var late := []
+	for sig in left:
+		for st in left[sig]:
+			if not early.has(sig + "#" + st):
+				late.append("[%s] %s" % [st, String(sig).left(60)])
+	assert_eq(late, [], "%s: the rest of the view all round comes before the warp in the idle queue" % q)
+
+# ------------------------------------------------------------------ the tool lights all round (F6)
+## High quality, no intro (a second visit: the landing draws the view all round in the light states it is
+## seen in). The loading screen and the idle warm-up's still moments up to the warp done, the explorer
+## turns round and holds the scanner, then the laser: no world draw the tool light puts in another light
+## state meets one not drawn yet (the method of test_perf_v45's first-tool-use test, all round). The idle
+## queue ends with the rest of the world in every light state: drawn to its end the check would hold
+## anyway, so it stops at the warp — what the explorer's first still moments warm.
+func test_tool_lights_all_round_meet_only_warmed_light_states() -> void:
+	expect_error("material_get_instance_shader_parameters")   # dummy renderer noise
+	expect_error("Parameter \"material\" is null")
+	WarmupIdle.start_delay_ms = 1000000
+	Warmup.release()
+	Warmup.cut_planet = ""
+	var w = await _world("verdant", "high")
+	assert_true(w.warms_around(), "(no intro: the view all round at the landing)")
+	var idle: WarmupIdle = w.warm_idle
+	while not idle.queue.is_empty() and not idle.queue[0].has("warp"):
+		var it: Dictionary = idle.queue.pop_front()
+		if it.has("e"):
+			Warmup.mark_drawn(it["e"]["sig"], it["state"])
+	var yaw0: float = w.player.yaw
+	var pitch0: float = w.player.pitch
+	var lit := 0
+	var cold := []
+	for k in 8:
+		w.player.set_look(yaw0 - TAU * k / 8.0, pitch0)
+		for i in 2:
+			await tree.process_frame
+		var before := _world_states(w)
+		for tool in ["scanner", "laser"]:
+			w.tools.select(tool)
+			w.tools.holding = true
+			for i in 4:
+				await tree.process_frame
+			var states := _world_states(w)
+			for sig in states:
+				if before.has(sig) and states[sig] != before[sig] and Warmup.drawn_in(sig, before[sig]):
+					lit += 1
+					if not Warmup.drawn_in(sig, states[sig]):
+						cold.append("%d° %s %s [%s → %s]" % [k * 45, tool, String(sig).left(60), before[sig], states[sig]])
+			w.tools.holding = false
+			await tree.process_frame
+	w.player.set_look(yaw0, pitch0)
+	assert_true(lit > 0, "the tool lights reach world draws all round (%d)" % lit)
+	assert_eq(cold, [], "no world draw a tool light lights is in a light state not drawn yet")
+	await _free(w)
+
+## The light state each world draw near the explorer is in now ({sig: state}; test_perf_v45's).
+func _world_states(w: Node) -> Dictionary:
+	var out := {}
+	var lights: Array = Warmup.lights_under(w)
+	var eye: Vector3 = w.player.camera.global_position
+	for e in Warmup.draws(w, w.warm_context()):
+		var near: Array = e["nodes"].filter(func(n): return Warmup.distance_of({"nodes": [n]}, eye) < 80.0 and not w.tools.fx.is_ancestor_of(n))
+		if not near.is_empty():
+			out[e["sig"]] = Warmup.lit_state(near, lights)
+	return out
