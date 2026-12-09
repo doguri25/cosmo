@@ -247,8 +247,8 @@ func test_tool_lights_all_round_meet_only_warmed_light_states() -> void:
 ## High quality, no intro this session, but the title warmed part of the recorded view all round in the
 ## light states it is recorded in (a second visit, or the intro skipped: WarmupPre's AROUND_EARLY, then the
 ## explorer pressed start). The loading screen's view all round leaves those out (drawn in that state),
-## and their other light states — the tool lights' — still come before the warp in the idle queue (final
-## review: they went to the rest of the world, after the warp).
+## and their other light states — the tool lights' — still come before the warp in the idle queue for
+## what turning round sees (final review: they went to the rest of the world, after the warp).
 func test_high_landing_after_the_title_warmed_part_of_the_view_all_round() -> void:
 	expect_error("material_get_instance_shader_parameters")   # dummy renderer noise
 	expect_error("Parameter \"material\" is null")
@@ -270,6 +270,13 @@ func test_high_landing_after_the_title_warmed_part_of_the_view_all_round() -> vo
 	assert_true(marked.size() > 5, "the title warmed part of the recorded view all round (%d)" % marked.size())
 	var w = await _world("novaterra", "high")
 	assert_true(w.warms_around(), "(no intro: the view all round at the landing)")
+	var draws := Warmup.draws(w, w.warm_context())
+	var view := {}   # what turning on the spot sees (the loading screen's eight looks)
+	var yaw0: float = w.player.yaw
+	for j in w.AROUND_STEPS:
+		w.player.set_look(yaw0 - TAU * j / w.AROUND_STEPS, w.player.pitch)
+		view.merge(Warmup.seen(w.player.camera, draws, w.sky.sun))
+	w.player.set_look(yaw0, w.player.pitch)
 	var early := {}
 	for it in w.warm_idle.queue:
 		if it.has("warp"):
@@ -278,14 +285,14 @@ func test_high_landing_after_the_title_warmed_part_of_the_view_all_round() -> vo
 			early[it["e"]["sig"] + "#" + it["state"]] = true
 	var n := 0
 	var late := []
-	for e in Warmup.draws(w, w.warm_context()):
-		if not marked.has(e["sig"]):
+	for e in draws:
+		if not marked.has(e["sig"]) or not view.has(e["sig"]):
 			continue
 		for st in Warmup.steps_left(e["sig"], e["cast"]):
 			n += 1
 			if not early.has(e["sig"] + "#" + st):
 				late.append("[%s] %s" % [st, String(e["sig"]).left(60)])
-	assert_true(n > 0, "light states left of what the title warmed (%d)" % n)
+	assert_true(n > 0, "light states left of what the title warmed and turning round sees (%d)" % n)
 	assert_eq(late, [], "what the title warmed of the view all round: its other light states before the warp")
 	await _free(w)
 

@@ -1233,10 +1233,11 @@ func recorded_around() -> Dictionary:
 ## loading screen's list, or else the record). At high every light state left — turning round and scanning
 ## or shooting there puts its draws in the tool lights' states (the scanner's spot, the laser's omni). At
 ## low (the tool lights stay off on a phone) the states it is recorded in (F7: the low record is used here).
-## v4.7.1 final review: at high also every draw turning round sees (`seen`, around_draws' seen_out) and the
-## record — around_draws leaves out what this session drew already in the state it is seen in (the title's
+## v4.7.1 final review: at high also every draw turning round sees (`seen`, around_draws' seen_out) —
+## around_draws leaves out what this session drew already in the state it is seen in (the title's
 ## AROUND_EARLY on a second visit or after a skipped intro, an earlier landing), and those went after the
-## warp in the tool lights' states.
+## warp in the tool lights' states. Only what this landing sees turning round: the record also lists draws
+## a run's random placement keeps out of view, and the out-of-view world waits until after the warp.
 func idle_soon(around: Dictionary, seen: Dictionary = {}) -> Dictionary:
 	var sigs := {}
 	for st in around:
@@ -1245,13 +1246,11 @@ func idle_soon(around: Dictionary, seen: Dictionary = {}) -> Dictionary:
 	if GameState.quality == "high":
 		for sig in seen:
 			sigs[sig] = []
-		for sig in recorded_around():
-			sigs[sig] = []
-		for sig in sigs:
-			sigs[sig] = Warmup.STATES + ["shadow"]
-		return sigs
 	if sigs.is_empty():
 		sigs = recorded_around()
+	if GameState.quality == "high":
+		for sig in sigs:
+			sigs[sig] = Warmup.STATES + ["shadow"]
 	return sigs
 
 ## The draws (from Warmup.draws) the first frame from the explorer's eye draws and has not drawn in that
