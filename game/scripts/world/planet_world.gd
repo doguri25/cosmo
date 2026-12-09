@@ -1001,11 +1001,12 @@ var warm_frames := 0
 var warm_counts := {}
 var around_filled := 0
 var warm_frames_without_around := 0
-## v4.7.1 P1/P3: where the loading screen does not draw the whole view all round (after the intro's held
-## cuts at high; at low with no intro this session), the most draws of the recorded view all round it
-## puts in the room a light state's last frame leaves (no frame more), by quality. Measured on a first
-## run (docs/perf/v4.7.1-first-run.md): each costs its compile in that frame, 0.2–0.4 s on a computer.
-const AROUND_FILL := {"high": 6, "low": 16}
+## v4.7.1 P1: at high quality after the intro's held cuts (the loading screen does not draw the whole view
+## all round), the most draws of the recorded view all round it puts in the room a light state's last frame
+## leaves (no frame more). Each still costs its compile in that frame — 0.4–0.5 s on a computer, software
+## GL (docs/perf/v4.7.1-first-run.md): six made the first landing 1.4 s longer, past the 0.5 s it may grow.
+## None at low: on a phone's second visit five made its loading screen 2.3 s longer (+1 s at most).
+const AROUND_FILL := 2
 
 func warm_context() -> String:
 	return Warmup.world_context(GameState.quality)
@@ -1227,14 +1228,11 @@ static func warm_passes(lists: Array) -> Array:
 		out.append([st, by[st], only])
 	return out
 
-## v4.7.1 P1/P3: whether the loading screen fills its frames' room with the recorded view all round (it
-## does not draw the whole of it, warms_around): at high, after the intro's held cuts warmed this map (what
-## they left of it); at low, when the intro did not warm it this session (a second visit) — after the
-## intro a phone's first visit compiled nothing turning round (v4.7).
+## v4.7.1 P1: whether the loading screen fills its frames' room with the recorded view all round: at high,
+## after the intro's held cuts warmed this map (what they left of it; it does not draw the whole of it,
+## warms_around). At low the idle warm-up takes the recorded view all round (idle_soon).
 func fills_around() -> bool:
-	if warms_around() or region_id != Regions.MAIN or not AROUND_FILL.has(GameState.quality):
-		return false
-	return GameState.quality == "high" or Warmup.cut_planet != planet_id
+	return GameState.quality == "high" and region_id == Regions.MAIN and not warms_around()
 
 ## The recorded view all round this landing spot (data/warm_draws.json "around", the start planets' main
 ## maps): {sig: [light states]}; {} elsewhere.
@@ -1252,7 +1250,7 @@ func recorded_around() -> Dictionary:
 ## warp ({sig: [states]}, WarmupIdle.setup's `soon`): the view all round the landing spot (`around`, the
 ## loading screen's list, or else the record). At high every light state left — turning round and scanning
 ## or shooting there puts its draws in the tool lights' states (the scanner's spot, the laser's omni). At
-## low (the tool lights stay off on a phone) the states it is recorded in: what the loading screen left.
+## low (the tool lights stay off on a phone) the states it is recorded in (F7: the low record is used here).
 func idle_soon(around: Dictionary) -> Dictionary:
 	var sigs := {}
 	for st in around:
@@ -1267,7 +1265,7 @@ func idle_soon(around: Dictionary) -> Dictionary:
 
 ## Puts draws of the recorded view all round (the world's own draws, in a recorded light state not drawn
 ## nor listed yet, closest to the landing spot first) in the room each light state's last frame leaves,
-## AROUND_FILL[quality] at most in all. Returns how many.
+## AROUND_FILL at most in all. Returns how many.
 func _fill_around(passes: Array, draws: Array) -> int:
 	var rec := recorded_around()
 	if rec.is_empty():
@@ -1282,7 +1280,7 @@ func _fill_around(passes: Array, draws: Array) -> int:
 	for e in cand:
 		dist[e["sig"]] = Warmup.distance_of(e, eye)
 	cand.sort_custom(func(a, b): return dist[a["sig"]] < dist[b["sig"]])
-	var most: int = AROUND_FILL[GameState.quality]
+	var most := AROUND_FILL
 	var n := 0
 	for p in passes:
 		var st: String = p[0]

@@ -5,18 +5,18 @@ extends "res://tests/test_case.gd"
 ##    covers (P6);
 ##  * the landing's loading screen draws each light state in one run of frames — the first frame's draws,
 ##    what is at hand and the view all round together — not a short frame per list (P5);
-##  * where it does not draw the whole view all round (after the intro's held cuts; at low quality), it
-##    fills the room left in a light state's last frame with the recorded view all round the landing spot
-##    (P1, P3/F7); the idle warm-up takes the rest of that view, and its other light states (the tool
-##    lights: scanner and laser), before the warp (P2/F6).
+##  * at high quality after the intro's held cuts (it does not draw the whole view all round), it fills
+##    the room left in a light state's last frame with a few of the recorded view all round the landing
+##    spot (P1); the idle warm-up takes the rest of that view — at high in its other light states too (the
+##    tool lights: scanner and laser) — before the warp (P2/F6), at low the recorded view (P3/F7).
 ## Counters and frame orders only (no absolute times: the machine running the tests may be busy).
 
 const PW = preload("res://scripts/world/planet_world.gd")
 var _pw: Script = load("res://scripts/world/planet_world.gd")
 
-## The most draws of the recorded view all round a loading screen puts in its frames' room, by quality.
-func _fill_most(q: String) -> int:
-	return int(_pw.get_script_constant_map().get("AROUND_FILL", {}).get(q, 0))
+## The most draws of the recorded view all round a loading screen puts in its frames' room (high quality).
+func _fill_most() -> int:
+	return int(_pw.get_script_constant_map().get("AROUND_FILL", 0))
 
 func after_each(_t) -> void:
 	WarmupIdle.mobile_override = -1
@@ -134,12 +134,13 @@ func _around_left(w: Node) -> Dictionary:
 				out[e["sig"]].append(st)
 	return out
 
-## Low quality (a phone), no intro this session (a second visit): the loading screen does not draw the
-## whole view all round (measured in v4.7: it doubled the loading screen), but fills the room left in a
-## light state's last frame with the recorded view all round the landing spot — no frame more — and the
-## idle warm-up takes the rest of it first, before the warp (F7: the low record's "around" is used).
-## Measured on a phone's second visit: turning left compiled it in 1.0–3.4 s frames.
-func test_low_landing_fills_its_frames_with_the_recorded_view_all_round() -> void:
+## Low quality (a phone), no intro this session (a second visit): the loading screen draws none of the
+## view all round (v4.7: all of it doubled the loading screen; v4.7.1: filling its frames' room with a few
+## of the recorded draws lengthened it 2.3 s, each a 0.5 s compile on a phone, docs/perf/v4.7.1-first-run.md)
+## and draws no frame more for it; the idle warm-up takes the recorded view all round the landing spot
+## first, before the warp (F7: the low record's "around" is used there). Measured on a phone's second
+## visit: turning left compiled it in 1.0–3.4 s frames.
+func test_low_landing_leaves_the_recorded_view_all_round_to_the_idle_frames() -> void:
 	expect_error("material_get_instance_shader_parameters")   # dummy renderer noise
 	expect_error("Parameter \"material\" is null")
 	WarmupIdle.start_delay_ms = 1000000
@@ -151,7 +152,7 @@ func test_low_landing_fills_its_frames_with_the_recorded_view_all_round() -> voi
 	assert_true(rec_n > 10, "the low record knows the view all round novaterra's landing (%d)" % rec_n)
 	var w = await _world("novaterra", "low")
 	assert_false(w.warms_around(), "(low: not the whole view all round)")
-	assert_true(w.around_filled > 0, "the loading screen filled its frames with some of it (%d)" % w.around_filled)
+	assert_eq(w.around_filled, 0, "none of it behind the loading screen")
 	var want := 0
 	for st in w.warm_counts:
 		want += ceili(w.warm_counts[st] / float(PW.WARM_PER_FRAME))
@@ -160,7 +161,7 @@ func test_low_landing_fills_its_frames_with_the_recorded_view_all_round() -> voi
 	_assert_around_before_the_warp(w, "low")
 	await _free(w)
 
-## ... but not after the intro's held cuts at low (a phone's first visit compiled nothing turning round,
+## ... and after the intro's held cuts at low (a phone's first visit compiled nothing turning round,
 ## v4.7; its first landing must not get longer).
 func test_low_landing_after_the_intro_leaves_the_view_all_round() -> void:
 	expect_error("material_get_instance_shader_parameters")   # dummy renderer noise
@@ -170,6 +171,7 @@ func test_low_landing_after_the_intro_leaves_the_view_all_round() -> void:
 	Warmup.cut_planet = "novaterra"
 	var w = await _world("novaterra", "low")
 	assert_eq(w.around_filled, 0, "nothing of the view all round behind a first visit's loading screen")
+	_assert_around_before_the_warp(w, "low after the intro")
 	await _free(w)
 
 ## High quality after the intro's held cuts (a first visit): what they left of the view all round fills
@@ -184,7 +186,7 @@ func test_high_landing_after_the_intro_fills_its_frames_with_what_the_cuts_left(
 	var w = await _world("novaterra", "high")
 	assert_false(w.warms_around(), "(after the intro: not the whole view all round)")
 	assert_true(w.around_filled > 0, "the loading screen filled its frames with some of it (%d)" % w.around_filled)
-	assert_true(w.around_filled <= _fill_most("high"), "at most %d at high (%d)" % [_fill_most("high"), w.around_filled])
+	assert_true(w.around_filled <= _fill_most(), "at most %d (%d)" % [_fill_most(), w.around_filled])
 	assert_eq(w.warm_frames, w.warm_frames_without_around, "no frame more for it")
 	_assert_around_before_the_warp(w, "high")
 	await _free(w)
