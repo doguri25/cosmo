@@ -57,6 +57,12 @@ var started_ms := 0
 var done_ms := -1
 var warp_reached_ms := -1
 var planet_of: Callable     # the screen's chosen start planet now (title: selected_planet)
+## v4.7.1 P6: whether the stage is set up — the planet's sky and sun, the camera, the queue — in the frame
+## the warm-up starts in, drawing the sky there (a frame of its own before the first proxy). False: not
+## until the gate first lets it warm, nothing drawn before. The title after the intro rests (title.gd
+## rests_on_intro): its first frame — the intro→title transition, outside the covers — drew the stage's
+## sky for nothing and built a queue it never drew (measured on a first run: 1.1 → 0.57 s on a computer).
+var stage_now := true
 var _sky: Node3D = null
 var _cam: Camera3D = null
 var _rig: Node3D = null
@@ -78,7 +84,10 @@ func _ready() -> void:
 	name = "WarmupPre"
 	set_meta("warmup_proxy", true)
 	started_ms = Time.get_ticks_msec()
-	_begin()
+	if stage_now:
+		_begin()
+	else:
+		get_viewport().disable_3d = true
 
 func _exit_tree() -> void:
 	# the screen is left (or the warm-up is done): the next scene sets its own 3D
@@ -112,7 +121,7 @@ func _begin() -> void:
 	_proxy = null
 	_warp = []   # (a warp warm-up under way goes with its viewport; its steps left come back in the queue)
 	RenderBudget.apply_base(get_viewport(), quality)   # as the world sets it (the variants follow MSAA)
-	get_viewport().disable_3d = false
+	get_viewport().disable_3d = not stage_now   # (set up later: the next proxy draws the sky with it)
 	_sky = SkyWeather.new()
 	_sky.name = "Sky"
 	add_child(_sky)
@@ -218,6 +227,10 @@ func _process(_dt: float) -> void:
 	if _proxy != null:   # drawn in the frame that just ended
 		_proxy.queue_free()
 		_proxy = null
+	if _cam == null:   # not set up yet (stage_now false): once the gate first lets it warm
+		if (gate.call() if gate.is_valid() else PACED) != NONE and SceneCover.of(get_tree()) == null:
+			_begin()
+		return
 	if GameState.quality != quality or (planet_of.is_valid() and _chosen() != planet and steps < 4):
 		_begin()   # another quality (or, before much is done, another start planet): its own variants
 		return

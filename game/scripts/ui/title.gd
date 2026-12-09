@@ -61,6 +61,7 @@ func start_warmup() -> WarmupPre:
 	var pre := WarmupPre.new()
 	pre.planet_of = warm_planet
 	pre.gate = warm_gate
+	pre.stage_now = not rests_on_intro()   # v4.7.1 P6: resting, it sets nothing up and draws no 3D frame
 	add_child(pre)
 	return pre
 
@@ -71,12 +72,13 @@ func start_warmup() -> WarmupPre:
 func warm_gate() -> int:
 	if sliding():
 		return WarmupPre.NONE
-	# v4.6 review: rests only on the planet the intro warmed (free mode offers every planet: another one
-	# is warmed here, or its draws compile in the first minute of play), and only after an intro that ran
-	# to its end (one skipped part-way warmed little)
-	if Warmup.cut_proxies > 0 and Warmup.cut_planet != "" and Warmup.cut_planet == warm_planet():
-		return WarmupPre.NONE
-	return WarmupPre.PACED
+	return WarmupPre.NONE if rests_on_intro() else WarmupPre.PACED
+
+## v4.6 review: rests only on the planet the intro warmed (free mode offers every planet: another one is
+## warmed here, or its draws compile in the first minute of play), and only after an intro that ran to its
+## end (one skipped part-way warmed little).
+func rests_on_intro() -> bool:
+	return Warmup.cut_proxies > 0 and Warmup.cut_planet != "" and Warmup.cut_planet == warm_planet()
 
 ## The start planet a new or continued game in the chosen mode lands on (what the warm-up warms).
 func warm_planet() -> String:
