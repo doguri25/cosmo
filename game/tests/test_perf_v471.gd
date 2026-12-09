@@ -46,6 +46,8 @@ func _free(w: Node) -> void:
 ## its length).
 func test_title_after_the_intro_draws_no_3d_frame_of_its_own() -> void:
 	GameState.reset()
+	for m in GameState.MODES:   # no saved game: a free slot with progress would start (and warm) its last planet
+		DirAccess.remove_absolute(GameState.slot_path(m))
 	Warmup.release()
 	Warmup.cut_proxies = 12
 	Warmup.cut_planet = "novaterra"
