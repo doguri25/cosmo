@@ -994,19 +994,9 @@ func _hold_world(on: bool) -> void:
 ## frames (WarmupIdle), or was warmed on the title screen (WarmupPre). The shaders are kept for the session.
 var warm_idle: WarmupIdle = null
 var render_budget: RenderBudget = null
-## v4.7.1 P: what the last landing's loading screen drew (tests, the perf probe): frames, proxies per
-## light state, how many of them came from the recorded view all round (filling a frame's room), and the
-## frames it would have drawn without those.
+## v4.7.1 P: what the last landing's loading screen drew (tests): frames, and proxies per light state.
 var warm_frames := 0
 var warm_counts := {}
-var around_filled := 0
-var warm_frames_without_around := 0
-## v4.7.1 P1: at high quality after the intro's held cuts (the loading screen does not draw the whole view
-## all round), the most draws of the recorded view all round it puts in the room a light state's last frame
-## leaves (no frame more). Each still costs its compile in that frame — 0.4–0.5 s on a computer, software
-## GL (docs/perf/v4.7.1-first-run.md): six made the first landing 1.4 s longer, past the 0.5 s it may grow.
-## None at low: on a phone's second visit five made its loading screen 2.3 s longer (+1 s at most).
-const AROUND_FILL := 2
 
 func warm_context() -> String:
 	return Warmup.world_context(GameState.quality)
@@ -1049,10 +1039,6 @@ func _warm_up(term: Node) -> void:
 	# landing — while moving, when the idle warm-up rests — finds its shaders compiled (spec v4.5 §1); the
 	# idle warm-up does its other light states first. v4.7.1 P5: one run of frames per light state.
 	var passes := warm_passes([groups, hand, around])
-	warm_frames_without_around = 0
-	for p in passes:
-		warm_frames_without_around += ceili(p[1].size() / float(WARM_PER_FRAME))
-	around_filled = _fill_around(passes, draws) if fills_around() else 0
 	var total := 0
 	for p in passes:
 		total += p[1].size()
@@ -1228,12 +1214,6 @@ static func warm_passes(lists: Array) -> Array:
 		out.append([st, by[st], only])
 	return out
 
-## v4.7.1 P1: whether the loading screen fills its frames' room with the recorded view all round: at high,
-## after the intro's held cuts warmed this map (what they left of it; it does not draw the whole of it,
-## warms_around). At low the idle warm-up takes the recorded view all round (idle_soon).
-func fills_around() -> bool:
-	return GameState.quality == "high" and region_id == Regions.MAIN and not warms_around()
-
 ## The recorded view all round this landing spot (data/warm_draws.json "around", the start planets' main
 ## maps): {sig: [light states]}; {} elsewhere.
 func recorded_around() -> Dictionary:
@@ -1262,40 +1242,6 @@ func idle_soon(around: Dictionary) -> Dictionary:
 		for sig in sigs:
 			sigs[sig] = Warmup.STATES + ["shadow"]
 	return sigs
-
-## Puts draws of the recorded view all round (the world's own draws, in a recorded light state not drawn
-## nor listed yet, closest to the landing spot first) in the room each light state's last frame leaves,
-## AROUND_FILL at most in all. Returns how many.
-func _fill_around(passes: Array, draws: Array) -> int:
-	var rec := recorded_around()
-	if rec.is_empty():
-		return 0
-	var listed := {}
-	for p in passes:
-		for e in p[1]:
-			listed[p[0] + "|" + e["sig"]] = true
-	var eye := player.camera.global_position
-	var cand := draws.filter(func(e): return rec.has(e["sig"]))
-	var dist := {}
-	for e in cand:
-		dist[e["sig"]] = Warmup.distance_of(e, eye)
-	cand.sort_custom(func(a, b): return dist[a["sig"]] < dist[b["sig"]])
-	var most := AROUND_FILL
-	var n := 0
-	for p in passes:
-		var st: String = p[0]
-		var room: int = (WARM_PER_FRAME - p[1].size() % WARM_PER_FRAME) % WARM_PER_FRAME
-		if st == "shadow" or room == 0:
-			continue
-		for e in cand:
-			if room == 0 or n >= most:
-				break
-			if rec[e["sig"]].has(st) and not listed.has(st + "|" + e["sig"]) and not Warmup.drawn_in(e["sig"], st):
-				p[1].append(e)
-				listed[st + "|" + e["sig"]] = true
-				room -= 1
-				n += 1
-	return n
 
 ## The draws (from Warmup.draws) the first frame from the explorer's eye draws and has not drawn in that
 ## light state this session, by light state ("", "o", "s", "os"; "shadow": only casting a shadow into
