@@ -244,6 +244,51 @@ func test_tool_lights_all_round_meet_only_warmed_light_states() -> void:
 	assert_eq(cold, [], "no world draw a tool light lights is in a light state not drawn yet")
 	await _free(w)
 
+## High quality, no intro this session, but the title warmed part of the recorded view all round in the
+## light states it is recorded in (a second visit, or the intro skipped: WarmupPre's AROUND_EARLY, then the
+## explorer pressed start). The loading screen's view all round leaves those out (drawn in that state),
+## and their other light states — the tool lights' — still come before the warp in the idle queue (final
+## review: they went to the rest of the world, after the warp).
+func test_high_landing_after_the_title_warmed_part_of_the_view_all_round() -> void:
+	expect_error("material_get_instance_shader_parameters")   # dummy renderer noise
+	expect_error("Parameter \"material\" is null")
+	WarmupIdle.start_delay_ms = 1000000
+	Warmup.release()
+	Warmup.cut_planet = ""
+	var marked := {}
+	var k := 0
+	for r in Warmup.recorded("high"):
+		var sts: Array = r.get("around", {}).get("novaterra", [])
+		if sts.is_empty():
+			continue
+		k += 1
+		if k % 2 == 0:
+			continue
+		for st in sts:
+			Warmup.mark_drawn(r["sig"], st)
+		marked[r["sig"]] = true
+	assert_true(marked.size() > 5, "the title warmed part of the recorded view all round (%d)" % marked.size())
+	var w = await _world("novaterra", "high")
+	assert_true(w.warms_around(), "(no intro: the view all round at the landing)")
+	var early := {}
+	for it in w.warm_idle.queue:
+		if it.has("warp"):
+			break
+		if it.has("e"):
+			early[it["e"]["sig"] + "#" + it["state"]] = true
+	var n := 0
+	var late := []
+	for e in Warmup.draws(w, w.warm_context()):
+		if not marked.has(e["sig"]):
+			continue
+		for st in Warmup.steps_left(e["sig"], e["cast"]):
+			n += 1
+			if not early.has(e["sig"] + "#" + st):
+				late.append("[%s] %s" % [st, String(e["sig"]).left(60)])
+	assert_true(n > 0, "light states left of what the title warmed (%d)" % n)
+	assert_eq(late, [], "what the title warmed of the view all round: its other light states before the warp")
+	await _free(w)
+
 ## The light state each world draw near the explorer is in now ({sig: state}; test_perf_v45's).
 func _world_states(w: Node) -> Dictionary:
 	var out := {}

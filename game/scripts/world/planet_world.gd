@@ -1032,7 +1032,8 @@ func _warm_up(term: Node) -> void:
 			hand[st].append_array(lit[st])
 	PerfMarks.mark("warm_lists")   # (v4.7.1 P: what listing the draws costs, apart from drawing them)
 	# v4.7 P: then the view all round the landing spot (what turning around brings into view)
-	var around := around_draws(draws, [groups, hand]) if warms_around() else {}
+	var around_seen := {}   # (v4.7.1 final review: every draw turning round sees, drawn already or not)
+	var around := around_draws(draws, [groups, hand], around_seen) if warms_around() else {}
 	PerfMarks.mark("warm_around")
 	# the first frame's draws, then (v4.5) what the explorer has at hand in the light states it may meet
 	# near the landing: the tool effects, waiting hidden until used. A tool used in the first second after
@@ -1074,7 +1075,7 @@ func _warm_up(term: Node) -> void:
 	PerfMarks.mark("warmup")
 	Warmup.stamp("warm_idle")
 	warm_idle = WarmupIdle.new()
-	warm_idle.setup(self, draws, player.global_position, at_hand, first, idle_soon(around))
+	warm_idle.setup(self, draws, player.global_position, at_hand, first, idle_soon(around, around_seen))
 	add_child(warm_idle)
 
 ## At high quality the tools light the world: the scanner's cone (a spot light, as far as it reaches) and
@@ -1156,7 +1157,8 @@ func warms_around() -> bool:
 	# v4.7.1: the intro warms the start planet's main map (WarmupPre: planet_view(planet, "main")), so another
 	# region of that planet draws its view all round here too
 	return WarmupPre.AROUND_EARLY.has(GameState.quality) and (Warmup.cut_planet != planet_id or region_id != Regions.MAIN)
-func around_draws(draws: Array, planned: Array = []) -> Dictionary:
+## `seen_out` (v4.7.1 final review) gets every draw a turn sees, drawn this session or not ({sig: true}).
+func around_draws(draws: Array, planned: Array = [], seen_out: Dictionary = {}) -> Dictionary:
 	var have := {}
 	for groups in planned:
 		for st in groups:
@@ -1173,7 +1175,7 @@ func around_draws(draws: Array, planned: Array = []) -> Dictionary:
 		# right and left in turn, the nearest turns first: 45° right, 45° left, 90° right ... behind
 		var turn := TAU / AROUND_STEPS * floorf((k + 1) / 2.0) * (1.0 if k % 2 == 1 else -1.0)
 		player.set_look(yaw0 - turn, pitch0)
-		var g := first_frame_draws(draws)
+		var g := first_frame_draws(draws, seen_out)
 		for st in g:
 			for e in g[st]:
 				if have.has(st + "|" + e["sig"]):
@@ -1231,23 +1233,34 @@ func recorded_around() -> Dictionary:
 ## loading screen's list, or else the record). At high every light state left — turning round and scanning
 ## or shooting there puts its draws in the tool lights' states (the scanner's spot, the laser's omni). At
 ## low (the tool lights stay off on a phone) the states it is recorded in (F7: the low record is used here).
-func idle_soon(around: Dictionary) -> Dictionary:
+## v4.7.1 final review: at high also every draw turning round sees (`seen`, around_draws' seen_out) and the
+## record — around_draws leaves out what this session drew already in the state it is seen in (the title's
+## AROUND_EARLY on a second visit or after a skipped intro, an earlier landing), and those went after the
+## warp in the tool lights' states.
+func idle_soon(around: Dictionary, seen: Dictionary = {}) -> Dictionary:
 	var sigs := {}
 	for st in around:
 		for e in around[st]:
 			sigs[e["sig"]] = []
-	if sigs.is_empty():
-		sigs = recorded_around()
 	if GameState.quality == "high":
+		for sig in seen:
+			sigs[sig] = []
+		for sig in recorded_around():
+			sigs[sig] = []
 		for sig in sigs:
 			sigs[sig] = Warmup.STATES + ["shadow"]
+		return sigs
+	if sigs.is_empty():
+		sigs = recorded_around()
 	return sigs
 
 ## The draws (from Warmup.draws) the first frame from the explorer's eye draws and has not drawn in that
 ## light state this session, by light state ("", "o", "s", "os"; "shadow": only casting a shadow into
 ## the view), each list closest first.
-func first_frame_draws(draws: Array) -> Dictionary:
+func first_frame_draws(draws: Array, seen_out: Dictionary = {}) -> Dictionary:
 	var seen := Warmup.seen(player.camera, draws, sky.sun)
+	for sig in seen:   # (every draw in view, drawn this session or not: around_draws)
+		seen_out[sig] = true
 	var lights := Warmup.lights_in_view(player.camera, Warmup.lights_under(self))
 	var eye := player.camera.global_position
 	var groups := {}
