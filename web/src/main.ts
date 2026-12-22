@@ -11,7 +11,7 @@ import "./fonts/shell-ko.css";
 import "./style.css";
 import { startNebula } from "./nebula";
 import { choosePack, deviceHints, isHandheld, probeTextures } from "./packs";
-import { readBuildInfo, shellIsCurrent, startServiceWorker, usesServiceWorker } from "./pwa";
+import { offlineNeeds, readBuildInfo, startServiceWorker, usesServiceWorker } from "./pwa";
 import { startStars } from "./stars";
 import { startLoader, type Got, type Source } from "./store";
 import { keepCanvasFitted } from "./viewport";
@@ -209,11 +209,11 @@ async function boot() {
   const addons = startAddons({ addons: pack.addons, planets: build.planets, ship: build.ship }, choice.kind, loader, core, new Promise((r) => (engineIsUp = r)));
   window.__exolens_packs = addons.api;
   // first the space of what this build does not use: an older engine, v4.7's one big pack. While an
-  // offline start would still be the older build, its files stay until there is no room for them.
+  // offline start would still be an older build, that one's files stay until there is no room for them.
   const names = core.concat(Object.values(pack.addons).map((f) => fileOf(f).url));
   const tidy = async () => {
-    const all = !usesServiceWorker() || (await shellIsCurrent(build.version));
-    await (all ? loader.prune(names) : loader.keep(names));
+    const older = usesServiceWorker() ? await offlineNeeds(build.version) : [];
+    await (older ? loader.prune(names, older) : loader.keep(names));
   };
   const tidied = () => tidy().catch((e) => console.warn("prune:", e));
   if (usesServiceWorker()) navigator.serviceWorker.addEventListener("controllerchange", tidied);   // (the new worker has taken over)

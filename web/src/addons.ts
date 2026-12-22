@@ -119,8 +119,8 @@ export function startAddons(manifest: AddonManifest, kind: string, loader: Loade
     if (e.state === "ready" || e.state === "mounted") return Promise.resolve();
     let p = running.get(name);
     if (!p) {
-      // The link is the player's now. The same pack on its way ahead starts over too: that download may
-      // be stalled, and would keep the player for all its tries.
+      // The link is the player's now. The same pack on its way ahead is asked for anew, from its last whole
+      // part on: that download may be stalled, and would keep the player for all its tries.
       if (ahead && (ahead.name === name || !e.stored)) ahead.stop.abort();
       p = bring(name).finally(() => {
         running.delete(name);

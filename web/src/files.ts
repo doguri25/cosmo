@@ -22,6 +22,9 @@
 // version; an answer that does not go on exactly there (a server without Range sends the whole file)
 // starts the file over: two answers that do not fit are never put together.
 
+/** The big files' cache, across releases (web/pwa/sw.js keeps it). */
+export const FILES_CACHE = "exolens-files";
+
 export interface FileSpec {
   name: string;   // for messages and progress
   url: string;    // absolute
@@ -636,16 +639,18 @@ export function createFiles(env: Env, cacheName: string) {
 
     /** Removes every big file this build does not name (an older engine, v4.7's one big pack, the other
      *  kind of pack) from every exolens-* cache. Parts of this build's files that never got their index
-     *  entry stay: the next download goes on from them. */
-    async prune(keepUrls: string[]): Promise<number> {
+     *  entry stay: the next download goes on from them. `older`: what an older shell still needs to start
+     *  offline (pwa.ts offlineNeeds): whole files of it stay too. */
+    async prune(keepUrls: string[], older: string[] = []): Promise<number> {
       const keep = (mine = new Set(keepUrls.map(pathOf)));
+      const old = new Set(older.map(pathOf));
       if (!env.caches) return 0;
       let gone = 0;
       for (const name of await env.caches.keys()) {
         if (!name.startsWith("exolens-")) continue;
         const cache = await env.caches.open(name);
         for (const [path, e] of await listing(cache)) {
-          if (!BIG.test(path) || (name === cacheName && keep.has(path))) continue;   // the shell's own small files are the service worker's
+          if (!BIG.test(path) || (name === cacheName && keep.has(path)) || (e.index && old.has(path))) continue;   // the shell's own small files are the service worker's
           const free = await claim(e.url);   // (an older build may still run in another tab)
           if (!free) continue;
           try {

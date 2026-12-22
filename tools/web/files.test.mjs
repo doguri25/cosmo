@@ -682,3 +682,31 @@ test("the parts of a tab that is still storing are not another's to go on from; 
   same((await b.net.get(f.spec, { deliver: true })).buffer, f.data);
   assert.deepEqual(b.from, ["", "bytes=5000-"]);
 });
+
+test("while an older shell starts offline its files stay, and those of builds before it go", async () => {
+  const f = file("core.4.pck.gz", 3000);
+  const { net, store } = setup([f]);
+  await net.get(f.spec, { deliver: false });
+  const c = await store.open(CACHE);
+  const put = async (n) => { for (const u of [`${n}?part=0`, n]) await c.put(BASE + u, new Response(new Uint8Array(700))); };
+  for (const n of ["core.1.pck.gz", "core.2.pck.gz", "packs/sky.2.pck.gz", "core.3.pck.gz", "index.3.wasm.gz"]) await put(n);
+  await c.put(`${BASE}packs/ship.2.pck.gz?part=0`, new Response("half of it: of no use offline"));
+  const own = await store.open("exolens-4.3.0-abc");   // v4.3 kept them with its shell
+  await own.put(`${BASE}core.2.pck.gz`, new Response("x"));
+  await own.put(`${BASE}core.1.pck.gz`, new Response("x"));
+  const old = ["core.2.pck.gz", "packs/sky.2.pck.gz", "packs/ship.2.pck.gz"].map((n) => BASE + n);
+  await net.prune([f.spec.url], old);
+  const left = [...new Set(store.names().map((n) => n.split("?")[0]))];
+  assert.deepEqual(left, ["core.2.pck.gz", "core.4.pck.gz", "packs/sky.2.pck.gz"]);
+  assert.deepEqual(store.names("exolens-4.3.0-abc"), ["core.2.pck.gz"]);
+  // they are still the first whole files to make room
+  const next = file("next.4.pck.gz", 1500, 2);
+  const t = setup([next], { caches: store });
+  await t.net.prune([f.spec.url, next.spec.url], old);
+  store.quota = store.used() + 500;
+  await t.net.get(next.spec, { deliver: false });
+  assert.deepEqual(await t.net.stored([f.spec.url, next.spec.url]), [f.spec.url, next.spec.url]);
+  assert.ok(!store.names().includes("core.2.pck.gz"), String(store.names()));
+  await net.prune([f.spec.url]);
+  assert.ok(store.names().every((n) => n.startsWith("core.4")), String(store.names()));
+});

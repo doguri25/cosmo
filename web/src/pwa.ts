@@ -3,7 +3,7 @@
 // (store.ts), so the engine never waits for a worker and never gets files of another build from one.
 
 import type { PackFile } from "./addons";
-import { FILES_CACHE } from "./store";
+import { FILES_CACHE } from "./files.ts";
 
 export interface BuildInfo {
   version: string;
@@ -26,16 +26,34 @@ export function readBuildInfo(): BuildInfo | null {
   return null;
 }
 
-/** False while an offline start would still show an older build's shell: its engine and packs are worth
- *  keeping until this build's service worker has stored the new one (v4.8 opened once and closed at once
- *  left the old shell without its pack). */
-export async function shellIsCurrent(version: string): Promise<boolean> {
+/** The engine and the packs an offline start still needs of an older build (v4.8 opened once and closed at
+ *  once left the old shell without its pack): none once this build's service worker has stored the new
+ *  shell. A worker that never gets that far must not let the files of build after build pile up, so it is
+ *  only what the shell that would start names (its worker is the active one), in its index.html. null: that
+ *  shell cannot be read (before v4.4 it does not name its engine). */
+export async function offlineNeeds(version: string): Promise<string[] | null> {
+  const mine = `exolens-${version}`;
+  const index = new URL("index.html", window.location.href).href;
+  let older: string[];
   try {
-    const mine = `exolens-${version}`;
-    const older = (await caches.keys()).some((n) => n.startsWith("exolens-") && n !== FILES_CACHE && n !== mine);
-    return !older || (await caches.match(new URL("index.html", window.location.href).href, { cacheName: mine })) !== undefined;
+    older = (await caches.keys()).filter((n) => n.startsWith("exolens-") && n !== FILES_CACHE && n !== mine);
+    if (older.length === 0 || (await caches.match(index, { cacheName: mine }))) return [];
   } catch {
-    return true;   // no Cache Storage: nothing to keep
+    return [];   // no Cache Storage: nothing to keep
+  }
+  try {
+    const active = (await navigator.serviceWorker.getRegistration())?.active?.scriptURL;
+    const running = active && `exolens-${new URL(active).searchParams.get("v")}`;
+    const names: string[] = [];
+    for (const cacheName of running && older.includes(running) ? [running] : older) {
+      const page = await caches.match(index, { cacheName });
+      if (!page) continue;   // a worker that could not finish installing leaves an empty cache
+      const info = JSON.parse(/<script id="exo-build"[^>]*>(.*?)<\/script>/s.exec(await page.text())![1]) as BuildInfo;
+      names.push(info.engine.file, ...Object.values(info.packs).flatMap((p) => [p.file, ...Object.values(p.addons || {}).map((f) => f.file)]));
+    }
+    return names.length ? names.map((n) => new URL(n, index).href) : null;
+  } catch {
+    return null;
   }
 }
 

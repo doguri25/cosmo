@@ -4,20 +4,17 @@
 // The work happens in a dedicated worker (loader.worker.ts, files.ts); where workers are missing the
 // same code runs on the page.
 import { startCalls, type Asker } from "./calls.ts";
-import { createFiles, type FileSpec, type GetOptions, type Got, type Source } from "./files.ts";
+import { createFiles, FILES_CACHE, type FileSpec, type GetOptions, type Got, type Source } from "./files.ts";
 import LoaderWorker from "./loader.worker.ts?worker&inline";
 
 export type { FileSpec, Got, Source };
 export interface Loader {
   get(file: FileSpec, opt: GetOptions): Promise<Got>;
   stored(urls: string[]): Promise<string[]>;
-  prune(keepUrls: string[]): Promise<number>;
+  prune(keepUrls: string[], older?: string[]): Promise<number>;
   keep(urls: string[]): Promise<void>;
   drop(urls: string[]): Promise<void>;
 }
-
-/** The big files, by content name, across releases (web/pwa/sw.js keeps this cache). */
-export const FILES_CACHE = "exolens-files";
 
 /** `store`: keep the files in Cache Storage (false: &store=0, memory comparisons). `onStored`: a file is
  *  completely stored now. */
@@ -43,7 +40,7 @@ export function startLoader(store: boolean, onStored: (url: string) => void): Lo
   return {
     get: (file, opt) => ask<Got>({ type: "get", file, deliver: opt.deliver, protect: opt.protect || [] }, { onProgress: opt.onProgress, signal: opt.signal }),
     stored: (urls) => ask<string[]>({ type: "stored", urls }),
-    prune: (urls) => ask<number>({ type: "prune", urls }),
+    prune: (urls, older = []) => ask<number>({ type: "prune", urls, older }),
     keep: (urls) => ask<void>({ type: "keep", urls }),
     drop: (urls) => ask<void>({ type: "drop", urls }),
   };

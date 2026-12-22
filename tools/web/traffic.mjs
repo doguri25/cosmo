@@ -10,7 +10,7 @@ export function trackTraffic(page) {
     const res = await r.response().catch(() => null);
     if (!res || res.fromServiceWorker()) return;
     const bytes = Number(res.headers()["content-length"] || 0);
-    if (/^https?:/.test(r.url()) && res.status() === 200) got.push({ at, name: new URL(r.url()).pathname.split("/").pop(), bytes });
+    if (/^https?:/.test(r.url()) && [200, 206].includes(res.status())) got.push({ at, name: new URL(r.url()).pathname.split("/").pop(), bytes });
   });
   return {
     got,
