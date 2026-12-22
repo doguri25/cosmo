@@ -198,6 +198,7 @@ func revive() -> void:
 	state = "idle"
 	scan_progress = 0.0
 	capture_progress = 0.0
+	taken = 0   # a new school: its own specimens
 	visible = true
 	_scatter_fish()
 	_mm.multimesh.visible_instance_count = -1

@@ -362,3 +362,22 @@ func test_creatures_turn_as_fast_at_any_frame_rate() -> void:
 	assert_near(turned[10], turned[60], 0.15, "as far at 10 fps")
 	assert_near(turned[144], turned[60], 0.15, "as far at 144 fps")
 	await _free(w)
+
+## A school whose fish are all gone comes back full, but the capture tool still said "이 떼에서는 표본을
+## 충분히 얻었습니다" for the two fish taken from the old one.
+func test_a_school_that_came_back_can_be_sampled_again() -> void:
+	var w = await _fake("thalassia")
+	var s := SwimSchool.new()
+	w.add_child(s)
+	s.setup(load("res://data/species.gd").by_id("twin_shoal"), Vector3(400, w.hf.water_level - 3.0, 0), w.hf, w.hf.water_level, 0.3)
+	s.set_process(false)
+	for i in SwimSchool.SPECIMENS:
+		s.receive_capture(1.0)
+	assert_true(s.capture_refusal() != "", "enough from this school")
+	while s.count > 0:
+		s.receive_laser(9999.0)
+	assert_false(s.visible, "the school is gone")
+	s.revive()
+	assert_true(s.count > 0 and s.visible, "a new school")
+	assert_eq(s.capture_refusal(), "", "and it gives specimens again")
+	await _free(w)
