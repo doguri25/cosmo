@@ -463,6 +463,7 @@ func _build_base() -> void:
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
+	SteadyLights.add(self, "low" if low else "high")
 	_sun = DirectionalLight3D.new()
 	_sun.light_energy = 1.5
 	_sun.shadow_enabled = not low

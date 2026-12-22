@@ -14,3 +14,4 @@ exolens-web-*.zip
 .claude/worktrees/
 # perf probe runs (tools/perf_probe.sh) switch the shader cache off for one run
 game/override.cfg
+tools/.test_times

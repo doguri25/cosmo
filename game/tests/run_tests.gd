@@ -1,6 +1,8 @@
 extends SceneTree
 ## Headless test runner: godot --headless --path game -s res://tests/run_tests.gd [-- filter]
-## Runs every test_*.gd in res://tests, every method starting with "test_".
+## Runs every test_*.gd in res://tests, every method starting with "test_". The filter: a part of a file
+## name, several parted by commas, or file::method. TEST_TIMES=1 prints each file's seconds
+## (tools/test_all.sh shares the files out by them over several processes).
 
 func _initialize() -> void:
 	var filter := ""
@@ -25,8 +27,9 @@ func _initialize() -> void:
 	for f in files:
 		if not (f.begins_with("test_") and f.ends_with(".gd")) or f == "test_case.gd":
 			continue
-		if filter != "" and not f.contains(filter):
+		if filter != "" and not Array(filter.split(",")).any(func(part): return f.contains(part)):
 			continue
+		var t0 := Time.get_ticks_msec()
 		var script: GDScript = load("res://tests/" + f)
 		if script == null or not script.can_instantiate():
 			print("LOAD FAIL ", f)
@@ -62,6 +65,8 @@ func _initialize() -> void:
 				print("FAIL %s::%s" % [f, name])
 				for msg in inst.failures:
 					print("    ", msg)
+		if OS.get_environment("TEST_TIMES") == "1":
+			print("TIME %s %.1f" % [f, (Time.get_ticks_msec() - t0) / 1000.0])
 	# stop every sound and let the mixer thread release it: a stream still playing at quit is
 	# reported as a leak
 	var audio = root.get_node_or_null("Audio")

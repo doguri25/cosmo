@@ -37,7 +37,7 @@ func _at_hand(w: Node) -> Array:
 	return Warmup.draws(w.tools.fx, w.warm_context()) + Warmup.draws(w.player, w.warm_context())
 
 # ------------------------------------------------------------------ the first use of a tool
-## High quality: in every light state (the tool lights add an omni and a spot). Low: in the light states
+## High quality: in its one light state (v4.8: SteadyLights). Low: in the light states
 ## the lights near the landing give (the tool lights stay off on a phone), the others first in the idle
 ## warm-up's queue.
 func test_tool_effects_are_built_during_loading() -> void:
@@ -46,8 +46,8 @@ func test_tool_effects_are_built_during_loading() -> void:
 		var w = await _world("aether", q)
 		var hand := _at_hand(w)
 		assert_true(Warmup.draws(w.tools.fx, w.warm_context()).size() >= 6, "%s: the tool effects are listed (%d)" % [q, hand.size()])
-		var states: Array = Warmup.STATES if q == "high" else Warmup.states_near(w.player.global_position, ExplorerTools.RANGE["laser"], Warmup.lights_under(w))
-		assert_true(states.has(""), "%s: unlit at least" % q)
+		var states: Array = Warmup.states_near(w.player.global_position, ExplorerTools.RANGE["laser"], Warmup.lights_under(w))
+		assert_true(states == ["os"] if q == "high" else states.has(""), "%s: the states met here (%s)" % [q, states])
 		var left := 0
 		for e in hand:
 			for st in states:
@@ -100,13 +100,13 @@ func _resources(w: Node) -> Dictionary:
 					out[m.get_instance_id()] = "mat " + str(n.name)
 	return out
 
-## The light state each world draw near the explorer is in now ({sig: state}).
+## The light state each world draw shown near the explorer is in now ({sig: state}).
 func _world_states(w: Node) -> Dictionary:
 	var out := {}
 	var lights: Array = Warmup.lights_under(w)
 	var eye: Vector3 = w.player.camera.global_position
 	for e in Warmup.draws(w, w.warm_context()):
-		var near: Array = e["nodes"].filter(func(n): return Warmup.distance_of({"nodes": [n]}, eye) < 80.0 and not w.tools.fx.is_ancestor_of(n))
+		var near: Array = e["nodes"].filter(func(n): return (n as Node3D).is_visible_in_tree() and Warmup.distance_of({"nodes": [n]}, eye) < 80.0 and not w.tools.fx.is_ancestor_of(n))
 		if not near.is_empty():
 			out[e["sig"]] = Warmup.lit_state(near, lights)
 	return out
@@ -139,15 +139,10 @@ func test_first_scanner_use_builds_nothing_new() -> void:
 	assert_eq(created, [], "the first scan and shot create no material or mesh")
 	await _free(w)
 
-## Final review #1: at high quality the tool lights are on — the scanner's cone and the laser's flash
-## light the ground, rocks and plants near the explorer. The loading screen warms those light states
-## too: the first scan or shot after landing meets no world draw in a light state not drawn yet.
-## v4.7 P: checked as after the intro (its held cuts warmed this planet), where the loading screen does
-## not also draw the view all round (PlanetWorld.warms_around). That pass draws what turning round brings
-## into view in the light states it is seen in, not in the tool lights' (docs/perf/v4.7-first-run.md,
-## '남은 것'): with it, the 3D labels' draw is drawn lit by a lamp, and the creature this test moves in
-## front of the explorer after landing, by the pod's lamp, then wears a label in a state this check
-## counts as cold (lamp and scanner) — one the landing warmed for no draw in its view before v4.7 either.
+## Final review #1 (v4.5): at high quality the tool lights are on — the scanner's cone and the laser's flash
+## light the ground, rocks and plants near the explorer. The first scan or shot after landing meets no
+## world draw in a light state not drawn yet. v4.8 P3: because the tools change no draw's light state at
+## all (SteadyLights); checked with the lights really on, and against what the loading screen drew.
 func test_first_tool_use_at_high_quality_meets_only_warmed_light_states() -> void:
 	WarmupIdle.start_delay_ms = 600000   # (the idle warm-up waits: only the loading screen's work counts)
 	Warmup.release()
@@ -163,22 +158,24 @@ func test_first_tool_use_at_high_quality_meets_only_warmed_light_states() -> voi
 		w.tools.holding = true
 		for i in 4:
 			await tree.process_frame
-		var cold := []
-		var lit := 0
 		var states := _world_states(w)
+		assert_true(_lit_by_tools(w) > 0, "%s: its light reaches world draws near the explorer" % tool)
+		var cold := []
 		for sig in states:
-			# a draw the loading screen drew, that the tool's light puts in another light state
-			if before.has(sig) and states[sig] != before[sig] and Warmup.drawn_in(sig, before[sig]):
-				lit += 1
-				if not Warmup.drawn_in(sig, states[sig]):
-					cold.append("%s [%s → %s]" % [String(sig).left(60), before[sig], states[sig]])
-		if tool == "scanner":   # (the laser's lights are omni: near the pod's lamp they change nothing here)
-			assert_true(lit > 0, "the scanner's cone reaches world draws near the explorer")
-		assert_eq(cold, [], "%s held at high quality: no world draw it lights is in a light state not drawn yet" % tool)
+			if before.has(sig) and Warmup.is_drawn(sig) and not Warmup.drawn_in(sig, states[sig]):
+				cold.append("%s [%s → %s]" % [String(sig).left(60), before[sig], states[sig]])
+		assert_eq(cold, [], "%s held at high quality: no world draw is in a light state not drawn yet" % tool)
+		assert_eq(states.values().filter(func(st): return st != "os"), [], "%s held: every draw in its one light state" % tool)
 		w.tools.holding = false
 		await tree.process_frame
 	await _free(w)
 	Warmup.cut_planet = ""
+
+## How many world draws near the explorer the tool lights shown now reach.
+func _lit_by_tools(w: Node) -> int:
+	var shown: Array = [w.tools.muzzle_light, w.tools.impact_light, w.tools.scan_light].filter(func(l): return l.visible)
+	var eye: Vector3 = w.player.camera.global_position
+	return Warmup.draws(w, w.warm_context()).filter(func(e): return Warmup.distance_of(e, eye) < 80.0 and not w.tools.fx.is_ancestor_of(e["node"]) and Warmup.lit_state(e["nodes"], shown) != "").size()
 
 func test_tool_lights_stay_at_high_quality() -> void:
 	var w = await _world("verdant", "high", true)
@@ -289,11 +286,15 @@ func test_warp_scene_prepares_behind_the_cover() -> void:
 			assert_eq(s["t"], 0.0, "%s: the trip's clock waits during %s" % [q, s["step"]])
 		assert_true(frames.size() >= 8, "%s: the build is spread over frames (%d)" % [q, frames.size()])
 		assert_true(Warmup.is_drawn("warp:" + q), "%s: what the trip shows later (the jump, the arrival) was drawn behind the cover too" % q)
-		# its positional lights are all omni lights (the engines, the arcs, the jump's wash): its draws are
-		# warmed unlit and omni-lit, not in the spot-lit variants no light of the trip gives (a shorter wait)
-		assert_eq(Warmup.states_of(Warmup.lights_under(w)), ["", "o"], "%s: the warp's lights give the unlit and omni-lit states" % q)
+		# its own positional lights are all omni lights (the engines, the arcs, the jump's wash): on a phone its
+		# draws are warmed unlit and omni-lit, not in the spot-lit variants no light of the trip gives (a shorter
+		# wait); at high in their one state (v4.8: SteadyLights)
+		var kinds: Array = ["os"] if q == "high" else ["", "o"]
+		assert_eq(Warmup.states_of(Warmup.lights_under(w)), kinds, "%s: the light states of the trip" % q)
 		for e in Warmup.draws(w, "warp:" + q):
-			assert_false(Warmup.drawn_in(e["sig"], "s") or Warmup.drawn_in(e["sig"], "os"), "%s: %s is not warmed spot-lit" % [q, e["node"].name])
+			for st in Warmup.STATES:
+				if not st in kinds:
+					assert_false(Warmup.drawn_in(e["sig"], st), "%s: %s is not warmed in '%s'" % [q, e["node"].name, st])
 		guard = 0
 		while SceneCover.of(tree) != null and guard < 200:
 			guard += 1

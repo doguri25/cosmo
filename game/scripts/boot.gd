@@ -36,6 +36,9 @@ static func apply_args(args: Dictionary) -> void:
 		GameState.forced_time = args["time"]
 	if args.get("skip_intro", "") == "1":
 		GameState.intro_seen = true
+	# v4.8 perf: the 3D scale held (tools that compare frames of two builds pixel for pixel)
+	if String(args.get("scale", "")).is_valid_float():
+		RenderBudget.pinned = clampf(float(args["scale"]), 0.0, 1.0)
 	# v4.6 perf: the intro's held cuts (tools/perf_first_run.mjs QUERY=...); bad values are ignored
 	if String(args.get("cut_hold", "")).is_valid_int() and int(args["cut_hold"]) >= 0:
 		WarmupPre.hold_ms = int(args["cut_hold"])

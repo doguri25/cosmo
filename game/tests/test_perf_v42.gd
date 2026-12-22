@@ -375,8 +375,10 @@ func test_loading_warms_only_the_view_from_the_landing_spot() -> void:
 		elif rest:
 			rest_after += 1
 	assert_true(rest_after > 0, "the out-of-view world comes after the warp (%d)" % rest_after)
-	var first_item: Dictionary = w.warm_idle.queue[0]
-	assert_true(first_item.has("e") and seen.has(first_item["e"]["sig"]), "the first frame's other light states first")
+	# (v4.8: high quality has one light state, SteadyLights: nothing of the first frame waits)
+	for e in draws:
+		if seen.has(e["sig"]) and not seen[e["sig"]].is_empty():
+			assert_true(Warmup.is_done(e["sig"]), "%s (in view) has nothing left for the idle frames" % e["node"].name)
 	await _free(w)
 
 ## T7b: light states are warmed where lights reach, not for every draw.
@@ -575,11 +577,12 @@ func test_idle_warmup_waits_while_busy_and_hides() -> void:
 		await tree.process_frame
 	assert_eq(idle.steps, steps, "no warm-up proxy while the tool is held")
 	w.tools.holding = false
+	var last: int = idle.last_step_frame
 	for i in 200:
 		await tree.process_frame
-		if idle.steps > steps:
+		if idle.last_step_frame > last:
 			break
-	assert_true(idle.steps > steps, "it goes on once the tool is let go")
+	assert_true(idle.last_step_frame > last, "it goes on once the tool is let go")
 	# a proxy's place: under the ground, in the camera's view
 	w.player.set_look(w.player.yaw, -0.1)
 	var at = idle.hidden_spot()
@@ -728,8 +731,11 @@ func test_interrupted_warp_warm_up_keeps_what_it_recorded() -> void:
 	var w = await _world("aether", false)
 	var idle: WarmupIdle = w.warm_idle
 	idle._warp_begin("warp:high")
-	for i in 40:
+	for i in 200:   # (built a part a step, then five draws, and cut short)
 		idle._warp_step()
+		if idle.steps >= 5:
+			break
+	assert_false(idle._warp.is_empty(), "cut short")
 	var drawn := 0
 	for e in idle._warp[2]:
 		if Warmup.is_drawn(e["sig"]) and e["mat"] != null:
@@ -780,24 +786,24 @@ func test_idle_warm_up_rests_after_input_and_keeps_a_gap() -> void:
 	var idle: WarmupIdle = w.warm_idle
 	w.player.set_look(w.player.yaw, -0.3)   # (ground in view: a place for proxies)
 	var times := []
-	var last := idle.steps
+	var last := idle.last_step_frame   # (any warm frame: a proxy, or a part of the warp scene built)
 	var t0 := Time.get_ticks_msec()
 	while Time.get_ticks_msec() - t0 < 2500:
 		await tree.process_frame
-		if idle.steps > last:
+		if idle.last_step_frame > last:
 			times.append(Time.get_ticks_msec())
-			last = idle.steps
+			last = idle.last_step_frame
 	assert_true(times.size() >= 2, "it warms (%d)" % times.size())
 	for i in times.size() - 1:
 		assert_true(times[i + 1] - times[i] >= WarmupIdle.MIN_GAP_MS - 20, "warm frames %d ms apart" % (times[i + 1] - times[i]))
 	var key := InputEventKey.new()
 	key.pressed = true
 	idle._input(key)
-	var steps := idle.steps
+	last = idle.last_step_frame
 	t0 = Time.get_ticks_msec()
 	while Time.get_ticks_msec() - t0 < 800:
 		await tree.process_frame
-	assert_eq(idle.steps, steps, "no warm-up for a while after a key")
+	assert_eq(idle.last_step_frame, last, "no warm-up for a while after a key")
 	await _free(w)
 
 ## M8: a long frame (a warm frame on a slow renderer) does not eat an intro still's caption time.

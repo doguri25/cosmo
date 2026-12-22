@@ -181,20 +181,21 @@ static func build_queue(start: String, q: String) -> Array:
 			for st in r.get("around", {}).get(start, []):
 				if not queued.has(r["sig"] + "#" + st) and not Warmup.drawn_in(r["sig"], st):
 					add.call(r, st)
-	for r in mine:   # the rest of the planet unlit, closest first (v4.6 P: what comes into view first)
-		if float(r["planets"][start]) > 0.0 and not queued.has(r["sig"] + "#") and not Warmup.drawn_in(r["sig"], ""):
-			add.call(r, "")
+	var states := Warmup.states_for(q)
+	for r in mine:   # the rest of the planet in its plainest light, closest first (v4.6 P: what comes into view first)
+		if float(r["planets"][start]) > 0.0 and not queued.has(r["sig"] + "#" + states[0]) and not Warmup.drawn_in(r["sig"], states[0]):
+			add.call(r, states[0])
 	for r in mine:   # what is at hand (the tools' effects, the explorer's own: recorded at 0 m) in every state
 		if float(r["planets"][start]) <= 0.0:
-			for st in Warmup.STATES:
+			for st in states:
 				if not queued.has(r["sig"] + "#" + st) and not Warmup.drawn_in(r["sig"], st):
 					add.call(r, st)
 	for r in mine:   # the first frame's draws in the other light states (the tool lights reach them first)
 		if r.get("first", {}).has(start):
-			for st in Warmup.STATES:
+			for st in states:
 				if not queued.has(r["sig"] + "#" + st) and not Warmup.drawn_in(r["sig"], st):
 					add.call(r, st)
-	for st in Warmup.STATES:   # then every draw of the planet, unlit first
+	for st in states:   # then every draw of the planet, unlit first
 		for r in mine:
 			if not queued.has(r["sig"] + "#" + st) and not Warmup.drawn_in(r["sig"], st):
 				add.call(r, st)
