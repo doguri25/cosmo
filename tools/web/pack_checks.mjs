@@ -58,14 +58,15 @@ export async function packChecks(browser, { base, port, outDir, failures, benign
   /** The title without a save: a click on its big button (nothing lies over the title: a cover would take
    *  it), then Enter from step to step until the game starts. */
   const newGame = async (page) => {
-    await until(page, "the title's first page", () => window.__exolens.scene === "title" && window.__exolens.detail === "home");
+    await scene(page, "title");
+    const first = (await where(page))[1];   // ("" until a step was opened, "home" after coming back)
     await page.waitForTimeout(1500);   // (its entrance)
     const { width, height } = page.viewportSize();
     const spots = [0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75].flatMap((y) => [0.25, 0.5].map((x) => [x * width, y * height]));
     for (const [x, y] of spots) {
       await page.mouse.click(x, y);
       await page.waitForTimeout(400);
-      if ((await where(page))[1] !== "home") break;
+      if ((await where(page))[1] !== first) break;
     }
     if ((await where(page))[1] !== "mode") throw new Error(`no click reaches the title's button (${await where(page)})`);
     for (let last = "mode", i = 0; i < 6; i++) {
@@ -140,7 +141,7 @@ export async function packChecks(browser, { base, port, outDir, failures, benign
     await mountedOnly(page, ["pyro"]);
   });
 
-  await check("a loader worker that dies, a pack that cannot be mounted: both come through", { benign: NET }, async (page) => {
+  await check("a loader worker that dies, a pack that cannot be mounted: both come through", { benign: [...NET, /could not be mounted/, /at: push_warning/] }, async (page) => {
     await page.addInitScript(() => {
       const Real = window.Worker;
       window.__workers = [];
