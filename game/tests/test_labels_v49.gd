@@ -97,3 +97,21 @@ func test_the_market_hands_over_its_words() -> void:
 		assert_eq(v["label"].vertical_alignment, VERTICAL_ALIGNMENT_BOTTOM, "and grow upwards")
 	w.queue_free()
 	await tree.process_frame
+
+# ------------------------------------------------------------------ the pod's name
+## A run starts in front of the pod, looking at it: its name hung 9 m up, behind the HUD's top row, and
+## only its last words were to be seen ("/ 워프 / 지역 이동"). Near the pod the prompt says it all.
+func test_the_pods_name_shows_from_where_it_is_clear_of_the_hud() -> void:
+	var w = preload("res://scripts/world/planet_world.gd").new()
+	w.headless_fast = true
+	tree.root.add_child(w)
+	await w.load_planet("novaterra")
+	var tag: Label3D = null
+	for l in w.find_children("*", "Label3D", true, false):
+		if (l as Label3D).text.begins_with("탐사정 ·"):
+			tag = l
+	assert_true(tag != null, "the pod has a name")
+	var from: Vector3 = w.spawn_point()
+	assert_true(tag.visibility_range_begin > Vector2(from.x - tag.position.x, from.z - tag.position.z).length() + 1.0, "not over the start")
+	assert_true(tag.visibility_range_begin < 40.0 and tag.visibility_range_end > 100.0, "from afar it shows the way back")
+	w.free()

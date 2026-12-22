@@ -23,6 +23,9 @@
 // angles; everything a GGX highlight from the roughness map (leather and metal shine, eyes are wet
 // and also catch a soft light near the camera); a soft rim where the light comes from behind
 // (rim, the city's film lighting). No screen or depth textures (WebGL 2).
+// v4.9 far bodies: where a pixel covers a good part of a limb its normals turn too far for one sample to
+// stand for them, and highlight and rim came and went as white dots on dark clothes. The spread of the
+// normals over the pixel widens the highlight and lets the rim and the sheen go (l_calm).
 render_mode cull_back;
 
 // the albedo is sRGB data decoded here (not with source_color: some GL / WebGL paths sample the
@@ -52,6 +55,7 @@ instance uniform vec4 tint_cd = vec4(1.0, 1.0, 1.0, 0.0);
 varying vec4 tint;
 varying float l_skin;
 varying float l_cloth;
+varying float l_calm;
 
 void vertex() {
 #ifdef FILM_SKINNED
@@ -129,7 +133,11 @@ void fragment() {
 	NORMAL_MAP_DEPTH = 1.0;
 	AO = ao;
 	AO_LIGHT_AFFECT = 0.35;
-	ROUGHNESS = orm.g;
+	vec3 ndx = dFdx(NORMAL);
+	vec3 ndy = dFdy(NORMAL);
+	float spread = dot(ndx, ndx) + dot(ndy, ndy);
+	float r2 = orm.g * orm.g;
+	ROUGHNESS = sqrt(sqrt(min(r2 * r2 + min(spread * 0.5, 0.4), 1.0)));
 	METALLIC = metal;
 	// wet eyes (and noses): a small soft catch light from a light near the camera
 	float wet = 1.0 - smoothstep(0.03, 0.14, orm.g);
@@ -140,6 +148,7 @@ void fragment() {
 	EMISSION = e;
 	l_skin = skin;
 	l_cloth = cloth;
+	l_calm = 1.0 - smoothstep(0.05, 0.5, spread);
 }
 
 void light() {
@@ -169,12 +178,12 @@ void light() {
 	vec3 F = f0 + (1.0 - f0) * pow(1.0 - clamp(dot(VIEW, h), 0.0, 1.0), 5.0);
 	vec3 spec = D * G * F * 0.25 * lam;
 	// cloth: a soft sheen at grazing angles (fibres catching the light)
-	spec += l_cloth * sheen * pow(1.0 - nv, 5.0) * lam * mix(ALBEDO, vec3(1.0), 0.4);
+	spec += l_calm * l_cloth * sheen * pow(1.0 - nv, 5.0) * lam * mix(ALBEDO, vec3(1.0), 0.4);
 	// fur: light caught in the fuzz at the silhouette (a fresnel rim tinted by the fur)
-	spec += hairy * 0.3 * pow(1.0 - nv, 3.0) * clamp(ndl + 0.3, 0.0, 1.0) * mix(ALBEDO, vec3(1.0), 0.3);
+	spec += l_calm * hairy * 0.3 * pow(1.0 - nv, 3.0) * clamp(ndl + 0.3, 0.0, 1.0) * mix(ALBEDO, vec3(1.0), 0.3);
 	// rim: the edges turned from the camera catch a light from behind (a film key-and-back setup)
 	float behind = smoothstep(-0.25, 0.65, dot(-LIGHT, VIEW));
 	float rw = 0.3 + 0.7 * max(l_skin, l_cloth);   // hair and the fixed parts catch less of it
-	spec += rim * rw * rim_tint * pow(1.0 - nv, 3.0) * behind * clamp(ndl + 0.55, 0.0, 1.0) * mix(ALBEDO, vec3(1.0), 0.5 * rw);
+	spec += l_calm * rim * rw * rim_tint * pow(1.0 - nv, 3.0) * behind * clamp(ndl + 0.55, 0.0, 1.0) * mix(ALBEDO, vec3(1.0), 0.5 * rw);
 	SPECULAR_LIGHT += spec * ATTENUATION * LIGHT_COLOR;
 }

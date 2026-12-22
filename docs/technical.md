@@ -1190,8 +1190,8 @@ v4.7.1까지는 팩 하나(휴대폰 176 MB, 데스크톱 254 MB)와 엔진을 �
 ### 11.v49 셰이더 기록과 화면 자리 (v4.9)
 - **셰이더 기록**(`tools/web/record_shaders.mjs`): 빌드한 게임을 `?gl=record`로 열어 엔진이 링크하는 소스를 순서대로 적는다. 그리기는 건너뛰므로 행성 하나에 40초쯤 걸린다.
   1. `cd web && npm run build`, `tools/build_web.sh`로 지금 게임을 빌드한다.
-  2. `node tools/web/record_shaders.mjs mobile visit`(인트로 → 타이틀 → 첫 착륙), 이어서 행성마다 `… mobile <행성>`, 동굴·도구·워프는 `… mobile verdant+cave=1`, `… mobile novaterra+perf=laser`처럼 적는다. `desktop`도 같다. `PORT`를 달리하면 셋까지 함께 돌려도 된다. 조각은 `build/shaders/`에 남는다.
-  3. 조각 이름 없이 `… mobile`, `… desktop`을 부르면 합쳐 `web/shaders/`에 쓴다. `visit`의 것이 `first`다.
+  2. `node tools/web/record_shaders.mjs mobile visit`(인트로 → 타이틀 → 첫 착륙), 이어서 행성마다 `… mobile <행성>`, 동굴·도구·워프는 `… mobile verdant+cave=1`, `… mobile novaterra+perf=laser`처럼 적는다. `… mobile intro`는 뒤에서 데우는 것 없이(`?prewarm=0`) 인트로와 타이틀 자신이 쓰는 것만 적는다. `desktop`도 같다. `PORT`를 달리하면 셋까지 함께 돌려도 된다. 조각은 `build/shaders/`에 남는다.
+  3. 조각 이름 없이 `… mobile`, `… desktop`을 부르면 합쳐 `web/shaders/`에 쓴다. `first`(시작 전에 기다리는 것)는 `intro`, `novaterra`, 그리고 `visit`이 착륙한 뒤에 쓴 것이다. 인트로와 타이틀이 뒤에서 데우는 것은 그다음에 온다. 그리지 않는 기록에서는 데우기가 끝까지 가서 200개가 넘기 때문이다(실제 첫 방문은 그 일부만 데운다).
   4. 다시 빌드한다(`finish_web.py`가 `build/web/shaders/<종류>.<해시>.json.gz`로 싣고 `index.html`에 적는다).
   - 소스 253개가 30 MB쯤이지만 줄 단위로 겹치는 것을 한 번만 적어(`shader_recipes.mjs`) 압축 뒤 100 KB 남짓이다.
 - **화면 자리**(`web/src/viewport.ts`): 아이폰 홈 화면 앱은 처음에 안전 영역을 0으로, 창 높이를 상태 표시줄만큼 짧게 말한다. 그때 한 번만 재서 HUD가 상태 표시줄 밑에 깔리고 아래에 검은 띠가 남았다. 이제 `#safe-probe`와 그 안의 `100lvh` 줄을 `ResizeObserver`로 지켜보고, 시작 뒤 6초까지와 화면으로 돌아올 때 다시 잰다. 자리를 정하는 계산은 `fitBox`(순수 함수, `viewport.test.mjs`)다.

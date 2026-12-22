@@ -16,6 +16,7 @@ const HOOKS := ["res://scripts/river/river_system.gd", "res://scripts/hazards/ha
 	"res://scripts/world/ruins.gd", "res://scripts/world/region_log.gd",
 	"res://scripts/fx/underwater.gd"]   # v4.2 §6.4: the screen while the head is under water
 const INTERACT_R := 6.0
+const POD_TAG_FROM := 24.0       # the pod's name shows from this far (m)
 
 @export var auto_load := false
 var headless_fast := false
@@ -459,6 +460,8 @@ func _build_pod() -> void:
 	var tag := ModelLib.label3d("탐사정 · 보급 / 워프 / 지역 이동", 40, Color("#7dd3fc"))
 	tag.position = _pod_pos + Vector3(0, 9.0, 0)
 	tag.visibility_range_end = 120.0
+	tag.visibility_range_begin = POD_TAG_FROM   # (nearer, it hangs behind the HUD's top row, cut off)
+	tag.visibility_range_begin_margin = 1.0
 	add_child(tag)
 	var body := StaticBody3D.new()
 	var cs := CollisionShape3D.new()
