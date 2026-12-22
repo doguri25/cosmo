@@ -502,3 +502,26 @@ func test_calm_fliers_do_not_fly_through_hills() -> void:
 		c.queue_free()
 	assert_true(tried > 0, "a spot beside a slope")
 	await _free(w)
+
+## The log of "보행자의 길" (Nyx) asked for four animals of the black sea, and that region has no sea: it
+## stopped at 12 of 16 however long one searched there.
+func test_every_animal_of_a_region_log_lives_in_the_region() -> void:
+	var Regions = load("res://data/regions.gd")
+	var nowhere := []
+	for pid in load("res://data/planets.gd").ALL:
+		for rid in Regions.ids(pid):
+			var sea: Array = Regions.species_for(pid, rid).filter(func(sp): return sp["move"] == "swim")
+			if rid == "main" or sea.is_empty():
+				continue
+			var hf := HeightField.load_planet(pid, rid)
+			for sp in sea:
+				var ok := false
+				for s in 12:
+					var rng := RandomNumberGenerator.new()
+					rng.seed = 1000 + s
+					if CreatureSpawner.find_water_spot(sp, hf, Layout.get_region(pid, rid), rng) != null:
+						ok = true
+						break
+				if not ok:
+					nowhere.append("%s/%s %s" % [pid, rid, sp["id"]])
+	assert_eq(nowhere, [], "every swimmer of a region has water to swim in")
