@@ -49,7 +49,8 @@ var _core_sign: Label3D = null
 var _core_pos := Vector3.ZERO
 var _exit_pos := Vector3.ZERO
 var _lights := 0
-var _mats := {}                  # kit piece -> the cave's shared material
+var _mats := {}                  # part (KIT_PART) -> the cave's shared material
+const KIT_PART := {"cave_wall": "wall", "cave_ceiling": "ceiling", "cave_stalactites": "ceiling", "cave_crystals": "crystal"}
 
 func _ready() -> void:
 	if auto_build:
@@ -239,10 +240,11 @@ func _build_floor() -> void:
 ## A kit piece in the planet's rock; walls, ceiling and crystals in the cave's own shared materials (v4.8 §G8).
 func _kit(name: String) -> Node3D:
 	var n := ModelLib.instance_tinted(KIT + name + ".glb", _rock_color(), _glow_color())
-	if name in ["cave_wall", "cave_ceiling", "cave_crystals"]:
-		if not _mats.has(name):
-			_mats[name] = CaveLook.crystal(_glow_color(), -0.35, 0.9, 1.5) if name == "cave_crystals" else CaveLook.rock(planet, _rock_color(), _glow_color(), name.trim_prefix("cave_"))
-		CaveLook.put(n, _mats[name])
+	var part: String = KIT_PART.get(name, "")
+	if part != "":
+		if not _mats.has(part):
+			_mats[part] = CaveLook.crystal(_glow_color(), -0.35, 0.9, 1.5) if part == "crystal" else CaveLook.rock(planet, _rock_color(), _glow_color(), part)
+		CaveLook.put(n, _mats[part])
 	return n
 
 func _build_cells() -> void:
