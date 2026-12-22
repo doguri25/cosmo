@@ -48,6 +48,8 @@ const SAFE_POD_R := 10.0           # the explorer is safe this close to the pod
 const SAFE_CAVE_R := 9.0           # ... or at the cave mouth
 const SAFE_SPAWN_R := 8.0          # ... or at the respawn point (v4.3: 12 m from the pod; a cave's entrance)
 const WARN_COLOR := Color(1.0, 0.32, 0.12)
+const NAME_RANGE := 32.0          # m: the name over an animal is drawn this near
+const NAME_KEEPS := 14.0          # m: farther than this it keeps its size on the screen (12 px letters at 720p)
 const TURN_60 := 0.1           # share of the way to its heading a creature turns in 1/60 s
 
 var species: Dictionary
@@ -62,6 +64,7 @@ var water_level := 0.0
 var player: Node3D = null
 var _model: Node3D
 var _label: Label3D
+var _name_y := 0.0          # the middle of the name, at its own size (over the body)
 var _t := 0.0
 var _turn := TURN_60        # share of the way _face turns this frame
 var _phase := 0.0
@@ -154,10 +157,9 @@ func setup(sp: Dictionary, pos: Vector3, field, wl: float, phase: float) -> void
 		_model.add_child(_far)
 	Lighting.add_rim(_model, col.lightened(0.25), 0.75)
 	_label = ModelLib.label3d("", 36, Color(0.75, 1.0, 0.9))
-	_label.position.y = 2.6 * s + 0.6
-	if is_swimmer():
-		_label.position.y = 1.0 * s + 0.4
-	_label.visibility_range_end = 32.0
+	_name_y = maxf((1.0 * s + 0.4) if is_swimmer() else (2.6 * s + 0.6), _model_top(_model, sp["archetype"]) * s + 0.45)
+	_size_name(0.0)
+	_label.visibility_range_end = maxf(NAME_RANGE, _name_y + 20.0)   # (a giant's hangs high over it)
 	add_child(_label)
 	refresh_label()
 	if is_hostile():
@@ -196,6 +198,34 @@ func is_hostile() -> bool:
 
 func is_swimmer() -> bool:
 	return species.get("move", "") == "swim"
+
+## How high a model's body reaches (model space, unscaled), measured once per kind.
+static var _tops := {}
+
+static func _model_top(model: Node3D, kind: String) -> float:
+	if not _tops.has(kind):
+		var top := 0.0
+		for mi in model.find_children("*", "MeshInstance3D", true, false):
+			if mi.mesh == null:
+				continue
+			var x: Transform3D = mi.transform
+			var p: Node = mi.get_parent()
+			while p != model:
+				if p is Node3D:
+					x = p.transform * x
+				p = p.get_parent()
+			top = maxf(top, (x * (mi.mesh as Mesh).get_aabb()).end.y)
+		_tops[kind] = top
+	return _tops[kind]
+
+## v4.8: from NAME_KEEPS on the name keeps its size on the screen: its letters shrank to 5 px at 30 m
+## (less than their strokes need), so they broke up and flickered with every step.
+func _size_name(dist_p: float) -> void:
+	if dist_p > NAME_RANGE + 8.0:
+		return   # (not drawn)
+	var k := maxf(1.0, Vector2(dist_p, _name_y).length() / NAME_KEEPS)   # (a giant's name hangs high)
+	_label.scale = Vector3.ONE * k
+	_label.position.y = _name_y + 0.18 * (k - 1.0)   # its lower edge stays over the body
 
 func refresh_label() -> void:
 	if GameState.discovered.has(species["id"]):
@@ -328,6 +358,7 @@ func _process(dt: float) -> void:
 		dist_p = global_position.distance_to(player.global_position)
 		if dist_p > anim_range:
 			return   # far away: skip animation (giants stay alive on the horizon)
+		_size_name(dist_p)
 	_call_cd -= dt
 	_absorb_note -= dt
 	if _call_cd <= 0.0:

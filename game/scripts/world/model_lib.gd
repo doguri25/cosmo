@@ -69,7 +69,10 @@ static func recolor(n: Node, skin: Color, glow: Color) -> void:
 
 static func korean_font() -> Font:
 	if _font == null:
-		_font = load("res://assets/fonts/Pretendard-SemiBold.otf")
+		# v4.8: the world's labels are drawn far smaller than their letters are made: without mipmaps strokes
+		# dropped out and came back as one moved (its own copy: the UI's letters are drawn 1:1, no mipmaps)
+		_font = load("res://assets/fonts/Pretendard-SemiBold.otf").duplicate()
+		(_font as FontFile).generate_mipmaps = true
 	return _font
 
 static func label3d(text: String, size: int = 48, col: Color = Color.WHITE) -> Label3D:

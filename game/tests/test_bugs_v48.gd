@@ -525,3 +525,53 @@ func test_every_animal_of_a_region_log_lives_in_the_region() -> void:
 				if not ok:
 					nowhere.append("%s/%s %s" % [pid, rid, sp["id"]])
 	assert_eq(nowhere, [], "every swimmer of a region has water to swim in")
+
+## The name over an animal sat 2.6 × its scale above its feet: in the cap of a giant mushroom, in the
+## crown of a cactus, on a crab's back — half of the letters were hidden by the animal's own body.
+func test_a_name_floats_clear_of_the_animals_own_body() -> void:
+	var w = await _fake("aether")
+	var hidden := []
+	for sp in load("res://data/species.gd").all():
+		if sp.get("colossal", false):
+			continue
+		var c: Creature = SwimSchool.new() if sp.get("swim", "") == "school" else CreatureSpawner.new_creature(sp)
+		w.add_child(c)
+		c.setup(sp, Vector3(0, w.hf.height_at(0, 0), 0), w.hf, w.hf.water_level, 0.0)
+		c.set_process(false)
+		if c is SwimSchool:
+			c.queue_free()
+			continue
+		var top := -INF
+		for mi in c._model.find_children("*", "MeshInstance3D", true, false):
+			if mi.mesh != null and (c._far == null or not c._far.is_ancestor_of(mi)):
+				top = maxf(top, (c.global_transform.affine_inverse() * mi.global_transform * mi.mesh.get_aabb()).end.y)
+		var under: float = c._label.position.y - 0.01 * c._label.font_size * 0.5   # the letters' lower edge
+		if under < top:
+			hidden.append("%s %.1f m" % [sp["id"], top - under])
+		c.queue_free()
+	assert_eq(hidden, [], "no name inside a body (how deep)")
+	await _free(w)
+
+## "미확인 생체 신호" over a far animal: letters 5 px high whose strokes dropped out and came back with
+## every step. From 14 m on the name keeps its size on the screen, and its letters have mipmaps.
+func test_the_name_of_a_far_animal_stays_readable() -> void:
+	var w = await _fake("aether")
+	for id in ["aether_drifter", "lumina_mycelia"]:
+		var pl := Node3D.new()
+		w.add_child(pl)
+		var c := Creature.new()
+		c.player = pl
+		w.add_child(c)
+		c.setup(load("res://data/species.gd").by_id(id), Vector3(0, w.hf.height_at(0, 0), 0), w.hf, w.hf.water_level, 0.0)
+		c.set_process(false)
+		var size := {}
+		for d in [5.0, 14.0, 30.0]:
+			pl.global_position = c.global_position + Vector3(0, 0, d)
+			c._process(0.001)
+			size[d] = c._label.scale.y * c._label.font_size * c._label.pixel_size / c.global_position.distance_to(pl.global_position)
+		assert_near(size[30.0], size[14.0], size[14.0] * 0.1, id + ": as big on the screen at 30 m as at 14 m")
+		assert_true(size[5.0] > size[14.0] * 2.0, id + ": and bigger close by")
+		assert_true((c._label.font as FontFile).generate_mipmaps, id + ": letters with mipmaps")
+		c.queue_free()
+		pl.queue_free()
+	await _free(w)
