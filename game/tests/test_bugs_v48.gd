@@ -381,3 +381,37 @@ func test_a_school_that_came_back_can_be_sampled_again() -> void:
 	assert_true(s.count > 0 and s.visible, "a new school")
 	assert_eq(s.capture_refusal(), "", "and it gives specimens again")
 	await _free(w)
+
+# ------------------------------------------------------------------ scene changes
+## Dying in the moment between E at a cave mouth (or the warp button) and the change of the scene cost
+## half the cargo with no word about it: the next scene brought the explorer back to life by itself.
+func test_nothing_hurts_while_the_scene_changes() -> void:
+	var w = load("res://scripts/world/planet_world.gd").new()
+	w.headless_fast = true
+	tree.root.add_child(w)
+	await tree.process_frame
+	await w.load_planet("aether")
+	for how in ["cave", "warp"]:
+		GameState.respawn()
+		if how == "cave":
+			w.enter_cave()
+		else:
+			w.request_warp("pyro")
+		assert_true(SceneCover.is_up(tree), how + ": the screen is covered")
+		GameState.apply_damage(500.0, 0.0, "시험", true)
+		assert_false(GameState.dead, how + ": safe behind the cover")
+		SceneCover.drop(tree)
+		await tree.process_frame
+		w.ui_open = false
+	await _free(w)
+	assert_false(GameState.menu_open, "the next world starts with its rules on")
+	var cw = await _cave("aether")
+	GameState.respawn()
+	cw.exit_cave()
+	GameState.apply_damage(500.0, 0.0, "시험", true)
+	assert_false(GameState.dead, "out of the cave: safe behind the cover")
+	SceneCover.drop(tree)
+	await _free(cw)
+	for k in ["next_planet", "next_region", "spawn_at", "cave_planet", "warp_target", "warp_region", "warp_time"]:
+		if tree.has_meta(k):
+			tree.remove_meta(k)

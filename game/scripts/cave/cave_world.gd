@@ -424,6 +424,7 @@ func exit_cave() -> void:
 	t.set_meta("next_region", "main")   # caves are in the main region (v4 §7)
 	t.set_meta("spawn_at", "cave")
 	SceneCover.change_scene(t, "res://scenes/world.tscn", "지상으로 나가는 중…")   # v4.5 §1: covered first
+	ui_open = true   # nothing hurts behind the cover (PlanetWorld.request_warp)
 
 func scan_targets() -> Array:
 	if GameState.cores.has(planet_id):

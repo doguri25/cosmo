@@ -322,7 +322,8 @@ func near_pod() -> bool:
 ## Leave this planet (or this region) through the warp scene (scenes/warp.tscn); another region
 ## of the same planet is a short flight from the pod.
 func request_warp(target: String, region: String = "main") -> void:
-	Travel.go(get_tree(), target, region)
+	if Travel.go(get_tree(), target, region):
+		ui_open = true   # on its way: nothing hurts behind the cover (as behind a menu) until the scene changes
 
 func request_region(region: String) -> void:
 	request_warp(planet_id, region)
@@ -558,6 +559,7 @@ func enter_cave() -> void:
 		# v4.5 §1: covered first; the cave builds and warms behind the cover and lifts it
 		var cave_name: String = planet.get("cave_name", "")
 		SceneCover.change_scene(t, cave_scene, "%s 진입 중…" % (cave_name if cave_name != "" else "동굴"))
+		ui_open = true   # nothing hurts behind the cover (request_warp)
 	else:
 		Events.notify("동굴 입구가 무너져 있습니다.")
 
