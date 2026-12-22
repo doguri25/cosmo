@@ -311,7 +311,7 @@ export async function pwaChecks(browser, { base, outDir, failures, overlay, beni
     t0 = Date.now();
     // landing saved the game (save.json holds the progress, the quality and the sound settings)
     const saved = (files) => Object.keys(files).filter((k) => /\/(save|settings)[^/]*\.json$/.test(k));
-    await h.until("the landing save in IndexedDB", async () => saved(await h.userFiles()).length > 0, 60000);
+    await h.until("the landing save in IndexedDB", async () => saved(await h.userFiles()).length > 0, 120000);
     const before = await h.userFiles();
     const beforeAt = await h.userSavedAt();
     await ctx.setOffline(true);
@@ -578,7 +578,7 @@ export async function pwaChecks(browser, { base, outDir, failures, overlay, beni
       });
       await h3.until("no half-stored parts", async () => (await leftovers()).length === 0, 30000);
       const saved = (files) => Object.keys(files).filter((k) => /\/(save|settings)[^/]*\.json$/.test(k));
-      await h3.until("the landing save in IndexedDB", async () => saved(await h3.userFiles()).length > 0, 60000);
+      await h3.until("the landing save in IndexedDB", async () => saved(await h3.userFiles()).length > 0, 120000);
       ok(`full storage: game runs, no half-stored parts, save written (${((await p3.evaluate(() => navigator.storage.estimate())).usage / 1e6).toFixed(0)} MB used of 63)`, t0);
     } catch (e) {
       fail("full storage", e);
@@ -602,18 +602,10 @@ export async function pwaChecks(browser, { base, outDir, failures, overlay, beni
       await p4.goto(`${base}?sw=0&planet=novaterra&skip_intro=1&quality=low`);
       await waitScene(p4, "world");
       await p4.evaluate(() => document.activeElement && document.activeElement.blur && document.activeElement.blur());
-      const saves = async () => {
-        const f = await h4.userFiles();
-        return JSON.stringify(Object.keys(f).filter((k) => /\/save[^/]*\.json$/.test(k)).sort().map((k) => [k, f[k]]));
-      };
-      // the landing's own saves (and an autosave) settle first: the same save for 6 s
-      let before = await saves();
-      for (let quiet = Date.now(), end = Date.now() + 60000; Date.now() - quiet < 6000; ) {
-        if (Date.now() > end) throw new Error("the save never settled");
-        await p4.waitForTimeout(1000);
-        const now = await saves();
-        if (now !== before) { before = now; quiet = Date.now(); }
-      }
+      // by the time each save carries, not by waiting 6 s without a new save: a look at IndexedDB waits for
+      // the game's frame (13 s on a crowded machine), and on a slow CI runner that wait ran out of its 60 s
+      const newest = async () => Math.max(0, ...Object.values(await h4.userSavedAt()));
+      await h4.until("the landing save in IndexedDB", async () => (await newest()) > 0, 120000);
       const hiddenAt = await p4.evaluate(() => Date.now() / 1000);
       await p4.evaluate(() => {
         Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
@@ -633,7 +625,8 @@ export async function pwaChecks(browser, { base, outDir, failures, overlay, beni
         return 0;
       });
       await h4.until("the save copied as the page hid", async () => (await copied()) >= hiddenAt - 1, 15000);
-      await h4.until("that save in IndexedDB once a frame runs", async () => (await saves()) !== before, 60000);
+      const kept = await copied();
+      await h4.until("that save in IndexedDB once a frame runs", async () => (await newest()) >= kept, 120000);
       ok("page hidden (no canvas focus): the game saves", t0);
     } catch (e) {
       fail("hidden page save", e);
