@@ -70,6 +70,8 @@ signal ready_to_play
 func _ready() -> void:
 	if auto_load:
 		var t := get_tree()
+		if PackGate.hold(t, PackGate.WORLD):   # v4.8 P: never a planet with parts of its data missing
+			return
 		var id: String = t.get_meta("next_planet", GameState.current_planet)
 		var region: String = t.get_meta("next_region", GameState.current_region if id == GameState.current_planet else "main")
 		if t.get_meta("spawn_at", "") == "cave" or not Regions.has_region(id, region):

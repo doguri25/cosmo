@@ -125,3 +125,28 @@ func test_what_a_file_loads_by_itself_is_mounted_with_it() -> void:
 		for d in g["deps"][f]:
 			var there: String = g["files"].get(d, "core")
 			assert_true(there == "core" or there == mine, "%s (%s) loads %s (%s)" % [f, mine, d, there])
+
+## A preload() or a scene's own resource is loaded with its script, which may be before any add-on is
+## mounted (the title's scripts load most of the game's): such a file must be in core.
+func test_no_script_or_scene_preloads_a_file_of_an_add_on() -> void:
+	assert_eq(_pack_of("res://assets/models/ship/arcadia.glb"), "ship", "(it can tell)")
+	var bad := []
+	var seen := 0
+	var dirs := ["res://"]
+	var pre := RegEx.create_from_string("preload\\(\"(res://[^\"]+)\"")
+	var ext := RegEx.create_from_string("ext_resource[^\\n]*path=\"(res://[^\"]+)\"")
+	while not dirs.is_empty():
+		var d: String = dirs.pop_back()
+		for sub in DirAccess.get_directories_at(d):
+			if not (sub.begins_with(".") or sub in ["tests", "tools"]):
+				dirs.append(d.path_join(sub))
+		for f in DirAccess.get_files_at(d):
+			var re: RegEx = pre if f.ends_with(".gd") else (ext if f.ends_with(".tscn") or f.ends_with(".tres") else null)
+			if re == null:
+				continue
+			for m in re.search_all(FileAccess.get_file_as_string(d.path_join(f))):
+				seen += 1
+				if _pack_of(m.get_string(1)) != "core":
+					bad.append("%s -> %s" % [f, m.get_string(1)])
+	assert_true(seen > 50, "looked at %d" % seen)
+	assert_eq(bad, [])

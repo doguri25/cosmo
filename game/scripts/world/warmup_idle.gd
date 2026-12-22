@@ -347,6 +347,9 @@ func _next_index() -> int:
 		if item.has("e") and Warmup.drawn_in(item["e"]["sig"], item["state"]):
 			queue.remove_at(i)
 			continue
+		if item.has("warp") and not PlanetPacks.try_mount(PlanetPacks.SHIP):
+			i += 1   # v4.8 P: the ship is not here yet: what comes after it goes first
+			continue
 		if not menu or item.has("warp") or item.get("hand", false):
 			return i
 		i += 1

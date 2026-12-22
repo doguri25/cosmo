@@ -6,6 +6,8 @@ extends CanvasLayer
 ## the new one builds and compiles its shaders behind it, then the new scene lifts it (the warp, the
 ## cave) or puts its own loading screen, of the same colour, in its place (a planet). The stall a scene
 ## change makes is never a frozen picture of the old scene or a jerk in the new one's animation.
+## v4.8 P: it is also the one gate before a scene that needs add-on packs: the change waits, covered, until
+## they are mounted (PackGate shows what is coming; it can fail, and the explorer can turn round).
 
 const LAYER := 60                        # over the HUD, the menus, a dialogue and the loading screen (50)
 const COLOR := Color(0.02, 0.04, 0.08)   # the loading screen's background
@@ -22,6 +24,10 @@ var _opaque_frame := -1     # the process frame it was first fully opaque in
 var _pending := ""          # the scene to change to once a frame has been drawn covered
 var is_covered := false     # a frame has been drawn with it opaque (what is under it is hidden)
 var changed := false        # it has changed the scene
+var change: Callable        # how it changes the scene (tests watch it)
+var _gate: PackGate = null  # v4.8 P: up while the scene to come waits for its data
+var _was_paused := false
+var _mouse := Input.MOUSE_MODE_VISIBLE
 
 signal covered
 
@@ -61,6 +67,7 @@ static func drop(tree: SceneTree) -> void:
 	var c := of(tree)
 	if c != null:
 		c._pending = ""
+		c._close_gate()
 		c._go()
 
 ## Opaque now, or fading in.
@@ -126,7 +133,51 @@ func _process(_dt: float) -> void:
 		is_covered = true
 		covered.emit()
 	if _pending != "":
+		var tree := get_tree()
+		var need := PackGate.need(tree, _pending)
+		if need != "":
+			if _gate == null:
+				_open_gate(need)
+			return
+		_close_gate()
 		var path := _pending
 		_pending = ""
 		changed = true
-		get_tree().change_scene_to_file(path)
+		if path == PackGate.WORLD:   # an arrival: the page fetches ahead from here
+			Travel.arrived(tree)
+			PlanetPacks.arrive(String(tree.get_meta("next_planet", GameState.current_planet)))
+		if change.is_valid():
+			change.call(path)
+		else:
+			tree.change_scene_to_file(path)
+
+# ------------------------------------------------------------------ v4.8 P: waiting for a planet's data
+## The scene that was left holds still behind the cover: a wait for the network is no time for its
+## creatures, its air or its story to go on, and turning round finds it as it was.
+func _open_gate(need: String) -> void:
+	_was_paused = get_tree().paused
+	_mouse = Input.mouse_mode
+	get_tree().paused = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE   # (its buttons)
+	get_viewport().gui_release_focus()            # (Enter would press the button that led here)
+	_label.visible = false
+	_gate = PackGate.new()
+	_gate.back.connect(_turn_round)
+	_bg.add_child(_gate)
+	_gate.open(need)
+
+func _close_gate() -> void:
+	if _gate == null:
+		return
+	_gate.queue_free()
+	_gate = null
+	_label.visible = true
+	get_tree().paused = _was_paused
+
+## The explorer gives up the wait: to where PackGate says, or back into the scene behind the cover.
+func _turn_round() -> void:
+	_close_gate()
+	_pending = PackGate.way_back(get_tree())
+	if _pending == "":
+		Input.mouse_mode = _mouse
+		lift(get_tree())

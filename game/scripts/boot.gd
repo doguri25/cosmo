@@ -80,6 +80,8 @@ func _route(args: Dictionary) -> void:
 	if args.get("warm_trace", "") == "1":   # v4.6 P perf: each warm-up step to the console (tools/perf_first_run.mjs TRACE=1)
 		Warmup.trace = true
 	var planet: String = args.get("planet", "")
+	# v4.8 P: the data of the planet this visit will most likely land on first comes before the rest
+	PlanetPacks.begin(planet if Planets.ALL.has(planet) else GameState.current_planet)
 	if Planets.ALL.has(planet) and String(args.get("title_dwell", "")).is_valid_int():
 		# v4.2 §8 (T7b) perf: the title screen for that many ms (its shader warm-up runs), then the planet
 		t.set_meta("title_autostart", {"planet": planet, "dwell_ms": int(args["title_dwell"])})
@@ -88,16 +90,21 @@ func _route(args: Dictionary) -> void:
 		GameState.current_planet = planet
 		if args.get("cave", "") == "1" and planet != "novaterra":
 			t.set_meta("cave_planet", planet)
-			t.change_scene_to_file("res://scenes/cave.tscn")
+			_start(PackGate.CAVE)
 		else:
 			t.set_meta("next_planet", planet)
 			var region: String = args.get("region", "main")   # debug ?region=<id> (v4 §7)
 			t.set_meta("next_region", region if load("res://data/regions.gd").has_region(planet, region) else "main")
-			t.change_scene_to_file("res://scenes/world.tscn")
+			_start(PackGate.WORLD)
 	elif args.get("title", "") == "1" or GameState.intro_seen:
 		t.change_scene_to_file("res://scenes/title.tscn")
 	else:
 		t.change_scene_to_file("res://scenes/intro.tscn")
+
+## Straight into a planet: behind the cover when its data is not here yet.
+func _start(path: String) -> void:
+	if not PackGate.hold(get_tree(), path):
+		get_tree().change_scene_to_file(path)
 
 static func read_args() -> Dictionary:
 	var out := {}

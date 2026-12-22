@@ -164,6 +164,14 @@ export function startAddons(manifest: AddonManifest, kind: string, loader: Loade
   }
   window.addEventListener("online", () => pump());
 
+  const quiet = (p: Promise<unknown>) => p.catch((e) => console.warn(`pack: ${e instanceof Error ? e.message : e}`));
+  /** The planet the player lands on first, then the ship of the first warp (that one only stored ahead,
+   *  like the other planets, with the data saver on). */
+  async function start(planet: string): Promise<void> {
+    await Promise.all(packsFor(manifest, planet).map((n) => quiet(fetchPack(n))));
+    if (!link()?.saveData) await Promise.all(packsFor(manifest, "ship").map((n) => quiet(fetchPack(n))));
+  }
+
   const api = {
     split: true,
     kind,
@@ -199,6 +207,18 @@ export function startAddons(manifest: AddonManifest, kind: string, loader: Loade
     mounted(name: string): void {
       if (entries[name]) entries[name].state = "mounted";
     },
+    /** The game knows its first planet (the save's, the one asked for): right, whatever was guessed. */
+    start(planet: string): void {
+      start(planet);
+    },
+    /** The planet of a landing: this device's next visit fetches it first (likelyStart). */
+    note(planet: string): void {
+      try {
+        window.localStorage.setItem("exolens-planet", planet);
+      } catch {
+        // no storage: the next visit guesses
+      }
+    },
     resting,
     next: () => ({ ahead, order: order.filter((n) => entries[n].state === "idle" && !entries[n].stored) }),
   };
@@ -209,15 +229,12 @@ export function startAddons(manifest: AddonManifest, kind: string, loader: Loade
       const name = byUrl.get(url);
       if (name) entries[name].stored = true;
     },
-    /** The engine and the core pack are here: the start planet and the ship now, then what was wanted. */
+    /** The engine and the core pack are here: the likely first planet and the ship, then what was wanted. */
     async begin(): Promise<void> {
       for (const url of await loader.stored([...byUrl.keys()]).catch(() => [] as string[])) entries[byUrl.get(url)!].stored = true;
-      const start = await likelyStart(manifest);
       held = false;
-      const first = start ? packsFor(manifest, start) : [];
-      const quiet = (p: Promise<unknown>) => p.catch((e) => console.warn(`pack: ${e instanceof Error ? e.message : e}`));
-      await Promise.all(first.map((n) => quiet(fetchPack(n))));
-      if (start) await Promise.all(packsFor(manifest, "ship").map((n) => quiet(fetchPack(n))));
+      const first = await likelyStart(manifest);
+      if (first) await start(first);
       pump();
     },
   };
