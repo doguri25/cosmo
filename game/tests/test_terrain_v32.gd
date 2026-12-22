@@ -64,7 +64,7 @@ func test_terrain_shader_v32_features() -> void:
 	assert_true(code.contains("snow_amount") and code.contains("col_snow"), "snow / frost")
 	assert_true(code.contains("COLOR") and code.contains("AO ="), "vertex AO from the chunk colours")
 	assert_true(code.contains("ground_detail > 0.5"), "quality switch")
-	for u in ["side_dir", "side_strength", "day_col", "night_col", "biome_tex", "col_zone"]:
+	for u in ["side_dir", "side_strength", "day_col", "night_col", "blend_tex", "col_zone"]:
 		assert_true(code.contains(u), "keeps " + u)
 	assert_false(code.contains("textureGrad") or code.contains("for ("), "no loops, no textureGrad (WebGL 2)")
 
@@ -212,7 +212,8 @@ func test_ground_cover_count_high_vs_low() -> void:
 		assert_eq(mmi.cast_shadow, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "cover casts no shadows")
 	await _free(w)
 	var lo = await _world("verdant", "low")
-	assert_true(lo.ground_cover == null or lo.ground_cover.instance_count() == 0, "low: no ground cover (phones)")
+	lo.ground_cover.fill_all(lo.player.global_position)
+	assert_true(lo.ground_cover.kinds.size() == 1 and lo.ground_cover.instance_count() * 4 < n, "low (v4.8): one light kind (phones)")
 	await _free(lo)
 
 func _check_cover(w: Node) -> void:

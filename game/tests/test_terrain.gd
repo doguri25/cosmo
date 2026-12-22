@@ -111,6 +111,6 @@ func test_terrain_shader_triplanar_rock() -> void:
 	assert_false(code.contains("triplanar-free"), "header no longer says triplanar-free")
 	assert_true(code.contains("triplanar_rock(") and code.contains("vec3(p.zy, layer)") and code.contains("vec3(p.xy, layer)"), "rock sampled on the YZ and XY planes too (v3.2: from the material array)")
 	assert_true(code.contains("pow(abs(wnorm)"), "blend weights from the world normal")
-	for u in ["biome_tex", "col_rock", "side_dir", "side_strength", "day_col", "night_col", "water_level"]:
+	for u in ["blend_tex", "col_rock", "side_dir", "side_strength", "day_col", "night_col", "water_level"]:
 		assert_true(code.contains("uniform") and code.contains(u), "keeps uniform " + u)
 	assert_false(code.contains("textureGrad") or code.contains("for ("), "cheap: no loops, plain texture() fetches for WebGL 2")

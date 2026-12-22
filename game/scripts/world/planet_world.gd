@@ -356,7 +356,7 @@ func _terrain_material() -> ShaderMaterial:
 	m.set_shader_parameter("col_sand", Color(g["sand"]))
 	m.set_shader_parameter("col_zone", Color(PropsScatter.STYLE.get(planet_id, PropsScatter.STYLE["aether"])["glow"]))
 	m.set_shader_parameter("water_level", hf.water_level)
-	m.set_shader_parameter("biome_tex", ImageTexture.create_from_image(hf.biome_image()))
+	m.set_shader_parameter("blend_tex", GroundLook.blend_texture(hf.cache_key()))   # v4.8: soft biome borders
 	m.set_shader_parameter("detail_noise", Water.noise_tex())
 	GroundLook.apply(m, planet, GameState.quality)   # v3.2 materials, snow, wet shore
 	m.set_shader_parameter("rock_detail", 1.0 if GameState.quality == "high" else 0.0)   # phones skip the triplanar grain
