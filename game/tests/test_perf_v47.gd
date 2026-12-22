@@ -370,6 +370,8 @@ func test_pre_queue_puts_the_view_all_round_after_the_first_frame() -> void:
 					views += 1
 			elif first_rest < 0:
 				first_rest = i
+		if first_rest < 0:   # (v4.8: with one light state the record may hold no other draw of this planet)
+			first_rest = queue.size()
 		assert_true(views > 0, "%s: the view all round is queued (%d)" % [q, views])
 		assert_true(last_view < first_rest, "%s: all of it (last at %d) before the rest of the planet (from %d)" % [q, last_view, first_rest])
 	Warmup.release()

@@ -26,7 +26,8 @@ func _on_changed() -> void:
 	var gate_done := false
 	for ch in Progression.chapters():
 		if claimed.has(ch["id"]):
-			Events.notify("제%d장 완료 · %s (+%d CR · +%d SP)" % [ch["num"], ch["title"], ch["reward_cr"], ch["reward_sp"]])
+			var g: Vector2i = Progression.paid[ch["id"]]
+			Events.notify("제%d장 완료 · %s (+%d CR · +%d SP)" % [ch["num"], ch["title"], g.x, g.y])
 			if ch["kind"] == "gate":
 				gate_done = true
 	if not claimed.is_empty():

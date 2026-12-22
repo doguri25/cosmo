@@ -70,6 +70,15 @@ func _initialize() -> void:
 		res["planet"] = planet
 		res["quality"] = quality
 		_emit("PERF_SYSTEMS", res, out)
+	elif mode == "scripts":   # v4.8 P5: what each script's _process and _physics_process take, timed one by one
+		var planet := a[1] if a.size() > 1 else "novaterra"
+		var quality := a[2] if a.size() > 2 else "low"
+		var out := a[3] if a.size() > 3 else ""
+		await _load(planet, quality, false)
+		var res := await _scripts(current_scene)
+		res["planet"] = planet
+		res["quality"] = quality
+		_emit("PERF_SCRIPTS", res, out)
 	elif mode == "use":
 		var planet := a[1] if a.size() > 1 else "aether"
 		var quality := a[2] if a.size() > 2 else "high"
@@ -446,6 +455,51 @@ func _systems(w: Node) -> Dictionary:
 	for g in groups:
 		counts[g] = groups[g].size()
 	return {"frame_ms": snappedf(frame / maxf(1.0, cost.size()), 0.01), "cost_ms": cost, "counts": counts}
+
+## v4.8 P5: every running script's _process and _physics_process, called here in place of the engine and
+## timed: {"file.gd": [ms a frame, nodes]}, the dearest first. A minute less than `systems` (which switches
+## whole systems off and compares) and per script, but it misses what a script makes the engine do later in
+## the frame (a label laid out, a buffer uploaded).
+func _scripts(w: Node) -> Dictionary:
+	const FRAMES := 240
+	for i in 120:
+		await process_frame
+	var runs := []
+	for n in [root] + root.find_children("*", "", true, false):
+		var sc: Script = n.get_script()
+		if sc == null or n == self or (w.get("warm_idle") == n):
+			continue
+		for m in [["_process", n.is_processing()], ["_physics_process", n.is_physics_processing()]]:
+			if m[1] and n.has_method(m[0]) and n.can_process():
+				runs.append([n, m[0], sc.resource_path.get_file()])
+	for x in runs:   # the engine leaves them to this loop
+		if x[1] == "_process":
+			x[0].set_process(false)
+		else:
+			x[0].set_physics_process(false)
+	var us := {}
+	var count := {}
+	for x in runs:
+		us[x[2]] = 0
+		count[x[2]] = count.get(x[2], 0) + 1
+	for f in FRAMES:
+		await process_frame
+		for x in runs:
+			if not is_instance_valid(x[0]) or not x[0].is_inside_tree():
+				continue
+			var t := Time.get_ticks_usec()
+			x[0].call(x[1], 1.0 / 60.0)
+			us[x[2]] += Time.get_ticks_usec() - t
+	var rows := us.keys()
+	rows.sort_custom(func(p, q): return us[p] > us[q])
+	var out := {}
+	var total := 0.0
+	for k in rows:
+		var ms: float = us[k] / 1000.0 / FRAMES
+		total += ms
+		if ms >= 0.005:
+			out[k] = [snappedf(ms, 0.001), count[k]]
+	return {"scripts_ms": snappedf(total, 0.01), "scripts": out}
 
 ## Whether the node or one under it has a _process or _physics_process running.
 func _runs(n: Node) -> bool:

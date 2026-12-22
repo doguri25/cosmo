@@ -6,8 +6,9 @@ extends RefCounted
 ## 12.7 m / 25.5 m). Positive = enclosed (valley, crevice), negative = exposed (ridge).
 ## The grid is computed once per planet in rows (TerrainChunks spreads them over frames)
 ## and kept for later landings; vertices read it bilinearly and store color() in COLOR.
-## v4.2 §8: a computed grid is also written to user://cache (keyed by the map and a fingerprint of
-## its heights, the exact floats), so later sessions read it instead of computing it again.
+## v4.8 P5: every map ships its grid, worked out by this code when the maps are baked
+## (game/tools/bake_ao.gd): over a second of a planet's first landing in a browser. Only a field with no
+## baked grid (hand-made ones, in tests) is still computed here.
 
 const STRIDE := 2
 const M := (HeightField.N - 1) / STRIDE + 1          # 257 x 257 grid points
@@ -18,10 +19,10 @@ const OCCLUDED_AT := 0.32    # mean horizon angle (rad) that counts as fully enc
 const RIDGE_AT := 0.26       # mean angle below the horizon that counts as a full ridge
 
 static var _cache := {}      # map (HeightField.cache_key: planet or planet__region) -> PackedFloat32Array
-const DISK_VERSION := 1      # bump when the grid's maths change: older files are then ignored
-static var disk_dir := "user://cache"   # "" switches the disk cache off (the test runner does)
-static var disk_reads := 0   # grids read from disk (tests)
-const DISK_KEEP := 12        # v4.3 (#16): the latest maps' files kept on disk (each 264 KB)
+const BAKED := "res://assets/terrain/%s_ao.bin"   # M x M half floats, by map
+const BAKED_STEPS := 1024.0  # ... rounded to 1/1024 rad: a vertex colour cannot tell, and it packs well
+const OLD_DIR := "user://cache"   # where v4.2-v4.7 kept the grids they had computed
+static var _swept := false
 
 static func cached(id: String) -> bool:
 	return _cache.has(id)
@@ -29,58 +30,46 @@ static func cached(id: String) -> bool:
 static func clear_cache() -> void:
 	_cache.clear()
 
-## Grid for the planet if it was computed before (this session, or on disk), else an empty array.
+## The map's grid if it is known (this session's, or the baked one), else an empty array.
 static func cached_grid(hf: HeightField) -> PackedFloat32Array:
-	if hf.cache_key() == "":
-		return PackedFloat32Array()
 	if _cache.has(hf.cache_key()):
 		return _cache[hf.cache_key()]
-	var path := disk_path(hf)
-	if path != "" and FileAccess.file_exists(path):
-		var b := FileAccess.get_file_as_bytes(path)
-		if b.size() == M * M * 4:
-			var g := b.to_float32_array()
-			_cache[hf.cache_key()] = g
-			disk_reads += 1
-			return g
-	return PackedFloat32Array()
+	var path := BAKED % hf.map_id
+	if hf.map_id == "" or not FileAccess.file_exists(path):
+		return PackedFloat32Array()
+	if not _swept:
+		_swept = true
+		sweep_old_files(OLD_DIR)
+	var g := from_bytes(FileAccess.get_file_as_bytes(path))
+	if not g.is_empty():
+		remember(hf, g)
+	return g
 
 static func remember(hf: HeightField, g: PackedFloat32Array) -> void:
-	if hf.cache_key() == "":
-		return
-	_cache[hf.cache_key()] = g
-	var path := disk_path(hf)
-	if path != "":
-		DirAccess.make_dir_recursive_absolute(disk_dir)
-		var f := FileAccess.open(path, FileAccess.WRITE)
-		if f:
-			f.store_buffer(g.to_byte_array())
-			f.close()
-		prune_disk(path)
+	if hf.cache_key() != "":
+		_cache[hf.cache_key()] = g
 
-## Keeps the latest DISK_KEEP grid files of this format (by modification time; `keep` always stays) and
-## none of an older one (v4.3, #16: every map and seed left a 264 KB file for good).
-static func prune_disk(keep: String = "") -> void:
-	if disk_dir == "":
-		return
-	var mine := []
-	for f in DirAccess.get_files_at(disk_dir):
-		if not (f.begins_with("ao") and f.ends_with(".bin")):
-			continue
-		var p := disk_dir + "/" + f
-		if not f.begins_with("ao%d_" % DISK_VERSION):
-			DirAccess.remove_absolute(p)
-		elif p != keep:
-			mine.append([FileAccess.get_modified_time(p), p])
-	mine.sort_custom(func(a, b): return a[0] > b[0])
-	for i in range(DISK_KEEP - 1, mine.size()):
-		DirAccess.remove_absolute(mine[i][1])
+static func to_bytes(g: PackedFloat32Array) -> PackedByteArray:
+	var r := g.duplicate()
+	for i in r.size():
+		r[i] = roundf(r[i] * BAKED_STEPS) / BAKED_STEPS
+	var img := Image.create_from_data(M, M, false, Image.FORMAT_RF, r.to_byte_array())
+	img.convert(Image.FORMAT_RH)
+	return img.get_data()
 
-## The disk cache file of hf's grid ("" when the disk cache is off): the map, the heights' fingerprint.
-static func disk_path(hf: HeightField) -> String:
-	if disk_dir == "" or hf.cache_key() == "":
-		return ""
-	return "%s/ao%d_%s_%08x.bin" % [disk_dir, DISK_VERSION, hf.cache_key(), hash(hf.heights) & 0xffffffff]
+static func from_bytes(b: PackedByteArray) -> PackedFloat32Array:
+	if b.size() != M * M * 2:
+		return PackedFloat32Array()
+	var img := Image.create_from_data(M, M, false, Image.FORMAT_RH, b)
+	img.convert(Image.FORMAT_RF)
+	return img.get_data().to_float32_array()
+
+## Earlier versions kept the grids they computed on the device (up to 12 of 264 KB; a browser reads all of
+## user:// into memory at every start). Nothing reads them any more.
+static func sweep_old_files(dir: String) -> void:
+	for f in DirAccess.get_files_at(dir) if DirAccess.dir_exists_absolute(dir) else PackedStringArray():
+		if f.begins_with("ao") and f.ends_with(".bin"):
+			DirAccess.remove_absolute(dir + "/" + f)
 
 ## Whole grid at once (tests, tools); TerrainChunks computes it in budgeted rows instead.
 static func grid(hf: HeightField) -> PackedFloat32Array:

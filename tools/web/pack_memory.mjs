@@ -8,7 +8,8 @@
 //              loader worker), then a second visit in a new browser on the same profile (engine and
 //              pack from Cache Storage)
 // sampling every 250 ms until 8 s after the world is ready:
-//   pack     the .pck the page fetched and its size
+//   pack     the (core) pack the page fetched and its size as shipped
+//   memfs    the packs in the engine's own file system at the end (raw; v4.8: core and what is mounted)
 //   rss      peak resident memory of the page's renderer process (JS heap, ArrayBuffers, wasm heap)
 //   js       peak JS heap (CDP Runtime.getHeapUsage)
 // Prints one JSON line per visit and a median summary per build and visit.
@@ -18,6 +19,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DEVICES, HIDE_S3TC } from "./pwa_checks.mjs";
+import { packNeeds } from "./traffic.mjs";
 
 const require = createRequire(import.meta.url);
 let chromium;
@@ -68,6 +70,7 @@ async function visit(ctx, profile, page, url) {
     await new Promise((r) => setTimeout(r, 250));
   }
   const info = await page.evaluate(() => ({ shell: window.__shell }));
+  info.needs = await page.evaluate(packNeeds, "aether").catch(() => null);
   await cdp.detach().catch(() => {});
   return { peakRss, peakJs, world: world ? world - t0 : null, ...info };
 }
@@ -88,7 +91,7 @@ async function measure(build, port) {
     const pack = v.shell && v.shell.packFile ? v.shell.packFile : "index.pck";
     const r = { build: build.label, visit: kind, pack, pack_mb: +(fs.statSync(path.join(build.dir, pack)).size / 1e6).toFixed(1),
       sources: v.shell && v.shell.sources ? Object.values(v.shell.sources).join("/") : "-",
-      rss_mb: +(v.peakRss / 1e6).toFixed(0), js_mb: +(v.peakJs / 1e6).toFixed(0), world_s: v.world ? +(v.world / 1000).toFixed(1) : null };
+      memfs_mb: v.needs ? v.needs.memfs_mb : null, rss_mb: +(v.peakRss / 1e6).toFixed(0), js_mb: +(v.peakJs / 1e6).toFixed(0), world_s: v.world ? +(v.world / 1000).toFixed(1) : null };
     out.push(r);
     console.log(JSON.stringify(r));
   };
@@ -102,7 +105,7 @@ async function measure(build, port) {
       const done = await page.evaluate(async () => {
         const names = [];
         for (const k of await caches.keys()) for (const r of await (await caches.open(k)).keys()) names.push(r.url.split("/").pop());
-        return names.some((n) => /^index(\.[0-9a-f]{10})?\.wasm$/.test(n)) && names.some((n) => n.endsWith(".pck"));   // v4.4: content names
+        return names.some((n) => /^index(\.[0-9a-f]{10})?\.wasm(\.gz)?$/.test(n)) && names.some((n) => /^index\..*pck(\.gz)?$/.test(n));   // v4.4: content names
       });
       if (done) break;
       await new Promise((r) => setTimeout(r, 500));
@@ -119,12 +122,12 @@ async function measure(build, port) {
 
 const all = [];
 for (let i = 0; i < runs; i++) {
-  for (const b of builds) all.push(...(await measure(b, 8780 + all.length)));
+  for (const b of builds) all.push(...(await measure(b, (Number(process.env.PORT) || 8780) + all.length)));
 }
 const median = (xs) => { const s = [...xs].sort((a, b) => a - b); return s[Math.floor((s.length - 1) / 2)]; };
 for (const b of builds) {
   for (const kind of [...new Set(all.filter((r) => r.build === b.label).map((r) => r.visit))]) {
     const rs = all.filter((r) => r.build === b.label && r.visit === kind);
-    console.log(`${b.label} (${kind}): ${rs[0].pack} ${rs[0].pack_mb} MB [${rs[0].sources}], peak renderer RSS ${median(rs.map((r) => r.rss_mb))} MB, peak JS heap ${median(rs.map((r) => r.js_mb))} MB, world after ${median(rs.map((r) => r.world_s))} s (median of ${rs.length})`);
+    console.log(`${b.label} (${kind}): ${rs[0].pack} ${rs[0].pack_mb} MB [${rs[0].sources}], packs in memory ${rs[0].memfs_mb} MB, peak renderer RSS ${median(rs.map((r) => r.rss_mb))} MB, peak JS heap ${median(rs.map((r) => r.js_mb))} MB, world after ${median(rs.map((r) => r.world_s))} s (median of ${rs.length})`);
   }
 }

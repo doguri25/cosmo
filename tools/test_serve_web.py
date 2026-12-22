@@ -63,3 +63,25 @@ def test_stall_marker_sends_the_headers_then_holds_the_body(tmp_path):
         assert r.status == 200 and r.read() == b"x" * 5000 and time.monotonic() - t0 >= 0.6
     finally:
         httpd.shutdown()
+
+
+def test_gz_files_go_out_as_files_or_decoded_by_the_browser(tmp_path):
+    # GitHub Pages sends a .gz file as it is; some hosts name the encoding and the browser decodes it
+    import gzip
+    import urllib.error
+    data = gzip.compress(b"pack")
+    (tmp_path / "a.pck.gz").write_bytes(data)
+    (tmp_path / "index.html").write_text("page")
+    for flag, encoding in ((False, None), (True, "gzip")):
+        httpd, base = serve(serve_web.make_handler(tmp_path, gz_encoding=flag))
+        try:
+            r = urllib.request.urlopen(base + "/a.pck.gz")
+            assert r.read() == data and r.headers["Content-Encoding"] == encoding
+            assert urllib.request.urlopen(base + "/index.html").headers["Content-Encoding"] is None
+            try:
+                urllib.request.urlopen(base + "/gone.pck.gz")
+                raise AssertionError("served a missing file")
+            except urllib.error.HTTPError as e:
+                assert e.code == 404 and e.headers["Content-Encoding"] is None
+        finally:
+            httpd.shutdown()

@@ -76,6 +76,7 @@ var _batch_last := 0           # proxies the last held cut's frame drew (0: none
 var _cooldown := 0
 var _rest_until := 0
 var _last_warm_ms := -100000
+var _warp_waits := ""       # v4.8 P: the warp's ctx, its turn passed before the ship's pack was here
 var _entries := {}          # sig -> rebuilt entry (its material is kept: Warmup.retain)
 
 signal finished
@@ -138,8 +139,11 @@ func _begin() -> void:
 	_cam.add_child(_rig)
 	Warmup.lights_for(_rig)
 	queue = build_queue(planet, quality)
+	_warp_waits = ""
 	done_ms = -1
 	set_process(true)
+	if planet_of.is_valid():
+		PlanetPacks.look_ahead(planet)   # v4.8 P: the planet chosen on the title is fetched before the others
 
 ## What to warm for this start planet and quality, in order (each recipe once per light state not
 ## drawn yet): what the first frame at the planet's landing spot draws (in the light states it draws
@@ -181,20 +185,21 @@ static func build_queue(start: String, q: String) -> Array:
 			for st in r.get("around", {}).get(start, []):
 				if not queued.has(r["sig"] + "#" + st) and not Warmup.drawn_in(r["sig"], st):
 					add.call(r, st)
-	for r in mine:   # the rest of the planet unlit, closest first (v4.6 P: what comes into view first)
-		if float(r["planets"][start]) > 0.0 and not queued.has(r["sig"] + "#") and not Warmup.drawn_in(r["sig"], ""):
-			add.call(r, "")
+	var states := Warmup.states_for(q)
+	for r in mine:   # the rest of the planet in its plainest light, closest first (v4.6 P: what comes into view first)
+		if float(r["planets"][start]) > 0.0 and not queued.has(r["sig"] + "#" + states[0]) and not Warmup.drawn_in(r["sig"], states[0]):
+			add.call(r, states[0])
 	for r in mine:   # what is at hand (the tools' effects, the explorer's own: recorded at 0 m) in every state
 		if float(r["planets"][start]) <= 0.0:
-			for st in Warmup.STATES:
+			for st in states:
 				if not queued.has(r["sig"] + "#" + st) and not Warmup.drawn_in(r["sig"], st):
 					add.call(r, st)
 	for r in mine:   # the first frame's draws in the other light states (the tool lights reach them first)
 		if r.get("first", {}).has(start):
-			for st in Warmup.STATES:
+			for st in states:
 				if not queued.has(r["sig"] + "#" + st) and not Warmup.drawn_in(r["sig"], st):
 					add.call(r, st)
-	for st in Warmup.STATES:   # then every draw of the planet, unlit first
+	for st in states:   # then every draw of the planet, unlit first
 		for r in mine:
 			if not queued.has(r["sig"] + "#" + st) and not Warmup.drawn_in(r["sig"], st):
 				add.call(r, st)
@@ -210,7 +215,9 @@ static func build_queue(start: String, q: String) -> Array:
 ## change within the first four steps). A warp warm-up under way goes on.
 func _retarget() -> void:
 	planet = _chosen()
+	PlanetPacks.look_ahead(planet)
 	queue = build_queue(planet, quality)
+	_warp_waits = ""
 	if not _warp.is_empty():
 		queue = queue.filter(func(it): return not it.has("warp"))
 	if done_ms >= 0 and not is_done():
@@ -248,14 +255,17 @@ func _process(_dt: float) -> void:
 		_frames.append(frame_ms)
 		if _frames.size() > 30:
 			_frames.remove_at(0)
+	if _warp_waits != "" and PlanetPacks.try_mount(PlanetPacks.SHIP):
+		queue.push_front({"warp": _warp_waits})
+		_warp_waits = ""
 	if is_done():
 		if done_ms < 0:
 			done_ms = Time.get_ticks_msec() - started_ms
 			Warmup.stamp("pre_done")
 			finished.emit()
-		_cam.current = false
+		_cam.current = _warp_waits != ""
 		get_viewport().disable_3d = true   # nothing left to draw behind the screen
-		set_process(false)
+		set_process(_warp_waits != "")
 		return
 	# 3D is drawn behind the screen only in the frames that warm something (the sky is not drawn for
 	# nothing in the frames between: the screen stays light)
@@ -412,6 +422,8 @@ func _median() -> float:
 func _warp_begin(ctx: String) -> void:
 	var host: Array = load("res://scripts/warp.gd").warm_host(self, ctx)
 	if host.is_empty():
+		if not Warmup.is_drawn(ctx):
+			_warp_waits = ctx   # (nothing holds a cut or the title for it: is_done() leaves it out)
 		return
 	_warp = [host[0], host[1], [], host[3], [], ctx, true]
 

@@ -72,6 +72,8 @@ signal ready_to_play
 func _ready() -> void:
 	if auto_load:
 		var t := get_tree()
+		if PackGate.hold(t, PackGate.WORLD):   # v4.8 P: never a planet with parts of its data missing
+			return
 		var id: String = t.get_meta("next_planet", GameState.current_planet)
 		var region: String = t.get_meta("next_region", GameState.current_region if id == GameState.current_planet else "main")
 		if t.get_meta("spawn_at", "") == "cave" or not Regions.has_region(id, region):
@@ -119,6 +121,7 @@ func load_planet(id: String, region: String = "main") -> void:
 	sky.name = "Sky"
 	add_child(sky)
 	sky.setup(planet, quality)
+	SteadyLights.add(self, quality)
 	sky.begin(first_landing)
 	sky.set_time(time_slot_for(id))
 	PerfMarks.mark("sky")
@@ -163,6 +166,7 @@ func load_planet(id: String, region: String = "main") -> void:
 	ground_cover = GroundCover.new()   # grass, pebbles, shards around the player (none in caves)
 	add_child(ground_cover)
 	ground_cover.setup(self)
+	apply_perf_step(GameState.perf_step)
 	await _stage("ground_cover", 0.76, "생태계 배치 중…")
 
 	player = Player.new()
@@ -332,7 +336,8 @@ func near_pod() -> bool:
 ## Leave this planet (or this region) through the warp scene (scenes/warp.tscn); another region
 ## of the same planet is a short flight from the pod.
 func request_warp(target: String, region: String = "main") -> void:
-	Travel.go(get_tree(), target, region)
+	if Travel.go(get_tree(), target, region):
+		ui_open = true   # on its way: nothing hurts behind the cover (as behind a menu) until the scene changes
 
 func request_region(region: String) -> void:
 	request_warp(planet_id, region)
@@ -568,6 +573,7 @@ func enter_cave() -> void:
 		# v4.5 §1: covered first; the cave builds and warms behind the cover and lifts it
 		var cave_name: String = planet.get("cave_name", "")
 		SceneCover.change_scene(t, cave_scene, "%s 진입 중…" % (cave_name if cave_name != "" else "동굴"))
+		ui_open = true   # nothing hurts behind the cover (request_warp)
 	else:
 		Events.notify("동굴 입구가 무너져 있습니다.")
 
@@ -732,6 +738,8 @@ func _exit_tree() -> void:
 ## or the window closes: the browser may drop the page without another frame. Not while a story dialogue
 ## pauses the world: a choice is applied before its scene is done, and a load would apply it twice.
 func _notification(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
+		release_inputs()   # v4.8: a button let go outside the game never reaches it (the laser kept firing)
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_CLOSE_REQUEST] \
 			and player != null and not headless_fast and not GameState.dead and can_process():
 		GameState.save_game()
@@ -1004,6 +1012,19 @@ func _hold_world(on: bool) -> void:
 ## frames (WarmupIdle), or was warmed on the title screen (WarmupPre). The shaders are kept for the session.
 var warm_idle: WarmupIdle = null
 var render_budget: RenderBudget = null
+
+## v4.8 P4: a slow desktop's step 2 (RenderBudget): the sun's shadows end nearer, the ground cover is
+## drawn by half. Numbers only, no draw or light switched off: no shader variant changes in play.
+const STEP_SHADOW_M := 60.0
+const STEP_COVER := 0.5
+
+func apply_perf_step(n: int) -> void:
+	if n < 2:
+		return
+	if sky != null and sky.sun != null:
+		sky.sun.directional_shadow_max_distance = minf(sky.sun.directional_shadow_max_distance, STEP_SHADOW_M)
+	if ground_cover != null and ground_cover.has_method("set_share"):
+		ground_cover.set_share(STEP_COVER)
 ## v4.7.1 P: what the last landing's loading screen drew (tests): frames, and proxies per light state.
 var warm_frames := 0
 var warm_counts := {}
@@ -1032,14 +1053,9 @@ func _warm_up(term: Node) -> void:
 	var groups := first_frame_draws(draws)
 	var at_hand := [tools.fx, player]
 	# (a phone: the light states the lights near the landing give; the tool lights add theirs elsewhere)
-	var hand_states: Array = Warmup.STATES if ExplorerTools.lights_on() else Warmup.states_near(player.global_position, ExplorerTools.RANGE["laser"], Warmup.lights_under(self))
+	# (at high the steady lights give one state, whatever the tools light: SteadyLights)
+	var hand_states := Warmup.states_near(player.global_position, ExplorerTools.RANGE["laser"], Warmup.lights_under(self))
 	var hand := Warmup.hand_groups(draws, at_hand, groups, hand_states)
-	if ExplorerTools.lights_on():   # (final review #1) the world in view, as the tools' own lights light it
-		var lit := tool_light_draws(draws, groups)
-		for st in lit:
-			if not hand.has(st):
-				hand[st] = []
-			hand[st].append_array(lit[st])
 	PerfMarks.mark("warm_lists")   # (v4.7.1 P: what listing the draws costs, apart from drawing them)
 	# v4.7 P: then the view all round the landing spot (what turning around brings into view)
 	var around_seen := {}   # (v4.7.1 final review: every draw turning round sees, drawn already or not)
@@ -1087,66 +1103,6 @@ func _warm_up(term: Node) -> void:
 	warm_idle = WarmupIdle.new()
 	warm_idle.setup(self, draws, player.global_position, at_hand, first, idle_soon(around, around_seen))
 	add_child(warm_idle)
-
-## At high quality the tools light the world: the scanner's cone (a spot light, as far as it reaches) and
-## the laser's flash and impact (omni lights, where the beam lands). The first frame's draws within reach,
-## in the light states those lights add to the state they are in, less what `planned` (first_frame_draws)
-## or the session already drew — {state: [draws]}, each list closest first. A scan or shot in the first
-## second after landing then finds the ground, water and plants it lights compiled.
-func tool_light_draws(draws: Array, planned: Dictionary) -> Dictionary:
-	var seen := Warmup.seen(player.camera, draws, sky.sun)
-	var lights := Warmup.lights_in_view(player.camera, Warmup.lights_under(self))
-	var eye := player.camera.global_position
-	var have := {}
-	for st in planned:
-		for e in planned[st]:
-			have[st + "|" + e["sig"]] = true
-	var out := {}
-	var dist := {}
-	var near_states := []
-	for e in draws:
-		var nodes: Array = seen.get(e["sig"], [])
-		if nodes.is_empty() or Warmup.under_any(e, [tools.fx, player]):
-			continue   # (shadow casters out of view take no light; what is at hand has its own pass)
-		var d := Warmup.distance_of({"nodes": nodes}, eye)
-		# v4.6 §C: animals walk into the scanner's cone after landing (twice as many now): an animal's
-		# draw in view takes the tool lights' states wherever it stands
-		var roams := _on_animal(nodes)
-		var adds := []
-		if d < ExplorerTools.RANGE["scanner"] or roams:
-			adds.append("s")
-		if d < ExplorerTools.RANGE["laser"] + 7.0 or roams:
-			adds.append("o")
-		var states: Array = Warmup.lit_states(nodes, lights)
-		if roams:   # (and it may come to stand in any light the lamps near the landing give)
-			if near_states.is_empty():
-				near_states = Warmup.states_near(player.global_position, ExplorerTools.RANGE["laser"], Warmup.lights_under(self))
-			for st in near_states:
-				if not states.has(st):
-					states.append(st)
-		for st in states:
-			for a in adds:
-				var st2 := ("o" if st.contains("o") or a == "o" else "") + ("s" if st.contains("s") or a == "s" else "")
-				if have.has(st2 + "|" + e["sig"]) or Warmup.drawn_in(e["sig"], st2):
-					continue
-				have[st2 + "|" + e["sig"]] = true
-				dist[e["sig"]] = d
-				if not out.has(st2):
-					out[st2] = []
-				out[st2].append(e)
-	for st in out:
-		out[st].sort_custom(func(a, b): return dist[a["sig"]] < dist[b["sig"]])
-	return out
-
-## Whether one of `nodes` belongs to an animal (a Creature, not a colossus).
-static func _on_animal(nodes: Array) -> bool:
-	for n in nodes:
-		var p: Node = n
-		while p != null:
-			if p is Creature:
-				return not (p is Colossus)
-			p = p.get_parent()
-	return false
 
 ## v4.7 P: the view all round the landing spot — what the explorer's eye, turned about in AROUND_STEPS
 ## steps (its pitch kept), draws and the first frame does not, by light state as first_frame_draws gives
@@ -1240,14 +1196,9 @@ func recorded_around() -> Dictionary:
 
 ## v4.7.1 P2/P3: what the idle warm-up does right after the first frame's other light states, before the
 ## warp ({sig: [states]}, WarmupIdle.setup's `soon`): the view all round the landing spot (`around`, the
-## loading screen's list, or else the record). At high every light state left — turning round and scanning
-## or shooting there puts its draws in the tool lights' states (the scanner's spot, the laser's omni). At
-## low (the tool lights stay off on a phone) the states it is recorded in (F7: the low record is used here).
-## v4.7.1 final review: at high also every draw turning round sees (`seen`, around_draws' seen_out) —
-## around_draws leaves out what this session drew already in the state it is seen in (the title's
-## AROUND_EARLY on a second visit or after a skipped intro, an earlier landing), and those went after the
-## warp in the tool lights' states. Only what this landing sees turning round: the record also lists draws
-## a run's random placement keeps out of view, and the out-of-view world waits until after the warp.
+## loading screen's list, or else the record). At high whatever is left of it (one light state: SteadyLights),
+## and of every draw turning round sees (`seen`, around_draws' seen_out: v4.7.1 final review). At low the
+## states it is recorded in (F7: the low record is used here).
 func idle_soon(around: Dictionary, seen: Dictionary = {}) -> Dictionary:
 	var sigs := {}
 	for st in around:
@@ -1260,12 +1211,12 @@ func idle_soon(around: Dictionary, seen: Dictionary = {}) -> Dictionary:
 		sigs = recorded_around()
 	if GameState.quality == "high":
 		for sig in sigs:
-			sigs[sig] = Warmup.STATES + ["shadow"]
+			sigs[sig] = Warmup.STEADY_STATES + ["shadow"]
 	return sigs
 
 ## The draws (from Warmup.draws) the first frame from the explorer's eye draws and has not drawn in that
-## light state this session, by light state ("", "o", "s", "os"; "shadow": only casting a shadow into
-## the view), each list closest first.
+## light state this session, by light state ("", "o", "s", "os"; at high only "os"; "shadow": only casting
+## a shadow into the view), each list closest first.
 func first_frame_draws(draws: Array, seen_out: Dictionary = {}) -> Dictionary:
 	var seen := Warmup.seen(player.camera, draws, sky.sun)
 	for sig in seen:   # (every draw in view, drawn this session or not: around_draws)

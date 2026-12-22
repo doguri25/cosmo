@@ -175,11 +175,16 @@ func test_chunks_carry_ao_on_both_lods_and_skirts() -> void:
 			assert_true(absf(got.r - want.r) < 0.01 and absf(got.g - want.g) < 0.01, "%s: vertex %s AO matches TerrainAO" % [q, str(v)])
 		tc.free()
 
+## A map without a baked grid (a hand-made field) still gets one, in rows within the budget.
 func test_ao_grid_cached_per_planet_and_budgeted() -> void:
 	TerrainAO.clear_cache()
+	var mine := func() -> HeightField:
+		var f := HeightField.load_planet("verdant")
+		f.map_id = "handmade"
+		return f
 	var tc := TerrainChunks.new()
 	tc.chunk_budget_ms = 2.0
-	tc.setup(HeightField.load_planet("verdant"), StandardMaterial3D.new(), "low")
+	tc.setup(mine.call(), StandardMaterial3D.new(), "low")
 	tc.update_focus(Vector3.ZERO)
 	var steps := 0
 	var worst := 0.0
@@ -191,10 +196,10 @@ func test_ao_grid_cached_per_planet_and_budgeted() -> void:
 	assert_true(tc.is_complete(), "finished")
 	assert_true(steps > 5, "AO grid + chunks spread over several steps (%d)" % steps)
 	assert_true(worst < 40.0, "no single step stalls a frame (worst %.1f ms)" % worst)
-	assert_true(TerrainAO.cached("verdant"), "AO grid kept for the next landing")
+	assert_true(TerrainAO.cached("handmade"), "AO grid kept for the next landing")
 	tc.free()
 	var again := TerrainChunks.new()
-	again.setup(HeightField.load_planet("verdant"), StandardMaterial3D.new(), "low")
+	again.setup(mine.call(), StandardMaterial3D.new(), "low")
 	assert_true(again.ao_ready(), "second landing reuses the cached grid")
 	again.free()
 	TerrainAO.clear_cache()

@@ -52,12 +52,12 @@ func _initialize() -> void:
 					if st != "shadow" and first[st].has(e):
 						states.append(st)
 				if fills and states.is_empty():
-					states.append("")
+					states.append(wu.states_for(q)[0])
 				if not states.is_empty():
 					by[r["sig"]]["first"][id] = states
 				var seen := []   # what the view all round draws beyond the first frame (a shadow pass alone: unlit)
 				for st in around:
-					var as_st: String = "" if st == "shadow" else st
+					var as_st: String = wu.states_for(q)[0] if st == "shadow" else st
 					if around[st].has(e) and not seen.has(as_st):
 						seen.append(as_st)
 				if not seen.is_empty():

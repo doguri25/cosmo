@@ -2,11 +2,16 @@
 // The worker serves the small shell files offline; the page stores the engine and the pack itself
 // (store.ts), so the engine never waits for a worker and never gets files of another build from one.
 
+import type { PackFile } from "./addons";
+
 export interface BuildInfo {
   version: string;
-  /** v4.4 (#6): the engine under its content name (index.<hash>.wasm); missing in older builds */
-  engine?: { file: string; size: number };
-  packs: Record<"desktop" | "mobile", { file: string; size: number }>;
+  /** the engine and the packs under their content names, gzipped (tools/web/finish_web.py) */
+  engine: PackFile;
+  packs: Record<"desktop" | "mobile", PackFile & { addons: Record<string, PackFile> }>;
+  /** what has to be mounted, besides the core pack, to land on a planet and to warp */
+  planets: Record<string, string[]>;
+  ship: string[];
 }
 
 export function readBuildInfo(): BuildInfo | null {

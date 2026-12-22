@@ -1,0 +1,212 @@
+// The page's file loader (web/src/files.ts) without a browser: node --test tools/web/files.test.mjs
+// Node runs the TypeScript as it is (22.18 or later); the cache and the network are small fakes.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { gzipSync } from "node:zlib";
+import { createFiles } from "../../web/src/files.ts";
+
+const BASE = "https://example.test/game/";
+const CACHE = "exolens-files";
+const PART = 1000;
+
+class FakeCache {
+  constructor(store) { this.store = store; this.map = new Map(); }
+  key(r) { return typeof r === "string" ? r : r.url; }
+  async match(r) { const e = this.map.get(this.key(r)); return e ? new Response(e.body, { headers: e.headers }) : undefined; }
+  async put(r, res) {
+    const body = new Uint8Array(await res.arrayBuffer());
+    if (this.store.hang) await new Promise(() => {});
+    if (this.store.used() + body.length > this.store.quota) throw new DOMException("full", "QuotaExceededError");
+    this.map.set(this.key(r), { body, headers: [...res.headers] });
+  }
+  async delete(r) { return this.map.delete(this.key(r)); }
+  async keys() { return [...this.map.keys()].map((url) => ({ url })); }
+}
+class FakeStore {
+  constructor(quota = Infinity) { this.quota = quota; this.caches = new Map(); this.hang = false; }
+  used() { let n = 0; for (const c of this.caches.values()) for (const e of c.map.values()) n += e.body.length; return n; }
+  async open(n) { if (!this.caches.has(n)) this.caches.set(n, new FakeCache(this)); return this.caches.get(n); }
+  async keys() { return [...this.caches.keys()]; }
+  names(cache = CACHE) { return [...(this.caches.get(cache)?.map.keys() || [])].map((u) => u.slice(BASE.length)).sort(); }
+}
+
+// bytes that do not compress to nothing
+const raw = (n, seed) => { const b = new Uint8Array(n); let x = seed + 1; for (let i = 0; i < n; i++) { x = (x * 1103515245 + 12345) & 0x7fffffff; b[i] = i % 3 ? x >> 16 : 7; } return b; };
+function file(name, n, seed = 1) {
+  const data = raw(n, seed);
+  const gz = new Uint8Array(gzipSync(data));
+  return { data, bytes: gz, spec: { name, url: BASE + name, size: n, gz: gz.length } };
+}
+const chunked = (bytes, step = 137) => new ReadableStream({
+  start(c) { for (let i = 0; i < bytes.length; i += step) c.enqueue(bytes.slice(i, i + step)); c.close(); },
+});
+function setup(files, { quota, ...env } = {}) {
+  const store = new FakeStore(quota);
+  const asked = [];
+  const answers = new Map(files.map((f) => [f.spec.url, () => new Response(chunked(f.bytes))]));
+  const warnings = [];
+  const net = createFiles({
+    caches: store, part: PART, retryMs: 1, stallMs: 200, storeWaitMs: 100, warn: (m) => warnings.push(m),
+    fetch: async (url) => { asked.push(url.slice(BASE.length)); const a = answers.get(url); return a ? a() : new Response("no", { status: 404 }); },
+    ...env,
+  }, CACHE);
+  return { store, asked, answers, warnings, net };
+}
+const same = (buffer, data) => assert.deepEqual(Buffer.compare(Buffer.from(buffer), Buffer.from(data)), 0);
+const settled = async (cond) => { for (let i = 0; i < 200 && !cond(); i++) await new Promise((r) => setTimeout(r, 2)); assert.ok(cond(), "settled"); };
+
+test("a gzipped file arrives raw and is stored as it came, in parts", async () => {
+  const f = file("a.1.pck.gz", 9000);
+  const { net, store, asked } = setup([f]);
+  const progress = [];
+  const got = await net.get(f.spec, { deliver: true, onProgress: (n, t) => progress.push([n, t]) });
+  same(got.buffer, f.data);
+  assert.equal(got.source, "network");
+  assert.equal(got.net, f.bytes.length);
+  assert.deepEqual(progress.at(-1), [f.bytes.length, f.bytes.length]);
+  await settled(() => store.names().includes("a.1.pck.gz"));
+  assert.equal(store.names().length, Math.ceil(f.bytes.length / PART) + 1);
+  const again = await net.get(f.spec, { deliver: true });
+  same(again.buffer, f.data);
+  assert.equal(again.source, "cache");
+  assert.deepEqual(asked, ["a.1.pck.gz"], "the second time comes from the store");
+});
+
+test("a host that already undid the gzip works too", async () => {
+  const f = file("a.1.pck.gz", 9000);
+  const { net, store, answers } = setup([f]);
+  answers.set(f.spec.url, () => new Response(chunked(f.data)));
+  const progress = [];
+  same((await net.get(f.spec, { deliver: true, onProgress: (n, t) => progress.push([n, t]) })).buffer, f.data);
+  assert.deepEqual(progress.at(-1), [9000, 9000], "the progress counts what really comes");
+  await settled(() => store.names().includes("a.1.pck.gz"));
+  same((await net.get(f.spec, { deliver: true })).buffer, f.data);
+});
+
+test("the first bytes may come one at a time", async () => {
+  const f = file("a.1.pck.gz", 500);
+  const { net, answers } = setup([f]);
+  answers.set(f.spec.url, () => new Response(chunked(f.bytes, 1)));
+  same((await net.get(f.spec, { deliver: true })).buffer, f.data);
+});
+
+test("a cut or broken download is tried again and never handed over", async () => {
+  const f = file("a.1.pck.gz", 9000);
+  const { net, answers, asked, store } = setup([f]);
+  let n = 0;
+  const bad = f.bytes.slice(); bad[3000] ^= 0xff;
+  answers.set(f.spec.url, () => new Response(chunked([f.bytes.slice(0, 4000), bad, f.bytes][n++])));
+  same((await net.get(f.spec, { deliver: true })).buffer, f.data);
+  assert.equal(asked.length, 3);
+  await settled(() => store.names().includes("a.1.pck.gz"));
+  same((await net.get(f.spec, { deliver: true })).buffer, f.data);
+  assert.equal(asked.length, 3, "what is stored is the good one");
+});
+
+test("a missing file fails at once and can be asked for again", async () => {
+  const f = file("a.1.pck.gz", 2000);
+  const { net, answers, asked } = setup([f]);
+  const ok = answers.get(f.spec.url);
+  answers.delete(f.spec.url);
+  await assert.rejects(net.get(f.spec, { deliver: true }), /HTTP 404/);
+  assert.equal(asked.length, 1);
+  answers.set(f.spec.url, ok);
+  same((await net.get(f.spec, { deliver: true })).buffer, f.data);
+});
+
+test("a connection that goes silent is dropped", async () => {
+  const f = file("a.1.pck.gz", 5000);
+  const { net, answers, asked } = setup([f]);
+  const ok = answers.get(f.spec.url);
+  let n = 0;
+  answers.set(f.spec.url, () => (n++ ? ok() : new Response(new ReadableStream({ start(c) { c.enqueue(f.bytes.slice(0, 500)); } }))));
+  same((await net.get(f.spec, { deliver: true })).buffer, f.data);
+  assert.equal(asked.length, 2);
+});
+
+test("a file fetched ahead is stored and not decoded; asking for it waits for that download", async () => {
+  const f = file("a.1.pck.gz", 9000);
+  const { net, asked } = setup([f]);
+  const ahead = net.get(f.spec, { deliver: false });
+  const now = net.get(f.spec, { deliver: true });
+  assert.equal((await ahead).buffer, null);
+  const got = await now;
+  same(got.buffer, f.data);
+  assert.equal(got.source, "cache");
+  assert.equal(asked.length, 1);
+  assert.deepEqual(await net.stored([f.spec.url, BASE + "b.pck.gz"]), [f.spec.url]);
+});
+
+test("a needed file pushes other planets' files out, not the protected ones", async () => {
+  const [a, b, c] = [file("a.1.pck.gz", 5000, 1), file("b.1.pck.gz", 5000, 2), file("c.1.pck.gz", 5000, 3)];
+  const { net, store } = setup([a, b, c], { quota: a.bytes.length + b.bytes.length + 900 });
+  await net.get(a.spec, { deliver: false });
+  await net.get(b.spec, { deliver: false });
+  same((await net.get(c.spec, { deliver: true, protect: [a.spec.url] })).buffer, c.data);
+  await settled(() => store.names().includes("c.1.pck.gz"));
+  assert.ok(store.names().includes("a.1.pck.gz"), "protected");
+  assert.ok(!store.names().some((n) => n.startsWith("b.1")), "made room");
+});
+
+test("a file fetched ahead that does not fit gives up and leaves nothing behind", async () => {
+  const [a, b] = [file("a.1.pck.gz", 5000, 1), file("b.1.pck.gz", 9000, 2)];
+  const { net, store, asked } = setup([a, b], { quota: a.bytes.length + 2500 });
+  await net.get(a.spec, { deliver: false });
+  await assert.rejects(net.get(b.spec, { deliver: false }), /not stored/);
+  assert.equal(asked.filter((n) => n === "b.1.pck.gz").length, 1, "no second try");
+  assert.ok(store.names().every((n) => n.startsWith("a.1")), String(store.names()));
+});
+
+test("nothing is fetched ahead into the space the saves need", async () => {
+  const f = file("a.1.pck.gz", 5000);
+  const { net, asked } = setup([f], { estimate: async () => ({ quota: 50e6, usage: 20e6 }) });
+  await assert.rejects(net.get(f.spec, { deliver: false }), /not enough space/);
+  assert.equal(asked.length, 0);
+});
+
+test("a needed file is handed over even when it cannot be stored", async () => {
+  const f = file("a.1.pck.gz", 9000);
+  const { net, store, warnings } = setup([f], { quota: 2500 });
+  same((await net.get(f.spec, { deliver: true })).buffer, f.data);
+  await settled(() => warnings.some((w) => /not stored/.test(w)) && store.names().length === 0);
+});
+
+test("a Cache Storage that hangs does not hold a needed file back", async () => {
+  const f = file("a.1.pck.gz", 20000);
+  const { net, store } = setup([f]);
+  store.hang = true;
+  same((await net.get(f.spec, { deliver: true })).buffer, f.data);
+});
+
+test("without Cache Storage files still arrive", async () => {
+  const f = file("a.1.pck.gz", 3000);
+  const { net } = setup([f], { caches: null });
+  same((await net.get(f.spec, { deliver: true })).buffer, f.data);
+  await assert.rejects(net.get(f.spec, { deliver: false }), /no Cache Storage/);
+});
+
+test("a stored file with a part missing is downloaded again", async () => {
+  const f = file("a.1.pck.gz", 9000);
+  const { net, store, asked } = setup([f]);
+  await net.get(f.spec, { deliver: false });
+  await (await store.open(CACHE)).delete(f.spec.url + "?part=1");
+  same((await net.get(f.spec, { deliver: true })).buffer, f.data);
+  assert.equal(asked.length, 2);
+});
+
+test("prune leaves this build's files and the shell's, and nothing of v4.7's one big pack", async () => {
+  const f = file("core.2.pck.gz", 3000);
+  const { net, store } = setup([f]);
+  await net.get(f.spec, { deliver: false });
+  const files = await store.open(CACHE);
+  const v47 = "index.mobile.040bf006cd.pck";
+  for (const n of [v47, v47 + "?part=0", v47 + "?part=1", "old.1.pck.gz", "old.1.pck.gz?part=0", "half.2.pck.gz?part=0"]) await files.put(BASE + n, new Response("x"));
+  const shell = await store.open("exolens-4.8.0-abc");
+  await shell.put(BASE + "index.html", new Response("page"));
+  await shell.put(BASE + "index.0123456789.wasm", new Response("engine an old release kept with its shell"));
+  await (await store.open("another-app")).put(BASE + "x.pck", new Response("theirs"));
+  await net.prune([f.spec.url, BASE + "half.2.pck.gz"]);
+  assert.ok(store.names().length > 0 && store.names().every((n) => n.startsWith("core.2")), String(store.names()));
+  assert.deepEqual(store.names("exolens-4.8.0-abc"), ["index.html"]);
+  assert.deepEqual(store.names("another-app"), ["x.pck"]);
+});

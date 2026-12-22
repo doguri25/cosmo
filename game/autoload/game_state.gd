@@ -72,6 +72,7 @@ var _settings_written := ""   # the settings file's text as last written (skips 
 ## v4.5 §2: the HUD mode (full → minimal → hidden), kept in the settings file with the sound.
 const HUD_MODES := ["full", "minimal", "hidden"]
 var hud_mode := "full"
+var perf_step := 0       # v4.8 P4: features a slow desktop gave up (RenderBudget), in the settings file
 var intro_seen := false
 var dead := false
 ## v4.4: a menu is open in the world (PlanetWorld / CaveWorld ui_open: terminal, map, help, a story
@@ -123,6 +124,7 @@ func _ready() -> void:
 	if saved is Dictionary:
 		audio = parse_audio(saved.get("audio"))
 		hud_mode = parse_hud_mode(saved.get("hud_mode"))
+		perf_step = parse_perf_step(saved.get("perf_step"))
 
 ## Seed for one purpose of one planet in this run, e.g. seed_for("aether:props").
 func seed_for(key: String) -> int:
@@ -366,7 +368,7 @@ func read_settings():
 	return j.data
 
 func save_settings() -> bool:
-	var text := JSON.stringify({"audio": audio, "hud_mode": hud_mode})
+	var text := JSON.stringify({"audio": audio, "hud_mode": hud_mode, "perf_step": perf_step})
 	if text == _settings_written and FileAccess.file_exists(settings_path()):
 		return true
 	var f := FileAccess.open(settings_path(), FileAccess.WRITE)
@@ -376,6 +378,17 @@ func save_settings() -> bool:
 	f.close()
 	_settings_written = text
 	return true
+
+## v4.8 P4: the features a slow desktop gave up (RenderBudget), kept in the settings file.
+func set_perf_step(n: int) -> void:
+	perf_step = clampi(n, 0, RenderBudget.MAX_STEP)
+	save_settings()
+
+func reset_perf_step() -> void:
+	set_perf_step(0)
+
+static func parse_perf_step(v) -> int:
+	return clampi(int(v), 0, RenderBudget.MAX_STEP) if (v is int or v is float) and is_finite(float(v)) else 0
 
 ## v4.5 §2: sets the HUD mode (cleaned by parse_hud_mode) and keeps it in the settings file.
 func set_hud_mode(m) -> void:

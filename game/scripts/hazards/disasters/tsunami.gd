@@ -224,9 +224,9 @@ func tick(dt: float, pl: Player, sheltered: bool) -> void:
 	var feet := pl.global_position.y - Player.CAPSULE_HALF_HEIGHT
 	var under: bool = feet < world.hf.water_level - 0.2
 	if under and phase == HazardEvent.ACTIVE and arrived and t < _arrive_t + CURRENT_SEC:
-		pl.push(Vector3(travel.x, 0, travel.y) * CURRENT * (1.0 - (t - _arrive_t) / CURRENT_SEC))
+		push_now = Vector3(travel.x, 0, travel.y) * CURRENT * (1.0 - (t - _arrive_t) / CURRENT_SEC)
 	elif under and phase == HazardEvent.COOLDOWN and prog < 1.0:
-		pl.push(Vector3(-travel.x, 0, -travel.y) * BACKWASH * (1.0 - prog))
+		push_now = Vector3(-travel.x, 0, -travel.y) * BACKWASH * (1.0 - prog)
 
 var _arrive_t := 0.0
 
