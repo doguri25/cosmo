@@ -841,10 +841,10 @@ func _update_fx() -> void:
 			if geyser.is_active() and not g.emitting:
 				Audio.play_at("geyser", g.global_position, -2.0)
 			g.emitting = geyser.is_active()
-	var flood = events.get("cave_flood")
-	if flood:
-		for fp in get_tree().get_nodes_in_group("flood_plane"):
-			fp.position.y = fp.get_meta("base_y") + flood.intensity() * 1.6
+	for id in events:   # the tide of every sea cave (v4.8: Thalassia's surge too), its pools rise
+		if ZONE_LOOK.get(id, id) == "cave_flood":
+			for fp in get_tree().get_nodes_in_group("flood_plane"):
+				fp.position.y = fp.get_meta("base_y") + events[id].intensity() * 1.6
 	var crystal = events.get("crystal_discharge")
 	if crystal:
 		for l in _crystal_lights:

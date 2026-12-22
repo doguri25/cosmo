@@ -126,3 +126,20 @@ func test_tsunami_current_is_the_same_at_any_frame_rate() -> void:
 	assert_near(got[20.0], got[60.0], got[60.0] * 0.15, "current at 20 fps")
 	assert_near(got[144.0], got[60.0], got[60.0] * 0.15, "current at 144 fps")
 	await _free(w)
+
+# ------------------------------------------------------------------ cave hazards
+## Thalassia's sea cave: "밀물이 동굴로 밀려듭니다", the air ran out in the pool rooms, but the water stayed a
+## puddle on the floor — only Aether's flood moved the water.
+func test_the_tide_rises_in_every_sea_cave() -> void:
+	for pair in [["aether", "cave_flood"], ["thalassia", "sea_cave_surge"]]:
+		var cw = await _cave(pair[0])
+		var hd: HazardDirector = cw.hazards
+		var pools := tree.get_nodes_in_group("flood_plane")
+		assert_true(not pools.is_empty(), pair[0] + ": a tide pool room")
+		if not pools.is_empty():
+			var y0: float = pools[0].position.y
+			hd.events[pair[1]].force_active()
+			for i in 60:
+				hd._process(0.1)
+			assert_true(pools[0].position.y > y0 + 0.8, "%s: the water rises (%.2f m)" % [pair[0], pools[0].position.y - y0])
+		await _free(cw)
