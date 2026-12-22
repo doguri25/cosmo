@@ -34,6 +34,7 @@ const HOT_PX := 64.0           # a tool button (with touch: at least HUD_FINGER_
 const HUD_FINGER_CSS := 44.0   # the HUD's own finger targets (the touch controls keep UIStyle.TOUCH_CSS)
 ## v4.2 §3: an education popup stays NOTE_SEC (a new one gets its own), and the interact key closes it.
 const NOTE_SEC := 10.0
+const CAPTURE_SEC := 5.0       # the "포획 완료" card stays this long
 const DETAILS_SEC := 8.0
 const MISSION_SEC := 6.0
 const MENU_SEC := 8.0
@@ -159,7 +160,7 @@ var capture_card: PanelContainer  # "포획 완료" (spec v3.2 §4.3), a notice
 var capture_swatch: Swatch
 var capture_name: Label
 var capture_hint: Label
-var _capture_token := 0
+var _capture_left := 0.0
 var _target_on := false
 var _target_prog := 0.0
 var _bar_fills := {}
@@ -1557,6 +1558,9 @@ func _process(dt: float) -> void:
 	_update_reticle(cur, dt)
 	update_threat(dt)
 	tick_cards(dt)
+	if capture_card.visible:   # v4.8.1: in the HUD's own time (it stands still under a story dialogue)
+		_capture_left -= dt
+		capture_card.visible = _capture_left > 0.0
 	tick_coach(dt)
 	tick_quiz(dt)
 	_layout_dynamic(dt)
@@ -2052,9 +2056,7 @@ func _on_captured(species_id: String) -> void:
 	capture_card.visible = true
 	_layout_dynamic(1.0)
 	UIStyle.slide_in(capture_card, 0.0, Vector2.ZERO)   # fade: the layout places it every frame
-	_capture_token += 1
-	var token := _capture_token
-	get_tree().create_timer(5.0).timeout.connect(func(): if token == _capture_token: capture_card.visible = false)
+	_capture_left = CAPTURE_SEC
 
 func _on_target(title: String, sub: String, progress: float) -> void:
 	_target_on = title != ""

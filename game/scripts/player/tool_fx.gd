@@ -263,7 +263,8 @@ static func span(n: Node3D, from: Vector3, to: Vector3, r: float = 1.0) -> void:
 	var l := dir.length()
 	n.global_position = (from + to) * 0.5
 	n.scale = Vector3.ONE
-	n.look_at_from_position(n.global_position, to, Vector3.UP if absf(dir.normalized().y) < 0.99 else Vector3.RIGHT)
+	# (from the direction, not look_at: 600 m out two points a centimetre apart are the same to it)
+	n.global_basis = Basis.looking_at(dir, Vector3.UP if absf(dir.normalized().y) < 0.99 else Vector3.RIGHT)
 	n.rotate_object_local(Vector3.RIGHT, PI / 2)   # the cylinder's top (UV.y = 0) at `from`
 	n.scale = Vector3(r, l, r)
 

@@ -269,5 +269,5 @@ func status_lines() -> Array:
 		if safe_now:
 			out.append("● 용암류 경로 밖 — 용암에서는 안전")
 	if flow != null and lava_dist < 80.0:
-		out.append("▲ 용암류 %d m — 경로 밖 높은 곳으로" % int(lava_dist))
+		out.append(("● 용암류 %d m" if safe_now else "▲ 용암류 %d m — 경로 밖 높은 곳으로") % int(lava_dist))   # (already off its path: only how far)
 	return out
