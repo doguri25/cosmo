@@ -86,7 +86,7 @@ const SETS := {
 const STYLE := {
 	"novaterra": {"rock": "#7d8590", "plant": "#4caf6a", "glow": "#38e0f8"},
 	"aether": {"rock": "#7b8794", "plant": "#3fb6a8", "glow": "#5eead4"},
-	"verdant": {"rock": "#5b6b5c", "plant": "#2f9e57", "glow": "#a3e635"},
+	"verdant": {"rock": "#5b6b5c", "plant": "#4f9148", "glow": "#a3e635"},
 	"solaris": {"rock": "#a35a32", "plant": "#e8c070", "glow": "#fde047"},
 	"pyro": {"rock": "#2e2220", "plant": "#3a2a2a", "glow": "#ff6b2b"},
 	"glacies": {"rock": "#6f8fb0", "plant": "#bcd7ee", "glow": "#7dd3fc"},
@@ -559,6 +559,9 @@ func _emit_family(names: Array, lists: Dictionary, mesh: ArrayMesh, mode: int, n
 		var c := Vector3(-HeightField.HALF + (ck.x + 0.5) * cell_size, 0, -HeightField.HALF + (ck.y + 0.5) * cell_size)
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
+		# v4.8: white instance colours. With custom data alone the Compatibility renderer multiplies the vertex
+		# colour (ambient shade, sway, tint) by zero: flat glowing leaves and black trunks, everywhere on phones
+		mm.use_colors = true
 		mm.use_custom_data = true
 		mm.mesh = mesh
 		mm.instance_count = in_cell.size()
@@ -566,6 +569,7 @@ func _emit_family(names: Array, lists: Dictionary, mesh: ArrayMesh, mode: int, n
 			var t: Transform3D = in_cell[i][0]
 			t.origin -= c
 			mm.set_instance_transform(i, t)
+			mm.set_instance_color(i, Color.WHITE)
 			mm.set_instance_custom_data(i, Color(float(in_cell[i][1]), 0.0, 0.0, 0.0))
 		var mmi := MultiMeshInstance3D.new()
 		mmi.multimesh = mm

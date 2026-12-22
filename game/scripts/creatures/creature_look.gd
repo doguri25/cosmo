@@ -58,6 +58,10 @@ static func tinted(base: Material, skin: Color, glow: Color, vertex_ao: bool, at
 	if m.emission_enabled:
 		m.emission_texture = albedo   # the glow parts' light has the baked veins and cells
 		m.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY   # (add would wash the hue out to white)
+	if GameState.quality == "low":   # v4.8 §G7: a lit edge in the same pass (high has Lighting.add_rim's)
+		m.rim_enabled = true
+		m.rim = 0.5
+		m.rim_tint = 0.4
 	if b and b.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA   # see-through bells and slime
 		m.albedo_color.a = b.albedo_color.a
