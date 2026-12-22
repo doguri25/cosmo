@@ -48,6 +48,7 @@ const SAFE_POD_R := 10.0           # the explorer is safe this close to the pod
 const SAFE_CAVE_R := 9.0           # ... or at the cave mouth
 const SAFE_SPAWN_R := 8.0          # ... or at the respawn point (v4.3: 12 m from the pod; a cave's entrance)
 const WARN_COLOR := Color(1.0, 0.32, 0.12)
+const TURN_60 := 0.1           # share of the way to its heading a creature turns in 1/60 s
 
 var species: Dictionary
 var home := Vector3.ZERO
@@ -62,6 +63,7 @@ var player: Node3D = null
 var _model: Node3D
 var _label: Label3D
 var _t := 0.0
+var _turn := TURN_60        # share of the way _face turns this frame
 var _phase := 0.0
 var _target := Vector3.ZERO
 var _wing_l: Node3D
@@ -320,6 +322,7 @@ func _process(dt: float) -> void:
 	if not visible:
 		return
 	_t += dt
+	_turn = 1.0 - pow(1.0 - TURN_60, dt * 60.0)
 	var dist_p := 9999.0
 	if player:
 		dist_p = global_position.distance_to(player.global_position)
@@ -970,11 +973,12 @@ func _garden(dt: float, dist_p: float) -> void:
 	var want := s * (0.62 if shy else 1.0)
 	_model.scale = _model.scale.lerp(Vector3.ONE * want, clampf(dt * (6.0 if shy else 1.2), 0.0, 1.0))
 
+## Turns toward `dir`: TURN_60 of the way per 1/60 s, whatever the frame rate.
 func _face(dir: Vector3) -> void:
 	if Vector2(dir.x, dir.z).length() < 0.01:
 		return
 	# models look along local +Z (see tools/blender/gen_creatures.py)
-	rotation.y = lerp_angle(rotation.y, atan2(dir.x, dir.z), 0.1)
+	rotation.y = lerp_angle(rotation.y, atan2(dir.x, dir.z), _turn)
 
 func _flap(speed: float) -> void:
 	var a := sin(_t * speed * 3.0) * 0.5

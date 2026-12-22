@@ -340,3 +340,25 @@ func test_floating_animals_ride_the_rising_sea() -> void:
 	assert_near(c.position.y, w.hf.water_level, 0.3, "still afloat at high tide")
 	w.hf.water_level -= 2.0
 	await _free(w)
+
+## A creature turned by a tenth of the way per drawn frame: on a slow machine (10 fps) it slid
+## sideways for seconds before it looked where it was going, on a fast one it snapped round.
+func test_creatures_turn_as_fast_at_any_frame_rate() -> void:
+	var w = await _fake("aether")
+	var turned := {}
+	for fps in [10, 60, 144]:
+		var c := Creature.new()
+		w.add_child(c)
+		c.setup(load("res://data/species.gd").by_id("aether_drifter"), Vector3(0, w.hf.height_at(0, 0), 0), w.hf, w.hf.water_level, 0.0)
+		c.set_process(false)
+		assert_eq(c.species["move"], "fly", "a calm flier")
+		c.position = c.home + Vector3(14, 5, -60)   # it has to fly +Z to its circle
+		c.rotation.y = PI * 0.5
+		for i in int(0.3 * fps):
+			c._process(1.0 / fps)
+		turned[fps] = PI * 0.5 - c.rotation.y
+		c.queue_free()
+	assert_true(turned[60] > 0.4, "it turns (%.2f rad in 0.3 s)" % turned[60])
+	assert_near(turned[10], turned[60], 0.15, "as far at 10 fps")
+	assert_near(turned[144], turned[60], 0.15, "as far at 144 fps")
+	await _free(w)
