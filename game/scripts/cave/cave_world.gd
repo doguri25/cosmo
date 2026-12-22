@@ -384,7 +384,7 @@ func _build_exit() -> void:
 	var shaft := Lighting.godray(Color("#dbeafe"), 14.0, 3.0, 2.2, 0.55, GameState.quality, 140.0, 0.3, 0.05)
 	shaft.position = _exit_pos + Vector3(0, 7, 0)
 	add_child(shaft)
-	var tag := ModelLib.label3d("지표로 나가기 (E)", 36, Color("#bfe9ff"))
+	var tag := ModelLib.label3d("지표로 나가기", 36, Color("#bfe9ff"))
 	tag.position = _exit_pos + Vector3(0, 4, 0)
 	add_child(tag)
 	interactables.append({"pos": _exit_pos, "r": 5.0, "prompt": "E · 지표로 나가기", "action": func(): exit_cave()})

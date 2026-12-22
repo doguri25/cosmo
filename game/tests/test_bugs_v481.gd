@@ -4,6 +4,7 @@ extends "res://tests/test_case.gd"
 const HUDScript = preload("res://scripts/ui/hud.gd")
 const TerminalScript = preload("res://scripts/ui/terminal.gd")
 const StubWorld = preload("res://tests/stub_ui_world.gd")
+const Education = preload("res://data/education.gd")
 
 func before_each(_t) -> void:
 	GameState.reset()
@@ -70,3 +71,25 @@ func test_the_quiz_notice_opens_the_waiting_question() -> void:
 	term.open("academy:quiz")   # the notice's button
 	assert_eq(term.current_quiz()["id"], GameState.pending_quiz[0], "the notice opens the question it is about")
 	await _free(w)
+
+# ------------------------------------------------------------------ words for keys on a phone
+## The sign over a cave's way out said "지표로 나가기 (E)" and a science note "(Space로 위로)" on phones too:
+## words that stay where they are name no key (the HUD's own hints name the key or the button).
+func test_signs_and_notes_name_no_keys() -> void:
+	var cw = load("res://scripts/cave/cave_world.gd").new()
+	cw.headless_fast = true
+	tree.root.add_child(cw)
+	await tree.process_frame
+	cw.build("aether")
+	var keys := RegEx.create_from_string("\\([A-Z]\\)|\\b(Space|Shift|WASD|Esc|Enter)")
+	var signs := 0
+	for l in cw.find_children("*", "Label3D", true, false):
+		signs += 1
+		assert_true(keys.search(l.text) == null, "the sign '%s'" % l.text)
+	assert_true(signs > 0, "the cave has its signs")
+	var Notes = load("res://data/science_notes.gd")
+	for id in Notes.ALL:
+		for level in Education.LEVELS:
+			var t: String = Notes.text(id, level)
+			assert_true(keys.search(t) == null, "the note '%s' (%s): %s" % [id, level, t])
+	await _free(cw)
