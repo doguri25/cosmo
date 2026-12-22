@@ -96,3 +96,47 @@ test("stopping a question tells the worker", async () => {
   made[0].say({ id, type: "error", message: "x: cancelled" });
   await assert.rejects(a, /cancelled/);
 });
+
+const event = (page, type) => page.dispatchEvent(new Event(type));
+
+test("a page put away ends its worker (its locks go with it) and asks again when it is back", async () => {
+  const { made, make } = makeWorkers();
+  const page = new EventTarget(), notes = [];
+  const ask = startCalls(make, (m) => notes.push(m), { beatMs: 1000, page });
+  const a = ask({ type: "get", n: 1 });
+  event(page, "pagehide");
+  assert.deepEqual([made.length, made[0].ended], [1, true]);
+  event(page, "pageshow");
+  assert.deepEqual(made[1].asked.map((m) => m.n), [1]);
+  made[1].say({ id: made[1].asked[0].id, type: "done", value: "here" });
+  assert.equal(await a, "here");
+  assert.deepEqual(notes, [], "no worker was lost");
+  event(page, "pageshow");
+  assert.equal(made.length, 2, "nothing to do");
+});
+
+test("a page that goes on after pagehide without pageshow asks again all the same", async () => {
+  const { made, make } = makeWorkers();
+  const page = new EventTarget();
+  const ask = startCalls(make, () => {}, { beatMs: 5, page });
+  const a = ask({ type: "get", n: 1 });
+  event(page, "pagehide");
+  await wait(30);
+  assert.deepEqual(made[1].asked.map((m) => m.n), [1], "the beat does");
+  event(page, "pagehide");
+  const b = ask({ type: "get", n: 2 });
+  assert.deepEqual(made[2].asked.map((m) => m.n), [1, 2], "the next question does");
+  for (const m of made[2].asked) made[2].say({ id: m.id, type: "done", value: m.n });
+  assert.deepEqual([await a, await b], [1, 2]);
+});
+
+test("a question stopped while the page is away ends as stopped", async () => {
+  const { made, make } = makeWorkers();
+  const page = new EventTarget(), stop = new AbortController();
+  const ask = startCalls(make, () => {}, { beatMs: 1000, page });
+  const a = ask({ type: "get", n: 1 }, { signal: stop.signal });
+  event(page, "pagehide");
+  stop.abort();
+  await assert.rejects(a, /cancelled/);
+  assert.equal(made.flatMap((w) => w.asked).filter((m) => m.type === "get").length, 1);
+});

@@ -25,12 +25,15 @@ const BEAT_MS = 5000;
 const DEAF = 3;    // pings without any word from the worker before it counts as gone (a tab that slept has one)
 const TRIES = 3;   // workers a question is put to
 
-/** `make` starts a worker (the first one now: what it throws is the caller's); `note` gets what it says that answers no question ({type: "warn" | "stored"}). */
-export function startCalls(make: () => WorkerLike, note: (m: any) => void, { beatMs = BEAT_MS } = {}): Asker {
+/** `make` starts a worker (the first one now: what it throws is the caller's); `note` gets what it says that answers no question ({type: "warn" | "stored"}).
+ *  `page`: the window; while it is put away (the back/forward cache) there is no worker, which would keep the lock
+ *  of the file it is storing: the next page of the game could then not store that one (web/src/files.ts claim). */
+export function startCalls(make: () => WorkerLike, note: (m: any) => void, { beatMs = BEAT_MS, page }: { beatMs?: number; page?: EventTarget } = {}): Asker {
   const pending = new Map<number, Pending>();
   let next = 0;
   let silent = 0;
   let beat: ReturnType<typeof setInterval> | null = null;
+  let away = false;                            // put away; what is pending is asked again afterwards
   let worker: WorkerLike | null = start();   // null: gone, and nobody has asked since
 
   function start(): WorkerLike {
@@ -68,6 +71,25 @@ export function startCalls(make: () => WorkerLike, note: (m: any) => void, { bea
     rest();
   }
 
+  page?.addEventListener("pagehide", () => {
+    worker?.terminate();
+    worker = null;
+    away = true;
+  });
+  page?.addEventListener("pageshow", back);
+  /** (Also at the next question or beat: not every pagehide is followed by a pageshow.) */
+  function back(): void {
+    if (!away) return;
+    away = false;
+    silent = 0;
+    for (const [id, job] of [...pending]) {
+      if (!job.signal?.aborted && send({ id, ...job.message })) continue;
+      pending.delete(id);
+      job.reject(new Error(job.signal?.aborted ? "cancelled" : "loader worker: none can be started"));
+    }
+    rest();
+  }
+
   /** false when no worker can be had. */
   function send(message: object): boolean {
     try {
@@ -86,9 +108,13 @@ export function startCalls(make: () => WorkerLike, note: (m: any) => void, { bea
   }
 
   return <T>(message: object, opt: AskOptions = {}) => new Promise<T>((resolve, reject) => {
+    back();
     const id = next++;
     pending.set(id, { message, tries: 1, resolve, reject, ...opt });
-    opt.signal?.addEventListener("abort", () => { if (pending.has(id)) send({ type: "cancel", target: id }); }, { once: true });
+    opt.signal?.addEventListener("abort", () => {
+      back();
+      if (pending.has(id)) send({ type: "cancel", target: id });
+    }, { once: true });
     if (!send({ id, ...message })) {
       pending.delete(id);
       return reject(new Error("loader worker: none can be started"));
@@ -96,6 +122,7 @@ export function startCalls(make: () => WorkerLike, note: (m: any) => void, { bea
     if (beat !== null) return;
     silent = 0;
     beat = setInterval(() => {
+      back();
       if (silent >= DEAF) return lost("no answer");
       silent++;
       send({ type: "ping" });

@@ -32,7 +32,7 @@ export function startLoader(store: boolean, onStored: (url: string) => void): Lo
     ask = startCalls(() => new LoaderWorker(), (m) => {
       if (m.type === "warn") console.warn(m.message);
       else if (m.type === "stored") onStored(m.url);
-    });
+    }, { page: window });
   } catch (e) {
     console.warn("loader worker unavailable:", e);
     return here();

@@ -83,6 +83,7 @@ export function startAddons(manifest: AddonManifest, kind: string, loader: Loade
   const running = new Map<string, Promise<void>>();
   let order: string[] = [];         // packs to fetch ahead, first first
   let ahead: { name: string; stop: AbortController } | null = null;   // the one on its way
+  const missed: Record<string, number> = {};   // how often one the player got past the store could not be stored
   let held = true;                  // until the engine and the core pack are here
   let stopped = "";                 // why nothing is fetched ahead any more
 
@@ -144,22 +145,35 @@ export function startAddons(manifest: AddonManifest, kind: string, loader: Loade
     return "";
   }
 
+  /** The next one to fetch ahead. A pack that is in the game but not in the store comes first, and once
+   *  more after all the others: the player's download goes past the store while a file is locked, and the
+   *  page before this one, reloaded while it fetched ahead, keeps its lock for some seconds. */
+  function nextAhead(): string | undefined {
+    const unkept = (tries: number) => Object.keys(entries).find((n) => {
+      const e = entries[n];
+      return (e.state === "ready" || e.state === "mounted") && !e.stored && (missed[n] || 0) === tries;
+    });
+    return unkept(0) || order.find((n) => entries[n].state === "idle" && !entries[n].stored) || unkept(1);
+  }
+
   function pump(): void {
     if (ahead !== null || resting()) return;
-    const name = order.find((n) => entries[n].state === "idle" && !entries[n].stored);
+    const name = nextAhead();
     if (!name) return;
     const e = entries[name];
     const stop = new AbortController();
     ahead = { name, stop };
     const progress = track(e);
+    const here = e.state !== "idle";
     loader.get(fileOf(manifest.addons[name]), { deliver: false, protect: protect(), signal: stop.signal,
-      onProgress: (n, t) => { if (!stop.signal.aborted) progress(n, t); } }).then((got) => {
+      onProgress: here ? undefined : (n, t) => { if (!stop.signal.aborted) progress(n, t); } }).then((got) => {
       e.net += got.net;
       e.stored = true;
       return true;
     }, (err) => {
       if (e.state === "idle") e.loaded = 0;
       if (stop.signal.aborted) return navigator.onLine;   // (it keeps its place in the order)
+      if (here) missed[name] = (missed[name] || 0) + 1;
       const why = err instanceof Error ? err.message : String(err);
       if (/not stored/.test(why)) stopped = why;       // no space, or no store: what is needed still comes
       order = order.filter((n) => n !== name);         // gone from the server, the link broke, another tab has it

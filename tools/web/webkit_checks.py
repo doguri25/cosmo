@@ -429,6 +429,22 @@ class Checks:
         self.sources("network", self.core)
         return f"the new worker went on at {last[0] / 1e6:.1f} MB" if last[0] else "the new worker began at 0"
 
+    def left(self):
+        """A page that is left while the core pack arrives stays in the back/forward cache; the lock of the file it
+        was storing must not stay with it, or the next page cannot store that file."""
+        name = self.core["file"]
+        marker = self.site.overlay / (name + ".stall")
+        self.b.go(self.site.url().replace("index.html", "manifest.webmanifest"))
+        marker.write_text("60")
+        n = len(self.site.asked)
+        self.b.go(self.site.url("?sw=0&skip_intro=1"))
+        wait("a request that hangs", lambda: any(a[0] == name for a in self.site.asked[n:]), 30)
+        time.sleep(1)
+        marker.unlink()
+        self.b.go(self.site.url("?sw=0&skip_intro=1&again=1"))
+        self.scene("title")
+        self.stored(self.core)
+
     def encoded(self):
         """A host that sends *.gz with Content-Encoding: WebKit unzips it, the loader takes it as it is."""
         other = Site(self.web, self.port + 2, gz_encoding=True)
@@ -485,6 +501,8 @@ class Checks:
             self.run("a cut download goes on: same visit, new visit", self.cut)
             self.fresh()
             self.run("a loader worker that dies is replaced", self.dead_worker)
+            self.fresh()
+            self.run("a page left while a file arrives: the next page stores it", self.left)
             self.fresh()
             self.run("a host that unzips", self.encoded)
             self.fresh()

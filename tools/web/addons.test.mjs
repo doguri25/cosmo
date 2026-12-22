@@ -25,7 +25,8 @@ function setup(have = []) {
   const loader = {
     get: (f, opt) => new Promise((resolve, reject) => {
       const c = { name: nameOf(f.url), deliver: opt.deliver, signal: opt.signal, onProgress: opt.onProgress, over: false,
-        done: () => { c.over = true; stored.add(c.name); resolve({ buffer: opt.deliver ? new ArrayBuffer(10) : null, source: "network", net: 5 }); return tick(); },
+        // (`kept` false: it came past the store, as when the page before this one still has the file's lock)
+        done: (kept = true) => { c.over = true; if (kept) { stored.add(c.name); addons.onStored(f.url); } resolve({ buffer: opt.deliver ? new ArrayBuffer(10) : null, source: "network", net: 5 }); return tick(); },
         fail: (m) => { c.over = true; reject(new Error(m)); return tick(); } };
       opt.signal?.addEventListener("abort", () => c.fail("cancelled"));
       calls.push(c);
@@ -120,4 +121,45 @@ test("a file another tab stored counts once the connection is gone", async () =>
   for (const f of listeners.offline || []) f();
   await tick();
   assert.equal(JSON.parse(api.status("planet.aether")).stored, true);
+});
+
+test("a pack that came past the store is stored afterwards, before the packs of other planets", async () => {
+  const { api, calls, last } = await underWay();
+  api.request("planet.pyro");
+  await tick();
+  await calls.find((c) => c.name === "planet.pyro").done(false);
+  api.mounted("planet.pyro");
+  assert.deepEqual([last().name, last().deliver, last().onProgress], ["planet.pyro", false, undefined], "(its bar is full already)");
+  await last().done();
+  assert.deepEqual([last().name, last().deliver], ["planet.aether", false], "then the others");
+  assert.equal(JSON.parse(api.status("planet.pyro")).loaded, 5);
+});
+
+test("a file that is still locked is tried once more after the others, and then no more", async () => {
+  const { api, calls, last } = await underWay();
+  api.request("planet.pyro");
+  await tick();
+  await calls.find((c) => c.name === "planet.pyro").done(false);
+  await last().fail("planet.pyro: another tab is fetching it");
+  const later = [];
+  while (!last().over) {
+    later.push(last().name);
+    await (last().name === "planet.pyro" ? last().fail("planet.pyro: another tab is fetching it") : last().done());
+  }
+  assert.deepEqual(later, ["planet.aether", "sky.a", "planet.pyro"]);
+  api.want("planet.aether");
+  await tick();
+  assert.ok(last().over, "nothing left to do");
+});
+
+test("a pack on its way into the store that the player's next one stops keeps its turn", async () => {
+  const { api, calls, last } = await underWay();
+  api.request("planet.pyro");
+  await tick();
+  await calls.find((c) => c.name === "planet.pyro").done(false);
+  assert.equal(last().name, "planet.pyro");
+  api.request("sky.a");
+  await tick();
+  await last().done();
+  assert.deepEqual([last().name, last().deliver, last().over], ["planet.pyro", false, false]);
 });
