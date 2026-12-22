@@ -97,7 +97,7 @@ func warm_gate() -> int:
 		return WarmupPre.NONE
 	if rests_on_intro():
 		return WarmupPre.NONE
-	return WarmupPre.QUICK if page == "home" and continue_button.visible else WarmupPre.PACED
+	return WarmupPre.QUICK if page == "home" and continue_button.visible and _settings == null else WarmupPre.PACED
 
 ## v4.6 review: rests only on the planet the intro warmed (free mode offers every planet: another one is
 ## warmed here, or its draws compile in the first minute of play), and only after an intro that ran to its

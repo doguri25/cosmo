@@ -21,11 +21,11 @@ const INPUT_REST_MS := 1000 # ms of rest after a key, a button, a touch or the p
 ## then a wait in proportion, a rest after input). NONE: not now (the intro's stills move: a compile
 ## would show as a stall in the zoom and the captions). BURST: every frame, a batch of up to CUT_BATCH
 ## proxies of one light state (the intro held black between two stills: nothing on screen moves).
-## QUICK (v4.8.1): the first screen of a player who comes back: PACED with a shorter wait (QUICK_GAP_MS,
-## QUICK_DUTY) — nothing on it moves that a warm frame could stall, and `이어하기` is all it waits for.
+## QUICK (v4.8.1): the first screen of a player who comes back: PACED without the wait in proportion and with
+## a short gap (QUICK_GAP_MS). Nothing on it moves that a warm frame could stall, and whatever is not drawn
+## when `이어하기` is pressed, seconds later, the loading screen draws while the player waits.
 enum { PACED, NONE, BURST, QUICK }
-const QUICK_GAP_MS := 120
-const QUICK_DUTY := 0.75
+const QUICK_GAP_MS := 60
 ## 16 a batch, as the loading screen draws them (planet_world.WARM_PER_FRAME): a software renderer (no
 ## GPU, as measured) draws one batch per held cut, and the title rests after the intro's cuts, so the
 ## landing is left no more to warm than before v4.6.
@@ -272,7 +272,7 @@ func _process(_dt: float) -> void:
 			_batch_last = 0
 		_last_warm_ms = Time.get_ticks_msec()   # the warm frame is drawn (and compiled): the gap starts now
 		var base := _median()
-		_cooldown = clampi(int(ceil(maxf(frame_ms - base, 0.0) / maxf(base, 1.0) * (QUICK_DUTY if _quick else DUTY))), 2, MAX_WAIT)
+		_cooldown = wait_after(frame_ms, base, _quick)
 	elif frame_ms > 0.0:
 		_frames.append(frame_ms)
 		if _frames.size() > 30:
@@ -318,6 +318,10 @@ func _process(_dt: float) -> void:
 		_warm_frame = true
 		get_viewport().disable_3d = _proxy == null   # (a warp step draws in its own viewport)
 		Warmup.stamp("pre_step:" + ("proxy" if _proxy != null else "warp"))   # (perf trace)
+
+## The frames to wait after a warm frame of `frame_ms`, where a frame of this screen takes `base`.
+static func wait_after(frame_ms: float, base: float, quick: bool) -> int:
+	return 2 if quick else clampi(int(ceil(maxf(frame_ms - base, 0.0) / maxf(base, 1.0) * DUTY)), 2, MAX_WAIT)
 
 ## How long a cut is held at this quality (ms).
 static func hold_for(quality: String) -> int:

@@ -29,10 +29,21 @@ func test_the_first_screen_with_a_saved_game_warms_quickly() -> void:
 		if is_instance_valid(c) and c.has_meta("slide_tween"):
 			c.get_meta("slide_tween").kill()
 	assert_eq(t.warm_gate(), WarmupPre.QUICK, "a saved game: quickly")
+	t.settings_button.pressed.emit()
+	assert_eq(t.warm_gate(), WarmupPre.PACED, "the settings are open: as before (sliders move)")
+	t._settings.close()
+	assert_eq(t.warm_gate(), WarmupPre.QUICK, "closed: quickly again")
 	t.page = "role"
 	assert_eq(t.warm_gate(), WarmupPre.PACED, "choosing a new game: as before")
 	t.queue_free()
 	await tree.process_frame
+
+## Measured on a phone's second visit (no GPU): a rest in proportion after each compile left the title thirteen
+## draws in ten seconds, and what it does not do the loading screen does.
+func test_quick_does_not_wait_in_proportion() -> void:
+	assert_eq(WarmupPre.wait_after(850.0, 66.0, false), 18, "the other pages: in proportion to what the frame cost")
+	assert_eq(WarmupPre.wait_after(850.0, 66.0, true), 2, "quickly: two frames, for a press to be seen")
+	assert_eq(WarmupPre.wait_after(16.0, 16.0, false), 2, "never less")
 
 func test_quick_keeps_a_gap_and_rests_after_input() -> void:
 	Warmup.release()
