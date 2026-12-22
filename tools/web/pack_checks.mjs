@@ -132,6 +132,9 @@ export async function packChecks(browser, { base, port, outDir, failures, benign
     // a server in trouble, then well again: the retry (its button has the focus) goes on
     answer = 503;
     for (const r of waiting) await r.abort().catch(() => {});
+    // (the old page asks again a second later; a reload in that moment lifts the page's route, the real
+    // server answers, and the new page finds the whole pack on the device: let its tries end first)
+    await until(page, "the old page gives up", (n) => window.__exolens_packs.state[n].state === "error", pack);
     await page.reload();
     await gate(page, "pyro network");
     answer = 0;

@@ -122,13 +122,15 @@ func test_loading_screen_uses_a_bigger_budget() -> void:
 	var cb := func(_id): done[0] = true
 	Events.planet_loaded.connect(cb)
 	w.load_planet("glacies")   # not awaited: look at it while it loads
-	await tree.process_frame
-	await tree.process_frame
-	assert_true(w.terrain != null and w.terrain.chunk_budget_ms >= 12.0, "the terrain builds with a bigger slice while the loading screen is up (%.1f ms)" % (w.terrain.chunk_budget_ms if w.terrain else 0.0))
+	# (looked at before every frame: a fast machine builds the terrain in one or two)
+	var biggest := 0.0
 	for i in 600:
+		if w.terrain != null:
+			biggest = maxf(biggest, w.terrain.chunk_budget_ms)
 		if done[0]:
 			break
 		await tree.process_frame
+	assert_true(biggest >= 12.0, "the terrain builds with a bigger slice while the loading screen is up (%.1f ms)" % biggest)
 	Events.planet_loaded.disconnect(cb)
 	assert_true(done[0], "the planet loaded")
 	assert_eq(w.terrain.chunk_budget_ms, TerrainChunks.new().chunk_budget_ms, "then the normal budget again")
