@@ -54,6 +54,28 @@ func _finger(index: int, at: Vector2, down: bool) -> void:
 	e.pressed = down
 	_vp.push_input(e)
 
+# ------------------------------------------------------------------ a finger on a touch laptop
+## The touch controls that come up later make the radar smaller: the counters under it move up with its
+## edge, and never onto it (found on the web build: the radar kept its height).
+func test_the_counters_stay_under_a_radar_that_shrinks() -> void:
+	for d in P.DEVICES:
+		P.on(d)
+		var got: Array = await _hud([d[0], d[1], d[2], false])
+		var hud = got[0]
+		var tc = TouchScript.new()
+		tc.world = got[1]
+		got[1].add_child(tc)
+		tc.show_controls()
+		for i in 4:
+			await tree.process_frame
+			hud._process(0.1)
+		assert_true(hud.touch != null, "%s: the touch controls are up" % d[0])
+		var r: Rect2 = hud._radar.get_global_rect()
+		var c: Rect2 = hud._radar_info.get_global_rect()
+		assert_near(r.size.y, hud._radar.get_combined_minimum_size().y, 0.5, "%s: the radar is as tall as its map" % d[0])
+		assert_false(r.intersects(c), "%s: the counters keep off the radar (%s, %s)" % [d[0], r, c])
+		await _done()
+
 # ------------------------------------------------------------------ 사용 · 상호 · 점프
 func test_the_three_buttons_show_an_icon_and_their_name() -> void:
 	for large in [false, true]:

@@ -215,6 +215,81 @@ func test_the_guide_speaks_of_fingers_or_of_keys() -> void:
 	got = await _land(P.DEVICES[1], true)
 	assert_true(got[0].coach.text_label.text.contains("손가락"), "a phone its fingers")
 
+## A finger that plays on a touch laptop turns the guide's words at once.
+func test_the_guide_changes_its_words_for_a_finger() -> void:
+	var got: Array = await _land(P.DEVICES[9], true)
+	var c: Coach = got[0].coach
+	assert_true(c.text_label.text.contains("화살표"), "keys at first: %s" % c.text_label.text)
+	load("res://scripts/player/input_mode.gd").fingers = true   # (TouchControls.show_controls)
+	_run(got[0], 0.1)
+	assert_true(c.text_label.text.contains("손가락"), "then the finger: %s" % c.text_label.text)
+	assert_eq(c.step, 0, "the same step")
+	load("res://scripts/player/input_mode.gd").reset()
+
+## The touch controls that come up on a touch laptop turn the guide's words in the same moment, also while
+## a menu is over it; a new HUD (a cave) starts with them.
+func test_the_touch_controls_turn_the_guides_words() -> void:
+	var got: Array = await _land(P.DEVICES[9], true)
+	var hud = got[0]
+	var c: Coach = hud.coach
+	assert_true(c.text_label.text.contains("화살표"), "keys at first")
+	got[1].ui_open = true
+	_run(hud, 0.1)
+	var tc = TouchScript.new()
+	tc.world = got[1]
+	got[1].add_child(tc)
+	tc.visible = true
+	hud.attach_touch(tc)
+	assert_true(c.on_touch and c.text_label.text.contains("손가락"), "at once: %s" % c.text_label.text)
+	got[1].ui_open = false
+	hud.coach._show_step(1)
+	assert_true(c.text_label.text.contains("왼쪽"), "and from there on: %s" % c.text_label.text)
+
+## With another tool in hand the scan step says to pick the scanner first, and how.
+func test_the_scan_step_asks_for_the_scanner() -> void:
+	for i in [9, 1]:
+		var got: Array = await _land(P.DEVICES[i], true)
+		var hud = got[0]
+		var w = got[1]
+		var c: Coach = hud.coach
+		c._show_step(2)
+		_run(hud, 0.2)
+		var usual: String = c.text_label.text
+		assert_true(usual.contains("꾹"), "the scanner in hand: hold (%s)" % usual)
+		for tool in ["capture", "laser"]:
+			w.tool = tool
+			_run(hud, 0.2)
+			assert_true(c.text_label.text.begins_with("먼저 스캐너를 골라요"), "%s in hand: %s" % [tool, c.text_label.text])
+			assert_true(c.text_label.text.contains("1 키") if i == 9 else RegEx.create_from_string("[A-Z0-9]|키|마우스").search(c.text_label.text) == null, "%s: how (%s)" % [P.DEVICES[i][0], c.text_label.text])
+			await P.frames(tree)
+			assert_eq(P.cut_texts(c, _vp), [], "its words fit")
+			assert_true(_vp.get_visible_rect().encloses(c.get_global_rect()) and not c.get_global_rect().intersects(_centre(_vp.get_visible_rect().size)), "clear of the middle")
+		w.tool = "scanner"
+		_run(hud, 0.2)
+		assert_eq(c.text_label.text, usual, "picked: on with it")
+		_vp.queue_free()
+		await tree.process_frame
+	_vp = null
+
+## The closing line points at something that is on the screen: no radar with 화면 정보 at 최소 or 숨김.
+func test_the_closing_line_names_what_can_be_seen() -> void:
+	for i in [9, 1]:
+		var got: Array = await _land(P.DEVICES[i], true)
+		var hud = got[0]
+		for mode in ["full", "minimal", "hidden"]:
+			hud.set_hud_mode(mode)
+			hud.coach._show_step(Coach.STEPS.size())
+			_run(hud, 0.2)
+			var line: String = hud.coach.text_label.text
+			assert_eq(line.contains("레이더"), hud._radar.is_visible_in_tree(), "%s, %s: %s" % [P.DEVICES[i][0], mode, line])
+			assert_true(line.contains("레이더") or line.contains("지도"), "it says where to look: %s" % line)
+			if i == 1:
+				assert_true(RegEx.create_from_string("[A-Z]|키|마우스").search(line) == null, "no keys for a finger: %s" % line)
+		hud.set_hud_mode("full")
+		_vp.queue_free()
+		await tree.process_frame
+	_vp = null
+
 func test_nothing_else_talks_while_the_guide_does() -> void:
 	var got: Array = await _land(P.DEVICES[1], true)
 	var hud = got[0]
@@ -358,3 +433,19 @@ func test_the_radar_shows_the_regions_own_map() -> void:
 	assert_eq(mm.map_path(), "res://assets/terrain/pyro__caldera_map.png", "a region has its own")
 	assert_true(ResourceLoader.exists(mm.map_path()), "which is there")
 	mm.free()
+
+## A quiz that waited when the explorer went into a cave or warped (a new HUD) is told there.
+func test_a_waiting_quiz_survives_a_new_hud() -> void:
+	GameState.pending_quiz = ["q_gravity_e1"]
+	var got: Array = await _land(P.DEVICES[9])
+	_run(got[0], 1.0)
+	assert_false(got[0].quiz_toast.visible, "not at once")
+	got[0].landed_sec = got[0].QUIZ_AFTER
+	_run(got[0], 0.2)
+	assert_true(got[0].quiz_toast.visible, "after the first minute")
+	_vp.queue_free()
+	GameState.pending_quiz = []
+	got = await _land(P.DEVICES[9])
+	got[0].landed_sec = got[0].QUIZ_AFTER
+	_run(got[0], 0.2)
+	assert_false(got[0].quiz_toast.visible, "nothing waits: nothing told")

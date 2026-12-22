@@ -9,7 +9,7 @@ const TerminalScript = preload("res://scripts/ui/terminal.gd")
 const HUDScript = preload("res://scripts/ui/hud.gd")
 const PlayerScript = preload("res://scripts/player/player.gd")
 const TouchScript = preload("res://scripts/player/touch_controls.gd")
-const KEYS := ["quality_mode", "look_mouse", "look_touch", "look_invert", "text_size", "level_choice", "hud_mode", "quality", "edu_level"]
+const KEYS := ["quality_mode", "look_mouse", "look_touch", "look_invert", "text_size", "level_choice", "hud_mode", "quality", "edu_level", "perf_step"]
 
 var _kept := {}
 var _vp: SubViewport
@@ -266,6 +266,7 @@ func test_the_hud_on_screen_takes_the_mode() -> void:
 	assert_eq(hud.hud_mode, "hidden", "at once")
 	assert_true(term.settings_panel().find_children("*", "Label", true, false).any(func(l): return l.text.contains("다음에 착륙할 때")), "a graphics change says when it shows")
 	assert_true(term.settings_panel().intro_button == null, "no intro in the middle of a game")
+	_walk(term.settings_panel())   # (nothing of the HUD behind it takes the focus either)
 
 # ------------------------------------------------------------------ on every screen
 func test_fits_every_screen() -> void:
@@ -295,3 +296,134 @@ func test_keys_walk_through_it_and_a_turned_phone_keeps_it() -> void:
 	await P.frames(tree)
 	assert_true(is_instance_valid(s) and s.is_inside_tree(), "a new window size keeps it open")
 	assert_eq(s.choices["quality"].value, "high", "with its choices")
+
+# ------------------------------------------------------------------ the keyboard's focus
+## The arrows in every direction: the focus never leaves the panel, and reaches all of it.
+func _walk(s: Control) -> void:
+	P.key(_vp, KEY_DOWN)
+	var at := _vp.gui_get_focus_owner()
+	assert_true(at != null and s.is_ancestor_of(at), "the first arrow brings the focus in")
+	if at == null:
+		return
+	var seen := {at: true}
+	var todo := [at]
+	while not todo.is_empty():
+		var from: Control = todo.pop_back()
+		for k in [KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN, KEY_TAB]:
+			from.grab_focus()
+			P.key(_vp, k)
+			var f := _vp.gui_get_focus_owner()
+			if f != null and not seen.has(f):
+				seen[f] = true
+				assert_true(s.is_ancestor_of(f), "'%s' is beneath the panel" % f.get("text"))
+				if s.is_ancestor_of(f):
+					todo.append(f)
+	for b in s.find_children("*", "BaseButton", true, false):
+		assert_true(seen.has(b) or not b.is_visible_in_tree() or b.focus_mode == Control.FOCUS_NONE, "'%s' is reached" % b.text)
+
+func test_the_focus_stays_in_the_settings_over_the_title() -> void:
+	_vp = P.screen(tree, P.DEVICES[9])
+	var t = Title.new()
+	t.standalone = true
+	_vp.add_child(t)
+	await P.frames(tree)
+	t.settings_button.grab_focus()
+	P.key(_vp, KEY_SPACE)
+	await P.frames(tree)
+	assert_true(is_instance_valid(t._settings), "Space on 설정")
+	P.key(_vp, KEY_LEFT)
+	P.key(_vp, KEY_ENTER)
+	await P.frames(tree)
+	assert_eq(t.page, "home", "← and Enter do not press 새로 시작 behind it")
+	_walk(t._settings)
+	_vp.size = Vector2i(P.logical(P.DEVICES[11]))   # the title builds itself again underneath
+	await P.frames(tree, 4)
+	_walk(t._settings)
+	P.key(_vp, KEY_ESCAPE)
+	await P.frames(tree)
+	assert_eq(_vp.gui_get_focus_owner(), t.settings_button, "closed: back at 설정")
+	P.key(_vp, KEY_UP)
+	assert_eq(_vp.gui_get_focus_owner(), t.new_button, "and the title's buttons take the keys again")
+
+func test_the_focus_stays_in_the_settings_over_the_terminal() -> void:
+	GameState.credits = 5000
+	_vp = P.screen(tree, P.DEVICES[9])
+	var w := Node.new()
+	w.set_script(load("res://tests/stub_ui_world.gd"))
+	_vp.add_child(w)
+	var term = TerminalScript.new()
+	term.world = w
+	w.add_child(term)
+	await P.frames(tree)
+	term.open("shop")
+	await P.frames(tree)
+	var buys: Array = term._content.find_children("*", "Button", true, false).filter(func(b): return b.text == "구입" and not b.disabled)
+	var buy: Button = buys[2]
+	var at: int = _buttons(term).find(buy)
+	buy.grab_focus()
+	term.settings_button.pressed.emit()   # (a click: it takes no focus itself)
+	await P.frames(tree)
+	P.key(_vp, KEY_ENTER)
+	assert_eq(GameState.credits, 5000, "Enter buys nothing behind the settings")
+	_walk(term.settings_panel())
+	UIStyle.fit_fingers(null, true)   # (another finger size: the terminal builds itself again behind the settings)
+	_vp.size = Vector2i(P.logical(P.DEVICES[10]) + Vector2(40, 0))
+	await P.frames(tree, 4)
+	_walk(term.settings_panel())
+	term.settings_panel().close()
+	await P.frames(tree)
+	var f := _vp.gui_get_focus_owner()
+	assert_true(f is Button and f.text == "구입" and _buttons(term).find(f) == at, "closed: back at the same 구입 (%s)" % f)
+
+func _buttons(term) -> Array:
+	return term._content.find_children("*", "BaseButton", true, false)
+
+func test_the_focus_stays_in_the_sound_panel_over_the_settings() -> void:
+	var s := await _panel(P.DEVICES[9])
+	s.sound_button.grab_focus()
+	P.key(_vp, KEY_ENTER)
+	await P.frames(tree)
+	for k in [KEY_UP, KEY_UP, KEY_DOWN, KEY_DOWN, KEY_DOWN, KEY_DOWN, KEY_DOWN, KEY_DOWN, KEY_TAB, KEY_TAB]:
+		P.key(_vp, k)
+		assert_true(s._sound.is_ancestor_of(_vp.gui_get_focus_owner()), "%s: in the sound panel" % OS.get_keycode_string(k))
+	P.key(_vp, KEY_ESCAPE)
+	await P.frames(tree)
+	assert_eq(_vp.gui_get_focus_owner(), s.sound_button, "closed: back at 소리 조절")
+
+## A choice that builds the panel again (글자 크기) leaves the focus on that choice, and in sight.
+func test_a_rebuild_keeps_the_focus_on_the_same_setting() -> void:
+	for d in [P.DEVICES[9], P.DEVICES[1]]:
+		var s := await _panel(d)
+		s.choices["text"].buttons["large"].grab_focus()
+		P.key(_vp, KEY_ENTER)
+		await P.frames(tree, 4)
+		assert_eq(GameState.text_size, "large", "picked")
+		var f := _vp.gui_get_focus_owner()
+		assert_eq(f, s.choices["text"].buttons["large"], "%s: the focus on 크게" % d[0])
+		assert_true(s._scroll.get_global_rect().grow(1.0).encloses(f.get_global_rect()), "%s: in sight (%s in %s)" % [d[0], f.get_global_rect(), s._scroll.get_global_rect()])
+		s.intro_button.grab_focus()
+		_vp.size = Vector2i(P.logical(P.DEVICES[11]))
+		await P.frames(tree, 4)
+		assert_eq(_vp.gui_get_focus_owner(), s.intro_button, "%s: another window size: on the same button" % d[0])
+		GameState.set_text_size("normal")
+		_vp.queue_free()
+		await tree.process_frame
+
+## 높음 picked by hand gives back what the automatic step took (GameState): its row goes at once.
+func test_the_reset_row_goes_when_the_choice_did_its_work() -> void:
+	GameState.perf_step = 3
+	var s := await _panel(P.DEVICES[9])
+	assert_true(s.reset_button != null, "lowered: it can be undone")
+	s.choices["quality"].buttons["high"].grab_focus()
+	P.key(_vp, KEY_ENTER)
+	GameState.perf_step = 0   # (set_quality_mode("high") does this)
+	await P.frames(tree, 4)
+	assert_true(s.reset_button == null, "nothing left to undo")
+	assert_eq(_vp.gui_get_focus_owner(), s.choices["quality"].buttons["high"], "the focus stays on 높음")
+	GameState.perf_step = 3
+	s._build()
+	s.reset_button.grab_focus()
+	P.key(_vp, KEY_ENTER)
+	await P.frames(tree, 4)
+	assert_true(s.reset_button == null, "its own press takes it away too")
+	assert_true(_vp.gui_get_focus_owner() != null and s.is_ancestor_of(_vp.gui_get_focus_owner()), "and leaves the focus in the panel")

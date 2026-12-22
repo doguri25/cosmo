@@ -1,6 +1,7 @@
 // Screenshots of the web build on phones, tablets and desktops (v4.4 B1 bug hunt), with the console
 // of each page. One page load per device: the HUD (touch controls shown by a tap on touch screens),
-// every terminal tab, the map and the help panel, by keyboard; then the cave HUD and the title.
+// every terminal tab, the map (also at 2×), the help and the settings, by keyboard; then the cave HUD
+// and the title's steps (v4.8).
 // Usage: node tools/web/ui_survey.mjs <out_dir> [device,device...] [--planet=pyro] [--jpg]
 // Devices are standalone web apps (the page fills the screen) with the notch / home-indicator safe
 // areas of each phone (Chromium's safe-area override), like an app started from the home screen.
@@ -88,6 +89,12 @@ const tapView = async (page) => {
   await page.touchscreen.tap(Math.round(vp.width * 0.3), Math.round(vp.height * 0.55));
 };
 
+// the map's 2배 확대: at the bottom, left of 표시 지우기 (beside the map on a wide screen)
+const zoomSpot = (page) => {
+  const { width: w, height: h } = page.viewportSize();
+  return w >= h * 1.25 ? [Math.round((h + w) / 2 - (w - h) * 0.25), h - 50] : [Math.round(w * 0.25), h - 58];
+};
+
 const devices = pick.length ? pick : Object.keys(SURVEY_DEVICES);
 for (const dev of devices) {
   const t0 = Date.now();
@@ -105,6 +112,8 @@ for (const dev of devices) {
     }
     await page.keyboard.press("t");
     await waitScene(page, "terminal", 30000);
+    const first = await page.evaluate(() => window.__exolens.detail);   // v4.8: the tab looked at last
+    for (let i = TABS.indexOf(first); i > 0; i--) await page.keyboard.press("q");
     for (let i = 0; i < TABS.length; i++) {
       await page.waitForTimeout(900);
       await shot(page, dev, `terminal-${TABS[i]}`);
@@ -115,11 +124,20 @@ for (const dev of devices) {
     await page.keyboard.press("m");
     await page.waitForTimeout(1200);
     await shot(page, dev, "map");
+    if (!touch) await page.keyboard.press("Enter");   // (the zoom button has the focus)
+    else await page.touchscreen.tap(...zoomSpot(page));
+    await page.waitForTimeout(500);
+    await shot(page, dev, "map-2x");
     await page.keyboard.press("m");
     await page.waitForTimeout(400);
     await page.keyboard.press("h");
     await page.waitForTimeout(900);
     await shot(page, dev, "help");
+    await page.keyboard.press("h");
+    await page.waitForTimeout(400);
+    await page.keyboard.press("o");
+    await page.waitForTimeout(900);
+    await shot(page, dev, "settings");
     await ctx.close();
     ({ ctx, page } = await open(dev, `planet=glacies&cave=1&skip_intro=1&quality=low&seed=7`));
     await waitScene(page, "cave");
@@ -132,6 +150,12 @@ for (const dev of devices) {
     await waitScene(page, "title");
     await page.waitForTimeout(2500);
     await shot(page, dev, "title");
+    for (const step of ["mode", "role", "planet"]) {
+      await page.keyboard.press("Enter");
+      await page.waitForFunction((s) => window.__exolens.detail === s, step, { timeout: 15000 });
+      await page.waitForTimeout(600);
+      await shot(page, dev, `title-${step}`);
+    }
     await ctx.close();
     console.log(`   ${((Date.now() - t0) / 1000).toFixed(0)} s`);
   } catch (e) {

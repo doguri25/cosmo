@@ -253,6 +253,137 @@ func test_enter_continues_and_esc_answers_no() -> void:
 	P.key(_vp, KEY_ENTER)
 	assert_eq(GameState.credits, 777, "Enter on the first screen: 이어하기")
 
+## A button acts when Enter comes up; the page's own Enter (its main action) took the key going down, so
+## 새로 시작, 설정 and 이전 all did what the big button does. Enter on a button is that button's.
+func test_enter_presses_the_button_that_has_the_focus() -> void:
+	_save("aether")
+	_save("novaterra", "engineer", "story", 5000.0)
+	GameState.load_latest()
+	var t = await _title()
+	GameState.credits = 1   # (이어하기 would bring back 777)
+	assert_eq(t.continue_buttons.keys(), ["free", "story"], "two games to go on with")
+	await _enter_on(t.settings_button)
+	assert_true(is_instance_valid(t._settings) and t.page == "home", "설정 opens the settings")
+	P.key(_vp, KEY_ESCAPE)
+	await P.frames(tree)
+	await _enter_on(t.new_button)
+	assert_eq([t.page, GameState.credits], ["mode", 1], "새로 시작 asks the first question")
+	t._show_page("home")
+	await _enter_on(t.continue_buttons["story"])
+	assert_eq([GameState.mode, GameState.role_id], ["story", "engineer"], "the other game's button goes on with that game")
+	GameState.credits = 1
+	await _enter_on(t.continue_button)
+	assert_eq([GameState.mode, GameState.credits], ["free", 777], "이어하기 with the last one")
+
+func test_enter_on_settings_without_a_save_opens_the_settings() -> void:
+	var t = await _title()
+	await _enter_on(t.settings_button)
+	assert_true(is_instance_valid(t._settings), "설정")
+	assert_eq(t.page, "home", "and no new game begins under it")
+	P.key(_vp, KEY_ESCAPE)
+	await P.frames(tree)
+	await _enter_on(t.new_button)
+	assert_eq(t.page, "mode", "새로 시작")
+
+func test_enter_on_the_steps_buttons() -> void:
+	var t = await _title()
+	t.start_new()
+	await _enter_on(t._start_btn)
+	assert_eq(t.page, "role", "다음")
+	await _enter_on(t._back_btn)
+	assert_eq(t.page, "mode", "이전")
+	await _enter_on(t._back_btn)
+	assert_eq(t.page, "home", "이전 on the first step")
+	for i in 3:
+		await _enter_on(t.new_button if i == 0 else t._start_btn)
+	assert_eq(t.page, "planet", "the last step")
+	await _enter_on(t._back_btn)
+	assert_eq(t.page, "role", "이전 on the last step goes back")
+	assert_false(GameState.has_save(), "and starts nothing")
+	await _enter_on(t._start_btn)
+	await _enter_on(t._start_btn)
+	assert_true(GameState.has_save(), "출발")
+
+func test_enter_on_a_place_to_land_lands_there() -> void:
+	var t = await _title()
+	t.start_new()
+	t.next_step()
+	t.next_step()
+	t.select_planet("verdant")
+	await P.frames(tree)
+	var there: String = t.region_buttons.keys()[-1]
+	assert_true(there != "main", "another place than the first")
+	await _enter_on(t.region_buttons[there])
+	assert_eq([GameState.current_planet, GameState.current_region], ["verdant", there], "as a card of the steps: chosen, and on")
+
+func _enter_on(b: Button) -> void:
+	await P.frames(tree)
+	assert_true(b.is_visible_in_tree(), "%s is on the screen" % b.name)
+	b.grab_focus()
+	P.key(_vp, KEY_ENTER)
+	await P.frames(tree)
+
+## Every button of every page can be reached with the arrow keys alone.
+func test_the_arrows_reach_every_button() -> void:
+	for d in [P.DEVICES[9], P.DEVICES[0], P.DEVICES[1], P.DEVICES[6], P.DEVICES[11]]:
+		_clear()
+		_save("aether")
+		_save("novaterra", "engineer", "story", 5000.0)
+		var t = await _next(d)
+		for pg in ["home", "mode", "role", "planet"]:
+			t.select_mode("free")
+			t._show_page(pg)
+			await P.frames(tree)
+			t._focus_main()
+			var seen := {_vp.gui_get_focus_owner().name: true}
+			var todo := [_vp.gui_get_focus_owner().name]
+			while not todo.is_empty():
+				var from: StringName = todo.pop_back()
+				for k in [KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN]:
+					if t.selected_planet != "novaterra":   # (each planet has its own places)
+						t.select_planet("novaterra")
+					await tree.process_frame   # (a planet's places are laid out)
+					(t.find_child(from, true, false) as Control).grab_focus()
+					P.key(_vp, k)
+					var f := _vp.gui_get_focus_owner()
+					if f != null and not seen.has(f.name):
+						seen[f.name] = true
+						todo.append(f.name)
+			var missed := []
+			t.select_planet("novaterra")
+			for b in t.find_children("*", "BaseButton", true, false):
+				if b.is_visible_in_tree() and not seen.has(b.name):
+					missed.append(b.name)
+			assert_eq(missed, [], "%s, %s: out of the arrows' reach" % [d[0], pg])
+
+## From the planets the arrow leads to the chosen planet's places and back; it chooses as it moves there.
+func test_the_arrows_choose_where_to_land() -> void:
+	for d in [P.DEVICES[9], P.DEVICES[0]]:
+		_clear()
+		var t = await _next(d)
+		t.start_new()
+		t.next_step()
+		t.next_step()
+		t.select_planet("verdant")
+		await P.frames(tree)
+		var side: bool = d == P.DEVICES[9]
+		var last: Button = t.planet_buttons.values()[-1]
+		last.grab_focus()
+		last.pressed.emit()
+		var pid: String = t.selected_planet
+		await P.frames(tree)
+		for i in 6:
+			if t.region_buttons.values().has(_vp.gui_get_focus_owner()):
+				break
+			P.key(_vp, KEY_RIGHT if side else KEY_DOWN)
+		assert_eq(_vp.gui_get_focus_owner(), t.region_buttons["main"], "%s: at the place chosen" % d[0])
+		assert_eq([t.selected_planet, t.selected_region], [pid, "main"], "%s: the choices stay" % d[0])
+		P.key(_vp, KEY_DOWN if side else KEY_RIGHT)
+		assert_eq(t.selected_region, t.region_buttons.keys()[1], "%s: the next place" % d[0])
+		P.key(_vp, KEY_LEFT if side else KEY_UP)
+		assert_eq(_vp.gui_get_focus_owner(), t.planet_buttons[pid], "%s: back at the planet" % d[0])
+		assert_eq([t.selected_planet, t.selected_region], [pid, t.region_buttons.keys()[1]], "%s: with both choices" % d[0])
+
 func _tap(at: Vector2) -> void:
 	for down in [true, false]:
 		var e := InputEventMouseButton.new()   # (what a finger's tap becomes for the GUI)
@@ -319,6 +450,23 @@ func test_settings_open_from_the_first_screen() -> void:
 	P.key(_vp, KEY_ESCAPE)
 	await P.frames(tree)
 	assert_false(is_instance_valid(t._settings), "Esc closes it")
+
+## 글자 크기 in the title's own settings changes the title behind them at once, and leaves them open.
+func test_the_text_size_changes_the_title_at_once() -> void:
+	var t = await _title()
+	P.key(_vp, KEY_DOWN)   # (a player with keys)
+	await _enter_on(t.settings_button)
+	var small: int = t.new_button.get_theme_font_size("font_size")
+	t._settings.choices["text"].buttons["large"].grab_focus()
+	P.key(_vp, KEY_ENTER)
+	await P.frames(tree, 4)
+	assert_true(t.new_button.get_theme_font_size("font_size") > small, "larger words on the title (%d, before %d)" % [t.new_button.get_theme_font_size("font_size"), small])
+	assert_true(is_instance_valid(t._settings) and t.get_child(t.get_child_count() - 1) == t._settings, "the settings stay, on top")
+	assert_eq(_vp.gui_get_focus_owner(), t._settings.choices["text"].buttons["large"], "with the focus where it was")
+	P.key(_vp, KEY_ESCAPE)
+	await P.frames(tree)
+	assert_eq(_vp.gui_get_focus_owner(), t.settings_button, "closed: back at 설정")
+	GameState.set_text_size("normal")
 
 # The warm-up behind the title follows the page: the saved game's planet, then the chosen start.
 func test_the_warm_up_follows_what_the_button_would_land_on() -> void:

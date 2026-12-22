@@ -43,7 +43,7 @@ func _texts(card: Node) -> String:
 			out.append(l.text)
 	for b in card.find_children("*", "Button", true, false):
 		out.append(b.text)
-	return " | ".join(out)
+	return " | ".join(out).replace("\u00a0", " ")   # (v4.8: the number keeps its unit on the line)
 
 func _cr(p: Vector2i) -> String:
 	return "%d CR" % p.x

@@ -15,12 +15,16 @@ const STEPS := [
 	{"id": "scan", "glyph": "scan", "title": "스캔하기", "need": 0.8,   # s with the scanner on
 		"touch": "사용 버튼을 꾹 누르면 가운데 있는 것을 스캔해요.", "keys": "Q 키를 꾹 누르면 가운데 있는 것을 스캔해요."},
 ]
+const PICK_SCANNER := {"touch": "먼저 스캐너를 골라요. 아래의 스캐너 버튼을 눌러 보세요.", "keys": "먼저 스캐너를 골라요. 1 키를 눌러 보세요."}
+const END := {"radar": "레이더의 노란 표시를 따라가 보세요.",   # (no radar with 화면 정보 at 최소 or 숨김: the map)
+	"touch": "메뉴에서 지도를 열면 갈 곳이 보여요.", "keys": "M 키로 지도를 열면 갈 곳이 보여요."}
 const PRAISE_SEC := 0.9
 const END_SEC := 4.0
 const STEP_JUMP := 2.0   # m in one frame: carried (a respawn), not walked
 
 var step := -1                 # index in STEPS; STEPS.size(): the closing line
 var on_touch := false
+var _scanner := true           # the tool in hand
 var skip_button: Button
 var title_label: Label
 var text_label: Label
@@ -76,7 +80,7 @@ func _show_step(i: int) -> void:
 	if i >= STEPS.size():
 		_icon.texture = UIGlyph.tex("check", 34)
 		title_label.text = "준비 끝!"
-		text_label.text = "레이더의 노란 표시를 따라가 보세요."
+		text_label.text = _line()
 		skip_button.visible = false
 		_wait = END_SEC
 		GameState.finish_coach()   # done: a reload in the closing line does not bring it back
@@ -84,12 +88,33 @@ func _show_step(i: int) -> void:
 	var s: Dictionary = STEPS[i]
 	_icon.texture = UIGlyph.tex(s["glyph"], 34)
 	title_label.text = "%d/%d  %s" % [i + 1, STEPS.size(), s["title"]]
-	text_label.text = s["touch" if on_touch else "keys"]
+	text_label.text = _line()
+
+## What it says now: for a finger or for keys; the scan step asks for the scanner while another tool is in hand.
+func _line() -> String:
+	var how := "touch" if on_touch else "keys"
+	if step >= STEPS.size():
+		return END["radar" if GameState.parse_hud_mode(GameState.hud_mode) == "full" else how]
+	if STEPS[step]["id"] == "scan" and not _scanner:
+		return PICK_SCANNER[how]
+	return STEPS[step][how]
+
+func _say() -> void:
+	if active() and (_wait <= 0.0 or step >= STEPS.size()):   # (not over the praise)
+		text_label.text = _line()
+
+## A finger plays (the touch controls came up on a touch laptop): its words from here on.
+func set_touch(on: bool) -> void:
+	on_touch = on
+	_say()
 
 ## What the player did since the last frame (the HUD calls it while the game is on, not behind a menu).
 func watch(world: Node, dt: float) -> void:
 	if not active():
 		return
+	_scanner = world == null or not world.has_method("current_tool") or world.current_tool() == "scanner"
+	on_touch = on_touch or InputMode.by_touch()
+	_say()
 	if _wait > 0.0:
 		_wait -= dt
 		if _wait <= 0.0:
@@ -114,7 +139,7 @@ func watch(world: Node, dt: float) -> void:
 			_done += d if d < STEP_JUMP else 0.0
 		"scan":
 			var tl = world.get("tools")
-			if tl != null and tl.get("holding") == true and world.current_tool() == "scanner":
+			if tl != null and tl.get("holding") == true and _scanner:
 				_done += dt
 			if GameState.discovered.size() > _found:
 				_done = STEPS[step]["need"]

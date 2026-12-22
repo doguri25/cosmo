@@ -35,6 +35,7 @@ func _ready() -> void:
 	Controls.ensure_actions()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	UIKit.hold_focus(self)
 	_build()
 	get_viewport().size_changed.connect(_build)
 	GameState.text_size_changed.connect(_build)
@@ -44,6 +45,9 @@ func _build() -> void:
 	if not is_inside_tree():
 		return
 	var at := _scroll.scroll_vertical if is_instance_valid(_scroll) else 0
+	var f := get_viewport().gui_get_focus_owner()
+	var here: bool = f != null and is_ancestor_of(f) and not (is_instance_valid(_sound) and _sound.is_ancestor_of(f))
+	var which = _buttons().find_key(f) if here else null   # the button with the focus, to find it again
 	for c in get_children():
 		if c is SoundPanel:
 			continue
@@ -97,10 +101,35 @@ func _build() -> void:
 		_scroll.set_deferred("scroll_vertical", at)
 	if is_instance_valid(_sound):
 		move_child(_sound, -1)
+		UIKit.hold_focus(_sound)
+	if here:   # the same button of the new panel; the first setting when it is gone
+		var b: Button = _buttons().get(which)
+		if b == null:
+			focus_first()
+		else:
+			b.grab_focus()
+		if not get_tree().process_frame.is_connected(_show_focus):
+			get_tree().process_frame.connect(_show_focus, CONNECT_ONE_SHOT)   # (once the new rows have their places)
+
+func _show_focus() -> void:
+	var f := get_viewport().gui_get_focus_owner() if is_inside_tree() else null
+	if f != null and _rows.is_ancestor_of(f):
+		_scroll.ensure_control_visible(f)
+
+## The buttons by what they are, the same before and after the panel is built again.
+func _buttons() -> Dictionary:
+	var out := {"close": close_button, "sound": sound_button, "intro": intro_button, "reset": reset_button}
+	for id in choices:
+		for o in choices[id].buttons:
+			out[id + ":" + o] = choices[id].buttons[o]
+	return out
+
+func focus_first() -> void:
+	(choices["quality"].buttons[choices["quality"].value] as Button).grab_focus()
 
 func _fill() -> void:
 	_choice("quality", "그래픽", "자동은 기기에 맞춰 골라요. 느리면 낮음으로 바꿔 보세요." if on_title
-			else "바꾼 그래픽은 다음에 착륙할 때부터 보여요.", QUALITY, GameState.quality_mode, func(id): GameState.set_quality_mode(id))
+			else "바꾼 그래픽은 다음에 착륙할 때부터 보여요.", QUALITY, GameState.quality_mode, func(id): GameState.set_quality_mode(id); _check_reset.call_deferred())
 	reset_button = null
 	if GameState.perf_step > 0:
 		reset_button = UIKit.button("그래픽 자동 조절 초기화", "gear", UIStyle.VIOLET, false, 18)
@@ -125,6 +154,11 @@ func _fill() -> void:
 		intro_button = UIKit.button("인트로 다시 보기", "film", UIStyle.VIOLET, false, 18)
 		intro_button.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/intro.tscn"))
 		_row("이야기", "처음에 나온 장면을 다시 볼 수 있어요.", intro_button)
+
+## 높음 picked by hand gives back what the automatic step took: nothing is left to undo, its row goes.
+func _check_reset() -> void:
+	if (reset_button != null) != (GameState.perf_step > 0):
+		_build()
 
 ## The step nearest to a kept factor (a settings file may hold any number).
 static func _speed_id(v: float) -> String:
@@ -174,7 +208,9 @@ func open_sound() -> void:
 	if is_instance_valid(_sound):
 		return
 	_sound = SoundPanel.new()
-	_sound.closed.connect(func(): UIGlyph.on_button(sound_button, "mute" if GameState.audio["muted"] else "sound", UIStyle.fs(18) * 1.15))
+	_sound.closed.connect(func():
+		UIGlyph.on_button(sound_button, "mute" if GameState.audio["muted"] else "sound", UIStyle.fs(18) * 1.15)
+		sound_button.grab_focus())
 	add_child(_sound)
 
 func close() -> void:
@@ -182,6 +218,7 @@ func close() -> void:
 		return
 	_closing = true
 	Audio.play("ui_close", -14.0)
+	UIKit.hold_focus(self, false)
 	closed.emit()
 	queue_free()
 
@@ -191,5 +228,5 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel") or event.is_action_pressed("pause"):
 		close()
 	elif event.is_action_pressed("ui_down") or event.is_action_pressed("ui_up"):   # the first arrow brings the focus in
-		(choices["quality"].buttons[choices["quality"].value] as Button).grab_focus()
+		focus_first()
 	get_viewport().set_input_as_handled()   # modal: what is underneath does not react

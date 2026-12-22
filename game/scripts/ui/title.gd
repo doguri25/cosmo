@@ -62,6 +62,7 @@ func _ready() -> void:
 	selected_mode = GameState.mode if GameState.MODES.has(GameState.mode) else "free"
 	_build()
 	get_viewport().size_changed.connect(_on_resize)
+	GameState.text_size_changed.connect(_on_resize)   # (글자 크기 in the settings that lie over this screen)
 	if not standalone:
 		WebHooks.mark("title")
 		# v4.2 §8 (T7b): the world's shaders warm behind this screen while the explorer chooses
@@ -171,6 +172,7 @@ func _build() -> void:
 	add_child(_flow)
 	if is_instance_valid(_settings):
 		move_child(_settings, -1)
+		UIKit.hold_focus(_settings)
 	UIStyle.fit_tree(_home)   # v4.4: finger-sized on a phone
 	UIStyle.fit_tree(_flow)
 	_show_page(page)
@@ -373,6 +375,8 @@ func _build_flow(sz: Vector2) -> Control:
 	_start_btn.name = "next"
 	_start_btn.custom_minimum_size.x = 0.0 if _narrow else 360.0
 	_start_btn.pressed.connect(next_step)
+	_back_btn.focus_neighbor_right = _back_btn.get_path_to(_start_btn)
+	_start_btn.focus_neighbor_left = _start_btn.get_path_to(_back_btn)
 	# the room a page has: the screen without the heading (two lines of words under the question) and the bar
 	var room := sz.y - _bar.get_combined_minimum_size().y - (UIStyle.fs(18) * (3.0 if _narrow else 1.5) + UIStyle.fs(32) * (3.2 if _narrow else 1.6) + 30.0)
 	for id in ["mode", "role", "planet"]:
@@ -632,11 +636,32 @@ func _on_card_key(e: InputEvent, b: Button, group: Dictionary) -> void:
 	for a in ARROWS:
 		if e.is_action_pressed(a, true):
 			var n := b.find_valid_focus_neighbor(ARROWS[a])
-			if n != null and group.values().has(n):
+			var over := _across(group, ARROWS[a])
+			if n != null and group.values().has(n) and (over == null or _in_line(b, n, ARROWS[a])):
 				n.grab_focus()
 				(n as Button).pressed.emit()
 				b.accept_event()
+			elif over != null:
+				over.grab_focus()
+				b.accept_event()
 			return
+
+## Between the planets and the places to land on the chosen one, which stand beside them (under them in
+## one column), the arrow that leads there goes to what is chosen there. (The button nearest to it is
+## often a planet of another row, or in the bar at the bottom: the places were out of the keys' reach.)
+func _across(group: Dictionary, side: int) -> Button:
+	if is_same(group, planet_buttons) and side == (SIDE_BOTTOM if _narrow else SIDE_RIGHT):
+		return region_buttons.get(selected_region)
+	if is_same(group, region_buttons) and side == (SIDE_TOP if _narrow else SIDE_LEFT):
+		return planet_buttons.get(selected_planet)
+	return null
+
+## `n` stands straight beside `b` (or above, below it), not at an angle.
+static func _in_line(b: Control, n: Control, side: int) -> bool:
+	var i := Vector2.AXIS_Y if side in [SIDE_LEFT, SIDE_RIGHT] else Vector2.AXIS_X
+	var p := b.get_global_rect()
+	var q := n.get_global_rect()
+	return p.position[i] < q.end[i] and q.position[i] < p.end[i]
 
 # ------------------------------------------------------------------ pages
 func steps() -> Array:
@@ -657,7 +682,7 @@ func _show_page(id: String) -> void:
 		var c: Control = _pages[id]
 		_sections = [c]
 		UIStyle.slide_in(c, 0.0, Vector2.ZERO, CHANGE_SEC)
-	if _by_keys:
+	if _by_keys and not is_instance_valid(_settings):   # (built again under the open settings: the focus is theirs)
 		_focus_main()
 
 ## The button Enter would mean here: the chosen card, or the first screen's big button.
@@ -733,6 +758,7 @@ func _build_region_row() -> void:
 		var rid: String = r["id"]
 		b.name = rid
 		b.pressed.connect(func(): select_region(rid))
+		b.gui_input.connect(_on_card_key.bind(b, region_buttons))
 		_region_row.add_child(b)
 		region_buttons[rid] = b
 
@@ -769,6 +795,9 @@ func _refresh() -> void:
 	var last := at == steps().size() - 1
 	_start_btn.text = "출발" if last else "다음"
 	UIGlyph.on_button(_start_btn, "warp" if last else "next", UIStyle.fs(26), true)
+	var up: Button = region_buttons.get(selected_region) if page == "planet" else _main_control()
+	for b in [_back_btn, _start_btn]:   # up from the bar: to what is chosen, not to the card that is nearest
+		b.focus_neighbor_top = b.get_path_to(up)
 
 ## v4.8 U2: every setting in one place.
 func open_settings() -> void:
@@ -780,6 +809,8 @@ func open_settings() -> void:
 		if _by_keys:
 			settings_button.grab_focus())
 	add_child(_settings)
+	if _by_keys:
+		_settings.focus_first()
 
 func _process(dt: float) -> void:
 	_t += dt
@@ -802,11 +833,15 @@ func _input(event: InputEvent) -> void:
 		_by_keys = false
 
 ## Keys that no focused control took: Enter is the page's main button (이어하기, 새로 시작, 다음, 출발),
-## Esc is 이전, an arrow brings the focus to the page's choice.
+## Esc is 이전, an arrow brings the focus to the page's choice. A button with the focus acts when Enter
+## comes up and lets the key going down through to here: that Enter is the button's, not the page's.
 func _unhandled_input(event: InputEvent) -> void:
 	if not (event is InputEventKey and event.pressed and not event.echo):
 		return
 	if event.physical_keycode == KEY_ENTER or event.physical_keycode == KEY_KP_ENTER:
+		var f := get_viewport().gui_get_focus_owner()
+		if f is BaseButton and is_ancestor_of(f):
+			return
 		if page != "home":
 			next_step()
 		elif continue_button.visible:
