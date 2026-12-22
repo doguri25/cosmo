@@ -38,7 +38,7 @@ const VEINS := {
 
 const TEXTURE := "res://assets/terrain/ground_materials.png"
 ## v4.8: lit snow is kept this much under white, so its ripples still show in full sun
-const SNOW_SHADE := 0.16
+const SNOW_SHADE := 0.32
 ## Texture2DArray layers, the order of tools/terrain/make_ground_textures.py
 const MATERIALS := ["sand", "soil", "gravel", "rock", "snow"]
 const ALIASES := {"dust": "sand", "moss": "soil", "ice": "snow", "grit": "gravel", "ash": "gravel"}
