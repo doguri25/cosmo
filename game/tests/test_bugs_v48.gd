@@ -171,3 +171,24 @@ func test_shelter_still_stops_strikes_from_the_sky() -> void:
 		hd._impact({"def": Hazards.by_id(id), "pos": pos, "t": 0.0, "marker": ring, "from": pos + Vector3(0, 50, 0)}, pos, true)
 	assert_near(GameState.suit, 100.0, 0.001, "sheltered from the sky")
 	await _free(w)
+
+# ------------------------------------------------------------------ hazard looks
+## Meteora's volcano threw pale blue, icy balls that landed with a dull knock: the glowing bomb look was
+## tied to Pyro's hazard id.
+func test_every_volcano_throws_glowing_bombs() -> void:
+	for pair in [["pyro", "volcanic_bombs", true], ["meteora", "eruption_meteora", true], ["glacies", "micrometeorites", false]]:
+		var w = await _fake(pair[0])
+		var hd := _director(w)
+		hd.set_process(false)
+		hd._spawn_strike(Hazards.by_id(pair[1]), w.player.global_position, w.player)
+		var bomb: MeshInstance3D = hd._strikes[0]["bomb"]
+		if pair[2]:
+			var c: Color = (bomb.mesh.surface_get_material(0) as StandardMaterial3D).emission
+			assert_true(c.r > c.b * 2.0, "%s: a glowing hot bomb (%s)" % [pair[1], c])
+			hd._impact(hd._strikes[0], w.player.global_position, true)
+			var flash: OmniLight3D = null
+			for n in hd.get_children():
+				if n is OmniLight3D and n.light_energy > 5.0:
+					flash = n
+			assert_true(flash != null and flash.light_color.r > flash.light_color.b * 2.0, pair[1] + ": a hot flash where it lands")
+		await _free(w)

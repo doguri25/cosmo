@@ -948,9 +948,10 @@ func _spawn_strike(d: Dictionary, ppos: Vector3, pl: Player) -> void:
 		sm.radius = maxf(0.4, float(d["strike_radius"]) * 0.22)
 		sm.height = sm.radius * 2.0
 		var bm := StandardMaterial3D.new()
-		bm.albedo_color = Color(0.25, 0.12, 0.08) if d["id"] == "volcanic_bombs" else Color(0.7, 0.75, 0.8)
+		var hot: bool = d.get("arc", false)   # thrown by a volcano (Pyro's, Meteora's): dark rock, glowing
+		bm.albedo_color = Color(0.25, 0.12, 0.08) if hot else Color(0.7, 0.75, 0.8)
 		bm.emission_enabled = true
-		bm.emission = Color(1.0, 0.45, 0.15) if d["id"] == "volcanic_bombs" else Color(0.6, 0.8, 1.0)
+		bm.emission = Color(1.0, 0.45, 0.15) if hot else Color(0.6, 0.8, 1.0)
 		bm.emission_energy_multiplier = 1.5
 		sm.material = bm
 		bomb.mesh = sm
@@ -973,7 +974,7 @@ func _impact(s: Dictionary, ppos: Vector3, sheltered: bool) -> void:
 	if s.has("bomb"):
 		s["bomb"].queue_free()
 	var flash := OmniLight3D.new()
-	flash.light_color = Color(1.0, 0.6, 0.3) if d["id"] == "volcanic_bombs" else Color(0.85, 0.9, 1.0)
+	flash.light_color = Color(1.0, 0.6, 0.3) if d.get("arc", false) else Color(0.85, 0.9, 1.0)
 	flash.omni_range = 18.0
 	flash.light_energy = 6.0
 	flash.position = at + Vector3(0, 2, 0)
@@ -992,7 +993,7 @@ func _impact(s: Dictionary, ppos: Vector3, sheltered: bool) -> void:
 	add_child(bolt)
 	if d["id"] == "lightning":
 		Audio.thunder_at(at)   # the flash is instant; the thunder follows at the speed of sound
-	elif d["id"] == "volcanic_bombs":
+	elif d.get("arc", false):
 		Audio.play_at("lava_burst", at)
 	else:
 		Audio.play_at("hit", at, -2.0)
