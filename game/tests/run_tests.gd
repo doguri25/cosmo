@@ -37,6 +37,7 @@ func _initialize() -> void:
 		gs.hud_mode = "full"
 		gs.perf_step = 0
 		gs.pending_quiz = []   # (a waiting quiz shows its notice on the next file's HUD)
+		load("res://scripts/ui/terminal.gd").last_tab = ""   # (the page drawn at the landing is the last tab's)
 		var script: GDScript = load("res://tests/" + f)
 		if script == null or not script.can_instantiate():
 			print("LOAD FAIL ", f)
