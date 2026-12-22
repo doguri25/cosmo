@@ -177,9 +177,9 @@ export async function packChecks(browser, { base, port, outDir, failures, benign
     const pack = need("aether").find((n) => n.startsWith("planet."));
     const entry = Object.values(info.packs).map((p) => p.addons[pack]);
     let answer = "hold";
-    let asked = 0;
+    const asked = [];   // [what it was answered with, when]
     await page.route(urlOf(pack), (r) => {
-      asked++;
+      asked.push([answer, Date.now()]);
       if (answer === "hold") return;
       if (answer === "good") return r.continue();
       const { size } = entry.find((e) => r.request().url().endsWith(e.file));
@@ -190,7 +190,11 @@ export async function packChecks(browser, { base, port, outDir, failures, benign
     answer = "bad";
     await page.evaluate(() => window.__workers.at(-1).terminate());   // (what iOS does to a page's worker)
     await gate(page, "aether network");
-    if (asked !== 2 || (await page.evaluate(() => window.__workers.length)) !== 2) throw new Error(`asked ${asked} times`);
+    // (once by the new worker; a pack that was no pack is then fetched ahead again, up to four times a
+    // second apart, and left alone: how many of those are out by now is chance)
+    const times = JSON.stringify(asked.map(([a, t]) => [a, t - asked[0][1]]));
+    const bad = asked.filter(([a]) => a === "bad").length;
+    if (asked.length - bad !== 1 || bad < 1 || bad > 5 || (await page.evaluate(() => window.__workers.length)) !== 2) throw new Error(`asked ${times}`);
     answer = "good";
     await page.waitForTimeout(500);
     await press(page, "Enter");   // 다시 시도
