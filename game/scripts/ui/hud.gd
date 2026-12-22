@@ -191,6 +191,7 @@ var _left_fold_h := 0.0            # the left column's height with everything fo
 func _ready() -> void:
 	layer = 10
 	hud_mode = GameState.parse_hud_mode(GameState.hud_mode)
+	_quiz_waiting = not GameState.pending_quiz.is_empty()   # (a cave or a warp made this HUD before it was told)
 	_build()
 	Events.toast.connect(_on_toast)
 	Events.toast_icon.connect(_on_toast)
@@ -517,6 +518,7 @@ func attach_touch(tc: CanvasLayer) -> void:
 	chip.mouse_filter = Control.MOUSE_FILTER_IGNORE   # a tap on the status panel unfolds instead (_input)
 	menu_button.visible = true
 	_key_labels(true)   # a finger has no keys (a touch laptop learns it at the first touch)
+	coach.set_touch(true)
 	apply_layout(get_viewport().get_visible_rect().size)
 
 ## The buttons' texts with their keys (keyboards) or without (touch): the menu items, the quiz notice.
