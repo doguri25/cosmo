@@ -122,6 +122,8 @@ func build(w: Node) -> void:
 		GameState.seed_for("novaterra:crowd"), {"spots": activity_spots(), "benches": BENCHES, "world": w, "area": NAV_AREA})
 	for i in vendors.size():
 		crowd.jobs.fix(vendors[i]["at"] + Vector3(0, JOB_Y, 0), VENDOR_JOBS[i])
+		crowd.jobs.signs.append(vendors[i]["tag"])
+		crowd.jobs.signs.append(vendors[i]["label"])
 	FlatBatch.keep(false)
 
 ## Walking loops, kept clear of the stalls, baskets, holo signs, NPCs and the landing pod
@@ -233,6 +235,7 @@ func _vendor(i: int, pos: Vector3, side: int) -> void:
 	add_child(tag)
 	var bubble := ModelLib.label3d(d[4][0], 24, Color("#e0f2fe"))
 	bubble.position = pos + Vector3(-side * FRONT, BUBBLE_Y, 0)
+	bubble.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM   # v4.9: long words grow upwards, not over the name
 	bubble.width = 520.0
 	bubble.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	bubble.visibility_range_end = 16.0

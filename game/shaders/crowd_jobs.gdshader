@@ -6,6 +6,7 @@ render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabl
 
 uniform sampler2D words : filter_linear_mipmap, repeat_disable;
 uniform vec2 tile = vec2(256.0, 48.0);
+uniform vec2 sheet = vec2(1024.0, 480.0);   // the picture as painted: phones get it at half this size
 uniform int cols = 4;
 uniform float metre = 0.00625;      // of a pixel, 5 m away
 uniform float clear_to = 10.0;
@@ -39,7 +40,7 @@ void fragment() {
 	float out_by = length(px - vec2(clamp(px.x, r, wide - r), r)) - r;
 	float body = clamp(0.5 - out_by / max(fwidth(px.y), 0.001), 0.0, 1.0);
 	vec2 at = origin + vec2(tile.x * 0.5 + px.x - wide * 0.5, px.y);
-	float word = texture(words, at / vec2(textureSize(words, 0))).r;
+	float word = texture(words, at / sheet).r;
 	ALBEDO = mix(plate, ink, word);
 	ALPHA = keep * body * mix(0.72, 1.0, word);
 }

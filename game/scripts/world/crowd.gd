@@ -231,6 +231,7 @@ var _skinned: Array = []         # person indices drawn skinned
 var _contact: MultiMesh = null   # 3 instances per person: body, left foot, right foot
 var _cam := Vector3.ZERO
 var _viewed := false             # v4.8: a camera shows the crowd (without one everybody counts as in view)
+var _view = null                  # the camera's transform
 var _lod_wait := 0.0
 var _look := Vector3.FORWARD
 var _cone := 0.0                 # cosine of the angle from the view's middle to its corner
@@ -673,7 +674,7 @@ func _lod_pass(cam: Vector3) -> void:
 			_assign(i, want)
 	if _film:
 		_skin_pass()
-	jobs.choose(people, cam)
+	jobs.choose(people, cam, _rig, _view)
 
 # ------------------------------------------------------------------ skinned near set (v4.2 §7c)
 ## Who is skinned: the nearest SKIN_MAX people within SKIN_NEAR (members keep their place out to
@@ -1826,6 +1827,7 @@ func _process(dt: float, force: bool = false) -> void:
 	_player2d = pl
 	var cam := get_viewport().get_camera_3d() if is_inside_tree() and get_viewport() else null
 	_viewed = cam != null
+	_view = cam.global_transform if _viewed else null
 	if _viewed:
 		_look = -cam.global_transform.basis.z
 		var size := cam.get_viewport().get_visible_rect().size
