@@ -108,6 +108,7 @@ func build(id: String) -> void:
 	planet_id = id
 	planet = Planets.get_planet(id)
 	GameState.current_planet = id
+	GameState.take_quality(self)
 	var budget := RenderBudget.new()   # v4.3: the 3D scale and MSAA for the device
 	add_child(budget)
 	budget.setup(self)

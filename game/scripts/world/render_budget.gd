@@ -41,6 +41,7 @@ const DESK_SLOW_MS := 28.0    # (about 36 fps)
 const DESK_FAST_MS := 19.0
 const FEATURE_MS := 36.0      # slower than this (a 30 Hz display's own pace is not) with the scale
 const FEATURE_WINDOWS := 5    #     spent, this many windows in a row: a feature goes
+const LAST_WINDOWS := 30      #     (the last, the quality, does not come back by itself: a slow half minute)
 const SETTLE_MS := 12000.0    # ... but not in the first seconds of a world (shaders, streaming)
 const EASE_MS := 120000.0
 const MAX_STEP := 3
@@ -157,10 +158,11 @@ func _on_resized() -> void:
 	if world == null or not is_instance_valid(world):
 		return
 	var vp := world.get_viewport()
+	var share := scale / maxf(base, 0.001)   # (what the governor left of the budget: all of it stays all of it)
 	base = _base_for(vp, str(GameState.quality), _mobile)
 	floor_scale = floor_for(_size_of(vp), base, str(GameState.quality), _mobile)
 	_spent = false
-	_set_scale(clampf(scale, floor_scale, base))
+	_set_scale(clampf(base * share, floor_scale, base))
 
 ## Whether the governor holds still now: a menu, the terminal, the map, help or a paused tree.
 func frozen() -> bool:
@@ -273,7 +275,8 @@ func _weigh_features(pace: float) -> void:
 		_heavy = 0
 		return
 	_heavy += 1
-	if _heavy < FEATURE_WINDOWS or GameState.perf_step >= MAX_STEP or _eased:
+	var need := LAST_WINDOWS if GameState.perf_step == MAX_STEP - 1 else FEATURE_WINDOWS
+	if _heavy < need or GameState.perf_step >= MAX_STEP or _eased:
 		return
 	_heavy = 0
 	GameState.set_perf_step(GameState.perf_step + 1)

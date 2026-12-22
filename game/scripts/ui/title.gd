@@ -57,6 +57,7 @@ var _by_keys := false              # the last input was a key: the focus shows w
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	Controls.ensure_actions()
+	GameState.take_quality()   # (picked during the last visit)
 	selected_role = GameState.role_id
 	selected_mode = GameState.mode if GameState.MODES.has(GameState.mode) else "free"
 	_build()

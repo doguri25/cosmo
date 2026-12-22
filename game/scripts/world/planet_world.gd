@@ -105,6 +105,7 @@ func load_planet(id: String, region: String = "main") -> void:
 		GameState.wear("exp_radar", 1.0)   # v4.6: each landing on a planet wears the AI radar (2 % at Lv1)
 	if GameState.dead:
 		GameState.respawn()
+	GameState.take_quality(self)   # (picked during the last visit: from now on)
 	var quality: String = GameState.quality
 	render_budget = RenderBudget.new()   # v4.3: the 3D scale and MSAA for the device (a phone: a pixel budget)
 	add_child(render_budget)

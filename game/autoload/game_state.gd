@@ -62,6 +62,8 @@ var current_planet := "novaterra"
 var current_region := "main"
 var visited_regions := {}
 var quality := "high"      # what the world reads: "high" | "low" (quality_mode decides it)
+var _quality_of := 0        # the world built at it (its instance id): while it stands, quality stays (take_quality)
+var _next_quality := ""     # picked during that visit
 ## v4.8 U2 (settings.json; a missing or odd value is the default):
 ## - quality_mode "auto" follows the device (auto_quality), "high" / "low" are the player's own choice;
 ## - look_*: how fast the view turns with the mouse and with a finger (1 = as made), and up/down swapped
@@ -156,6 +158,7 @@ func _take_settings(d: Dictionary) -> void:
 	perf_step = parse_perf_step(d.get("perf_step"))   # (before the quality: "auto" asks for it)
 	level_choice = d["edu_level"] if d.get("edu_level") is String and d["edu_level"] in EDU_LEVELS else ""
 	UIStyle.text_scale = UIStyle.LARGE_TEXT if text_size == "large" else 1.0
+	_next_quality = ""
 	if d.has("quality_mode"):
 		quality_mode = _mode_or_auto(d["quality_mode"])
 		quality = quality_for(quality_mode)
@@ -168,10 +171,31 @@ static func _mode_or_auto(v) -> String:
 
 ## v4.8 U2: the graphics as the player wants them: "auto" (the device decides), "high" or "low". Kept in
 ## the settings file. The world reads `quality`: what is already built keeps its look until the next landing.
+## "high" picked by hand is all of it: what a slow spell gave up (perf_step) comes back.
 func set_quality_mode(m: String) -> void:
 	quality_mode = _mode_or_auto(m)
-	quality = quality_for(quality_mode)
+	if quality_mode == "high":
+		perf_step = 0
+	_use_quality(quality_for(quality_mode))
 	save_settings()
+
+## `quality` from now on — or, during a visit, from the next landing on: what the visit still adds (an
+## animal that comes, the light of a tool) must be of the kind the world was built and warmed with.
+func _use_quality(q: String) -> void:
+	_next_quality = ""
+	if _quality_of != 0 and is_instance_id_valid(_quality_of):
+		if q != quality:
+			_next_quality = q
+	else:
+		quality = q
+
+## A scene that builds at `quality` takes the one picked last (a planet and a cave as they load, the
+## title); `world`: it holds that quality for as long as it stands.
+func take_quality(world: Node = null) -> void:
+	if _next_quality != "":
+		quality = _next_quality
+	_next_quality = ""
+	_quality_of = world.get_instance_id() if world != null else 0
 
 func quality_for(m: String) -> String:
 	return auto_quality() if m == "auto" else m
@@ -485,14 +509,14 @@ func set_perf_step(n: int) -> void:
 	var had := perf_step
 	perf_step = clampi(n, 0, RenderBudget.MAX_STEP)
 	if quality_mode == "auto" and quality == "high" and perf_step == RenderBudget.MAX_STEP and had < perf_step:
-		quality = "low"
+		_use_quality("low")
 		Events.notify("화면이 느려서 다음 착륙부터 그래픽을 낮춰요. 메뉴의 설정에서 되돌릴 수 있어요")
 	save_settings()
 
 ## The settings' button: everything back, as the game starts on this device.
 func reset_perf_step() -> void:
 	set_perf_step(0)
-	quality = quality_for(quality_mode)
+	_use_quality(quality_for(quality_mode))
 
 static func parse_perf_step(v) -> int:
 	return clampi(int(v), 0, RenderBudget.MAX_STEP) if (v is int or v is float) and is_finite(float(v)) else 0

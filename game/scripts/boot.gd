@@ -12,11 +12,14 @@ func _ready() -> void:
 	WebHooks.watch_page(get_tree())   # v4.4: a hidden page is a focus loss (the save, the touch controls)
 	WebHooks.restore_saves()          # v4.4 review: a save made as the page hid, kept in localStorage
 	GameState.load_latest()   # spec v4 §9: the slot (story / free) played last
-	if not GameState.has_save():
-		GameState.quality = GameState.quality_for(GameState.quality_mode)   # v4.8 U2: the setting ("auto": default_quality)
+	take_quality()
 	var args := read_args()
 	apply_args(args)
 	call_deferred("_route", args)
+
+## The graphics of this visit: the setting's ("auto": the device's), whatever the save said or could not say.
+static func take_quality() -> void:
+	GameState.quality = GameState.quality_for(GameState.quality_mode)
 
 ## The first run's graphics quality: low on phones and tablets (InputMode: on the web, as the shell
 ## decides it), high elsewhere.
