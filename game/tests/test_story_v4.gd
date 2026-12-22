@@ -510,9 +510,10 @@ func test_title_mode_choice_and_slots() -> void:
 	await tree.process_frame
 	assert_eq(t2.selected_mode, "story", "title opens on the mode played last")
 	assert_true(t2.continue_button.visible, "continue offered for the story slot")
-	assert_true(t2.continue_button.text.contains("카야 렌"), "continue names the protagonist")
+	var words: Array = t2.continue_button.find_children("*", "Label", true, false).map(func(l): return l.text)
+	assert_true(" ".join(words).contains("카야 렌"), "continue names the protagonist")
+	assert_eq(t2.continue_buttons.keys(), ["story"], "no free save -> no continue for it")
 	t2.select_mode("free")
-	assert_false(t2.continue_button.visible, "no free save -> no continue")
 	t2.new_game()
 	assert_eq(GameState.mode, "free", "free game started")
 	assert_true(GameState.story.is_empty() or GameState.story.get("done", {}).is_empty(), "free game has no story")

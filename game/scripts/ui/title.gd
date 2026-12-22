@@ -1,40 +1,61 @@
 extends Control
-## Title (spec v2 §5): huge title, big role cards, starting-planet cards, a big start
-## button; sections slide in one after another. Also: continue / replay intro / quality.
-## Spec v4 §9: a mode choice — story mode (each role's protagonist, story and missions; starts
-## at Nova Terra) or free exploration (the game as before) — each with its own save slot.
+## Title (v4.8 U1). First screen: the name of the game and big buttons — `이어하기` (where, who, how long
+## ago) with a saved game, `새로 시작` without one — and `설정`. A new game is chosen one question at a
+## time: ① 방식 (스토리 · 자유) → ② 역할 → ③ 출발 행성 (free exploration only; the story starts at Nova
+## Terra). `이전` and `다음` stay at the bottom edge whatever the screen's size; the last `다음` is `출발`.
+## (Until v4.7.1 everything stood on one long page, and the start button was at its very end on a phone.)
+## Each mode has its own save slot (spec v4 §9). Keys: arrows choose, Enter goes on, Esc goes back.
 
 const Roles = preload("res://data/roles.gd")
 const Planets = preload("res://data/planets.gd")
 const Regions = preload("res://data/regions.gd")
 
+const STEPS := {"story": ["mode", "role"], "free": ["mode", "role", "planet"]}
+const STEP_NAME := {"mode": "방식", "role": "역할", "planet": "출발 행성"}
+const STEP_ASK := {"mode": "어떻게 탐험할까요?", "role": "누구로 떠날까요?", "planet": "어디에 먼저 내릴까요?"}
+const MODE_NAME := {"story": "스토리", "free": "자유 탐사"}
+const CHANGE_SEC := 0.18   # one page to the next (never waited for: the buttons work at once)
+
 var standalone := false
+var page := "home"                 # "home" or the step shown: "mode" | "role" | "planet"
 var selected_role := "researcher"
 var selected_planet := "novaterra"
 var selected_region := "main"      # v4 §7: start planet -> region
 var selected_mode := "free"
 var mode_buttons := {}
-var continue_button: Button
-var _hero_labels := {}             # role id -> protagonist name label (story mode)
-var _planet_nodes: Array = []      # start-planet header and cards (free exploration only)
-var _story_note: Label
+var continue_button: Button        # the game played last
+var continue_buttons := {}         # mode -> its button, for each slot with a game
+var new_button: Button
+var settings_button: Button
 var role_buttons := {}
 var planet_buttons := {}
 var region_buttons := {}
-var _region_row: HFlowContainer
-var level_buttons := {}
+var confirm_pending := false       # the overwrite question is up
+var _confirm: UIKit.Confirm
+var _settings: Control
+var _home: Control
+var _flow: Control
+var _pages := {}                   # step -> its ScrollContainer
+var _steps: UIKit.Steps
+var _ask: Label
+var _ask_sub: Label
+var _bar: UIKit.ActionBar
+var _back_btn: Button
+var _start_btn: Button             # 다음, on the last step 출발
+var _hero_labels := {}             # role id -> protagonist name label (story mode)
+var _detail := {}                  # the chosen start planet: icon, name, stars, text, regions
+var _region_row: BoxContainer
 var _bg: TextureRect
 var _t := 0.0
-var _quality_btn: Button
-var sound_button: Button           # spec v3.2 §3.3: opens the sound settings
-var _sound_panel: SoundPanel
-var _start_btn: Button
-var confirm_pending := false
-var _sections: Array = []
+var _sections: Array = []          # what slides in now (no warm-up frame meanwhile)
 var _narrow := false
+var _shape := "wide"               # "wide" | "square" | "tall"
+var _built_for := []               # [shape, finger, text scale, size] of the built screen
+var _settle: SceneTreeTimer
+var _by_keys := false              # the last input was a key: the focus shows where the arrows are
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	Controls.ensure_actions()
 	selected_role = GameState.role_id
 	selected_mode = GameState.mode if GameState.MODES.has(GameState.mode) else "free"
@@ -80,9 +101,12 @@ func warm_gate() -> int:
 func rests_on_intro() -> bool:
 	return Warmup.cut_proxies > 0 and Warmup.cut_planet != "" and Warmup.cut_planet == warm_planet()
 
-## The start planet a new or continued game in the chosen mode lands on (what the warm-up warms).
+## The planet the button under the thumb lands on (what the warm-up warms): on the first screen the saved
+## game's, in the steps of a new game the start planet chosen there.
 func warm_planet() -> String:
-	return "novaterra" if selected_mode == "story" else (String(GameState.current_planet) if GameState.slot_progress(selected_mode) else selected_planet)
+	if page == "home" and GameState.slot_progress(selected_mode):
+		return String(GameState.current_planet)
+	return "novaterra" if selected_mode == "story" else selected_planet
 
 func sliding() -> bool:
 	for c in _sections:
@@ -92,30 +116,43 @@ func sliding() -> bool:
 				return true
 	return false
 
-## Single-column (phones in portrait, narrow windows) or two-column layout.
+## One column (phones and tablets in portrait, foldables, narrow windows) or two.
 func is_portrait() -> bool:
 	return _narrow
 
-## Rotating a phone or resizing the window across the breakpoint rebuilds the screen.
+## "wide" (computers, phones and tablets in landscape), "tall" (portrait), "square" (an unfolded phone,
+## a split view: one column with no height to spare).
+static func shape_of(sz: Vector2) -> String:
+	if sz.x >= 1000.0:
+		return "wide"
+	return "tall" if sz.y >= sz.x * 1.25 else "square"
+
+## A turned phone, an opened foldable or another text size builds the screen again at once, on the page
+## and with the choices it had; a window being dragged, once it rests.
 func _on_resize() -> void:
-	if (get_viewport().get_visible_rect().size.x < 1000.0) != _narrow:
+	var sz := get_viewport().get_visible_rect().size
+	if _built_for.slice(0, 3) != [shape_of(sz), UIStyle.finger, UIStyle.text_scale]:
 		_build()
+	elif _settle == null and sz != _built_for[3]:
+		_settle = get_tree().create_timer(0.25)
+		_settle.timeout.connect(func():
+			_settle = null
+			if is_inside_tree() and get_viewport().get_visible_rect().size != _built_for[3]:
+				_build())
 
 func _build() -> void:
 	for c in get_children():
-		if c is WarmupPre:
-			continue   # (the shader warm-up behind the screen goes on)
+		if c is WarmupPre or c == _settings:
+			continue   # (the shader warm-up behind the screen goes on; the settings stay open)
 		remove_child(c)
 		c.queue_free()
-	role_buttons.clear()
-	mode_buttons.clear()
-	_hero_labels.clear()
-	planet_buttons.clear()
-	level_buttons.clear()
+	for d in [role_buttons, mode_buttons, continue_buttons, _hero_labels, planet_buttons, region_buttons, _pages, _detail]:
+		d.clear()
 	_sections.clear()
-	confirm_pending = false
-	var narrow := get_viewport().get_visible_rect().size.x < 1000.0
-	_narrow = narrow
+	var sz := get_viewport().get_visible_rect().size
+	_shape = shape_of(sz)
+	_narrow = _shape != "wide"
+	_built_for = [_shape, UIStyle.finger, UIStyle.text_scale, sz]
 	var bgc := ColorRect.new()
 	bgc.color = UIStyle.BG
 	bgc.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -127,204 +164,420 @@ func _build() -> void:
 	if ResourceLoader.exists("res://assets/intro/shot6_bg.png"):
 		_bg.texture = load("res://assets/intro/shot6_bg.png")
 	add_child(_bg)
-	add_child(_shade(narrow))
-	var scroll := ScrollContainer.new()
-	scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	UIStyle.touch_scroll(scroll)
-	add_child(scroll)
-	var margin := MarginContainer.new()
-	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for side in ["left", "right", "top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 24 if narrow else 56)
+	_home = _build_home(sz)
+	add_child(_home)
+	_flow = _build_flow(sz)
+	add_child(_flow)
+	if is_instance_valid(_settings):
+		move_child(_settings, -1)
+	UIStyle.fit_tree(_home)   # v4.4: finger-sized on a phone
+	UIStyle.fit_tree(_flow)
+	_show_page(page)
+	if confirm_pending:   # (the screen turned while the question was up)
+		_ask_overwrite()
+
+# ------------------------------------------------------------------ first screen
+func _build_home(sz: Vector2) -> Control:
+	var home := Control.new()
+	home.set_anchors_preset(Control.PRESET_FULL_RECT)
+	home.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	home.add_child(_shade(_narrow))
+	var scroll := _page_scroll()   # (scrolls only where the screen is too low for it)
+	home.add_child(scroll)
+	var margin := _margins(24 if _narrow else 56, 28)
 	scroll.add_child(margin)
-	var cols := BoxContainer.new()
-	cols.vertical = narrow
-	cols.add_theme_constant_override("separation", 40)
-	margin.add_child(cols)
-	var left := VBoxContainer.new()
-	left.add_theme_constant_override("separation", 16)
-	left.custom_minimum_size = Vector2(0 if narrow else 470, 0)
-	cols.add_child(left)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 14)
-	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	if narrow:
-		cols.add_child(v)
-
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL if _narrow else Control.SIZE_SHRINK_BEGIN
+	v.custom_minimum_size.x = 0.0 if _narrow else clampf(sz.x * 0.45, 560.0, 640.0)
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	margin.add_child(v)
 	var head := VBoxContainer.new()
-	head.add_theme_constant_override("separation", 2)
+	head.add_theme_constant_override("separation", 4)
 	head.add_child(UIStyle.kicker("EXO-LENS ARCADIA", UIStyle.PRIMARY, 20))
-	var title := UIStyle.label("설계자의 별길", 52 if narrow else 64, Color.WHITE, "heavy")
+	var title := UIStyle.label("설계자의 별길", 84 if _shape == "tall" else 70, Color.WHITE, "heavy")
 	title.add_theme_color_override("font_shadow_color", Color(UIStyle.ACCENT, 0.55))
 	title.add_theme_constant_override("shadow_offset_x", 4)
 	title.add_theme_constant_override("shadow_offset_y", 4)
 	head.add_child(title)
-	var sub := HBoxContainer.new()
-	sub.add_theme_constant_override("separation", 12)
-	sub.add_child(UIStyle.plate("STARWAY", UIStyle.ACCENT, 18, "display"))
-	sub.add_child(UIStyle.label("사라진 문명이 남긴 길을 연다", 20, UIStyle.TEXT, "heavy"))
-	head.add_child(sub)
-	var story := UIStyle.para("사라진 문명 '설계자'가 은하 곳곳에 생명과 봉인 코어를 숨겼다. 생물을 조사하고, 위험한 강과 재해를 돌파해, 동굴 속 코어를 모아 설계자의 별길을 한 구간씩 열어라.", 19, UIStyle.TEXT)
-	story.custom_minimum_size = Vector2(0, 0)
-	head.add_child(story)
-	_section(left, head)
-	if not narrow:
-		cols.add_child(v)
+	head.add_child(UIStyle.para("행성을 돌며 생물을 조사하고,\n동굴 속 코어를 모아 별길을 열어요.", 20, UIStyle.TEXT))
+	v.add_child(head)
+	_sections.append(head)
+	var gap := Control.new()
+	gap.custom_minimum_size.y = 18
+	gap.size_flags_vertical = Control.SIZE_EXPAND_FILL if _shape == "tall" else Control.SIZE_FILL
+	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(gap)
+	# the game played last is one press away; the other mode's game, when there is one, under it
+	var last := last_mode()
+	continue_button = _continue_card(last if last != "" else "free", true)
+	continue_button.visible = last != ""
+	v.add_child(continue_button)
+	_sections.append(continue_button)
+	if last != "":
+		continue_buttons[last] = continue_button
+		var other := "free" if last == "story" else "story"
+		if GameState.slot_progress(other):
+			continue_buttons[other] = _continue_card(other, false)
+			v.add_child(continue_buttons[other])
+			_sections.append(continue_buttons[other])
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	new_button = UIKit.button("새로 시작", "plus" if last != "" else "play", UIStyle.PRIMARY if last != "" else UIStyle.ACCENT, last == "", 22 if last != "" else 34)
+	new_button.name = "new_game"
+	new_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	new_button.pressed.connect(start_new)
+	settings_button = UIKit.button("설정", "gear", UIStyle.MUTED, false, 22)
+	settings_button.name = "settings"
+	settings_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	settings_button.pressed.connect(open_settings)
+	if last == "":   # a first visit: one big button
+		new_button.custom_minimum_size.y = maxf(116.0, UIStyle.finger * 1.2)
+		v.add_child(new_button)
+		_sections.append(new_button)
+	else:
+		row.add_child(new_button)
+	row.add_child(settings_button)
+	for b in row.get_children():
+		b.custom_minimum_size.y = maxf(64.0, UIStyle.finger)
+	v.add_child(row)
+	_sections.append(row)
+	if not InputMode.is_mobile_device():
+		v.add_child(UIStyle.para("화살표로 고르고 Enter로 눌러요.", 16, UIStyle.MUTED))
+	return home
 
-	_section(v, _header("00", "플레이 방식", "MODE"))
-	var modes := GridContainer.new()
-	modes.columns = 2
-	modes.add_theme_constant_override("h_separation", 12)
-	modes.add_theme_constant_override("v_separation", 12)
-	_section(v, modes)
-	for m in [["story", "스토리 모드", "직업마다 다른 주인공의 이야기와 임무", UIStyle.ACCENT], ["free", "자유 탐사", "정해진 이야기 없이 별길을 자유롭게", UIStyle.PRIMARY]]:
-		var mb := _card_button(Vector2(0, 92), m[3])
-		var mi: VBoxContainer = mb.get_child(0)
-		mi.add_child(UIStyle.label(m[1], 24, UIStyle.TEXT, "heavy"))
-		mi.add_child(UIStyle.para(m[2], 16, m[3]))
-		var mid: String = m[0]
-		mb.pressed.connect(func(): select_mode(mid))
-		modes.add_child(mb)
-		mode_buttons[mid] = mb
+## `이어하기` with the saved game's place, role and how long ago it was played; big for the last one.
+func _continue_card(m: String, big: bool) -> Button:
+	var d := GameState.peek_slot(m)
+	var pid := String(d.get("current_planet", "novaterra"))
+	var place: String = Regions.full_name(pid, String(d.get("current_region", "main")))
+	var role := String(d.get("role_id", ""))
+	var who: String = Roles.get_role(role)["title"]
+	if m == "story":
+		who = "%s(%s)" % [StoryBook.hero(role).get("name", who), who]
+	var line := "%s · %s · %s" % [MODE_NAME[m], who, ago(Time.get_unix_time_from_system() - float(d.get("saved_at", 0.0)))]
+	var ink := UIStyle.BG if big else UIStyle.TEXT
+	var b := UIKit.button("", "", UIStyle.ACCENT if big else UIStyle.PRIMARY, big, 22)
+	b.name = "continue_" + m
+	b.accessibility_name = "이어하기 · %s · %s" % [place, line]
+	var box := HBoxContainer.new()
+	box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	box.offset_left = 30
+	box.offset_right = -26
+	box.add_theme_constant_override("separation", 18)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(box)
+	box.add_child(PlanetIcon.make(pid, (104.0 if _narrow else 84.0) if big else 60.0))
+	var tv := VBoxContainer.new()
+	tv.add_theme_constant_override("separation", 0)
+	tv.alignment = BoxContainer.ALIGNMENT_CENTER
+	tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(tv)
+	tv.add_child(_cut(UIStyle.label("이어하기" if big else "%s 이어하기" % MODE_NAME[m], 36 if big else 20, ink, "heavy")))
+	if big:
+		tv.add_child(_cut(UIStyle.label(place, 22, ink, "heavy")))
+	tv.add_child(_cut(UIStyle.label(line if big else place, 17, ink)))
+	box.add_child(UIGlyph.make("play" if big else "next", 44.0 if big else 26.0, ink))
+	b.set_meta("base_h", 148.0 if big else maxf(76.0, UIStyle.finger))
+	b.set_meta("inner", box)
+	b.pressed.connect(func(): continue_game(m))
+	return b
 
-	_section(v, _header("01", "역할 선택", "ROLE"))
+## A line that is cut with "…" rather than wrapped or pushed off its card.
+static func _cut(l: Label) -> Label:
+	l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	l.clip_text = true
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return l
+
+## How long ago, in words: "방금 전", "12분 전", "3시간 전", "어제", "5일 전".
+static func ago(sec: float) -> String:
+	if sec < 60.0:
+		return "방금 전"
+	if sec < 3600.0:
+		return "%d분 전" % int(sec / 60.0)
+	if sec < 86400.0:
+		return "%d시간 전" % int(sec / 3600.0)
+	var days := int(sec / 86400.0)
+	if days == 1:
+		return "어제"
+	return "%d일 전" % days if days <= 60 else "오래전"
+
+## The mode of the game played last ("" with no saved game).
+static func last_mode() -> String:
+	var best := ""
+	var best_t := -1.0
+	for m in GameState.MODES:
+		if GameState.slot_progress(m):
+			var t := float(GameState.peek_slot(m).get("saved_at", 0.0))
+			if t > best_t:
+				best_t = t
+				best = m
+	return best
+
+# ------------------------------------------------------------------ the steps of a new game
+func _build_flow(sz: Vector2) -> Control:
+	var flow := Control.new()
+	flow.set_anchors_preset(Control.PRESET_FULL_RECT)
+	flow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var dim := ColorRect.new()
+	dim.color = Color(UIStyle.BG, 0.86)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	flow.add_child(dim)
+	var v := VBoxContainer.new()
+	v.set_anchors_preset(Control.PRESET_FULL_RECT)
+	v.add_theme_constant_override("separation", 0)
+	flow.add_child(v)
+	var side := 24 if _narrow else 56
+	var top := _margins(side, 16)
+	top.size_flags_vertical = Control.SIZE_FILL
+	top.add_theme_constant_override("margin_bottom", 8)
+	v.add_child(top)
+	var head := VBoxContainer.new()
+	head.add_theme_constant_override("separation", 8)
+	top.add_child(head)
+	_steps = UIKit.Steps.new()
+	_ask = UIStyle.label("", 32 if _shape != "square" else 28, UIStyle.TEXT, "heavy")
+	_ask_sub = UIStyle.para("", 18, UIStyle.MUTED.lightened(0.15))
+	if _narrow:
+		head.add_child(_steps)
+		head.add_child(_ask)
+	else:   # (a phone in landscape has no height for both)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 40)
+		row.add_child(_ask)
+		_ask.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_steps.custom_minimum_size.x = sz.x * 0.42
+		row.add_child(_steps)
+		head.add_child(row)
+	head.add_child(_ask_sub)
+	var stack := Control.new()
+	stack.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(stack)
+	_bar = UIKit.ActionBar.new(side)
+	v.add_child(_bar)
+	_back_btn = _bar.put(UIKit.button("이전", "back", UIStyle.PRIMARY, false, 22), 1.0 if _narrow else 0.0)
+	_back_btn.name = "back"
+	_back_btn.pressed.connect(prev_step)
+	if not _narrow:
+		_back_btn.custom_minimum_size.x = 240
+		var space := Control.new()
+		space.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		space.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_bar.row.add_child(space)
+	_start_btn = _bar.put(UIKit.button("다음", "", UIStyle.ACCENT, true, 26), 2.0 if _narrow else 0.0)
+	_start_btn.name = "next"
+	_start_btn.custom_minimum_size.x = 0.0 if _narrow else 360.0
+	_start_btn.pressed.connect(next_step)
+	# the room a page has: the screen without the heading (two lines of words under the question) and the bar
+	var room := sz.y - _bar.get_combined_minimum_size().y - (UIStyle.fs(18) * (3.0 if _narrow else 1.5) + UIStyle.fs(32) * (3.2 if _narrow else 1.6) + 30.0)
+	for id in ["mode", "role", "planet"]:
+		var scroll := _page_scroll()
+		stack.add_child(scroll)
+		_pages[id] = scroll
+		var m := _margins(side, 8)
+		scroll.add_child(m)
+		m.add_child(call("_page_" + id, sz.x - side * 2.0, room - 16.0))
+	return flow
+
+func _page_scroll() -> ScrollContainer:
+	var scroll := ScrollContainer.new()
+	scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
+	UIStyle.touch_scroll(scroll)
+	return scroll
+
+func _margins(side: int, tb: int) -> MarginContainer:
+	var m := MarginContainer.new()
+	m.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	m.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	for s in ["left", "right"]:
+		m.add_theme_constant_override("margin_" + s, side)
+	for s in ["top", "bottom"]:
+		m.add_theme_constant_override("margin_" + s, tb)
+	return m
+
+## ① two cards: the story, or free exploration.
+func _page_mode(w: float, h: float) -> Control:
+	var box := BoxContainer.new()
+	box.vertical = _narrow
+	box.add_theme_constant_override("separation", 16)
+	box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var cell := Vector2(w, (h - 16.0) * 0.5) if _narrow else Vector2((w - 16.0) * 0.5, h)
+	var pic := minf((cell.x - 52.0 - 40.0) / 6.0, cell.y * 0.4)   # six pictures across the card
+	for m in ["story", "free"]:
+		var story: bool = m == "story"
+		var col := UIStyle.ACCENT if story else UIStyle.PRIMARY
+		var b := _card(m, col, mode_buttons)
+		b.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		var inner: VBoxContainer = b.get_meta("inner")
+		inner.add_theme_constant_override("separation", 10)
+		var pics := HBoxContainer.new()
+		pics.add_theme_constant_override("separation", 8)
+		pics.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		inner.add_child(pics)
+		if story:
+			for id in Roles.ORDER:
+				pics.add_child(_portrait(id, pic))
+		else:
+			for id in ["novaterra", "aether", "verdant", "pyro", "glacies", "abyssia"]:
+				pics.add_child(PlanetIcon.make(id, pic))
+		inner.add_child(UIStyle.label("스토리" if story else "자유 탐사", 32, UIStyle.TEXT, "heavy"))
+		inner.add_child(UIStyle.para("여섯 주인공 가운데 한 명이 되어 이야기와 임무를 따라가요." if story else "이야기 없이, 가고 싶은 행성을 골라 자유롭게 탐험해요.", 19, UIStyle.TEXT))
+		var saved := HBoxContainer.new()   # (which game a new one would replace)
+		saved.name = "saved"
+		saved.add_theme_constant_override("separation", 6)
+		saved.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		saved.visible = GameState.slot_progress(m)
+		saved.add_child(UIGlyph.make("clock", UIStyle.fs(17), UIStyle.HIGHLIGHT))
+		saved.add_child(UIStyle.label("저장된 기록이 있어요", 17, UIStyle.HIGHLIGHT, "heavy"))
+		inner.add_child(saved)
+		var mid: String = m
+		b.pressed.connect(func(): select_mode(mid))
+		box.add_child(b)
+	return box
+
+## ② the six roles: portrait, what they do, what they are good at (one line each).
+func _page_role(w: float, h: float) -> Control:
 	var grid := GridContainer.new()
-	grid.columns = 2 if narrow else 3
+	grid.columns = 2 if _narrow else 3
+	var rows := 6 / grid.columns
 	grid.add_theme_constant_override("h_separation", 12)
 	grid.add_theme_constant_override("v_separation", 12)
-	_section(v, grid)
+	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var cell := Vector2((w - 12.0 * (grid.columns - 1)) / grid.columns, (h - 12.0 * (rows - 1)) / rows)
+	var upright := _shape == "tall"   # the portrait over the words, or beside them
+	var need := 0.0   # the widest line of words: it stays one line, the portrait takes what is left
+	for id in Roles.ORDER:
+		for part in String(Roles.ALL[id]["bonus"]).split(" · "):
+			need = maxf(need, UIStyle.font("body").get_string_size(part, HORIZONTAL_ALIGNMENT_LEFT, -1, UIStyle.fs(16)).x)
+	var pic := clampf(cell.y - UIStyle.fs(16) * 5.6 - UIStyle.fs(24) * 1.5 - 28.0, 60.0, 170.0) if upright \
+			else clampf(minf(cell.y - 28.0, cell.x - 28.0 - 14.0 - need - 4.0), 56.0, 150.0)
 	for id in Roles.ORDER:
 		var r: Dictionary = Roles.ALL[id]
-		var b := _card_button(Vector2(0, 104))
-		b.tooltip_text = r["motive"]
-		var card: VBoxContainer = b.get_child(0)
-		var row := HBoxContainer.new()   # spec v4 §3: the protagonist's portrait on the role card
-		row.add_theme_constant_override("separation", 12)
+		var b := _card(id, UIStyle.PRIMARY, role_buttons, 14.0)
+		b.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		var card: VBoxContainer = b.get_meta("inner")
+		var row := BoxContainer.new()   # spec v4 §3: the protagonist's portrait on the role card
+		row.vertical = upright
+		row.alignment = BoxContainer.ALIGNMENT_CENTER if upright else BoxContainer.ALIGNMENT_BEGIN
+		row.add_theme_constant_override("separation", 6 if upright else 14)
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		card.add_child(row)
-		var pic_path := "res://assets/portraits/%s.png" % id
-		if ResourceLoader.exists(pic_path):
-			var pic := TextureRect.new()
-			pic.name = "Portrait"
-			pic.texture = load(pic_path)
-			pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-			pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-			pic.custom_minimum_size = Vector2(80, 80)
-			pic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			row.add_child(pic)
+		var p := _portrait(id, pic)
+		p.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		row.add_child(p)
 		var inner := VBoxContainer.new()
+		inner.add_theme_constant_override("separation", 2)
 		inner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		inner.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		row.add_child(inner)
 		inner.add_child(UIStyle.label(r["title"], 24, UIStyle.TEXT, "heavy"))
 		var hero := StoryBook.hero(id)
-		var hn := UIStyle.label("%s · %d세" % [hero.get("name", ""), int(hero.get("age", 0))], 18, UIStyle.ACCENT, "heavy")
+		var hn := UIStyle.label("%s · %d세" % [hero.get("name", ""), int(hero.get("age", 0))], 17, UIStyle.HIGHLIGHT, "heavy")
 		inner.add_child(hn)
 		_hero_labels[id] = hn
-		var bonus := UIStyle.para(r["bonus"], 16, UIStyle.PRIMARY)
-		inner.add_child(bonus)
+		for part in String(r["bonus"]).split(" · "):   # one thing a line: no word left alone on a second one
+			inner.add_child(UIStyle.para(part, 16, UIStyle.PRIMARY))
 		var rid: String = id
 		b.pressed.connect(func(): select_role(rid))
 		grid.add_child(b)
-		role_buttons[id] = b
+	return grid
 
-	var planet_head := v.get_child_count()
-	_section(v, _header("02", "출발 행성", "LANDING · 처음이라면 노바 테라"))
-	var pr := HFlowContainer.new()
-	pr.add_theme_constant_override("h_separation", 10)
-	pr.add_theme_constant_override("v_separation", 10)
-	_section(v, pr)
-	for id in Sectors.start_planets("free"):   # free exploration starts on any planet but a gate (v4.6 §F)
+## ③ (free exploration) every planet a game can start on, and the chosen one: what it is like, and which
+## of its regions to land in (v4 §7).
+func _page_planet(w: float, h: float) -> Control:
+	var box := BoxContainer.new()
+	box.vertical = _narrow
+	box.add_theme_constant_override("separation", 16)
+	box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var ids := Sectors.start_planets("free")   # any planet but a gate (v4.6 §F)
+	var grid := GridContainer.new()
+	grid.columns = 3 if _shape == "tall" else (6 if _narrow and w > 740.0 else 4)
+	var rows := ceili(ids.size() / float(grid.columns))
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	grid.size_flags_stretch_ratio = 1.75
+	box.add_child(grid)
+	var gh := h if not _narrow else h * 0.62
+	if _shape == "square":
+		gh = h - UIStyle.finger - UIStyle.fs(17) * 6.5 - 40.0
+	var icon := clampf((gh - 10.0 * (rows - 1)) / rows - UIStyle.fs(18) * 2.7 - 22.0, 36.0, 96.0)
+	for id in ids:
 		var p: Dictionary = Planets.ALL[id]
-		var b := _card_button(Vector2(220 if not narrow else 236, 84), UIStyle.VIOLET)
-		var inner: VBoxContainer = b.get_child(0)
-		var prow := HBoxContainer.new()   # v4 §8: the planet icon on its card
-		prow.add_theme_constant_override("separation", 10)
-		prow.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		prow.add_child(PlanetIcon.make(id, 60.0))
-		var ptv := VBoxContainer.new()
-		ptv.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		ptv.add_child(UIStyle.label(p["name"], 20, UIStyle.TEXT, "heavy"))
-		ptv.add_child(UIStyle.label("★".repeat(int(p["difficulty"])) if p["difficulty"] > 0 else "거점", 16, UIStyle.HIGHLIGHT))
-		prow.add_child(ptv)
-		inner.add_child(prow)
+		var b := _card(id, UIStyle.VIOLET, planet_buttons, 14.0, 8.0)
+		b.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		var inner: VBoxContainer = b.get_meta("inner")
+		inner.add_theme_constant_override("separation", 2)
+		var ic := PlanetIcon.make(id, icon)
+		ic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		inner.add_child(ic)
+		var nm := _cut(UIStyle.label(short_name(id), 18, UIStyle.TEXT, "heavy"))
+		nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		inner.add_child(nm)
+		var st := UIStyle.label("★".repeat(int(p["difficulty"])) if p["difficulty"] > 0 else "추천", 16, UIStyle.HIGHLIGHT)
+		st.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		inner.add_child(_cut(st))
 		var pid: String = id
 		b.pressed.connect(func(): select_planet(pid))
-		pr.add_child(b)
-		planet_buttons[id] = b
-	_region_row = HFlowContainer.new()
-	_region_row.add_theme_constant_override("h_separation", 8)
-	_region_row.add_theme_constant_override("v_separation", 8)
-	_section(v, _region_row)
+		grid.add_child(b)
+	var panel := PanelContainer.new()
+	panel.name = "Chosen"
+	panel.add_theme_stylebox_override("panel", UIStyle.panel(0.94, UIStyle.VIOLET))
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(panel)
+	var pv := VBoxContainer.new()
+	pv.add_theme_constant_override("separation", 8)
+	panel.add_child(pv)
+	# (a low screen — a phone in landscape, an unfolded one — keeps the room for the buttons: no description)
+	var roomy := _shape == "tall" and h * 0.38 > UIStyle.finger + UIStyle.fs(17) * 9.0 or not _narrow and h > UIStyle.finger * 3.0 + 250.0
+	_detail["name"] = UIStyle.label("", 26, UIStyle.TEXT, "heavy")
+	_detail["type"] = UIStyle.para("", 17, UIStyle.HIGHLIGHT) if roomy else _cut(UIStyle.label("", 17, UIStyle.HIGHLIGHT))
+	pv.add_child(_detail["name"])
+	pv.add_child(_detail["type"])
+	if roomy:
+		_detail["desc"] = UIStyle.para("", 17, UIStyle.TEXT)
+		pv.add_child(_detail["desc"])
+	var space := Control.new()
+	space.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	space.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pv.add_child(space)
+	pv.add_child(UIStyle.label("내릴 곳", 17, UIStyle.GREEN, "heavy"))
+	_region_row = BoxContainer.new()
+	_region_row.vertical = not _narrow
+	_region_row.add_theme_constant_override("separation", 8)
+	pv.add_child(_region_row)
 	_build_region_row()
-	_planet_nodes = [v.get_child(planet_head), pr, _region_row]   # free exploration only (story starts at Nova Terra)
-	_story_note = UIStyle.para("스토리 모드는 노바 테라에서 시작합니다. 주인공의 동기와 말투, 고유 임무가 막마다 이어지고, 선택에 따라 결말이 달라집니다.", 17, UIStyle.ACCENT)
-	_section(v, _story_note)
+	return box
 
-	var actions := HFlowContainer.new()
-	actions.add_theme_constant_override("h_separation", 12)
-	actions.add_theme_constant_override("v_separation", 12)
-	_section(v if narrow else left, actions)
-	var start := UIStyle.cta_button(Button.new(), UIStyle.ACCENT, 28)
-	_start_btn = start
-	start.text = "새 탐사 시작"
-	start.custom_minimum_size = Vector2(320 if narrow else 470, 72)
-	start.pressed.connect(new_game)
-	actions.add_child(start)
-	continue_button = UIStyle.style_button(Button.new(), UIStyle.PRIMARY, 22)   # shown when the chosen mode's slot has a game
-	continue_button.custom_minimum_size = Vector2(260 if narrow else 470, 64)
-	continue_button.pressed.connect(continue_game)
-	actions.add_child(continue_button)
-	var replay := UIStyle.style_button(Button.new(), UIStyle.VIOLET)
-	replay.text = "인트로 다시 보기"
-	replay.custom_minimum_size = Vector2(0, 56)
-	replay.pressed.connect(func(): if not standalone: get_tree().change_scene_to_file("res://scenes/intro.tscn"))
-	actions.add_child(replay)
-	_quality_btn = UIStyle.style_button(Button.new(), UIStyle.MUTED)
-	_quality_btn.custom_minimum_size = Vector2(0, 56)
-	_quality_btn.pressed.connect(func():
-		GameState.quality = "low" if GameState.quality == "high" else "high"
-		_refresh())
-	actions.add_child(_quality_btn)
-	sound_button = UIStyle.style_button(Button.new(), UIStyle.MUTED)
-	sound_button.custom_minimum_size = Vector2(0, 56)
-	sound_button.pressed.connect(open_sound)
-	actions.add_child(sound_button)
-	var lv_row := HFlowContainer.new()
-	lv_row.add_theme_constant_override("h_separation", 8)
-	lv_row.add_theme_constant_override("v_separation", 8)
-	var lk := UIStyle.kicker("학습 수준", UIStyle.GREEN)
-	lk.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	lv_row.add_child(lk)
-	for lv in ["elementary", "middle", "high"]:
-		var b := UIStyle.style_button(Button.new(), UIStyle.GREEN, 17)
-		b.text = {"elementary": "초등", "middle": "중등", "high": "고등"}[lv]
-		b.toggle_mode = true
-		b.focus_mode = Control.FOCUS_NONE
-		var l: String = lv
-		b.pressed.connect(func(): select_level(l))
-		lv_row.add_child(b)
-		level_buttons[lv] = b
-	_section(v if narrow else left, lv_row)
-	var keys := UIStyle.para("조작: WASD 이동 · 화살표 시점 (C 마우스 고정) · 좌클릭/Q 장비 사용 · E 상호작용 · 1/2/3 장비 · M 지도 · T 터미널 · F 손전등 · H 조작법", 16, UIStyle.MUTED)
-	if InputMode.is_mobile_device():   # v4.4: a phone or tablet: its touch controls instead of the keys
-		keys.text = "조작: 왼쪽 아래를 끌어 이동 · 오른쪽을 끌어 시점 · 사용·상호·점프 버튼 · 지도·터미널은 레이더 아래 버튼"
-	_section(v if narrow else left, keys)
-	UIStyle.fit_tree(self)   # v4.4: finger-sized on a phone
-	_refresh()
-	UIStyle.stagger(_sections, 0.05, UIStyle.STAGGER)
+## "므네모시네-II" as it stands on a small card: without its catalogue number.
+static func short_name(pid: String) -> String:
+	return String(Planets.ALL[pid]["name"]).get_slice("-", 0)
+
+func _portrait(id: String, px: float) -> Control:
+	var pic := UIStyle.icon("res://assets/portraits/%s.png" % id, px)
+	pic.name = "Portrait"
+	pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	pic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	return pic
 
 ## Left-to-right darkening so text stays readable over the key art.
 func _shade(narrow: bool) -> TextureRect:
 	var g := Gradient.new()
-	g.offsets = PackedFloat32Array([0.0, 0.55, 1.0])
-	g.colors = PackedColorArray([Color(UIStyle.BG, 0.94), Color(UIStyle.BG, 0.78 if narrow else 0.6), Color(UIStyle.BG, 0.55 if narrow else 0.15)])
+	g.offsets = PackedFloat32Array([0.0, 0.5, 1.0])
+	g.colors = PackedColorArray([Color(UIStyle.BG, 0.9), Color(UIStyle.BG, 0.3 if narrow else 0.6), Color(UIStyle.BG, 0.95 if narrow else 0.05)])
 	var gt := GradientTexture2D.new()
 	gt.gradient = g
 	gt.fill_from = Vector2(0, 0)
-	gt.fill_to = Vector2(1, 0)
+	gt.fill_to = Vector2(0, 1) if narrow else Vector2(1, 0)
 	var tr := TextureRect.new()
 	tr.texture = gt
 	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -333,61 +586,118 @@ func _shade(narrow: bool) -> TextureRect:
 	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return tr
 
-func _section(parent: Node, c: Control) -> void:
-	parent.add_child(c)
-	_sections.append(c)
-
-func _header(num: String, ko: String, en: String) -> HBoxContainer:
-	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 12)
-	h.add_child(UIStyle.plate(num, UIStyle.HIGHLIGHT, 22, "display"))
-	h.add_child(UIStyle.label(ko, 26, UIStyle.TEXT, "heavy"))
-	var k := UIStyle.kicker(en, UIStyle.MUTED)
-	k.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	h.add_child(k)
-	return h
-
-## Selectable card: dark slanted plate, glowing border when chosen (text stays light).
-func _card_button(min_size: Vector2, col: Color = UIStyle.PRIMARY) -> Button:
+## Selectable card: dark plate, glowing border when chosen (text stays light). The arrow keys
+## choose as they move, as in any list of one choice; Enter goes on to the next step.
+func _card(id: String, col: Color, group: Dictionary, mx: float = 26.0, my: float = 10.0) -> Button:
 	var b := UIStyle.style_button(Button.new(), col)
+	b.name = id
 	b.toggle_mode = true
-	b.focus_mode = Control.FOCUS_NONE
-	b.custom_minimum_size = Vector2(min_size.x, maxf(min_size.y, UIStyle.finger))   # v4.4: finger-sized on a phone
-	b.set_meta("base_h", b.custom_minimum_size.y)
+	b.set_meta("base_h", maxf(96.0, UIStyle.finger))   # v4.4: finger-sized on a phone
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var normal := UIStyle.slant(Color(UIStyle.PANEL, 0.86), Color(col, 0.45), 2, 26.0, 10.0)
-	var hover := UIStyle.slant(Color(UIStyle.PANEL, 0.95), col, 2, 26.0, 10.0)
-	var chosen := UIStyle.slant(Color(col.darkened(0.55), 0.95), col, 3, 26.0, 10.0)
+	var chosen := UIStyle.card(Color(col.darkened(0.55), 0.95), col, 4)
 	chosen.shadow_color = Color(col, 0.5)
 	chosen.shadow_size = 14
-	b.add_theme_stylebox_override("normal", normal)
-	b.add_theme_stylebox_override("hover", hover)
+	b.add_theme_stylebox_override("normal", UIStyle.card(Color(UIStyle.PANEL, 0.86), Color(col, 0.45)))
+	b.add_theme_stylebox_override("hover", UIStyle.card(Color(UIStyle.PANEL, 0.95), col))
 	b.add_theme_stylebox_override("pressed", chosen)
 	b.add_theme_stylebox_override("hover_pressed", chosen)
+	b.add_theme_stylebox_override("focus", UIStyle.card(Color(0, 0, 0, 0), UIStyle.TEXT, 3))
 	var inner := VBoxContainer.new()
 	inner.set_anchors_preset(Control.PRESET_FULL_RECT)
-	inner.offset_left = 28
-	inner.offset_right = -20
-	inner.offset_top = 8
-	inner.offset_bottom = -8
+	inner.offset_left = mx
+	inner.offset_right = -mx
+	inner.offset_top = my
+	inner.offset_bottom = -my
 	inner.alignment = BoxContainer.ALIGNMENT_CENTER
 	inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(inner)
+	b.set_meta("inner", inner)
+	b.gui_input.connect(_on_card_key.bind(b, group))
+	group[id] = b
 	return b
+
+const ARROWS := {"ui_left": SIDE_LEFT, "ui_right": SIDE_RIGHT, "ui_up": SIDE_TOP, "ui_down": SIDE_BOTTOM}
+
+func _on_card_key(e: InputEvent, b: Button, group: Dictionary) -> void:
+	if not (e is InputEventKey and e.pressed):
+		return
+	if e.is_action_pressed("ui_accept"):
+		if not b.button_pressed:
+			b.pressed.emit()
+		if e.physical_keycode != KEY_SPACE:
+			next_step()
+		b.accept_event()
+		return
+	for a in ARROWS:
+		if e.is_action_pressed(a, true):
+			var n := b.find_valid_focus_neighbor(ARROWS[a])
+			if n != null and group.values().has(n):
+				n.grab_focus()
+				(n as Button).pressed.emit()
+				b.accept_event()
+			return
+
+# ------------------------------------------------------------------ pages
+func steps() -> Array:
+	return STEPS[selected_mode]
+
+func _show_page(id: String) -> void:
+	page = id
+	_home.visible = id == "home"
+	_flow.visible = id != "home"
+	for k in _pages:
+		(_pages[k] as Control).visible = k == id
+	_refresh()
+	if id == "home":
+		UIStyle.stagger(_sections, 0.05, UIStyle.STAGGER)
+	else:
+		var c: Control = _pages[id]
+		_sections = [c]
+		UIStyle.slide_in(c, 0.0, Vector2.ZERO, CHANGE_SEC)
+	if _by_keys:
+		_focus_main()
+
+## The button Enter would mean here: the chosen card, or the first screen's big button.
+func _main_control() -> Control:
+	match page:
+		"home":
+			return continue_button if continue_button.visible else new_button
+		"mode":
+			return mode_buttons[selected_mode]
+		"role":
+			return role_buttons.get(selected_role)
+	return planet_buttons.get(selected_planet)
+
+func _focus_main() -> void:
+	var c := _main_control()
+	if c != null and c.is_visible_in_tree():
+		c.grab_focus()
+
+## `새로 시작`: the first question.
+func start_new() -> void:
+	_show_page("mode")
+
+func next_step() -> void:
+	var at := steps().find(page)
+	if at < 0:
+		return
+	if at == steps().size() - 1:
+		new_game()
+	else:
+		_show_page(steps()[at + 1])
+
+func prev_step() -> void:
+	var at := steps().find(page)
+	_show_page("home" if at <= 0 else steps()[at - 1])
 
 func select_mode(m: String) -> void:
 	if not GameState.MODES.has(m):
 		return
 	selected_mode = m
-	confirm_pending = false
 	_refresh()
 
 func select_role(id: String) -> void:
 	selected_role = id
-	_refresh()
-
-func select_level(id: String) -> void:
-	GameState.set_edu_level(id)
 	_refresh()
 
 func select_planet(id: String) -> void:
@@ -402,7 +712,7 @@ func select_region(id: String) -> void:
 		selected_region = id
 	_refresh()
 
-## Region chips of the chosen start planet (v4 §7: planet -> region).
+## The chosen start planet's regions (v4 §7: planet -> region).
 func _build_region_row() -> void:
 	if _region_row == null:
 		return
@@ -410,65 +720,63 @@ func _build_region_row() -> void:
 		_region_row.remove_child(c)
 		c.queue_free()
 	region_buttons.clear()
-	var k := UIStyle.kicker("지역", UIStyle.GREEN)
-	k.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_region_row.add_child(k)
 	for r in Regions.list(selected_planet):
 		var b := UIStyle.style_button(Button.new(), UIStyle.GREEN, 17)
 		b.text = r["name"]
-		b.tooltip_text = r["desc"]
 		b.toggle_mode = true
-		b.focus_mode = Control.FOCUS_NONE
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		b.clip_text = true
 		var rid: String = r["id"]
+		b.name = rid
 		b.pressed.connect(func(): select_region(rid))
 		_region_row.add_child(b)
 		region_buttons[rid] = b
 
 func _refresh() -> void:
-	for id in role_buttons:
-		role_buttons[id].set_pressed_no_signal(id == selected_role)
-	for id in planet_buttons:
-		planet_buttons[id].set_pressed_no_signal(id == selected_planet)
-	for id in region_buttons:
-		region_buttons[id].set_pressed_no_signal(id == selected_region)
-	for id in level_buttons:
-		level_buttons[id].set_pressed_no_signal(id == GameState.edu_level)
-	_refresh_mode()
-	if _quality_btn:
-		_quality_btn.text = "그래픽 · %s" % ("높음" if GameState.quality == "high" else "낮음 (모바일)")
-	if sound_button:
-		sound_button.text = "소리 설정 · 음소거" if GameState.audio["muted"] == true else "소리 설정"
-
-## Mode cards, protagonist names, start planets (free only) and the slot's continue button.
-func _refresh_mode() -> void:
+	for pair in [[mode_buttons, selected_mode], [role_buttons, selected_role], [planet_buttons, selected_planet], [region_buttons, selected_region]]:
+		for id in pair[0]:
+			(pair[0][id] as Button).set_pressed_no_signal(id == pair[1])
 	var story := selected_mode == "story"
-	for id in mode_buttons:
-		mode_buttons[id].set_pressed_no_signal(id == selected_mode)
 	for id in _hero_labels:
 		_hero_labels[id].visible = story
-	for n in _planet_nodes:
-		if is_instance_valid(n):
-			n.visible = not story
-	if _story_note:
-		_story_note.visible = story
-	if _start_btn and not confirm_pending:
-		_start_btn.text = "새 이야기 시작" if story else "새 탐사 시작"
-	if continue_button:
-		var d := GameState.peek_slot(selected_mode)
-		continue_button.visible = GameState.slot_progress(selected_mode)
-		var pname: String = Regions.full_name(String(d.get("current_planet", "novaterra")), String(d.get("current_region", "main")))
-		if story:
-			continue_button.text = "이어하기 · %s · %s" % [StoryBook.hero(String(d.get("role_id", ""))).get("name", "스토리"), pname]
+	if not _detail.is_empty():
+		var p: Dictionary = Planets.ALL[selected_planet]
+		_detail["name"].text = p["name"]
+		if _detail.has("desc"):
+			_detail["type"].text = p["type_label"]
+			_detail["desc"].text = p["desc"]
+			UIStyle.no_orphan(_detail["desc"], true)
 		else:
-			continue_button.text = "이어하기 · %s" % pname
-
-## Sound settings over the title (saved when closed).
-func open_sound() -> void:
-	if is_instance_valid(_sound_panel):
+			_detail["type"].text = String(p["type_label"]).get_slice(" (", 0)
+	var at := steps().find(page)
+	if at < 0:
 		return
-	_sound_panel = SoundPanel.new()
-	_sound_panel.closed.connect(_refresh)
-	add_child(_sound_panel)
+	_steps.show_steps(steps().map(func(s): return STEP_NAME[s]), at)
+	_ask.text = STEP_ASK[page]
+	match page:
+		"mode":
+			_ask_sub.text = "나중에 다른 방식으로도 시작할 수 있어요."
+		"role":
+			var r: Dictionary = Roles.get_role(selected_role)
+			_ask_sub.text = "%s: %s" % [StoryBook.hero(selected_role).get("name", ""), StoryBook.hero(selected_role).get("motive", "")] if story else String(r["motive"])
+		"planet":
+			_ask_sub.text = "처음이라면 노바 테라를 추천해요."
+	UIStyle.no_orphan(_ask_sub, true)
+	var last := at == steps().size() - 1
+	_start_btn.text = "출발" if last else "다음"
+	UIGlyph.on_button(_start_btn, "warp" if last else "next", UIStyle.fs(26), true)
+
+## v4.8 U2: every setting in one place.
+func open_settings() -> void:
+	if is_instance_valid(_settings):
+		return
+	_settings = SettingsPanel.new()
+	_settings.closed.connect(func():
+		_settings = null
+		if _by_keys:
+			settings_button.grab_focus())
+	add_child(_settings)
 
 func _process(dt: float) -> void:
 	_t += dt
@@ -478,28 +786,52 @@ func _process(dt: float) -> void:
 
 ## Card text lives in a free child of the button, so grow each card to its wrapped text.
 func _fit_cards() -> void:
-	for b in role_buttons.values() + planet_buttons.values() + mode_buttons.values():
-		var inner: Control = b.get_child(0)
-		var need := maxf(float(b.get_meta("base_h")), inner.get_combined_minimum_size().y + 16.0)
+	for b in role_buttons.values() + planet_buttons.values() + mode_buttons.values() + [continue_button] + continue_buttons.values():
+		var inner: Control = b.get_meta("inner")
+		var need := maxf(float(b.get_meta("base_h")), inner.get_combined_minimum_size().y + 20.0)
 		if not is_equal_approx(b.custom_minimum_size.y, need):
 			b.custom_minimum_size.y = need
 
-## Enter: continue a saved game, or start a new one (spec v3.1 §5).
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey:
+		_by_keys = true
+	elif event is InputEventMouseButton or event is InputEventScreenTouch:
+		_by_keys = false
+
+## Keys that no focused control took: Enter is the page's main button (이어하기, 새로 시작, 다음, 출발),
+## Esc is 이전, an arrow brings the focus to the page's choice.
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo \
-			and (event.physical_keycode == KEY_ENTER or event.physical_keycode == KEY_KP_ENTER):
-		if GameState.slot_progress(selected_mode):
-			continue_game()
+	if not (event is InputEventKey and event.pressed and not event.echo):
+		return
+	if event.physical_keycode == KEY_ENTER or event.physical_keycode == KEY_KP_ENTER:
+		if page != "home":
+			next_step()
+		elif continue_button.visible:
+			continue_game(last_mode())
 		else:
-			new_game()
+			start_new()
+	elif event.is_action_pressed("ui_cancel"):
+		if page == "home":
+			return
+		prev_step()
+	elif ARROWS.keys().any(func(a): return event.is_action_pressed(a)):
+		_focus_main()
+	else:
+		return
+	if is_inside_tree():
 		get_viewport().set_input_as_handled()
 
+## A new game over a saved one asks first (v4.8 U1: a question in the middle of the screen; until
+## v4.7.1 only the button's own words changed). Called again while the question is up: yes.
 func new_game() -> void:
 	if GameState.slot_progress(selected_mode) and not confirm_pending:
 		confirm_pending = true
-		_start_btn.text = "기존 기록을 덮어씁니다 — 한 번 더 누르면 시작"
+		_ask_overwrite()
 		return
 	confirm_pending = false
+	if is_instance_valid(_confirm):
+		_confirm.queue_free()
+	_confirm = null
 	var seen := GameState.intro_seen
 	var q := GameState.quality
 	var lv := GameState.edu_level
@@ -518,7 +850,21 @@ func new_game() -> void:
 	GameState.save_game()
 	_go(GameState.current_planet, GameState.current_region)
 
-func continue_game() -> void:
+func _ask_overwrite() -> void:
+	var d := GameState.peek_slot(selected_mode)
+	var place: String = Regions.full_name(String(d.get("current_planet", "novaterra")), String(d.get("current_region", "main")))
+	_confirm = UIKit.Confirm.new("새로 시작할까요?", "%s 기록(%s)이 지워지고 처음부터 시작해요. 지운 기록은 되돌릴 수 없어요." % [MODE_NAME[selected_mode], place],
+		"지우고 시작", "그대로 두기")
+	_confirm.answered.connect(func(yes: bool):
+		_confirm = null
+		if yes:
+			new_game()
+		else:
+			confirm_pending = false)
+	add_child(_confirm)
+
+func continue_game(m: String = selected_mode) -> void:
+	selected_mode = m
 	var q := GameState.quality
 	var lv := GameState.edu_level   # the level picked on this screen wins over the save
 	GameState.mode = selected_mode
