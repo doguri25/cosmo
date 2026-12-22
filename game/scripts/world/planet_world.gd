@@ -324,7 +324,8 @@ func near_pod() -> bool:
 ## Leave this planet (or this region) through the warp scene (scenes/warp.tscn); another region
 ## of the same planet is a short flight from the pod.
 func request_warp(target: String, region: String = "main") -> void:
-	Travel.go(get_tree(), target, region)
+	if Travel.go(get_tree(), target, region):
+		ui_open = true   # on its way: nothing hurts behind the cover (as behind a menu) until the scene changes
 
 func request_region(region: String) -> void:
 	request_warp(planet_id, region)
@@ -560,6 +561,7 @@ func enter_cave() -> void:
 		# v4.5 §1: covered first; the cave builds and warms behind the cover and lifts it
 		var cave_name: String = planet.get("cave_name", "")
 		SceneCover.change_scene(t, cave_scene, "%s 진입 중…" % (cave_name if cave_name != "" else "동굴"))
+		ui_open = true   # nothing hurts behind the cover (request_warp)
 	else:
 		Events.notify("동굴 입구가 무너져 있습니다.")
 
@@ -724,6 +726,8 @@ func _exit_tree() -> void:
 ## or the window closes: the browser may drop the page without another frame. Not while a story dialogue
 ## pauses the world: a choice is applied before its scene is done, and a load would apply it twice.
 func _notification(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
+		release_inputs()   # v4.8: a button let go outside the game never reaches it (the laser kept firing)
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_CLOSE_REQUEST] \
 			and player != null and not headless_fast and not GameState.dead and can_process():
 		GameState.save_game()

@@ -45,6 +45,7 @@ var hazard_status := ""
 var sky = null
 var waypoint = null
 var _core_node: Node3D
+var _core_sign: Label3D = null
 var _core_pos := Vector3.ZERO
 var _exit_pos := Vector3.ZERO
 var _lights := 0
@@ -336,6 +337,18 @@ func _build_core() -> void:
 	var tag := ModelLib.label3d("봉인 코어", 40, Color("#fde68a"))
 	tag.position = _core_pos + Vector3(0, 2.5, 0)
 	add_child(tag)
+	_core_sign = tag
+	if GameState.cores.has(planet_id):
+		_empty_altar()   # taken on an earlier visit
+
+## The altar once its core is taken: no core on it and no sign over it.
+func _empty_altar() -> void:
+	if _core_sign:
+		_core_sign.visible = false
+	if _core_node:
+		var core = _core_node.find_child("Core", true, false)
+		if core:
+			core.visible = false
 
 func _build_exit() -> void:
 	var c := CaveHeight.cell_center(layout["entrance"])
@@ -394,10 +407,7 @@ func collect_core() -> void:
 		rep["next_name"] if rep["next_open"] else "")
 	Events.say("코어 공명 확인. " + msg)
 	Events.quest_changed.emit()
-	if _core_node:
-		var core = _core_node.find_child("Core", true, false)
-		if core:
-			core.visible = false
+	_empty_altar()
 	GameState.save_game()
 
 ## Radio line after a core is collected; gate_name is "" for a sector without a gate.
@@ -415,8 +425,11 @@ func exit_cave() -> void:
 	t.set_meta("next_region", "main")   # caves are in the main region (v4 §7)
 	t.set_meta("spawn_at", "cave")
 	SceneCover.change_scene(t, "res://scenes/world.tscn", "지상으로 나가는 중…")   # v4.5 §1: covered first
+	ui_open = true   # nothing hurts behind the cover (PlanetWorld.request_warp)
 
 func scan_targets() -> Array:
+	if GameState.cores.has(planet_id):
+		return []   # the altar is empty
 	return [{"pos": _core_pos, "radius": 3.0, "title": "봉인 코어", "sub": "스캐너로 해독해 회수", "on_scan": func(): collect_core()}]
 
 ## Footsteps in a cave: ice, sandstone or rock by planet (spec v3.2 §3.2).
@@ -531,6 +544,8 @@ func _exit_tree() -> void:
 		GameState.menu_open = false
 
 func _notification(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
+		release_inputs()   # v4.8: a button let go outside the game never reaches it (the laser kept firing)
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_CLOSE_REQUEST] \
 			and player != null and not headless_fast and not GameState.dead and can_process():   # not mid-dialogue (planet_world)
 		GameState.save_game()

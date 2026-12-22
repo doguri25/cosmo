@@ -230,6 +230,8 @@ const REGIONS := {
 	"nyx": [
 		{"id": "main", "name": "맥동하는 땅", "desc": "어스름 속에서 땅이 맥동하는 리라 관문 행성."},
 		{"id": "strider", "name": "보행자의 길", "desc": "지평선 보행자가 지나간 자리. 바늘 같은 바위산이 늘어서 있다.",
+			# (no sea here: the planet's list without the animals of the black sea)
+			"species": ["dusk_lamp", "ground_maw", "veil_walker", "sanctum_hound", "murk_spitter"],
 			"disasters": ["quake"], "species_extra": ["dusk_oculus", "horizon_strider"],
 			"speciality": {"name": "보행자 발자국 흙", "desc": "지평선 보행자가 밟아 단단히 다져진 흙."},
 			"layout": {"seed": 13101, "rot": 140, "amp": 44, "water_level": -3.5, "mix": "바늘 바위산 · 높은 산등성이 · 깊은 강"}},

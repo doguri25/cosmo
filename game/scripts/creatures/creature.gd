@@ -48,6 +48,7 @@ const SAFE_POD_R := 10.0           # the explorer is safe this close to the pod
 const SAFE_CAVE_R := 9.0           # ... or at the cave mouth
 const SAFE_SPAWN_R := 8.0          # ... or at the respawn point (v4.3: 12 m from the pod; a cave's entrance)
 const WARN_COLOR := Color(1.0, 0.32, 0.12)
+const TURN_60 := 0.1           # share of the way to its heading a creature turns in 1/60 s
 
 var species: Dictionary
 var home := Vector3.ZERO
@@ -62,6 +63,7 @@ var player: Node3D = null
 var _model: Node3D
 var _label: Label3D
 var _t := 0.0
+var _turn := TURN_60        # share of the way _face turns this frame
 var _phase := 0.0
 var _target := Vector3.ZERO
 var _wing_l: Node3D
@@ -335,6 +337,7 @@ func _process(dt: float) -> void:
 	if not visible:
 		return
 	_t += dt
+	_turn = 1.0 - pow(1.0 - TURN_60, dt * 60.0)
 	var dist_p := 9999.0
 	if player:
 		dist_p = global_position.distance_to(player.global_position)
@@ -360,7 +363,7 @@ func _process(dt: float) -> void:
 			_model.rotation.z = sin(_t * 0.9 + _phase) * 0.04
 			_model.scale.y = _model.scale.x * (1.0 + sin(_t * 1.7 + _phase) * 0.03)
 		"water":
-			position.y = water_level + sin(_t * 1.1 + _phase) * 0.12
+			position.y = hf.water_level + sin(_t * 1.1 + _phase) * 0.12   # the sea of now (a tide or a tsunami lifts it)
 			rotation.y += dt * 0.08
 		"fly":
 			if brain != null and brain.state != "wander":
@@ -368,8 +371,10 @@ func _process(dt: float) -> void:
 			else:
 				var a := _t * 0.25 * speed_mult + _phase
 				var target := home + Vector3(cos(a) * 14.0, 5.0 + sin(_t * 0.7 + _phase) * 1.5, sin(a) * 14.0)
+				target.y = maxf(target.y, _fly_floor(target.x, target.z) + 1.5)   # it rises ahead of a slope
 				_face(target - position)
 				position = position.lerp(target, clampf(dt * 1.5, 0, 1))
+				position.y = maxf(position.y, _fly_floor(position.x, position.z))
 			_flap((2.2 if brain == null or brain.phase != "strike" else 0.6) * speed_mult)
 		"ground", "patrol":
 			_walk(dt, dist_p)
@@ -992,11 +997,12 @@ func _garden(dt: float, dist_p: float) -> void:
 	var want := s * (0.62 if shy else 1.0)
 	_model.scale = _model.scale.lerp(Vector3.ONE * want, clampf(dt * (6.0 if shy else 1.2), 0.0, 1.0))
 
+## Turns toward `dir`: TURN_60 of the way per 1/60 s, whatever the frame rate.
 func _face(dir: Vector3) -> void:
 	if Vector2(dir.x, dir.z).length() < 0.01:
 		return
 	# models look along local +Z (see tools/blender/gen_creatures.py)
-	rotation.y = lerp_angle(rotation.y, atan2(dir.x, dir.z), 0.1)
+	rotation.y = lerp_angle(rotation.y, atan2(dir.x, dir.z), _turn)
 
 func _flap(speed: float) -> void:
 	var a := sin(_t * speed * 3.0) * 0.5
