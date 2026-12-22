@@ -118,3 +118,9 @@ func test_shader_reads_at_low_quality() -> void:
 	assert_true(reads <= 6, "low: at most one read over v4.7.1's five (%d)" % reads)
 	assert_false(code.contains("biome_tex"), "the hard-edged biome cells are not read any more")
 	assert_false(frag.contains("if (b >"), "no branch per biome")
+
+func test_soft_maps_ship_with_their_planet() -> void:
+	var files: Dictionary = load("res://tools/pack_rules.gd").build()["files"]
+	for id in Planets.ORDER:
+		for r in Regions.ids(id):
+			assert_eq(files.get("assets/terrain/%s_blend.png" % Regions.stem(id, r), "core"), "planet." + id, "%s %s: not in the first download" % [id, r])

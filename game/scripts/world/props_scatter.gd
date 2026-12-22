@@ -45,7 +45,7 @@ const FOOT := {"rock_a": 1.1, "rock_b": 1.8, "rock_c": 0.9, "crystal_cluster": 0
 	"ice_spire": 1.6, "monolith": 1.1, "obelisk_glyph": 1.0, "rib_fossil": 3.5, "alien_tree_jungle": 0.8, "alien_tree_mushroom": 0.7,
 	"basalt_columns": 2.0}
 ## v4.8: models whose "Glow" surface is crystal: [foot (object y), metres it darkens over, light held inside]
-const CRYSTAL := {"crystal_cluster": [-0.6, 0.9, 0.5], "cactus_prism": [-2.0, 1.4, 0.3]}
+const CRYSTAL := {"crystal_cluster": [-0.6, 0.9, 1.3], "cactus_prism": [-2.0, 1.4, 0.7]}
 ## how deep a model already reaches below its origin (m, before scaling): rocks are sunk ~22% in
 ## their own model, so they only go lower where the ground falls away more than that
 const BURY := {"rock_a": 0.4, "rock_b": 0.6, "rock_c": 0.75}
