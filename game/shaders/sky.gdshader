@@ -514,22 +514,21 @@ void sky() {
 		// and the layer is domed, so far clouds are not squeezed into streaks.
 		if (cloud_cover > 0.0 || cirrus > 0.0) {
 			float hgt = max(dir.y, 0.0) * 0.9 + 0.15;
-			// (turned, and the two reads against each other: the texture's grid would show as lines)
+			// Both reads take the alpha channel: the compressed texture keeps it apart, while red, green and blue
+			// share one line of colours in each 4x4 block, which drew a weave over the clouds.
 			vec2 cuv = mat2(vec2(0.829, 0.559), vec2(-0.559, 0.829)) * (dir.xz / hgt * 0.28) + cloud_wind * anim_time;
-			vec2 texel = cuv * vec2(textureSize(cloud_tex, 0)) + 0.5;
-			vec2 in_texel = fract(texel);
-			vec4 cs = textureGrad(cloud_tex, (floor(texel) + in_texel * in_texel * (3.0 - 2.0 * in_texel) - 0.5) / vec2(textureSize(cloud_tex, 0)), dFdx(cuv), dFdy(cuv));
+			float cs = texture(cloud_tex, cuv).a;
 			vec4 bank = texture(cloud_tex, mat2(vec2(0.6, 0.8), vec2(-0.8, 0.6)) * cuv * 0.31 + vec2(0.37, 0.61));
-			float body = (cs.r * 0.5 + bank.a * 0.5 - 0.5) * 1.35 + 0.5;
-			float fray = cs.b - 0.5;
-			float relief = (cs.a - cs.r) * 0.7;               // bumps lighter, folds darker
+			float body = (cs * 0.5 + bank.a * 0.5 - 0.5) * 1.35 + 0.5;
+			float fray = 0.0;
+			float relief = (cs - bank.a) * 0.45;              // bumps lighter, folds darker
 			if (cloud_detail > 0.5) {
-				fray += texture(cloud_tex, cuv * 3.1 + vec2(0.13, 0.71)).b - 0.5;    // finer edges
+				fray = texture(cloud_tex, cuv * 3.1 + vec2(0.13, 0.71)).a - 0.5;    // finer edges
 				vec2 toward = mat2(vec2(0.829, 0.559), vec2(-0.559, 0.829)) * normalize(sun.xz + vec2(1e-4)) * 0.035;
-				relief += (cs.r - texture(cloud_tex, cuv + toward).r) * 1.5;        // the star's side bright, the far one in shade
+				relief += (cs - texture(cloud_tex, cuv + toward).a) * 1.3;        // the star's side bright, the far one in shade
 			}
 			float lo = 1.0 - cloud_cover;
-			float dens = smoothstep(lo - 0.16, lo + 0.42, body + fray * 0.1);
+			float dens = smoothstep(lo - 0.16, lo + 0.42, body + fray * 0.14);
 			float thick = smoothstep(lo + 0.05, lo + 0.75, body);   // deep inside a cloud: its shaded base
 			float light = clamp((1.0 - thick * 0.8) * (1.0 + relief) - cloud_cover * cloud_cover * 0.3, 0.2, 1.0);
 			float near = max(dot(dir, sun), 0.0) * sun_disc;
