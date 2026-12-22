@@ -444,3 +444,27 @@ func test_the_heaving_ground_glows_before_it_bursts() -> void:
 	hd._update_fx()
 	assert_true(glow.call() > 0.5, "the ground glows during the warning (%.2f)" % glow.call())
 	await _free(w)
+
+## Pyro's air said "SO₂ 12%" in the warp's fact card and 17 % on the planet page's bars (and the card's
+## parts made 95 %).
+func test_a_planets_air_adds_up_and_agrees_on_both_pages() -> void:
+	var re := RegEx.create_from_string("(\\d+)%")
+	for id in load("res://data/planets.gd").ALL:
+		var p: Dictionary = load("res://data/planets.gd").ALL[id]
+		var sum := 0
+		for m in re.search_all(p["atmosphere"]):
+			sum += int(m.get_string(1))
+		assert_eq(sum, 100, id + ": the parts of the air")
+		var bars := 0
+		for b in p["science"]["atmo_bars"]:
+			bars += int(b[1])
+		assert_eq(bars, 100, id + ": the bars")
+
+## Nyx (−1 °C) drizzled liquid methane, which cannot exist above −83 °C at any pressure; the game's own
+## note says it is a liquid below −162 °C.
+func test_methane_rains_only_where_it_is_cold_enough() -> void:
+	for id in load("res://data/planets.gd").ALL:
+		var ws: Dictionary = load("res://data/planets.gd").ALL[id]["weather"]
+		for k in ws:
+			if String(ws[k]["label"]).contains("메탄"):
+				assert_true(float(ws[k]["temp"]) < -83.0, "%s %s at %s °C" % [id, ws[k]["label"], ws[k]["temp"]])
