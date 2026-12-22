@@ -648,6 +648,8 @@ func _show_page(id: String) -> void:
 	for k in _pages:
 		(_pages[k] as Control).visible = k == id
 	_refresh()
+	if not standalone:
+		WebHooks.mark("title", id)   # (the browser tests follow the steps)
 	if id == "home":
 		UIStyle.stagger(_sections, 0.05, UIStyle.STAGGER)
 	else:

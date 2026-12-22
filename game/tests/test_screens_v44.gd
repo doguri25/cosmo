@@ -424,17 +424,21 @@ func test_map_legend_clear_of_its_close_button() -> void:
 		var vp := SubViewport.new()
 		vp.size = Vector2i(sz)
 		tree.root.add_child(vp)
+		var w = load("res://tests/test_map_help_v48.gd").MapWorld.new()   # v4.8: the legend is made of what the world has
+		vp.add_child(w)
 		var m = load("res://scripts/ui/world_map.gd").new()
-		vp.add_child(m)
-		m.visible = true
-		m._info.text = "파이로-IV · 용암 계곡 전체 지도 — 클릭: 웨이포인트 설정 · M/Esc: 닫기\n● 흰색 탐사정  ● 보라 동굴  ● 청록 건널목  ● 주황 위험 구역  ● 분홍 웨이포인트"
+		m.world = w
+		w.add_child(m)
+		m.toggle()
 		for i in 3:
 			await tree.process_frame
-		var close: Button = m.find_children("*", "Button", true, false)[0]
-		var info: Rect2 = m._info.get_global_rect()
-		assert_false(info.intersects(close.get_global_rect()), "%s: the legend runs under the close button (%s vs %s)" % [s[0], info, close.get_global_rect()])
-		assert_true(info.end.x <= sz.x and close.get_global_rect().end.x <= sz.x, "%s: legend and close button on the screen" % s[0])
-		assert_true(info.end.y <= m._rect().position.y, "%s: the legend stays above the map (%.0f vs %.0f)" % [s[0], info.end.y, m._rect().position.y])
+		var close: Rect2 = m.close_button.get_global_rect()
+		var map: Rect2 = m._map.get_global_rect()
+		for c in [m._info, m._legend]:
+			var r: Rect2 = c.get_global_rect()
+			assert_false(r.intersects(close), "%s: %s runs under the close button (%s vs %s)" % [s[0], c.name, r, close])
+			assert_true(r.end.x <= sz.x and close.end.x <= sz.x, "%s: %s and close button on the screen" % [s[0], c.name])
+			assert_false(r.intersects(map), "%s: %s stays off the map (%s vs %s)" % [s[0], c.name, r, map])   # (v4.8: beside it on a wide screen)
 		vp.queue_free()
 		await tree.process_frame
 
