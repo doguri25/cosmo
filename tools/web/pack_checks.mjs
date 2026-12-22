@@ -7,17 +7,21 @@
 //   - a host that sends *.gz with Content-Encoding (the page gets the decoded files)
 //   - v4.7.1's big pack leaves the device, the save of a planet that is an add-on now goes on; with the
 //     browser's data saver nothing is fetched ahead
-//   - v4.7.1's files stay as long as its shell is what an offline start shows
+//   - v4.7.1's files stay as long as its shell is what an offline start shows; those of builds before it go
+//   - v4.8.1: a download that is cut off goes on where it was, in the same visit and after a reload under
+//     the service worker; what is stored then is the file
+// SMOKE_ONLY=<regular expression>: only the checks whose name matches.
 //   - offline: a warp to a stored planet lands; one that is not on the device says so, and goes on
 //     once the connection is back
 import { spawn } from "node:child_process";
+import fs from "node:fs";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 import { DEVICES, HIDE_S3TC, buildInfo } from "./pwa_checks.mjs";
 
 const FILES = "exolens-files";
 
-export async function packChecks(browser, { base, port, outDir, failures, benign, webDir, root }) {
+export async function packChecks(browser, { base, port, outDir, failures, benign, webDir, root, overlay }) {
   const info = buildInfo(webDir);
   const need = (id) => (id === "ship" ? info.ship : info.planets[id]);
   /** Requests for one add-on, whichever kind of device. */
@@ -25,6 +29,7 @@ export async function packChecks(browser, { base, port, outDir, failures, benign
   const NET = [/status of (404|503)/, /Failed to load resource/, /ERR_INTERNET_DISCONNECTED/];   // the failures a check makes
 
   const check = async (name, opts, body) => {
+    if (process.env.SMOKE_ONLY && !new RegExp(process.env.SMOKE_ONLY).test(name)) return;
     const t0 = Date.now();
     const ctx = await browser.newContext(opts.context || DEVICES.desktop);
     const page = await ctx.newPage();
@@ -242,6 +247,75 @@ export async function packChecks(browser, { base, port, outDir, failures, benign
     await scene(page, "title");
     for (let i = 0; i < 60 && String(await old()) !== "0,false"; i++) await page.waitForTimeout(500);
     if (String(await old()) !== "0,false") throw new Error(`after it: ${await old()}`);
+  });
+
+  await check("of several older builds the one an offline start shows stays", { context: DEVICES.iphone }, async (page, ctx) => {
+    await ctx.addInitScript(HIDE_S3TC);
+    await ctx.addInitScript(() => { navigator.serviceWorker.register = () => new Promise(() => {}); });
+    await page.goto(new URL("manifest.webmanifest", base).href);
+    const old = { version: "4.8.0-0123456789", engine: { file: "index.0000000048.wasm.gz" }, planets: {}, ship: [],
+      packs: { mobile: { file: "index.mobile.0000000048.pck.gz", addons: { ship: { file: "packs/ship.mobile.0000000048.pck.gz" } } } } };
+    await page.evaluate(async ([files, info]) => {
+      const c = await caches.open(files);
+      for (const f of ["index.mobile.040bf006cd.pck", "index.fc74679e3b.wasm", "packs/ship.mobile.0000000047.pck.gz", "index.0000000048.wasm.gz", "index.mobile.0000000048.pck.gz", "packs/ship.mobile.0000000048.pck.gz"]) {
+        await c.put(`${f}?part=0`, new Response(new Uint8Array(200000)));
+        await c.put(f, new Response(JSON.stringify({ parts: 1 }), { headers: { "Content-Type": "application/x-exolens-parts+json" } }));
+      }
+      await (await caches.open(`exolens-${info.version}`)).put("index.html", new Response(`<script id="exo-build" type="application/json">${JSON.stringify(info)}</script>`));
+      await caches.open("exolens-4.8.05-abcdef0123");   // (a worker that failed to install left this one)
+    }, [FILES, old]);
+    await page.goto(`${base}?title=1`);
+    await scene(page, "title");
+    const mine = new Set([info.engine.file, info.packs.mobile.file, ...Object.values(info.packs.mobile.addons).map((f) => f.file)]);
+    const left = (await page.evaluate(async (files) => (await (await caches.open(files)).keys()).filter((r) => !new URL(r.url).search).map((r) => r.url), FILES))
+      .map((u) => u.slice(new URL(".", base).href.length)).filter((n) => !mine.has(n)).sort();
+    const want = [old.engine.file, old.packs.mobile.file, old.packs.mobile.addons.ship.file].sort();
+    if (String(left) !== String(want)) throw new Error(`older files on the device: ${left}`);
+  });
+
+  await check("a cut download goes on: in the same visit, and after a reload", { benign: [...NET, /of \d+ bytes|network error/] }, async (page) => {
+    const file = info.packs.desktop;
+    const PART = 8 * 1024 * 1024;
+    const marker = path.join(overlay, `${file.file}.cut`);
+    const asked = [];   // [first byte asked for, status]
+    page.on("response", (r) => { if (r.url().endsWith(file.file)) asked.push([Number(/\d+/.exec(r.request().headers().range || "")?.[0] || 0), r.status()]); });
+    const shell = () => page.evaluate(() => window.__shell);
+    const parts = () => page.evaluate(async ([files, name]) => (await (await caches.open(files)).keys()).map((r) => new URL(r.url)).filter((u) => u.pathname.endsWith(name)).map((u) => u.search || "index"), [FILES, file.file]);
+    try {
+      // the link breaks after 20 MB and is back at the second try
+      fs.writeFileSync(marker, "20000000");
+      const second = page.waitForRequest((r) => r.url().endsWith(file.file) && r.headers().range, { timeout: 60000 });
+      await page.goto(`${base}?title=1`);
+      await second;
+      fs.rmSync(marker);
+      await until(page, "the game starts", () => window.__shell?.state === "ready");
+      if (asked[0][0] !== 0 || asked[0][1] !== 200 || asked.slice(1).some(([at, status]) => at !== 20000000 || status !== 206)) throw new Error(`asked for ${JSON.stringify(asked)}`);
+      if ((await shell()).net[file.file] !== file.gz) throw new Error(`${(await shell()).net[file.file]} bytes for a file of ${file.gz}`);
+      await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 60000, polling: 250 });
+      // it breaks for good in the middle of the third part: the card
+      await page.evaluate(async ([files, name]) => { const c = await caches.open(files); for (const r of await c.keys()) if (new URL(r.url).pathname.endsWith(name)) await c.delete(r); }, [FILES, file.file]);
+      fs.writeFileSync(marker, "20000000");
+      await page.reload();
+      await until(page, "the card", () => window.__shell?.state === "error", null, 60000);
+      const left = await parts();
+      if (String(left.sort()) !== "?part=0,?part=1") throw new Error(`the store holds ${left}`);
+      fs.rmSync(marker);
+      asked.length = 0;
+      await page.evaluate(() => document.getElementById("shell-retry").click());   // 다시 시도: a reload
+      await page.waitForFunction(() => window.__shell && window.__shell.state === "loading" && window.__shell.progress > 0, null, { timeout: 60000, polling: 20 });
+      const from = (await shell()).progress;
+      await until(page, "the game starts", () => window.__shell?.state === "ready");
+      if (JSON.stringify(asked) !== JSON.stringify([[2 * PART, 206]])) throw new Error(`after the reload: asked for ${JSON.stringify(asked)}`);
+      if ((await shell()).net[file.file] !== file.gz - 2 * PART) throw new Error(`after the reload: ${(await shell()).net[file.file]} bytes`);
+      if (from < (2 * PART) / (file.gz + info.engine.gz) - 0.01) throw new Error(`the bar began at ${from}`);
+      for (let i = 0; i < 60 && !(await parts()).includes("index"); i++) await page.waitForTimeout(500);
+      // put together from two visits it is the file (the decoder checks its sum)
+      await page.reload();
+      await until(page, "the game starts", () => window.__shell?.state === "ready");
+      if ((await shell()).sources[file.file] !== "cache") throw new Error("not read from the store");
+    } finally {
+      fs.rmSync(marker, { force: true });
+    }
   });
 
   await check("offline: a warp to a stored planet, a card for one that is not here", { benign: NET }, async (page, ctx) => {
