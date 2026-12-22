@@ -122,11 +122,16 @@ func load_planet(id: String, region: String = "main") -> void:
 	sky.begin(first_landing)
 	sky.set_time(time_slot_for(id))
 	PerfMarks.mark("sky")
+	horizon = Horizon.new()   # the land beyond the map
+	add_child(horizon)
+	horizon.setup(self)
+	PerfMarks.mark("horizon")
 
 	terrain = TerrainChunks.new()
 	terrain.name = "Terrain"
 	add_child(terrain)
 	terrain_mat = _terrain_material()
+	horizon.sync()   # (its mist)
 	terrain.keep_meshes = true   # v4.2 §8: landing here again builds no chunk mesh
 	terrain.setup(hf, terrain_mat, quality)
 	var spawn := spawn_point()
@@ -192,6 +197,10 @@ func load_planet(id: String, region: String = "main") -> void:
 	for c in creatures:
 		if c is Colossus:
 			c.sang.connect(_on_colossus_sang)
+
+	contact_shadows = ContactShadows.new()   # under the props, the pod and the animals placed above
+	add_child(contact_shadows)
+	contact_shadows.setup(self)
 
 	lighting = Lighting.new()
 	lighting.name = "Lighting"

@@ -101,6 +101,7 @@ const STYLE := {
 }
 
 var colliders: Array = []    # [{x, z, r, model}]
+var feet: Array = []         # v4.8: [x, z, footprint radius, SETS model] of every prop (ContactShadows)
 var instance_count := 0
 var fern_count := 0
 var placed_by_model := {}    # model (tree variants apart) -> instances placed
@@ -229,6 +230,7 @@ func build(planet_id: String, hf: HeightField, layout: Dictionary, density: floa
 					buckets[rk] = []
 				buckets[rk].append(xf)
 			placed_by_model[placed_model] = int(placed_by_model.get(placed_model, 0)) + 1
+			feet.append([x, z, foot * s, model])
 			kept += 1
 			if entry[5] > 0.0:
 				colliders.append({"x": x, "z": z, "r": float(entry[5]) * s, "model": placed_model})
@@ -280,6 +282,7 @@ func _scatter_columns(key: String, hf: HeightField, layout: Dictionary, density:
 			var y := Placement.ground_y(hf, p, FOOT[COLUMNS] * s) - 0.35 * s
 			list.append(Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(s, s * r.randf_range(0.8, 1.25), s)), Vector3(p.x, y, p.y)))
 			colliders.append({"x": p.x, "z": p.y, "r": 1.9 * s, "model": COLUMNS})
+			feet.append([p.x, p.y, FOOT[COLUMNS] * s, COLUMNS])
 			if record:
 				grounded.append({"model": COLUMNS, "c": p, "r": FOOT[COLUMNS] * s, "y": y})
 			got += 1
