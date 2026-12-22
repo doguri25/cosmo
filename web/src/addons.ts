@@ -82,7 +82,7 @@ export function startAddons(manifest: AddonManifest, kind: string, loader: Loade
   const byUrl = new Map(Object.keys(manifest.addons).map((n) => [fileOf(manifest.addons[n]).url, n]));
   const running = new Map<string, Promise<void>>();
   let order: string[] = [];         // packs to fetch ahead, first first
-  let ahead: string | null = null;  // the one on its way
+  let ahead: { name: string; stop: AbortController } | null = null;   // the one on its way
   let held = true;                  // until the engine and the core pack are here
   let stopped = "";                 // why nothing is fetched ahead any more
 
@@ -119,6 +119,9 @@ export function startAddons(manifest: AddonManifest, kind: string, loader: Loade
     if (e.state === "ready" || e.state === "mounted") return Promise.resolve();
     let p = running.get(name);
     if (!p) {
+      // The link is the player's now. The same pack on its way ahead starts over too: that download may
+      // be stalled, and would keep the player for all its tries.
+      if (ahead && (ahead.name === name || !e.stored)) ahead.stop.abort();
       p = bring(name).finally(() => {
         running.delete(name);
         pump();
@@ -146,16 +149,20 @@ export function startAddons(manifest: AddonManifest, kind: string, loader: Loade
     const name = order.find((n) => entries[n].state === "idle" && !entries[n].stored);
     if (!name) return;
     const e = entries[name];
-    ahead = name;
-    loader.get(fileOf(manifest.addons[name]), { deliver: false, protect: protect(), onProgress: track(e) }).then((got) => {
+    const stop = new AbortController();
+    ahead = { name, stop };
+    const progress = track(e);
+    loader.get(fileOf(manifest.addons[name]), { deliver: false, protect: protect(), signal: stop.signal,
+      onProgress: (n, t) => { if (!stop.signal.aborted) progress(n, t); } }).then((got) => {
       e.net += got.net;
       e.stored = true;
       return true;
     }, (err) => {
       if (e.state === "idle") e.loaded = 0;
+      if (stop.signal.aborted) return navigator.onLine;   // (it keeps its place in the order)
       const why = err instanceof Error ? err.message : String(err);
       if (/not stored/.test(why)) stopped = why;       // no space, or no store: what is needed still comes
-      order = order.filter((n) => n !== name);         // gone from the server, or the link broke
+      order = order.filter((n) => n !== name);         // gone from the server, the link broke, another tab has it
       return navigator.onLine;
     }).then((on) => {
       ahead = null;
@@ -163,6 +170,11 @@ export function startAddons(manifest: AddonManifest, kind: string, loader: Loade
     });
   }
   window.addEventListener("online", () => pump());
+  /** Which packs are on the device (another tab may have stored some). */
+  async function look(): Promise<void> {
+    for (const url of await loader.stored([...byUrl.keys()]).catch(() => [] as string[])) entries[byUrl.get(url)!].stored = true;
+  }
+  window.addEventListener("offline", () => look());
 
   const quiet = (p: Promise<unknown>) => p.catch((e) => console.warn(`pack: ${e instanceof Error ? e.message : e}`));
   /** The planet the player lands on first, then the ship of the first warp (that one only stored ahead,
@@ -210,6 +222,16 @@ export function startAddons(manifest: AddonManifest, kind: string, loader: Loade
     mounted(name: string): void {
       if (entries[name]) entries[name].state = "mounted";
     },
+    /** It arrived but the game could not mount it (and deleted the file): the next request fetches it anew,
+     *  past the stored copy, which holds the same bytes, unless that is all there is. */
+    unmountable(name: string): void {
+      const e = entries[name];
+      if (!e) return;
+      [e.state, e.loaded] = ["idle", 0];
+      if (!navigator.onLine) return;
+      e.stored = false;
+      loader.drop([fileOf(manifest.addons[name]).url]).catch(() => {});
+    },
     /** The player landed: packs that came for a planet not chosen after all ("ready", never mounted, not
      *  in `names`), as a comma-separated list. They are not here any more: the game deletes the files (a
      *  phone needs the memory; Cache Storage still has them). */
@@ -232,7 +254,7 @@ export function startAddons(manifest: AddonManifest, kind: string, loader: Loade
       }
     },
     resting,
-    next: () => ({ ahead, order: order.filter((n) => entries[n].state === "idle" && !entries[n].stored) }),
+    next: () => ({ ahead: ahead && ahead.name, order: order.filter((n) => entries[n].state === "idle" && !entries[n].stored) }),
   };
 
   return {
@@ -243,7 +265,7 @@ export function startAddons(manifest: AddonManifest, kind: string, loader: Loade
     },
     /** The engine and the core pack are here: the likely first planet and the ship, then what was wanted. */
     async begin(): Promise<void> {
-      for (const url of await loader.stored([...byUrl.keys()]).catch(() => [] as string[])) entries[byUrl.get(url)!].stored = true;
+      await look();
       held = false;
       const first = await likelyStart(manifest);
       if (first) await start(first);

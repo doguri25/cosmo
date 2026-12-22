@@ -1,0 +1,98 @@
+// The page's questions to its loader worker (web/src/calls.ts): node --test tools/web/calls.test.mjs
+// iOS can end a page's worker without a word when memory runs short; nobody may wait for its answer.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { startCalls } from "../../web/src/calls.ts";
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Workers a test can answer for, or let die. */
+function makeWorkers({ failing = false } = {}) {
+  const made = [];
+  const make = () => {
+    const w = { asked: [], pings: 0, dead: false, ended: false, onmessage: null, onerror: null,
+      postMessage(m) {
+        if (w.dead) return;
+        if (m.type === "ping") { w.pings++; setTimeout(() => !w.dead && w.onmessage?.({ data: { type: "pong" } }), 0); } else w.asked.push(m);
+      },
+      say(m) { if (!w.dead) w.onmessage?.({ data: m }); },
+      terminate() { w.dead = w.ended = true; } };
+    if (failing) setTimeout(() => w.onerror?.({ message: "blocked", preventDefault() {} }), 1);
+    made.push(w);
+    return w;
+  };
+  return { made, make };
+}
+
+test("a question gets its answer, its progress and its error", async () => {
+  const { made, make } = makeWorkers();
+  const notes = [];
+  const ask = startCalls(make, (m) => notes.push(m), { beatMs: 10 });
+  const seen = [];
+  const a = ask({ type: "get", n: 1 }, { onProgress: (l, t) => seen.push([l, t]) });
+  const b = ask({ type: "get", n: 2 });
+  const [qa, qb] = made[0].asked;
+  made[0].say({ type: "warn", message: "hm" });
+  made[0].say({ id: qa.id, type: "progress", loaded: 1, total: 2 });
+  made[0].say({ id: qb.id, type: "error", message: "HTTP 404" });
+  made[0].say({ id: qa.id, type: "done", value: 7 });
+  assert.equal(await a, 7);
+  await assert.rejects(b, /HTTP 404/);
+  assert.deepEqual(seen, [[1, 2]]);
+  assert.deepEqual(notes.map((m) => m.type), ["warn"]);
+  await wait(40);
+  assert.equal(made.length, 1);
+});
+
+test("a slow answer is no dead worker, and an idle page asks nothing", async () => {
+  const { made, make } = makeWorkers();
+  const ask = startCalls(make, () => {}, { beatMs: 5 });
+  await wait(40);
+  assert.equal(made[0]?.pings || 0, 0);
+  const a = ask({ type: "get" });
+  await wait(100);
+  assert.equal(made.length, 1);
+  assert.ok(made[0].pings > 5);
+  made[0].say({ id: made[0].asked[0].id, type: "done", value: "late" });
+  assert.equal(await a, "late");
+});
+
+test("a worker that died is replaced and asked again", async () => {
+  const { made, make } = makeWorkers();
+  const warnings = [];
+  const ask = startCalls(make, (m) => warnings.push(m), { beatMs: 5 });
+  const a = ask({ type: "get", file: "x" });
+  await wait(12);
+  made[0].dead = true;
+  await wait(60);
+  assert.equal(made.length, 2);
+  assert.ok(made[0].ended, "the old one is ended for good");
+  assert.equal(made[1].asked[0].file, "x");
+  made[1].say({ id: made[1].asked[0].id, type: "done", value: "again" });
+  assert.equal(await a, "again");
+  const b = ask({ type: "get", file: "y" });
+  assert.equal(made[1].asked[1].file, "y");
+  made[1].say({ id: made[1].asked[1].id, type: "done", value: 1 });
+  await b;
+  assert.ok(warnings.some((m) => m.type === "warn"));
+});
+
+test("workers that keep failing are given up: the question fails and the next one may try", async () => {
+  const { made, make } = makeWorkers({ failing: true });
+  const ask = startCalls(make, () => {}, { beatMs: 5 });
+  await assert.rejects(ask({ type: "get" }), /loader worker/);
+  await wait(20);
+  assert.equal(made.length, 3, "three tries, and none started for nobody");
+  await assert.rejects(ask({ type: "get" }), /loader worker/);
+});
+
+test("stopping a question tells the worker", async () => {
+  const { made, make } = makeWorkers();
+  const ask = startCalls(make, () => {}, { beatMs: 5 });
+  const stop = new AbortController();
+  const a = ask({ type: "get" }, { signal: stop.signal });
+  const id = made[0].asked[0].id;
+  stop.abort();
+  assert.deepEqual(made[0].asked[1], { type: "cancel", target: id });
+  made[0].say({ id, type: "error", message: "x: cancelled" });
+  await assert.rejects(a, /cancelled/);
+});

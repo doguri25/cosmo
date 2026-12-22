@@ -255,7 +255,7 @@ func _process(_dt: float) -> void:
 		_frames.append(frame_ms)
 		if _frames.size() > 30:
 			_frames.remove_at(0)
-	if _warp_waits != "" and PlanetPacks.try_mount(PlanetPacks.SHIP):
+	if _warp_waits != "" and PlanetPacks.glance(PlanetPacks.SHIP):
 		queue.push_front({"warp": _warp_waits})
 		_warp_waits = ""
 	if is_done():

@@ -1,5 +1,5 @@
-"""The page's file loader (web/src/files.ts) under Node: files.test.mjs, with the Python tool tests so
-that CI runs it too. Node reads TypeScript by itself from 22.18 on."""
+"""The page's file loader (web/src/files.ts, calls.ts, addons.ts) under Node: *.test.mjs, with the Python
+tool tests so that CI runs them too. Node reads TypeScript by itself from 22.18 on."""
 import pathlib
 import re
 import shutil
@@ -18,6 +18,7 @@ def node_version():
 
 
 @pytest.mark.skipif(node_version() < (22, 18), reason="needs Node 22.18 or newer")
-def test_file_loader():
-    run = subprocess.run(["node", "--test", str(HERE / "files.test.mjs")], capture_output=True, text=True, timeout=300)
+@pytest.mark.parametrize("name", sorted(p.name for p in HERE.glob("*.test.mjs")))
+def test_file_loader(name):
+    run = subprocess.run(["node", "--test", str(HERE / name)], capture_output=True, text=True, timeout=300)
     assert run.returncode == 0, run.stdout[-4000:] + run.stderr[-2000:]

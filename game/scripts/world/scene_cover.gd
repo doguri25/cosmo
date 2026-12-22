@@ -28,6 +28,7 @@ var change: Callable        # how it changes the scene (tests watch it)
 var _gate: PackGate = null  # v4.8 P: up while the scene to come waits for its data
 var _was_paused := false
 var _mouse := Input.MOUSE_MODE_VISIBLE
+var _title_comes := false   # changed to the title, which knows nothing of the cover: it goes by itself
 
 signal covered
 
@@ -132,8 +133,12 @@ func _process(_dt: float) -> void:
 			return
 		is_covered = true
 		covered.emit()
+	var tree := get_tree()
+	if _title_comes and tree.current_scene != null and tree.current_scene.scene_file_path == PackGate.TITLE:
+		_title_comes = false
+		lift(tree)
+		return
 	if _pending != "":
-		var tree := get_tree()
 		var need := PackGate.need(tree, _pending)
 		if need != "":
 			if _gate == null:
@@ -143,6 +148,7 @@ func _process(_dt: float) -> void:
 		var path := _pending
 		_pending = ""
 		changed = true
+		_title_comes = path == PackGate.TITLE
 		if path == PackGate.WORLD:   # an arrival: the page fetches ahead from here
 			Travel.arrived(tree)
 			PlanetPacks.arrive(String(tree.get_meta("next_planet", GameState.current_planet)))
@@ -181,4 +187,9 @@ func _turn_round() -> void:
 	_pending = PackGate.way_back(get_tree())
 	if _pending == "":
 		Input.mouse_mode = _mouse
+		# On leaving, the scene raised the menu shield (ui_open: PlanetWorld.request_warp, enter_cave,
+		# CaveWorld.exit_cave). It goes on now, and the mouse look asks for the pointer again by itself.
+		var scene := get_tree().current_scene
+		if scene != null and scene.get("ui_open") == true:
+			scene.set("ui_open", false)
 		lift(get_tree())
