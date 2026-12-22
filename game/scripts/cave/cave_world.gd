@@ -530,6 +530,8 @@ func _exit_tree() -> void:
 		GameState.menu_open = false
 
 func _notification(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
+		release_inputs()   # v4.8: a button let go outside the game never reaches it (the laser kept firing)
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_CLOSE_REQUEST] \
 			and player != null and not headless_fast and not GameState.dead and can_process():   # not mid-dialogue (planet_world)
 		GameState.save_game()

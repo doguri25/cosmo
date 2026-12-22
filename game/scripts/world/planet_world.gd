@@ -722,6 +722,8 @@ func _exit_tree() -> void:
 ## or the window closes: the browser may drop the page without another frame. Not while a story dialogue
 ## pauses the world: a choice is applied before its scene is done, and a load would apply it twice.
 func _notification(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
+		release_inputs()   # v4.8: a button let go outside the game never reaches it (the laser kept firing)
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_CLOSE_REQUEST] \
 			and player != null and not headless_fast and not GameState.dead and can_process():
 		GameState.save_game()

@@ -252,3 +252,23 @@ func test_toasts_show_the_reward_that_is_paid() -> void:
 		var said: Array = _notes.filter(func(t): return t.contains("완료"))
 		assert_true(said.size() == 1 and said[0].contains(want), "%s chapter: want %s, said %s" % [role, want, said])
 	await tree.process_frame
+
+# ------------------------------------------------------------------ inputs held when the window loses focus
+## Holding the laser (or Q) while switching the window: the release never comes, and back in the game the
+## tool kept firing on its own.
+func test_losing_focus_lets_go_of_the_tool() -> void:
+	var w = load("res://scripts/world/planet_world.gd").new()
+	w.headless_fast = true
+	tree.root.add_child(w)
+	await tree.process_frame
+	await w.load_planet("aether")
+	var cw = await _cave("aether")
+	for world in [w, cw]:
+		for what in [Node.NOTIFICATION_APPLICATION_FOCUS_OUT, Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
+			world.set_tool_active(true)
+			world.player.input_move = Vector2(0, 1)
+			world.notification(what)
+			assert_false(world.tools.holding, "%s: the tool is let go" % world.name)
+			assert_eq(world.player.input_move, Vector2.ZERO, "%s: and the stick" % world.name)
+	await _free(cw)
+	await _free(w)
