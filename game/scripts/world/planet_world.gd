@@ -151,7 +151,7 @@ func load_planet(id: String, region: String = "main") -> void:
 		terrain.chunk_budget_ms = normal_budget
 	PerfMarks.mark("terrain_build")
 
-	add_child(Water.sea_plane(planet, hf.water_level))
+	add_child(Water.sea_plane(planet, hf.water_level, hf))
 	PerfMarks.mark("sea")
 
 	props = PropsScatter.new()
