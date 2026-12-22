@@ -1,21 +1,30 @@
 class_name GroundCover
 extends Node3D
-## Ground cover around the player (spec v3.2 §2.4): grass blades, moss tufts, pebbles, shards
-## or metal grit (STYLES, per planet) within RADIUS m, high quality only.
+## Ground cover around the player (spec v3.2 §2.4, v4.8 §G2): grass tufts, moss, rosettes, pebbles,
+## shards or metal grit (STYLES, per planet) within RADIUS m; on phones one light kind (STYLES_LOW)
+## within RADIUS_LOW m, one draw call.
 ##
 ## The ground near the player is split into CELL x CELL m cells. Each cover kind is ONE
 ## MultiMesh (one draw call) whose instances are grouped in slots of `per cell`; a slot holds
 ## one cell. When the player crosses into a new cell, cells that fell out of range give
 ## their slots to the new ones, which are rebuilt nearest first within BUDGET_MS per frame.
 ## A cell is seeded by its coordinates, so the same ground always grows the same cover.
+## The slots are interleaved (instance i of every slot lies together), so drawing only the first part
+## of a MultiMesh thins every cell evenly: set_share().
+## v4.8: plants stand in clumps (a noise a few metres wide gives where and how tall), take the colour of
+## the ground patch they grow on (the terrain shader's own noise, read per plant) and some bear a bud.
 ## Nothing grows on water, rivers, sea, lakes, craters, the cave mouth, hazard zones, steep
-## slopes, the landing pad or Nova Terra's city (its market paths); plants also avoid beaches,
+## slopes, the landing pad, ruins or Nova Terra's city (its market paths); plants also avoid beaches,
 ## the tidal day/night bands and snowy high ground. The wind follows the weather.
 
-const RADIUS := 45.0
+const RADIUS := 55.0
+const RADIUS_LOW := 22.0
 const CELL := 9.0
 const FADE := 12.0               # instances shrink to nothing over the last FADE m (shader)
+const FADE_LOW := 7.0
 const BUDGET_MS := 1.5
+const TRIES := 2
+const RUIN_CLEAR := 7.0          # round a ruin, arch or obelisk
 const POD_CLEAR := 16.0          # landing pad, gravity lab and beacon
 const LANDING_R := 45.0          # the baked landing clearing: plants thin out from POD_CLEAR to here
 
@@ -24,23 +33,46 @@ static func landing_density(d: float) -> float:
 	return smoothstep(POD_CLEAR, LANDING_R, d)
 const CAVE_CLEAR := 24.0
 const MAX_SLOPE_Y := 0.82        # normal.y below this is too steep
-const KINDS := ["grass", "moss", "pebble", "shard", "grit"]
+const KINDS := ["grass", "moss", "pebble", "shard", "grit", "bloom"]
 ## per planet: [kind, per cell, min scale, max scale, colour, rule ("plant" / "any"), glow]
 const STYLES := {
-	"novaterra": [["grass", 34, 0.6, 1.0, "#5a8c45", "plant", 0.0], ["pebble", 8, 0.5, 1.1, "#8a8f94", "any", 0.0]],
-	"aether": [["grass", 34, 0.5, 0.9, "#3a9488", "plant", 0.0], ["shard", 3, 0.5, 1.0, "#5eead4", "any", 0.6]],
-	"verdant": [["grass", 60, 0.9, 1.7, "#3f7d33", "plant", 0.0], ["moss", 12, 0.7, 1.4, "#2d6a2a", "plant", 0.0]],
-	"solaris": [["pebble", 16, 0.6, 1.5, "#a8683c", "any", 0.0], ["grass", 6, 0.5, 0.9, "#c9a35e", "plant", 0.0]],
-	"pyro": [["pebble", 20, 0.5, 1.3, "#2b2220", "any", 0.0], ["shard", 2, 0.3, 0.7, "#ff6b2b", "any", 1.2]],
-	"glacies": [["shard", 9, 0.5, 1.4, "#d4ecfb", "any", 0.25], ["pebble", 6, 0.5, 1.0, "#9db6ca", "any", 0.0]],
-	"architect": [["grit", 14, 1.0, 2.0, "#9a8fc4", "any", 0.35]],
-	"mnemosyne": [["pebble", 16, 0.6, 1.5, "#b8946a", "any", 0.0], ["grass", 5, 0.5, 0.8, "#c9a86a", "plant", 0.0]],
-	"abyssia": [["moss", 16, 0.7, 1.5, "#4a1f6a", "plant", 0.5], ["pebble", 8, 0.5, 1.2, "#2a2140", "any", 0.0]],
-	"terminus": [["pebble", 14, 0.6, 1.4, "#6e4c3a", "any", 0.0], ["grass", 10, 0.5, 0.9, "#b8642a", "plant", 0.0]],
-	"lumen": [["shard", 8, 0.5, 1.4, "#a5b4fc", "any", 0.8], ["pebble", 6, 0.5, 1.0, "#3f3a8a", "any", 0.0]],
-	"thalassia": [["grass", 30, 0.5, 0.9, "#4f9a6a", "plant", 0.0], ["pebble", 10, 0.5, 1.1, "#7a8590", "any", 0.0]],
-	"meteora": [["pebble", 22, 0.5, 1.4, "#6a5e56", "any", 0.0], ["shard", 4, 0.4, 0.9, "#e0b070", "any", 0.5]],
-	"nyx": [["moss", 18, 0.7, 1.5, "#5a2a6a", "plant", 0.6], ["shard", 3, 0.4, 0.9, "#f0abfc", "any", 0.9]],
+	"novaterra": [["grass", 44, 0.6, 1.1, "#6f9c48", "plant", 0.0], ["pebble", 8, 0.5, 1.1, "#8a8f94", "any", 0.0]],
+	"aether": [["grass", 42, 0.55, 1.05, "#43a496", "plant", 0.0], ["shard", 3, 0.5, 1.1, "#5eead4", "any", 0.6], ["bloom", 3, 0.7, 1.5, "#3f7f9a", "plant", 0.0]],
+	"verdant": [["grass", 52, 0.9, 1.7, "#4f9436", "plant", 0.0], ["moss", 10, 0.7, 1.4, "#2d6a2a", "plant", 0.0], ["bloom", 5, 0.9, 2.0, "#2f8a4a", "plant", 0.0]],
+	"solaris": [["pebble", 14, 0.6, 1.5, "#a8683c", "any", 0.0], ["grass", 12, 0.5, 1.0, "#d2ae66", "plant", 0.0], ["bloom", 3, 0.8, 1.7, "#8f9a58", "plant", 0.0]],
+	"pyro": [["pebble", 20, 0.5, 1.4, "#3a2c28", "any", 0.0], ["shard", 3, 0.3, 0.8, "#ff6b2b", "any", 1.2], ["bloom", 4, 0.6, 1.4, "#7a4a2c", "plant", 0.0]],
+	"glacies": [["shard", 10, 0.5, 1.5, "#d4ecfb", "any", 0.25], ["pebble", 8, 0.5, 1.2, "#9db6ca", "any", 0.0]],
+	"architect": [["grit", 16, 1.0, 2.2, "#9a8fc4", "any", 0.35], ["shard", 3, 0.5, 1.2, "#c084fc", "any", 0.5]],
+	"mnemosyne": [["pebble", 14, 0.6, 1.5, "#b8946a", "any", 0.0], ["grass", 14, 0.5, 0.95, "#cfb274", "plant", 0.0]],
+	"abyssia": [["moss", 16, 0.7, 1.5, "#4a1f6a", "plant", 0.5], ["pebble", 8, 0.5, 1.2, "#2a2140", "any", 0.0], ["bloom", 5, 0.7, 1.6, "#5a2f86", "plant", 0.0]],
+	"terminus": [["pebble", 12, 0.6, 1.4, "#6e4c3a", "any", 0.0], ["grass", 20, 0.5, 1.0, "#c27a3a", "plant", 0.0]],
+	"lumen": [["shard", 9, 0.5, 1.5, "#a5b4fc", "any", 0.8], ["pebble", 6, 0.5, 1.0, "#3f3a8a", "any", 0.0], ["bloom", 4, 0.6, 1.3, "#5f86d8", "plant", 0.0]],
+	"thalassia": [["grass", 42, 0.55, 1.1, "#74a862", "plant", 0.0], ["pebble", 10, 0.5, 1.1, "#7a8590", "any", 0.0]],
+	"meteora": [["pebble", 24, 0.5, 1.5, "#7a6c62", "any", 0.0], ["shard", 4, 0.4, 0.9, "#e0b070", "any", 0.5]],
+	"nyx": [["moss", 16, 0.7, 1.5, "#5a2a6a", "plant", 0.6], ["shard", 3, 0.4, 0.9, "#f0abfc", "any", 0.9], ["bloom", 6, 0.7, 1.7, "#7a2f5a", "plant", 0.0]],
+}
+## phones: the one kind that says most about the planet, larger and fewer
+const STYLES_LOW := {
+	"novaterra": ["grass", 24, 0.8, 1.3, "#6f9c48", "plant", 0.0],
+	"aether": ["grass", 22, 0.75, 1.25, "#43a496", "plant", 0.0],
+	"verdant": ["grass", 26, 1.0, 1.7, "#4f9436", "plant", 0.0],
+	"solaris": ["bloom", 9, 0.8, 1.7, "#a59a5c", "plant", 0.0],
+	"pyro": ["bloom", 9, 0.7, 1.6, "#8a5230", "plant", 0.0],
+	"glacies": ["shard", 6, 0.7, 1.7, "#d4ecfb", "any", 0.25],
+	"architect": ["shard", 6, 0.6, 1.4, "#c084fc", "any", 0.4],
+	"mnemosyne": ["grass", 14, 0.7, 1.2, "#cfb274", "plant", 0.0],
+	"abyssia": ["bloom", 11, 0.8, 1.8, "#5a2f86", "plant", 0.0],
+	"terminus": ["grass", 18, 0.7, 1.2, "#c27a3a", "plant", 0.0],
+	"lumen": ["shard", 6, 0.6, 1.5, "#a5b4fc", "any", 0.8],
+	"thalassia": ["grass", 24, 0.8, 1.3, "#74a862", "plant", 0.0],
+	"meteora": ["pebble", 12, 0.8, 2.0, "#7a6c62", "any", 0.0],
+	"nyx": ["bloom", 11, 0.8, 1.8, "#7a2f5a", "plant", 0.0],
+}
+## the buds of grass and rosettes: [colour, share of the plants that bear one, glow]
+const BUDS := {
+	"novaterra": ["#fff3c4", 0.16, 0.0], "aether": ["#9ffcf0", 0.22, 0.9], "verdant": ["#ff9ad5", 0.14, 0.15], "solaris": ["#ffcf5a", 0.3, 0.1],
+	"pyro": ["#ff7a2e", 0.45, 1.3], "mnemosyne": ["#fff0cf", 0.12, 0.0], "abyssia": ["#e879f9", 0.4, 1.1], "terminus": ["#ffb072", 0.2, 0.2],
+	"lumen": ["#c8f4ff", 0.5, 1.1], "thalassia": ["#ffffff", 0.18, 0.0], "nyx": ["#ff8ad0", 0.4, 1.0],
 }
 ## wind strength per weather (SkyWeather.weather)
 const WIND := {"clear": 0.3, "rain": 0.75, "dust": 1.0, "spore": 0.5}
@@ -55,6 +87,7 @@ const KIND_LOOK := {
 	"pebble": {"tilt": 1.0, "sink": 0.04, "sway": 0.0, "up": 0.0, "rough": 0.88, "metal": 0.0},
 	"shard": {"tilt": 0.5, "sink": 0.03, "sway": 0.0, "up": 0.45, "rough": 0.35, "metal": 0.0},
 	"grit": {"tilt": 1.0, "sink": 0.01, "sway": 0.0, "up": 0.0, "rough": 0.45, "metal": 0.7},
+	"bloom": {"tilt": 0.6, "sink": 0.02, "sway": 0.35, "up": 0.5, "rough": 0.7, "metal": 0.0},
 }
 const HIDDEN := Transform3D(Basis(Vector3.ZERO, Vector3.ZERO, Vector3.ZERO), Vector3.ZERO)
 
@@ -75,15 +108,25 @@ var _cave := Vector2(1e6, 1e6)
 var _city := Vector2.ZERO
 var _city_r := 0.0
 var _zones: Array = []           # [Vector2 centre, radius]
+var _ruins: Array = []           # Vector2 centres
 var _plants_avoid_high := false
+var _clumps := FastNoiseLite.new()
+var _slots := 0
+var _share := 1.0
+var radius := RADIUS
 
 func setup(w: Node) -> void:
 	world = w
 	hf = w.hf
 	name = "GroundCover"
-	var style: Array = STYLES.get(w.planet_id, [])
-	if GameState.quality != "high" or style.is_empty():
-		return   # phones: no ground cover
+	var low := GameState.quality == "low"
+	var style: Array = [STYLES_LOW[w.planet_id]] if low and STYLES_LOW.has(w.planet_id) else STYLES.get(w.planet_id, [])
+	if style.is_empty():
+		return
+	radius = RADIUS_LOW if low else RADIUS
+	_clumps.seed = hash(w.planet_id) % 10000
+	_clumps.frequency = 0.075
+	_clumps.fractal_octaves = 2
 	var layout: Dictionary = w.layout
 	_pad = Layout.v2(layout["landing"])
 	if layout.get("cave", {}).has("entrance"):
@@ -93,15 +136,18 @@ func setup(w: Node) -> void:
 		_city_r = float(layout["city"]["r"])
 	for z in layout.get("hazard_zones", []):
 		_zones.append([Layout.v2(z["c"]), float(z["r"])])
+	for r in layout.get("ruins", []) + layout.get("pois", []):
+		if r is Dictionary and r.has("c"):
+			_ruins.append(Layout.v2(r["c"]))
 	_plants_avoid_high = GroundLook.snow_for(w.planet) > 0.0
-	var reach := int(ceil((RADIUS + CELL) / CELL))
+	var reach := int(ceil((radius + CELL) / CELL))
 	for dz in range(-reach, reach + 1):
 		for dx in range(-reach, reach + 1):
-			if Vector2(dx, dz).length() * CELL <= RADIUS + CELL * 0.75:
+			if Vector2(dx, dz).length() * CELL <= radius + CELL * 0.75:
 				_offsets.append(Vector2i(dx, dz))
 	_offsets.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.length_squared() < b.length_squared())
-	var slots := _offsets.size()
-	for s in slots:
+	_slots = _offsets.size()
+	for s in _slots:
 		_slot_cell.append(null)
 		_positions.append(PackedVector3Array())
 		_free.append(s)
@@ -113,15 +159,16 @@ func setup(w: Node) -> void:
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.use_colors = true
-		mm.mesh = make_mesh(spec[0], hash(w.planet_id) + i)
-		mm.instance_count = slots * int(spec[1])
+		mm.mesh = make_mesh(spec[0], hash(w.planet_id) + i, low)
+		mm.instance_count = _slots * int(spec[1])
 		var buf := PackedFloat32Array()
 		buf.resize(mm.instance_count * 16)   # zero transforms: every instance hidden
 		mm.buffer = buf
 		var mat := ShaderMaterial.new()
 		mat.shader = shader
-		mat.set_shader_parameter("radius", RADIUS)
-		mat.set_shader_parameter("fade", FADE)
+		mat.set_shader_parameter("radius", radius)
+		mat.set_shader_parameter("fade", FADE_LOW if low else FADE)
+		_ground_colours(mat, w, spec[5] == "plant")
 		mat.set_shader_parameter("wind_dir", Vector2(cos(wa), sin(wa)))
 		mat.set_shader_parameter("sway", look["sway"])
 		mat.set_shader_parameter("up_normal", look["up"])
@@ -143,6 +190,47 @@ func _process(dt: float) -> void:
 		return
 	update(world.player.global_position, BUDGET_MS)
 	sync_wind(dt)
+
+## The ground patches the cover stands on, read per plant from the terrain's own noise (terrain.gdshader):
+## a plant's foot takes the ground's colour, dry patches grow it low and pale, damp ones tall and dark.
+func _ground_colours(mat: ShaderMaterial, w: Node, plant: bool) -> void:
+	var g: Dictionary = w.planet["ground"]
+	var pt := GroundLook.patches_for(w.planet)
+	mat.set_shader_parameter("detail_noise", Water.noise_tex())
+	mat.set_shader_parameter("ground_col", Color(g["low"]).lerp(Color(g["mid"]), 0.5))
+	mat.set_shader_parameter("patch_a", pt[0])
+	mat.set_shader_parameter("patch_b", pt[1])
+	mat.set_shader_parameter("blend_in", 0.75 if plant else 0.3)
+	var bud: Array = BUDS.get(w.planet_id, ["#ffffff", 0.0, 0.0])
+	mat.set_shader_parameter("bud_color", Color(bud[0]))
+	mat.set_shader_parameter("bud_share", bud[1])
+	mat.set_shader_parameter("bud_glow", bud[2])
+
+## v4.8: draws only this share (0..1) of each kind's instances, every cell thinned alike. No mesh, material
+## or placement changes; it holds while the cells are refilled. The desktop step-down calls it.
+func set_share(share: float) -> void:
+	_share = clampf(share, 0.0, 1.0)
+	for k in kinds:
+		var mm: MultiMesh = k["mm"]
+		mm.visible_instance_count = -1 if _share >= 1.0 else int(round(k["per"] * _share)) * _slots
+
+func share() -> float:
+	return _share
+
+## Where instance i of a slot lies in its MultiMesh: interleaved, so the first part holds as many of every slot.
+## The i-th plant of a cell takes a scattered place of its `per` (a step near the golden ratio, coprime to
+## it), so a cell that is not full is thinned like the others.
+func instance_index(i: int, slot: int, per: int) -> int:
+	return (i * _step(per)) % per * _slots + slot
+
+static func _step(per: int) -> int:
+	var s := maxi(int(per * 0.618), 1)
+	while _gcd(s, per) != 1:
+		s += 1
+	return s
+
+static func _gcd(a: int, b: int) -> int:
+	return a if b == 0 else _gcd(b, a % b)
 
 ## Follows the player: re-targets the cells when they enter a new cell, then rebuilds queued
 ## cells nearest first until budget_ms is spent.
@@ -199,28 +287,40 @@ func _build_cell(slot: int, cell: Vector2i) -> void:
 		var col := Color(spec[4])
 		var rng := RandomNumberGenerator.new()
 		rng.seed = hash([world.planet_id, cell.x, cell.y, ki])
-		var base := slot * per
-		for i in per:
+		var placed := 0
+		for i in per * (TRIES if plant else 1):   # (more tries than plants: a clump in the cell is full)
+			if placed == per:
+				break
 			var x := (cell.x + rng.randf()) * CELL
 			var z := (cell.y + rng.randf()) * CELL
 			var s := rng.randf_range(spec[2], spec[3])
 			var yaw := rng.randf() * TAU
 			var tone := rng.randf_range(0.8, 1.15)
-			var hue := rng.randf_range(-0.025, 0.025)
+			var hue := rng.randf_range(-0.03, 0.03)
 			var keep := rng.randf()
+			var in_clump := rng.randf()
 			var n := _ground(x, z, plant)
-			if plant and n != Vector3.ZERO and keep > landing_density(Vector2(x, z).distance_to(_pad)):
-				n = Vector3.ZERO   # thinning across the landing clearing
+			if plant and n != Vector3.ZERO:
+				if keep > landing_density(Vector2(x, z).distance_to(_pad)):
+					n = Vector3.ZERO   # thinning across the landing clearing
+				else:
+					var clump := smoothstep(-0.28, 0.3, _clumps.get_noise_2d(x, z))
+					if in_clump > 0.12 + clump:
+						n = Vector3.ZERO   # bare ground between the clumps
+					s *= lerpf(0.62, 1.25, clump)
 			if n == Vector3.ZERO:
-				mm.set_instance_transform(base + i, HIDDEN)
 				continue
+			var at := instance_index(placed, slot, per)
+			placed += 1
 			var y := hf.height_at(x, z)
 			var up := Vector3.UP.lerp(n, look["tilt"]).normalized()
 			var basis := Basis(Quaternion(Vector3.UP, up)) * Basis(Vector3.UP, yaw)
-			mm.set_instance_transform(base + i, Transform3D(basis.scaled(Vector3(s, s, s)), Vector3(x, y - float(look["sink"]) * s, z)))
+			mm.set_instance_transform(at, Transform3D(basis.scaled(Vector3(s, s, s)), Vector3(x, y - float(look["sink"]) * s, z)))
 			var tint := Color.from_hsv(fposmod(col.h + hue, 1.0), col.s, clampf(col.v * tone, 0.0, 1.0))
-			mm.set_instance_color(base + i, tint)
+			mm.set_instance_color(at, tint.srgb_to_linear())   # (a shader's COLOR is taken as linear light)
 			pts.append(Vector3(x, y, z))
+		for i in range(placed, per):
+			mm.set_instance_transform(instance_index(i, slot, per), HIDDEN)
 	_positions[slot] = pts
 
 ## Ground normal where cover may grow at (x, z), Vector3.ZERO where nothing may.
@@ -233,8 +333,14 @@ func _ground(x: float, z: float, plant: bool) -> Vector3:
 	for zn in _zones:
 		if p.distance_squared_to(zn[0]) < zn[1] * zn[1]:
 			return Vector3.ZERO
-	if hf.height_at(x, z) < hf.water_level + 0.35:
+	for c in _ruins:
+		if p.distance_squared_to(c) < RUIN_CLEAR * RUIN_CLEAR:
+			return Vector3.ZERO
+	var h := hf.height_at(x, z)
+	if h < hf.water_level + 0.35:
 		return Vector3.ZERO
+	if world.props != null and world.props._wet(x, z, h):
+		return Vector3.ZERO   # under a river's drawn water
 	var b := hf.biome_at(x, z)
 	if BAD_BIOMES.has(b):
 		return Vector3.ZERO
@@ -244,7 +350,7 @@ func _ground(x: float, z: float, plant: bool) -> Vector3:
 	return n if n.y >= MAX_SLOPE_Y else Vector3.ZERO
 
 func _update_aabb(pos: Vector3) -> void:
-	var r := RADIUS + CELL * 2.0
+	var r := radius + CELL * 2.0
 	var box := AABB(Vector3(pos.x - r, pos.y - 120.0, pos.z - r), Vector3(r * 2.0, 240.0, r * 2.0))
 	for k in kinds:
 		(k["mm"] as MultiMesh).custom_aabb = AABB(box.position, box.size)
@@ -296,14 +402,17 @@ func pending() -> int:
 # ------------------------------------------------------------------ meshes
 ## Small procedural mesh of a cover kind (about 1 m at scale 1 for grass, 0.1..0.3 m for the
 ## rest). Vertex colour rgb = shade (the instance colour tints it), alpha = sway weight.
-static func make_mesh(kind: String, seed_value: int) -> ArrayMesh:
+## UV.x 1 marks a bud (the shader colours it, and hides it on most plants). `light`: the phones' mesh.
+static func make_mesh(kind: String, seed_value: int, light: bool = false) -> ArrayMesh:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	match kind:
 		"grass":
-			_grass(st, rng)
+			_grass(st, rng, light)
+		"bloom":
+			_bloom(st, rng, light)
 		"moss":
 			for i in 3:
 				var a := rng.randf() * TAU
@@ -339,18 +448,65 @@ static func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, ca: Color,
 		st.set_color(v[1])
 		st.add_vertex(v[0])
 
-## A tuft of 7..9 curved blades: base quad + tapering tip, leaning outward.
-static func _grass(st: SurfaceTool, rng: RandomNumberGenerator) -> void:
-	for i in rng.randi_range(7, 9):
+## A small flower on a thin stalk: petals round its top, UV.x 1.
+static func _bud(st: SurfaceTool, base: Vector3, top: Vector3, r: float, petals: int) -> void:
+	st.set_uv(Vector2(1.0, 0.0))
+	var side := Vector3(0.008, 0.0, 0.0)
+	var c0 := Color(0.5, 0.5, 0.5, 0.0)
+	var c1 := Color(1.0, 1.0, 1.0, 1.0)
+	_tri(st, base - side, base + side, top, c0, c0, c1, Vector3.UP)
+	for k in petals:
+		var a := TAU * k / petals
+		var o := Vector3(cos(a), 0.0, sin(a))
+		var w := Vector3(-o.z, 0.0, o.x) * r * 0.62
+		_tri(st, top, top + o * r + w + Vector3(0, r * 0.55, 0), top + o * r - w + Vector3(0, r * 0.55, 0), Color(0.6, 0.6, 0.6, 0.75), c1, c1, Vector3.UP)
+	st.set_uv(Vector2.ZERO)
+
+## A rosette of thick pointed leaves arching out of one root (the dry and dark worlds' plant).
+static func _bloom(st: SurfaceTool, rng: RandomNumberGenerator, light: bool) -> void:
+	st.set_uv(Vector2.ZERO)
+	var leaves := 6 if light else 9
+	for i in leaves:
+		var a := (i + rng.randf_range(-0.25, 0.25)) * TAU / leaves
+		var out := Vector3(cos(a), 0.0, sin(a))
+		var side := Vector3(-out.z, 0.0, out.x)
+		var l := rng.randf_range(0.2, 0.34)
+		var h := rng.randf_range(0.14, 0.3)
+		var w := rng.randf_range(0.035, 0.055)
+		var mid := out * l * 0.45 + Vector3.UP * h * 0.75
+		var top := out * l + Vector3.UP * h
+		var c0 := Color(0.4, 0.4, 0.42, 0.0)
+		var c1 := Color(0.75, 0.75, 0.75, 0.4)
+		var c2 := Color(1.1, 1.08, 1.0, 1.0)
+		var n := (Vector3.UP + out * 0.5).normalized()
+		_tri(st, -side * w * 0.4, side * w * 0.4, mid + side * w, c0, c0, c1, n)
+		_tri(st, -side * w * 0.4, mid + side * w, mid - side * w, c0, c1, c1, n)
+		_tri(st, mid - side * w, mid + side * w, top, c1, c1, c2, n)
+	_bud(st, Vector3.ZERO, Vector3(0.0, 0.26, 0.0), 0.07, 4 if light else 5)
+
+## A tuft of blades leaning outward: curved ones (a base quad and a tapering tip) among plain ones (one
+## triangle each), and a taller stalk with a bud. `light`: fewer, broader blades.
+static func _grass(st: SurfaceTool, rng: RandomNumberGenerator, light: bool = false) -> void:
+	st.set_uv(Vector2.ZERO)
+	for i in 6 if light else 8:
 		var a := rng.randf() * TAU
-		var r := rng.randf_range(0.0, 0.16)
+		var r := rng.randf_range(0.03, 0.26)
+		var out := Vector3(cos(a), 0.0, sin(a))
+		var side := Vector3(-out.z, 0.0, out.x).rotated(Vector3.UP, rng.randf_range(-0.9, 0.9)) * rng.randf_range(0.02, 0.034) * (1.5 if light else 1.0)
+		var h := rng.randf_range(0.2, 0.46)
+		_tri(st, out * r - side, out * r + side, out * (r + h * rng.randf_range(0.2, 0.55)) + Vector3.UP * h, Color(0.4, 0.4, 0.38, 0.0), Color(0.4, 0.4, 0.38, 0.0),
+			Color(0.95, 0.97, 0.86, 0.8), (Vector3.UP + out * 0.4).normalized())
+	_bud(st, Vector3(0.05, 0.0, 0.02), Vector3(0.09, rng.randf_range(0.5, 0.62), 0.05), 0.055, 3 if light else 5)
+	for i in 3 if light else 6:
+		var a := rng.randf() * TAU
+		var r := rng.randf_range(0.0, 0.18)
 		var base := Vector3(cos(a) * r, 0.0, sin(a) * r)
 		var face := rng.randf() * TAU
 		var side := Vector3(cos(face), 0.0, sin(face))
 		var lean_dir := (Vector3(cos(a), 0.0, sin(a)) * 0.7 + Vector3(-side.z, 0.0, side.x) * rng.randf_range(-0.5, 0.5)).normalized()
 		var h := rng.randf_range(0.32, 0.62)
 		var lean := rng.randf_range(0.15, 0.45) * h
-		var w := rng.randf_range(0.03, 0.05)
+		var w := rng.randf_range(0.035, 0.055) * (1.4 if light else 1.0)
 		var mid := base + Vector3.UP * h * 0.55 + lean_dir * lean * 0.3
 		var top := base + Vector3.UP * h + lean_dir * lean
 		var c0 := Color(0.36, 0.36, 0.34, 0.0)
