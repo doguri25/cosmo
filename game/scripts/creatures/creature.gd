@@ -349,8 +349,10 @@ func _process(dt: float) -> void:
 			else:
 				var a := _t * 0.25 * speed_mult + _phase
 				var target := home + Vector3(cos(a) * 14.0, 5.0 + sin(_t * 0.7 + _phase) * 1.5, sin(a) * 14.0)
+				target.y = maxf(target.y, _fly_floor(target.x, target.z) + 1.5)   # it rises ahead of a slope
 				_face(target - position)
 				position = position.lerp(target, clampf(dt * 1.5, 0, 1))
+				position.y = maxf(position.y, _fly_floor(position.x, position.z))
 			_flap((2.2 if brain == null or brain.phase != "strike" else 0.6) * speed_mult)
 		"ground", "patrol":
 			_walk(dt, dist_p)

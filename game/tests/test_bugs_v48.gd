@@ -468,3 +468,37 @@ func test_methane_rains_only_where_it_is_cold_enough() -> void:
 		for k in ws:
 			if String(ws[k]["label"]).contains("메탄"):
 				assert_true(float(ws[k]["temp"]) < -83.0, "%s %s at %s °C" % [id, ws[k]["label"], ws[k]["temp"]])
+
+## A calm flier circles 14 m round its home at a fixed height: beside a slope it flew into the hillside
+## and out again on the other side (nearly one spot in five on Verdant's shore).
+func test_calm_fliers_do_not_fly_through_hills() -> void:
+	var sp: Dictionary = load("res://data/species.gd").by_id("canopy_glider")
+	var w = await _fake("verdant")
+	var layout: Dictionary = Layout.get_region("verdant", "main")
+	var tried := 0
+	for s in 200:
+		if tried >= 3:
+			break
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 1000 + s
+		var pos = CreatureSpawner._find_spot(sp, w.hf, layout, rng, false, [])
+		if pos == null:
+			continue
+		var hill := -INF
+		for a in 24:
+			hill = maxf(hill, w.hf.height_at(pos.x + cos(a * TAU / 24.0) * 14.0, pos.z + sin(a * TAU / 24.0) * 14.0) - pos.y)
+		if hill < 5.0:
+			continue
+		tried += 1
+		var c := Creature.new()
+		w.add_child(c)
+		c.setup(sp, pos, w.hf, w.hf.water_level, 0.0)
+		c.set_process(false)
+		var low := INF
+		for i in 700:   # more than one round
+			c._process(0.05)
+			low = minf(low, c.position.y - w.hf.height_at(c.position.x, c.position.z))
+		assert_true(low > 0.3, "spot %d, a slope %.1f m high beside it: it stays over the ground (lowest %.1f m)" % [s, hill, low])
+		c.queue_free()
+	assert_true(tried > 0, "a spot beside a slope")
+	await _free(w)
