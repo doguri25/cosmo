@@ -94,6 +94,17 @@ func test_signs_and_notes_name_no_keys() -> void:
 			assert_true(keys.search(t) == null, "the note '%s' (%s): %s" % [id, level, t])
 	await _free(cw)
 
+## Aether is a moon of a giant planet, as its lessons and its quiz say; the clock seller of the market gave it
+## two moons of its own (v4.8 put the lessons right and missed the town).
+func test_the_town_knows_what_pulls_aethers_sea() -> void:
+	var said := 0
+	for v in load("res://scripts/world/market.gd").VENDORS:
+		for line in v[4]:
+			if String(line).contains("아에테르"):
+				said += 1
+				assert_false(String(line).contains("달이 둘"), "%s: %s" % [v[0], line])
+	assert_true(said >= 2, "the lines were read")
+
 # ------------------------------------------------------------------ looking with the mouse (C)
 func _world(cave: bool, pid := "aether") -> Node:
 	var w = load("res://scripts/cave/cave_world.gd" if cave else "res://scripts/world/planet_world.gd").new()
