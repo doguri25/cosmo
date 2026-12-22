@@ -1,8 +1,11 @@
 extends CanvasLayer
-## Arcadia terminal (spec v2 §5): full screen, big tab rail on the left (top row on narrow
-## screens), shop as a grid of icon cards, missions as a big chapter banner.
+## Arcadia terminal (spec v2 §5): full screen, big tab rail on the left (a row above the content on
+## narrow screens), shop as a grid of icon cards, missions as a big chapter banner.
 ## Tabs: shop & lab / codex / missions & log / planet info / warp (+ ending).
 ## Opened through Events.open_terminal(tab). Pauses player control while open.
+## v4.8 (U5): it opens on what is useful here (the shop at Nova Terra, else the tab last looked at, at
+## first the mission); long lists are grouped and folded (the codex by planet, warps by star sector, one
+## card open at a time); a button that cannot be pressed says why; words are readable on a phone.
 
 const Planets = preload("res://data/planets.gd")
 const Species = preload("res://data/species.gd")
@@ -16,25 +19,38 @@ const Illustrations = preload("res://data/illustrations.gd")
 const PictureCard = preload("res://scripts/ui/picture_card.gd")
 const PictureView = preload("res://scripts/ui/picture_view.gd")
 
-const TABS := [["shop", "상점·정비"], ["codex", "도감"], ["mission", "임무·일지"], ["academy", "아카데미"], ["planet", "행성 정보"], ["warp", "워프"]]
+## [id, name on the rail, icon, name in a row of tabs]
+const TABS := [["shop", "상점·정비", "bag", "상점"], ["codex", "도감", "book", "도감"], ["mission", "임무·일지", "star", "임무"],
+	["academy", "아카데미", "cap", "아카데미"], ["planet", "행성 정보", "planet", "행성"], ["warp", "워프", "warp", "워프"]]
 const ACADEMY_VIEWS := [["concepts", "개념 카드"], ["quiz", "퀴즈"], ["glossary", "용어 사전"], ["lab", "실험 기록"]]
 const CAT_COLOR := {"resist": UIStyle.HIGHLIGHT, "gear": UIStyle.PRIMARY, "pod": UIStyle.VIOLET}
 
 var world: Node = null
-var tab := "shop"
+## v4.8 U5: the tab the player last chose, on this world or another (until the game is closed).
+static var last_tab := ""
+
+var tab := ""
 var _frame: PanelContainer
 var _body: BoxContainer
 var _rail: BoxContainer
 var _content: VBoxContainer
 var _badge: Label
+var _dim: ColorRect
+var _head: HBoxContainer
+var _plate: Label             # "ARCADIA"
 var _title: Label             # "아르카디아 터미널": steps aside on a narrow screen (v4.4: it was cut mid-word)
+var _gap: Control
+var _close: Button
+var _shape := "wide"          # "wide": a rail of tabs on the left; "top": tabs in the heading (a phone in landscape); "row": under it
+var _built_for := []          # what the sizes were chosen for: another answer builds the terminal again
 var _tab_buttons := {}
 var settings_button: Button       # v4.8 U2: every setting, the sound among them
 var _planet_sel := ""
 var _warp_sel := {}           # v4 §7: planet id -> region chosen in the warp tab
+var _warp_open := ""          # v4.8 U5: the planet whose warp card is unfolded
+var _warp_cards := {}         # planet id -> its UIKit.Fold on the page
 var _narrow := false
 var academy_view := "concepts"
-var _last_tab := "shop"
 var _feedback := {}           # last quiz answer: {q, ok, reward}
 var _puzzle_key := ""
 var _puzzle_qs: Array = []
@@ -48,14 +64,18 @@ var _keys: Label              # the key hints (hidden on a phone)
 var _thumb_wait: Array = []   # v4.5 §3: [TextureRect, picture id] waiting for their thumbnails, one per frame
 var _gallery := {}            # concept id -> [kicker, title] of its gallery card (updated in place)
 var _gallery_line: Label
-## v4.7 B6: the codex builds this many species cards on the frame it opens (a screenful or two at the top
-## of the list), then CODEX_PER_FRAME on each frame after until every species has its card.
+## v4.7 B6: the codex builds this many species cards on the frame a planet's list opens (a screenful or
+## two), then CODEX_PER_FRAME on each frame after until every species of the open lists has its card.
+## v4.8 U5: a folded planet costs nothing but its heading.
 const CODEX_FIRST := 24
 const CODEX_PER_FRAME := 12
-var _codex_grid: GridContainer = null   # the codex page's grid, while cards are still to come
-var _codex_list: Array = []             # the codex being carded
-var _codex_next := 0                    # the next species of _codex_list to card
-var _codex_tail: Array = []             # v4.7.1: the page below the cards (the hazard notes), hidden until the last card is in
+const CODEX_FILTERS := [["all", "전체"], ["known", "발견"], ["unknown", "미발견"]]
+var codex_filter := "all"
+var _codex_jobs: Array = []             # [grid, species, fold] still to card, in reading order
+var _codex_frame := -1                  # the frame that built cards at once, and how many it may still build
+var _codex_left := 0
+var _codex_folds := {}                  # planet id -> its UIKit.Fold on the page
+var _codex_unfolded := {}               # planet id -> true / false once the player folded it by hand
 
 func _ready() -> void:
 	layer = 20
@@ -63,66 +83,66 @@ func _ready() -> void:
 	Controls.ensure_actions()   # key handling below needs the input actions
 	_build()
 	Events.open_terminal.connect(open)
-	get_viewport().size_changed.connect(_apply_layout)
+	get_viewport().size_changed.connect(_on_resize)
+	GameState.text_size_changed.connect(_rebuild)
 	set_process(false)
 
 func _build() -> void:
-	var dim := ColorRect.new()
-	dim.color = Color(UIStyle.BG, 0.86)
-	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(dim)
+	_built_for = _measure()
+	_dim = ColorRect.new()
+	_dim.color = Color(UIStyle.BG, 0.94)
+	_dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(_dim)
 	_frame = PanelContainer.new()
-	_frame.add_theme_stylebox_override("panel", UIStyle.panel(0.97))
 	_frame.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(_frame)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 12)
 	_frame.add_child(v)
-	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 14)
-	head.add_child(UIStyle.plate("ARCADIA", UIStyle.PRIMARY, 24, "display"))
+	_head = HBoxContainer.new()
+	_head.add_theme_constant_override("separation", 14)
+	_plate = UIStyle.plate("ARCADIA", UIStyle.PRIMARY, 24, "display")
+	_plate.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_head.add_child(_plate)
 	_title = UIStyle.label("아르카디아 터미널", 26, UIStyle.TEXT, "heavy")
 	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(_title)
-	var gap := Control.new()   # holds the buttons right when the title steps aside (narrow)
-	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	head.add_child(gap)
-	_badge = UIStyle.label("", 22, UIStyle.HIGHLIGHT, "display")
-	head.add_child(_badge)
+	_head.add_child(_title)
+	_gap = Control.new()   # holds the buttons right when the title steps aside (narrow)
+	_gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_head.add_child(_gap)
+	_badge = UIStyle.label("", 20, UIStyle.HIGHLIGHT, "display")
+	_head.add_child(_badge)
 	settings_button = UIKit.button("설정", "gear", UIStyle.VIOLET, false, 18)
-	settings_button.focus_mode = Control.FOCUS_NONE
 	settings_button.pressed.connect(open_settings.bind(false))
-	head.add_child(settings_button)
-	var close := UIStyle.style_button(Button.new(), UIStyle.ACCENT)
-	close.text = "닫기 T"
-	close.tooltip_text = "T · Tab · Esc"
-	close.focus_mode = Control.FOCUS_NONE
-	close.pressed.connect(close_terminal)
-	head.add_child(close)
-	v.add_child(head)
-	_keys = UIStyle.label("Q ◀ 탭 ▶ E · ↑↓ 고르기 · Enter 누르기 · 1~4 답 고르기 · T 닫기", 16, UIStyle.MUTED)
+	_head.add_child(settings_button)
+	_close = UIKit.close_button(close_terminal)
+	_head.add_child(_close)
+	for b in [settings_button, _close]:
+		b.focus_mode = Control.FOCUS_NONE
+	v.add_child(_head)
+	_keys = UIStyle.label("Q · E 탭 바꾸기    ↑ ↓ 고르기    Enter 누르기    1~4 퀴즈 답    Esc 닫기", 16, UIStyle.MUTED)
 	_keys.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_keys.visible = not InputMode.is_mobile_device()   # v4.4: no keys on a phone or tablet; the content needs the room
 	v.add_child(_keys)   # spec v3.1 §5: the whole terminal works from the keyboard
 	_body = BoxContainer.new()
 	_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_body.add_theme_constant_override("separation", 16)
 	v.add_child(_body)
 	_rail = BoxContainer.new()
+	_rail.name = "Tabs"
 	_rail.vertical = true
 	_rail.add_theme_constant_override("separation", 8)
 	_body.add_child(_rail)
 	var group := ButtonGroup.new()
+	_tab_buttons = {}
 	for t in TABS:
 		var b := UIStyle.style_button(Button.new(), UIStyle.PRIMARY, 20)
-		b.text = t[1]
+		b.name = t[0]
 		b.toggle_mode = true
 		b.button_group = group
-		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.focus_mode = Control.FOCUS_NONE
 		var id: String = t[0]
-		b.pressed.connect(func(): show_tab(id))
+		b.pressed.connect(func(): choose_tab(id))
 		_rail.add_child(b)
 		_tab_buttons[id] = b
 	var scroll := ScrollContainer.new()
@@ -130,6 +150,10 @@ func _build() -> void:
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.follow_focus = true
+	var rim := StyleBoxEmpty.new()   # room for the slanted edges: the list cuts at its own sides
+	rim.content_margin_left = 9
+	rim.content_margin_right = 20   # (and for the scroll bar)
+	scroll.add_theme_stylebox_override("panel", rim)
 	UIStyle.touch_scroll(scroll)   # v4.5.2: a finger on a card or button scrolls the tab
 	_body.add_child(scroll)
 	_content = VBoxContainer.new()
@@ -138,33 +162,116 @@ func _build() -> void:
 	scroll.add_child(_content)
 	_apply_layout()
 
-## Wide: tab rail on the left. Narrow (portrait phones, v4.4 also a phone in landscape, where the
-## finger-sized tabs do not fit in a column): tabs in a row above the content.
+## What the terminal's sizes depend on: its shape, the finger, the words, the columns of its cards.
+func _measure() -> Array:
+	return [_shape_for(get_viewport().get_visible_rect().size), UIStyle.finger, UIStyle.fs(18), _columns()]
+
+## The screen turned, a folding phone opened, a window changed: built again where the sizes change.
+func _on_resize() -> void:
+	if _measure() != _built_for:
+		_rebuild()
+	else:
+		_apply_layout()
+
+func _rebuild() -> void:
+	var shown := _frame.visible
+	_codex_stop()
+	for c in [_dim, _frame]:
+		remove_child(c)
+		c.queue_free()
+	_page = ""
+	_page_stamp = -1
+	_build()
+	move_child(_dim, 0)
+	move_child(_frame, 1)   # (the settings stay on top)
+	_frame.visible = shown
+	if visible:
+		show_tab(tab if tab != "" else opening_tab())
+
+## Wide: the tabs in a rail on the left. A phone in landscape: in the heading (its height is for the
+## content). Else (portrait, square and small screens): in a row under the heading, icon over name.
+func _shape_for(sz: Vector2) -> String:
+	var rail_h := TABS.size() * maxf(58.0, UIStyle.finger) + (TABS.size() - 1) * 8.0
+	if sz.x >= 1000.0 and rail_h <= sz.y - 2.0 * 24.0 - 24.0 - UIStyle.finger - 12.0 - 16.0:
+		return "wide"
+	return "top" if sz.x >= 1200.0 else "row"
+
 func _apply_layout() -> void:
 	var sz := get_viewport().get_visible_rect().size
-	var rail_h := TABS.size() * maxf(58.0, UIStyle.finger) + (TABS.size() - 1) * 8.0
-	_narrow = sz.x < 1000.0 or rail_h > sz.y - 2.0 * 24.0 - 24.0 - UIStyle.finger - 12.0 - 16.0
-	var m := 12.0 if _narrow else 24.0
+	_shape = _shape_for(sz)
+	_narrow = _shape != "wide"
+	var m := 10.0 if _narrow else 24.0
+	var panel := UIStyle.panel(0.97)
+	if _narrow:
+		panel.content_margin_left = 14
+		panel.content_margin_right = 12
+		panel.content_margin_top = 10
+		panel.content_margin_bottom = 10
+	_frame.add_theme_stylebox_override("panel", panel)
 	_frame.offset_left = m
 	_frame.offset_top = m
 	_frame.offset_right = -m
 	_frame.offset_bottom = -m
 	_body.vertical = _narrow
 	_rail.vertical = not _narrow
+	var home: Control = _head if _shape == "top" else _body
+	if _rail.get_parent() != home:
+		_rail.get_parent().remove_child(_rail)
+		home.add_child(_rail)
+		home.move_child(_rail, 0)
 	_title.visible = not _narrow   # the ARCADIA plate names the terminal; the credits and buttons need the row
-	_keys.visible = not InputMode.is_mobile_device() and UIStyle.finger <= UIStyle.TOUCH   # v4.5: finger-sized screens need the row for the quiz
-	for id in _tab_buttons:
-		var b: Button = _tab_buttons[id]
-		var f := UIStyle.finger_size()
-		b.custom_minimum_size = Vector2(maxf(UIStyle.TOUCH + 16, f.x), f.y) if _narrow else Vector2(220, maxf(58.0, f.y))
-		b.add_theme_font_size_override("font_size", 17 if _narrow else 20)
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL if _narrow else Control.SIZE_FILL
+	_gap.visible = _narrow
+	_keys.visible = not InputMode.by_touch() and UIStyle.finger <= UIStyle.TOUCH   # v4.5: finger-sized screens need the row for the quiz
+	var inner := sz.x - 2.0 * m - panel.get_minimum_size().x
+	_fit_tabs(inner)
+	_plate.visible = _shape != "top"
+	if _shape == "row":   # the name where there is room for it
+		_plate.visible = _head.get_combined_minimum_size().x + 200.0 <= inner
+
+## The tabs' names and sizes. In a row each has the same share of it: the longest name fits its tab.
+func _fit_tabs(inner: float) -> void:
+	var f := UIStyle.finger_size()
+	var share := (inner - 6.0 * (TABS.size() - 1)) / TABS.size()
+	var size := UIStyle.fs(17)
+	if _shape == "row":
+		var font := UIStyle.font("body")
+		var floor_px := int(ceilf(UIStyle.TEXT_CSS / maxf(UIStyle.css_per_px(get_viewport()), 0.01)))
+		while size > 12 and size > floor_px and TABS.any(func(t): return font.get_string_size(t[3], HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > share - 10.0):
+			size -= 1
+	_rail.add_theme_constant_override("separation", 6 if _narrow else 8)
+	for t in TABS:
+		var b: Button = _tab_buttons[t[0]]
+		b.text = t[3] if _narrow else t[1]
+		b.alignment = HORIZONTAL_ALIGNMENT_CENTER if _narrow else HORIZONTAL_ALIGNMENT_LEFT
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL if _shape == "row" else Control.SIZE_FILL
+		b.add_theme_font_size_override("font_size", size if _narrow else UIStyle.fs(20))
+		var side := 4.0 if _shape == "row" else (14.0 if _shape == "top" else 20.0)
 		for st in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
 			var sb: StyleBox = b.get_theme_stylebox(st)
 			if sb:
-				sb.content_margin_left = 8.0 if _narrow else 24.0
-				sb.content_margin_right = 8.0 if _narrow else 24.0
-		b.alignment = HORIZONTAL_ALIGNMENT_CENTER if _narrow else HORIZONTAL_ALIGNMENT_LEFT
+				sb.content_margin_left = side
+				sb.content_margin_right = side
+				sb.content_margin_top = 4.0
+				sb.content_margin_bottom = 4.0
+		for k in ["glyph_pad", "glyph_top"]:   # (the margins above are the bare ones again)
+			b.remove_meta(k)
+		if _shape == "row":
+			UIGlyph.over_button(b, t[2], 32.0)
+		elif _shape == "wide":
+			UIGlyph.on_button(b, t[2], 26.0)
+		b.custom_minimum_size = Vector2(clampf(floorf(share), 48.0, maxf(f.x, 48.0)) if _shape == "row" else f.x, maxf(f.y, 62.0)) if _narrow else Vector2(220, maxf(58.0, f.y))
+
+## v4.8 U5: what T or the menu's 터미널 opens: at Nova Terra the shop; elsewhere the tab the player last
+## chose, the first time the mission.
+func opening_tab() -> String:
+	if _in_hub():
+		return "shop"
+	return last_tab if last_tab != "" else "mission"
+
+## A tab the player picked: the one to come back to.
+func choose_tab(id: String) -> void:
+	last_tab = id
+	show_tab(id)
 
 func open(t: String = "") -> void:
 	if t == "settings":   # v4.8 U2: the in-game menu's 설정 (the O key): the settings alone
@@ -183,10 +290,7 @@ func open(t: String = "") -> void:
 	if t.begins_with("academy:"):   # e.g. "academy:quiz" from the lens-quiz notice
 		academy_view = t.substr(8)
 		t = "academy"
-	if t != "":
-		tab = t
-	elif tab == "puzzle" or tab == "ending":
-		tab = _last_tab   # T/Tab reopens the last regular tab
+	tab = t if t != "" else opening_tab()
 	if not visible:
 		Audio.play("ui_open", -14.0)
 	visible = true
@@ -205,6 +309,7 @@ func open(t: String = "") -> void:
 ## shaders are ready and the first T opens without a stall. No sound, no pause, no pointer change.
 func warm_up() -> void:
 	visible = true
+	tab = opening_tab()
 	show_tab(tab)
 
 func cool_down() -> void:
@@ -273,7 +378,7 @@ func _unhandled_input(event: InputEvent) -> void:
 func _cycle_tab(d: int) -> void:
 	var ids: Array = TABS.map(func(t): return t[0])
 	var i := ids.find(tab)
-	show_tab(ids[posmod((i if i >= 0 else 0) + (d if i >= 0 else 0), ids.size())])
+	choose_tab(ids[posmod((i if i >= 0 else 0) + (d if i >= 0 else 0), ids.size())])
 
 ## A deciphered obelisk reveals the buried temple: map marker and a waypoint (spec v3.1 §7.1).
 func _reveal_temple() -> void:
@@ -284,7 +389,7 @@ func _reveal_temple() -> void:
 	if world and world.get("layout") and world.layout["cave"].has("entrance"):
 		var e := Layout.v2(world.layout["cave"]["entrance"])
 		world.waypoint = Vector3(e.x, world.hf.height_at(e.x, e.y), e.y)
-	Events.notify("신전 입구가 지도에 표시되었습니다 (M)")
+	Events.notify("신전 입구를 지도에 표시했어요%s" % ("" if InputMode.by_touch() else " (M)"))
 
 ## 1-4 answer the quiz or the obelisk on screen.
 func _choose(n: int) -> bool:
@@ -321,8 +426,6 @@ func _focus_first() -> bool:
 
 func show_tab(t: String) -> void:
 	tab = t
-	if TABS.any(func(row): return row[0] == t):
-		_last_tab = t
 	for id in _tab_buttons:
 		_tab_buttons[id].set_pressed_no_signal(id == t)
 	_codex_stop()   # (v4.7 B6: a codex page still being built is gone)
@@ -355,13 +458,16 @@ func _animate_cards() -> void:
 			cards.append(c)
 	UIStyle.stagger(cards.slice(0, 18), 0.04, UIStyle.STAGGER)
 
-## v4.2 §8: what the shop page shows (money, gear, cargo, role, being at the hub, the narrow layout's
-## columns — a turned phone rebuilds it); -1 for the other
-## pages, which read more of the world and are always rebuilt when the terminal opens.
+## v4.2 §8: what the page on hand shows (the shop: money, gear, cargo, role, being at the hub; the
+## mission: the chapters, the story, the log), so opening it again on the same state builds nothing;
+## -1 for the other pages, which read more of the world and are always rebuilt when the terminal opens.
 func _stamp(t: String) -> int:
-	if t != "shop":
-		return -1
-	return hash([GameState.credits, GameState.science, GameState.items, GameState.consumables, GameState.oxygen < 100.0, GameState.suit < 100.0, GameState.captured.size(), GameState.role_id, _in_hub(), _narrow])
+	match t:
+		"shop":
+			return hash([GameState.credits, GameState.science, GameState.items, GameState.consumables, GameState.oxygen < 100.0, GameState.suit < 100.0, GameState.captured.size(), GameState.role_id, _in_hub(), _near_pod(), _columns()])
+		"mission":
+			return hash([GameState.credits, GameState.science, GameState.items.size(), GameState.cores, GameState.journal.size(), GameState.mode, GameState.story, GameState.current_planet])
+	return -1
 
 # ------------------------------------------------------------------ helpers
 func _h(text: String, col: Color = UIStyle.PRIMARY) -> void:
@@ -374,14 +480,24 @@ func _p(text: String, col: Color = UIStyle.TEXT, size: int = 18) -> Label:
 	_content.add_child(l)
 	return l
 
-func _grid() -> GridContainer:
+func _grid(parent: Node = null) -> GridContainer:
 	var g := GridContainer.new()
-	g.columns = 2 if _narrow else 3
+	g.columns = _columns()
 	g.add_theme_constant_override("h_separation", 14)
 	g.add_theme_constant_override("v_separation", 14)
 	g.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_content.add_child(g)
+	(parent if parent != null else _content).add_child(g)
 	return g
+
+## v4.8 U5: as many cards side by side as stay readable: 300 px each at the 18 px of a computer, more
+## where the words are bigger (a phone in portrait: one).
+func _columns() -> int:
+	var sz := get_viewport().get_visible_rect().size
+	var room := sz.x - (332.0 if _shape_for(sz) == "wide" else 52.0)
+	return clampi(int((room + 14.0) / (300.0 * UIStyle.fs(18) / 18.0 + 14.0)), 1, 3)
+
+func _near_pod() -> bool:
+	return world != null and world.has_method("near_pod") and world.near_pod()
 
 func _card(parent: Node, accent: Color, alpha: float = 0.9) -> VBoxContainer:
 	var pc := PanelContainer.new()
@@ -402,14 +518,16 @@ func _button(text: String, enabled: bool, cb: Callable, col: Color) -> Button:
 	b.pressed.connect(cb)
 	return b
 
-func _row(text: String, sub: String, btn_text: String, enabled: bool, cb: Callable, col: Color = UIStyle.PRIMARY) -> void:
-	var v := _card(_content, col, 0.6)
+func _row(text: String, sub: String, btn_text: String, enabled: bool, cb: Callable, col: Color = UIStyle.PRIMARY, parent: Node = null) -> void:
+	var v := _card(parent if parent != null else _content, col, 0.6)
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 12)
 	v.add_child(h)
 	var vv := VBoxContainer.new()
 	vv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vv.add_child(UIStyle.label(text, 19, UIStyle.TEXT, "heavy"))
+	var tl := UIStyle.para(text, 19, UIStyle.TEXT)
+	tl.add_theme_font_override("font", UIStyle.font("heavy"))
+	vv.add_child(tl)
 	if sub != "":
 		vv.add_child(UIStyle.para(sub, 16, UIStyle.MUTED))
 	h.add_child(vv)
@@ -422,65 +540,119 @@ func _in_hub() -> bool:
 	return GameState.current_planet == "novaterra" and GameState.current_region == "main" and (world == null or not world.has_method("in_cave") or not world.in_cave())
 
 # ------------------------------------------------------------------ tabs
-## v4.6 §I: the shop is also the bag. Off the hub the workshop and the lab are shut, but the
-## supplies in the bag are used from here anywhere.
+## v4.6 §I: the shop is also the bag. v4.8 U5: away from the workshop the page is the bag alone (what is
+## in it works anywhere), the way to Nova Terra, and the catalogue folded.
 func _tab_shop() -> void:
-	var hub := _in_hub()
-	if not hub:
-		_p("상점·정비소와 표본 분석소는 노바 테라에서만 열립니다. 가방의 소모품은 어디서나 쓸 수 있습니다.", UIStyle.HIGHLIGHT)
-		_bag()
+	if not _in_hub():
+		_shop_away()
+		return
 	var lab := _card(_content, UIStyle.GREEN)
 	var lh := HBoxContainer.new()
 	lh.add_theme_constant_override("separation", 16)
 	lab.add_child(lh)
 	var lv := VBoxContainer.new()
 	lv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lv.add_child(UIStyle.kicker("SPECIMEN LAB", UIStyle.GREEN))
-	lv.add_child(UIStyle.label("표본 분석소 · 포획 화물 %d개" % GameState.captured.size(), 24, UIStyle.TEXT, "heavy"))
-	lv.add_child(UIStyle.para("생포한 생물을 정밀 분석해 크레딧과 과학점수를 얻습니다. 도감에도 등록됩니다.", 16, UIStyle.MUTED))
+	lv.add_child(UIStyle.label("표본 분석소 · 표본 %d개" % GameState.captured.size(), 24, UIStyle.TEXT, "heavy"))
+	lv.add_child(UIStyle.para("포획한 생물을 분석하면 크레딧과 과학 점수를 받고 도감에도 등록돼요.", 16, UIStyle.MUTED))
 	lh.add_child(lv)
-	var ab := UIStyle.cta_button(Button.new(), UIStyle.GREEN, 20)
-	ab.text = "모두 분석"
-	ab.disabled = not (hub and GameState.captured.size() > 0)
+	var some := GameState.captured.size() > 0
+	var ab: Button
+	if some:
+		ab = UIStyle.cta_button(Button.new(), UIStyle.GREEN, 20)
+		ab.text = "모두 분석"
+	else:
+		ab = _button("표본이 없어요", false, func(): pass, UIStyle.GREEN)
+	ab.name = "analyze"
 	ab.focus_mode = Control.FOCUS_NONE
 	ab.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	ab.pressed.connect(func():
 		var n := Shop.analyze_all()
-		Events.notify("표본 %d개 분석 완료" % n)
+		Events.notify("표본 %d개를 분석했어요" % n)
 		show_tab("shop"))
 	lh.add_child(ab)
 	var disc := float(GameState.role()["discount"])
 	if disc < 1.0:
 		_p("정비사 할인 40% 적용 중 · 구입, 강화, 수리, 소모품 모두", UIStyle.GREEN, 17)
-	if hub:
-		_bag()
-	for cat in [["resist", "위험 저항 장비"], ["gear", "탐사 장비"], ["pod", "탐사정 개조"]]:
-		_h(cat[1], CAT_COLOR[cat[0]])
-		var g := _grid()
+	_h("가방 · 소모품", UIStyle.GREEN)
+	var g := _grid()
+	for c in Items.CONSUMABLES:
+		_bag_card(g, c, true)
+	_catalogue(_content, true)
+
+const GEAR_KINDS := [["resist", "위험 저항 장비"], ["gear", "탐사 장비"], ["pod", "탐사정 개조"]]
+
+func _catalogue(parent: Node, hub: bool) -> void:
+	for cat in GEAR_KINDS:
+		var row := HBoxContainer.new()
+		row.add_child(UIStyle.plate(cat[1], CAT_COLOR[cat[0]], 22))
+		parent.add_child(row)
+		var g := _grid(parent)
 		for it in Items.SHOP:
 			if it["cat"] == cat[0]:
 				_item_card(g, it, hub, CAT_COLOR[cat[0]])
 
+func _shop_away() -> void:
+	_h("가방", UIStyle.GREEN)
+	var have := Items.CONSUMABLES.filter(func(c): return int(GameState.consumables.get(c["id"], 0)) > 0)
+	if have.is_empty():
+		_p("가방이 비었어요. 노바 테라 정비소에서 산소 캡슐과 수리 키트를 살 수 있어요.", UIStyle.TEXT)
+	else:
+		var g := _grid()
+		for c in have:
+			_bag_card(g, c, false)
+	if GameState.captured.size() > 0:
+		_p("포획한 표본 %d개는 노바 테라의 표본 분석소에서 분석할 수 있어요." % GameState.captured.size(), UIStyle.GREEN, 17)
+	var home := _card(_content, UIStyle.VIOLET)
+	home.add_theme_constant_override("separation", 14)
+	home.add_child(UIStyle.para("장비를 사고 강화하고 수리하려면 노바 테라 정비소로 가요.", 18))
+	var on_planet := GameState.current_planet == "novaterra"
+	var go := UIKit.button("정비소가 있는 시장으로 이동" if on_planet else "노바 테라로 워프", "warp", UIStyle.VIOLET, true, 20)
+	go.name = "go_home"
+	go.pressed.connect(func():
+		_warp_sel["novaterra"] = "main"
+		warp_to("novaterra"))
+	home.add_child(go)
+	_shut(go, "" if _near_pod() else "탐사정 옆에서 할 수 있어요")
+	var f := UIKit.Fold.new("상점 목록 · 노바 테라에서 살 수 있어요", func(body): _catalogue(body, false), false, UIStyle.PRIMARY)
+	f.name = "catalogue"
+	_content.add_child(f)
+
+## A big button that cannot be pressed now, its reason under it ("" leaves it open).
+func _shut(b: Button, why: String) -> void:
+	b.disabled = why != ""
+	if why != "":
+		var row := HBoxContainer.new()
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.add_child(UIKit.reason(why, "pod" if why.begins_with("탐사정") else "lock"))
+		b.get_parent().add_child(row)
+
 func _price_text(p: Vector2i) -> String:
 	return "%d CR · %d SP" % [p.x, p.y] if p.y > 0 else "%d CR" % p.x
 
+## v4.8 U5: what is missing for a price: "120 CR 부족" ("" when it can be paid).
+func _short_of(p: Vector2i) -> String:
+	if GameState.credits < p.x:
+		return "%d CR 부족" % (p.x - GameState.credits)
+	return "%d SP 부족" % (p.y - GameState.science) if GameState.science < p.y else ""
+
 ## A line of a card: what it costs or does, and its button (named for the tests: buy / upgrade /
-## repair / use).
-func _action(v: VBoxContainer, nm: String, text: String, btn: String, enabled: bool, cb: Callable, col: Color) -> void:
+## repair / use). v4.8 U5: a button that cannot be pressed shows `why` in place of its name.
+func _action(v: VBoxContainer, nm: String, text: String, btn: String, why: String, cb: Callable, col: Color) -> void:
+	var enabled := why == ""
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 10)
-	var l := UIStyle.para(text, 16, UIStyle.TEXT if enabled else UIStyle.MUTED)
+	var l := UIStyle.para(text, 16, UIStyle.TEXT)
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	h.add_child(l)
-	var b := _button(btn, enabled, cb, col)
+	var b := _button(btn if enabled else why, enabled, cb, col)
 	b.name = nm
 	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(b)
 	v.add_child(h)
 
 ## v4.6 §I: a gear card: its level, what it does now and at the next level, its durability (a bar,
-## "고장" at 0 %), and buy / upgrade / repair with their prices. All three only at the hub.
+## "고장" at 0 %), and buy / upgrade / repair with their prices. The buttons only at the hub.
 func _item_card(g: GridContainer, it: Dictionary, hub: bool, col: Color) -> void:
 	var id: String = it["id"]
 	var lv := GameState.item_level(id)
@@ -516,7 +688,10 @@ func _item_card(g: GridContainer, it: Dictionary, hub: bool, col: Color) -> void
 	desc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(desc)
 	if not owned:
-		_action(v, "buy", "Lv1 · " + _price_text(Shop.price(id)), "구입", hub and Shop.can_buy(id), func():
+		if not hub:
+			v.add_child(UIStyle.para("Lv1 · " + _price_text(Shop.price(id)), 16, UIStyle.HIGHLIGHT))
+			return
+		_action(v, "buy", "Lv1 · " + _price_text(Shop.price(id)), "구입", _short_of(Shop.price(id)), func():
 			if Shop.buy(id):
 				Events.notify_icon("구입: %s Lv1" % it["name"], Items.icon_path(id))
 			show_tab("shop"), col)
@@ -535,28 +710,24 @@ func _item_card(g: GridContainer, it: Dictionary, hub: bool, col: Color) -> void
 	dh.add_child(bar)
 	v.add_child(dh)
 	v.add_child(UIStyle.para("마모 · " + String(it["wear_text"]), 16, UIStyle.MUTED))
+	if not hub:
+		return
 	if lv < Items.LEVEL_MAX:
-		_action(v, "upgrade", "Lv%d 강화 · %s" % [lv + 1, _price_text(Shop.upgrade_price(id))], "강화", hub and Shop.can_upgrade(id), func():
+		_action(v, "upgrade", "Lv%d 강화 · %s" % [lv + 1, _price_text(Shop.upgrade_price(id))], "강화", _short_of(Shop.upgrade_price(id)), func():
 			if Shop.upgrade(id):
 				Events.notify_icon("강화: %s Lv%d" % [it["name"], GameState.item_level(id)], Items.icon_path(id))
 			show_tab("shop"), col)
 	else:
-		_action(v, "upgrade", "최대 레벨입니다", "강화", false, func(): pass, col)
+		v.add_child(UIStyle.para("최대 레벨이에요", 16, UIStyle.GREEN))
 	if dur < 100.0:
-		_action(v, "repair", "수리 → 100%% · %s" % _price_text(Shop.repair_price(id)), "수리", hub and Shop.can_repair(id), func():
+		_action(v, "repair", "수리 → 100%% · %s" % _price_text(Shop.repair_price(id)), "수리", _short_of(Shop.repair_price(id)), func():
 			if Shop.repair(id):
 				Events.notify_icon("수리 완료: %s" % it["name"], Items.icon_path(id))
 			show_tab("shop"), col)
 	else:
-		_action(v, "repair", "수리할 필요가 없습니다", "수리", false, func(): pass, col)   # (v4.7 B5: durability 100 %)
+		v.add_child(UIStyle.para("수리할 필요가 없어요", 16, UIStyle.MUTED))   # (v4.7 B5: durability 100 %)
 
-## v4.6 §I: the bag: up to five of each supply, bought at the hub and used anywhere.
-func _bag() -> void:
-	_h("가방 · 소모품", UIStyle.GREEN)
-	var g := _grid()
-	for c in Items.CONSUMABLES:
-		_bag_card(g, c, _in_hub())
-
+## v4.6 §I: a supply of the bag: up to five, bought at the hub and used anywhere.
 func _bag_card(g: GridContainer, c: Dictionary, hub: bool) -> void:
 	var id: String = c["id"]
 	var n := int(GameState.consumables.get(id, 0))
@@ -577,11 +748,13 @@ func _bag_card(g: GridContainer, c: Dictionary, hub: bool) -> void:
 	var desc := UIStyle.para(c["desc"], 16, UIStyle.MUTED)
 	desc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(desc)
-	_action(v, "buy", _price_text(Shop.price(id)), "구입", hub and Shop.can_buy(id), func():
-		if Shop.buy(id):
-			Events.notify_icon("구입: %s (%d/%d)" % [c["name"], int(GameState.consumables.get(id, 0)), Items.CONSUMABLE_MAX], Items.icon_path(id))
-		show_tab("shop"), UIStyle.GREEN)
-	_action(v, "use", "어디서나 사용", "사용", Shop.can_use(id), func():
+	if hub:
+		_action(v, "buy", _price_text(Shop.price(id)), "구입", "가방이 가득 참" if n >= Items.CONSUMABLE_MAX else _short_of(Shop.price(id)), func():
+			if Shop.buy(id):
+				Events.notify_icon("구입: %s (%d/%d)" % [c["name"], int(GameState.consumables.get(id, 0)), Items.CONSUMABLE_MAX], Items.icon_path(id))
+			show_tab("shop"), UIStyle.GREEN)
+	var cannot: String = "" if Shop.can_use(id) else ("가방에 없음" if n <= 0 else {"repair_kit": "고칠 장비 없음", "o2_capsule": "산소가 가득 참", "suit_patch": "슈트가 멀쩡함"}.get(id, "지금은 필요 없음"))
+	_action(v, "use", "어디서나 쓸 수 있어요", "사용", cannot, func():
 		var mend := Shop.most_worn() if id == "repair_kit" else ""   # (the item a kit mends, named)
 		var amount := Items.kit_amount(GameState.item_level(mend)) if mend != "" else 0.0
 		if Shop.use_consumable(id):
@@ -591,79 +764,152 @@ func _bag_card(g: GridContainer, c: Dictionary, hub: bool) -> void:
 				Events.notify_icon("사용: " + c["name"], Items.icon_path(id))
 		show_tab("shop"), UIStyle.GREEN)
 
+## v4.8 U5: the codex by planet: where we stand first and open, every other planet a heading with its
+## 발견 n/m until it is opened; 전체 / 발견 / 미발견 on top. Only the lists that are open build cards.
 func _tab_codex() -> void:
 	var codex := Species.codex()   # v4: with the region creatures
-	_h("생물 도감 %d / %d" % [GameState.discovered.size(), codex.size()])
-	var g := _grid()
-	# v4.7 B6: the first cards now (the top of the list: what the screen shows), the rest a few a frame
-	# (_process) — 221 cards and more in one frame made opening the codex a long frame
-	for i in mini(CODEX_FIRST, codex.size()):
-		_codex_card(g, codex[i])
-	_codex_grid = g
-	_codex_list = codex
-	_codex_next = mini(CODEX_FIRST, codex.size())
-	if _codex_next < codex.size():
-		set_process(true)
-	var tail_from := _content.get_child_count()
-	_h("위험 도감 · 과학 노트", UIStyle.HIGHLIGHT)
-	var any := false
-	for id in ScienceNotes.ALL:
-		if GameState.seen_notes.has(id):
+	var by_planet := {}
+	var known := 0
+	for sp in codex:
+		by_planet.get_or_add(sp["planet"], []).append(sp)
+		known += int(GameState.discovered.has(sp["id"]))
+	var top := HFlowContainer.new()
+	top.add_theme_constant_override("h_separation", 24)
+	top.add_theme_constant_override("v_separation", 10)
+	var all_bar := UIKit.CountBar.new("생물 도감 · 발견", known, codex.size(), UIStyle.GREEN, 20)
+	all_bar.custom_minimum_size.x = 320.0
+	all_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(all_bar)
+	var pick := UIKit.Segmented.new(CODEX_FILTERS, codex_filter, UIStyle.PRIMARY, 17)
+	pick.name = "filter"
+	pick.custom_minimum_size.x = 320.0
+	pick.picked.connect(func(id: String):
+		codex_filter = id
+		show_tab("codex"))
+	top.add_child(pick)
+	_content.add_child(top)
+	var order: Array = Planets.ORDER.duplicate()
+	order.erase(GameState.current_planet)
+	order.push_front(GameState.current_planet)
+	_codex_folds = {}
+	for pid in order:
+		var list: Array = by_planet.get(pid, [])
+		var found := list.filter(func(sp): return GameState.discovered.has(sp["id"])).size()
+		var shown := list
+		if codex_filter != "all":
+			shown = list.filter(func(sp): return GameState.discovered.has(sp["id"]) == (codex_filter == "known"))
+		if shown.is_empty():
+			continue
+		if codex_filter == "all":   # what was found first, then where to look for the rest
+			shown = list.filter(func(sp): return GameState.discovered.has(sp["id"])) + list.filter(func(sp): return not GameState.discovered.has(sp["id"]))
+		_codex_folds[pid] = _codex_fold(pid, shown, found, list.size())
+		_content.add_child(_codex_folds[pid])
+	if _codex_folds.is_empty():
+		_p("아직 발견한 생물이 없어요. 스캐너로 생물을 비춰 보세요!" if codex_filter == "known" else "모든 생물을 발견했어요!", UIStyle.HIGHLIGHT)
+	var seen := ScienceNotes.ALL.keys().filter(func(id): return GameState.seen_notes.has(id))
+	_content.add_child(UIKit.Fold.new("위험 도감 · 과학 노트 %d장" % seen.size(), func(body):
+		if seen.is_empty():
+			body.add_child(UIStyle.para("아직 마주친 위험이 없어요. 재해를 처음 만나면 여기에 기록돼요.", 18, UIStyle.TEXT))
+		for id in seen:
 			var n: Dictionary = ScienceNotes.ALL[id]
-			_row(n["title"], n["body"], "", false, func(): pass, UIStyle.HIGHLIGHT)
-			any = true
-	if not any:
-		_p("아직 마주친 위험이 없습니다. 재해를 처음 만나면 여기에 기록됩니다.", UIStyle.MUTED)
-	# v4.7.1: built now, shown once the last card is in (they slid down the page as the cards came in)
-	if _codex_next < codex.size():
-		_codex_tail = _content.get_children().slice(tail_from)
-		for n in _codex_tail:
-			(n as CanvasItem).visible = false
+			_row(n["title"], n["body"], "", false, func(): pass, UIStyle.HIGHLIGHT, body), false, UIStyle.HIGHLIGHT))
+	_codex_show()
 
-## A species' codex card: what the scanner recorded, or where to look for it. Returns the card.
+func _codex_fold(pid: String, list: Array, found: int, total: int) -> UIKit.Fold:
+	var here := pid == GameState.current_planet
+	var open: bool = _codex_unfolded.get(pid, here)
+	var f := UIKit.Fold.new(Planets.get_planet(pid)["name"], func(body): _codex_cards(body, list), open, UIStyle.GREEN if here else UIStyle.PRIMARY, PlanetIcon.make(pid, 44.0))
+	f.name = "codex_" + pid
+	var gap := Control.new()
+	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	f.line.add_child(gap)
+	var bar := UIKit.CountBar.new("발견", found, total, UIStyle.GREEN, 17)
+	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bar.custom_minimum_size.x = 150.0
+	f.line.add_child(bar)
+	f.toggled.connect(func(on: bool):
+		_codex_unfolded[pid] = on
+		_codex_show())
+	return f
+
+## The cards of a list that was opened: the first ones now, the rest a few a frame (_process).
+func _codex_cards(body: Node, list: Array) -> void:
+	var g := _grid(body)
+	if _codex_frame != Engine.get_process_frames():
+		_codex_frame = Engine.get_process_frames()
+		_codex_left = CODEX_FIRST   # (shared by every list opened on this frame)
+	for sp in list:
+		if _codex_left > 0:
+			_codex_left -= 1
+			_codex_card(g, sp)
+		else:
+			_codex_jobs.append([g, sp, body.get_parent()])
+	for b in body.find_children("*", "BaseButton", true, false):
+		b.focus_mode = Control.FOCUS_ALL
+	if not _codex_jobs.is_empty():
+		set_process(true)
+
+## A species' codex card: what the scanner recorded; v4.8 U5: for one not met yet, first where to look
+## for it (it led with "???"). Returns the card.
 func _codex_card(g: GridContainer, sp: Dictionary) -> Control:
 	var known: bool = GameState.discovered.has(sp["id"])
-	var pl: String = Planets.get_planet(sp["planet"])["name"]
+	var where := ""
 	if sp.has("region"):
-		pl += " · " + Regions.name_of(sp["planet"], String(sp["region"]).get_slice(":", 1))
-	var v := _card(g, Color(sp["color"]) if known else UIStyle.MUTED, 0.9 if known else 0.6)
+		where = Regions.name_of(sp["planet"], String(sp["region"]).get_slice(":", 1))
+	var v := _card(g, Color(sp["color"]) if known else UIStyle.MUTED, 0.9 if known else 0.7)
+	v.add_theme_constant_override("separation", 4)
 	if known:
-		v.add_child(UIStyle.label(sp["name"], 20, UIStyle.TEXT, "heavy"))
-		v.add_child(UIStyle.label(sp["latin"], 16, UIStyle.MUTED, "label"))
-		v.add_child(UIStyle.para("%s · %s · 발광 %s · %s" % [pl, sp["biome"], sp["wavelength"], sp["biochem"]], 16, UIStyle.PRIMARY))
+		v.add_child(UIStyle.para(sp["name"], 20, UIStyle.TEXT))
+		(v.get_child(0) as Label).add_theme_font_override("font", UIStyle.font("heavy"))
+		v.add_child(UIStyle.para(sp["latin"], 16, UIStyle.MUTED))
+		v.add_child(UIStyle.para("%s · 발광 %s · %s" % [sp["biome"] if where == "" else where + " · " + sp["biome"], sp["wavelength"], sp["biochem"]], 16, UIStyle.PRIMARY))
 		v.add_child(UIStyle.para("%s %s" % [sp["desc"], sp["deep_note"]], 16, UIStyle.TEXT))
 	else:
-		v.add_child(UIStyle.label("??? 미확인 생물", 20, UIStyle.MUTED, "heavy"))
-		v.add_child(UIStyle.para("%s · %s 서식 — 스캐너로 등록하세요" % [pl, sp["biome"]], 16, UIStyle.MUTED))
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		row.add_child(UIGlyph.make("pin", UIStyle.fs(26), UIStyle.HIGHLIGHT))
+		var words := VBoxContainer.new()
+		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		words.add_theme_constant_override("separation", 2)
+		var hint := UIStyle.para(sp["biome"], 19, UIStyle.TEXT)
+		hint.name = "hint"
+		hint.add_theme_font_override("font", UIStyle.font("heavy"))
+		words.add_child(hint)
+		words.add_child(UIStyle.para("%s찾아서 스캔해 보세요" % (where + " 지역에서 " if where != "" else "이곳에서 "), 16, UIStyle.MUTED))
+		row.add_child(words)
+		v.add_child(row)
 	return v.get_parent() as Control
 
 ## v4.7 B6: the codex cards not built yet, CODEX_PER_FRAME a frame, while the codex page is up and the
 ## terminal shows. Returns whether some are left.
 func _codex_step() -> bool:
-	if _codex_next >= _codex_list.size():
+	if _codex_jobs.is_empty():
 		return false
-	if _page != "codex" or not is_instance_valid(_codex_grid) or _codex_grid.is_queued_for_deletion():
+	if _page != "codex":
 		_codex_stop()
 		return false
-	var end := mini(_codex_next + CODEX_PER_FRAME, _codex_list.size())
-	for i in range(_codex_next, end):
-		var card := _codex_card(_codex_grid, _codex_list[i])
-		for b in card.find_children("*", "BaseButton", true, false):   # (as show_tab does for the page)
-			b.focus_mode = Control.FOCUS_ALL
-		UIStyle.fit_tree(card)
-	_codex_next = end
-	if _codex_next >= _codex_list.size():
-		for n in _codex_tail:
-			if is_instance_valid(n):
-				(n as CanvasItem).visible = true
-		_codex_tail = []
-	return _codex_next < _codex_list.size()
+	for i in mini(CODEX_PER_FRAME, _codex_jobs.size()):
+		var job: Array = _codex_jobs.pop_front()
+		if is_instance_valid(job[0]) and not job[0].is_queued_for_deletion():
+			_codex_card(job[0], job[1])
+	_codex_show()
+	return not _codex_jobs.is_empty()
+
+## v4.7.1 F5: what stands under a list still being built would slide down as its cards come in: hidden
+## until they are all there.
+func _codex_show() -> void:
+	if _page != "codex" and tab != "codex":
+		return
+	var building: Node = _codex_jobs[0][2] if not _codex_jobs.is_empty() else null
+	var under := false
+	for c in _content.get_children():
+		c.visible = not under
+		if c == building:
+			under = true
 
 func _codex_stop() -> void:
-	_codex_list = []
-	_codex_next = 0
-	_codex_grid = null
-	_codex_tail = []
+	_codex_jobs = []
 
 func _tab_mission() -> void:
 	if GameState.mode == "story" and not GameState.story.is_empty():
@@ -687,31 +933,42 @@ func _tab_mission() -> void:
 		goal.add_child(gp)
 		goal.add_child(UIStyle.para(ch["desc"], 18, UIStyle.HIGHLIGHT))
 		v.add_child(goal)
+		var next := Objective.planet()
+		if next != "" and next != GameState.current_planet:   # v4.8 U5: from the mission straight to the way there
+			var go := UIKit.button("%s 가는 길 보기" % Planets.ALL[next]["name"], "warp", UIStyle.HIGHLIGHT, true, 20)
+			go.name = "go_mission"
+			go.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+			go.pressed.connect(func():
+				_warp_open = next
+				choose_tab("warp"))
+			v.add_child(go)
 	for sector in Sectors.ORDER:
 		var sec: Dictionary = Sectors.ALL[sector]
 		var sv := _card(_content, UIStyle.VIOLET, 0.7)
 		if sec["status"] == "signal":
-			sv.add_child(UIStyle.label("%s · 신호 해독 중" % sec["name"], 20, UIStyle.VIOLET, "heavy"))
+			sv.add_child(UIStyle.para("%s · 신호 해독 중" % sec["name"], 20, UIStyle.VIOLET))
 			continue
 		var got := Sectors.cores_collected(sector)
 		var total := Sectors.core_total(sector)
 		var tag := "  · 관문 개방" if Progression.gate_unlocked(sector) else ""
 		if not Sectors.is_open(sector):
-			tag = "  · 잠김 (이전 관문을 여세요)"
-		sv.add_child(UIStyle.label("%s · 봉인 코어 %d/%d%s" % [sec["name"], got, total, tag], 20, UIStyle.TEXT, "heavy"))
+			tag = "  · 잠김 (이전 관문을 먼저 여세요)"
+		sv.add_child(UIStyle.para("%s · 봉인 코어 %d/%d%s" % [sec["name"], got, total, tag], 20, UIStyle.TEXT))
 		var pb := UIStyle.bar(UIStyle.VIOLET, 14.0)
 		pb.max_value = maxf(1.0, float(total))
 		pb.value = got
 		sv.add_child(pb)
-	_h("이야기 진행")
-	for c in Progression.chapters():
-		var done := Progression.is_complete(c)
-		_p("%s 제%d장 %s — %s" % ["●" if done else "○", c["num"], c["title"], c["desc"]], UIStyle.GREEN if done else UIStyle.MUTED, 17)
-	_h("탐험 일지", UIStyle.MUTED)
-	if GameState.journal.is_empty():
-		_p("아직 기록이 없습니다.", UIStyle.MUTED)
-	for e in GameState.journal:
-		_row(e["title"], "%s · %s" % [e.get("planet", ""), e.get("body", "")], "", false, func(): pass)
+	var chapters := Progression.chapters()
+	var ended := chapters.filter(func(c): return Progression.is_complete(c)).size()
+	_content.add_child(UIKit.Fold.new("이야기 진행 %d/%d장" % [ended, chapters.size()], func(body):
+		for c in chapters:
+			var done := Progression.is_complete(c)
+			body.add_child(UIStyle.para("%s 제%d장 %s — %s" % ["●" if done else "○", c["num"], c["title"], c["desc"]], 17, UIStyle.GREEN if done else UIStyle.TEXT))))
+	_content.add_child(UIKit.Fold.new("탐험 일지 %d개" % GameState.journal.size(), func(body):
+		if GameState.journal.is_empty():
+			body.add_child(UIStyle.para("아직 기록이 없어요.", 18, UIStyle.TEXT))
+		for e in GameState.journal:
+			_row(e["title"], "%s · %s" % [e.get("planet", ""), e.get("body", "")], "", false, func(): pass, UIStyle.PRIMARY, body)))
 
 ## Story mode (spec v4 §9): the protagonist, the act reached, the role missions with their
 ## goals and progress, and the ending once it is seen.
@@ -735,7 +992,7 @@ func _story_card() -> void:
 	var active := d.active_missions()
 	_h("직업 임무 · %s" % hero.get("name", ""), UIStyle.ACCENT)
 	if active.is_empty():
-		_p("진행 중인 직업 임무가 없습니다. 이야기를 따라가면 새 임무가 열립니다.", UIStyle.MUTED)
+		_p("진행 중인 직업 임무가 없어요. 이야기를 따라가면 새 임무가 열려요.", UIStyle.MUTED)
 	for n in active:
 		var pr := StoryCond.progress(n.get("goal", {}), GameState.story)
 		var prog := "  (%d/%d)" % [pr.x, pr.y] if pr.y > 1 else ""
@@ -747,19 +1004,7 @@ func _story_card() -> void:
 func _tab_planet() -> void:
 	if _planet_sel == "":
 		_planet_sel = GameState.current_planet
-	var bar := HFlowContainer.new()
-	bar.add_theme_constant_override("h_separation", 8)
-	bar.add_theme_constant_override("v_separation", 8)
-	for id in Planets.ORDER:
-		var b := UIStyle.style_button(Button.new(), UIStyle.VIOLET, 17)
-		b.text = Planets.ALL[id]["name"]
-		b.focus_mode = Control.FOCUS_NONE
-		b.toggle_mode = true
-		b.set_pressed_no_signal(id == _planet_sel)
-		var pid: String = id
-		b.pressed.connect(func(): _planet_sel = pid; show_tab("planet"))
-		bar.add_child(b)
-	_content.add_child(bar)
+	_content.add_child(UIKit.Fold.new("다른 행성 보기", _planet_picker, false, UIStyle.VIOLET))
 	var p: Dictionary = Planets.ALL[_planet_sel]
 	var s: Dictionary = p["science"]
 	var v := _card(_content, UIStyle.VIOLET, 0.92)
@@ -769,9 +1014,11 @@ func _tab_planet() -> void:
 	var hv := VBoxContainer.new()
 	hv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hv.add_child(UIStyle.kicker(p["short_name"], UIStyle.VIOLET))
-	hv.add_child(UIStyle.label(p["name"], 32, UIStyle.TEXT, "heavy"))
+	var nl := UIStyle.para(p["name"], 32, UIStyle.TEXT)
+	nl.add_theme_font_override("font", UIStyle.font("heavy"))
+	hv.add_child(nl)
 	if _planet_sel == GameState.current_planet:
-		hv.add_child(UIStyle.label("현재 지역 · " + Regions.name_of(_planet_sel, GameState.current_region), 18, UIStyle.GREEN, "heavy"))
+		hv.add_child(UIStyle.para("지금 있는 곳 · " + Regions.name_of(_planet_sel, GameState.current_region), 18, UIStyle.GREEN))
 	hv.add_child(UIStyle.para(p["type_label"], 18, UIStyle.VIOLET))
 	head.add_child(hv)
 	v.add_child(head)
@@ -780,9 +1027,7 @@ func _tab_planet() -> void:
 	v.add_child(UIStyle.para(p["desc"], 18))
 	v.add_child(UIStyle.para("성계 %s · 거리 %.1f광년 · 반지름 %s · 자전 %s · 공전 %s" % [s["star_system"], s["dist_ly"], s["radius_km"], s["rot_period"], s["orbit_period"]], 16, UIStyle.MUTED))
 	v.add_child(UIStyle.para("중력 %.2fG · 기압 %.2f atm · 기온 %s · 방사선 %.2fμSv · 자기장 %.1fμT · %s" % [p["gravity_g"], p["pressure_atm"], s["temp_range"], p["base_radiation"], p["base_magnetic"], p["o2_status"]], 16, UIStyle.MUTED))
-	var bars := ""
-	for a in s["atmo_bars"]:
-		bars += "%s %d%%   " % [a[0], a[1]]
+	var bars := " · ".join(s["atmo_bars"].map(func(a): return ("%s %d%%" % [a[0], a[1]]).replace(" ", "\u00a0")))   # (a gas and its share stay on one line)
 	v.add_child(UIStyle.para("대기: " + bars, 16, UIStyle.PRIMARY))
 	v.add_child(UIStyle.para("지질: " + s["geology"], 16))
 	v.add_child(UIStyle.para("과학 메모: " + s["lore"], 16, UIStyle.HIGHLIGHT))
@@ -799,6 +1044,31 @@ func _tab_planet() -> void:
 		if not rec.is_empty():
 			_p("권장 장비: " + ", ".join(rec), UIStyle.GREEN)
 	_region_cards(_planet_sel)
+
+## v4.8 U5: the planets by star sector, the mission's own on top.
+func _planet_picker(body: Node) -> void:
+	var rec := Objective.planet()
+	if rec != "":
+		body.add_child(UIStyle.label("추천", 18, UIStyle.HIGHLIGHT, "heavy"))
+		body.add_child(_planet_buttons([rec]))
+	for sector in Sectors.ORDER:
+		var list := Sectors.planets_in(sector)
+		if not list.is_empty():
+			body.add_child(UIStyle.label(Sectors.name_of(sector), 18, UIStyle.TEXT, "heavy"))
+			body.add_child(_planet_buttons(list))
+
+func _planet_buttons(list: Array) -> HFlowContainer:
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", 8)
+	flow.add_theme_constant_override("v_separation", 8)
+	for pid in list:
+		var b := UIStyle.style_button(Button.new(), UIStyle.VIOLET, 17)
+		b.text = Planets.ALL[pid]["name"]
+		b.toggle_mode = true
+		b.set_pressed_no_signal(pid == _planet_sel)
+		b.pressed.connect(func(): _planet_sel = pid; show_tab("planet"))
+		flow.add_child(b)
+	return flow
 
 ## The planet's regions (v4 §7): name, terrain, hazards, visits and each region's log.
 func _region_cards(pid: String) -> void:
@@ -821,7 +1091,9 @@ func _region_cards(pid: String) -> void:
 			status.append("현재 위치")
 		elif GameState.visited_regions.has(Regions.key(pid, rid)):
 			status.append("방문")
-		tv.add_child(UIStyle.label(r["name"] + ("  · " + " · ".join(status) if not status.is_empty() else ""), 20, UIStyle.TEXT, "heavy"))
+		var rn := UIStyle.para(r["name"] + (" · " + " · ".join(status) if not status.is_empty() else ""), 20, UIStyle.TEXT)
+		rn.add_theme_font_override("font", UIStyle.font("heavy"))
+		tv.add_child(rn)
 		tv.add_child(UIStyle.para(r["desc"], 16, UIStyle.MUTED))
 		top.add_child(tv)
 		if rid == "main":
@@ -847,8 +1119,8 @@ func warp_region(pid: String) -> String:
 func select_warp_region(pid: String, rid: String) -> void:
 	if Regions.has_region(pid, rid):
 		_warp_sel[pid] = rid
-		if visible and tab == "warp":
-			show_tab("warp")
+		if visible and tab == "warp" and _warp_cards.has(pid) and is_instance_valid(_warp_cards[pid]):
+			_warp_fill(_warp_cards[pid].body, pid)
 
 func _warp_locked(pid: String) -> bool:
 	return Travel.route_locked(pid)   # (never in free exploration, v4.6 §F)
@@ -858,7 +1130,7 @@ func warp_to(pid: String) -> void:
 	var rid := warp_region(pid)
 	if _warp_locked(pid) or (pid == GameState.current_planet and rid == GameState.current_region):
 		return
-	if not (world != null and world.has_method("near_pod") and world.near_pod()):
+	if not _near_pod():
 		return
 	close_terminal()
 	if world.has_method("request_warp"):
@@ -868,76 +1140,139 @@ func rescue_call() -> void:
 	if world != null and world.has_method("rescue_to_pod") and world.rescue_to_pod():
 		close_terminal()
 
+## v4.8 U5: the planets by star sector, the one the mission points at on top and unfolded; one card is
+## open at a time, and only that one shows its regions and its warp button.
 func _tab_warp() -> void:
-	var near_pod: bool = world != null and world.has_method("near_pod") and world.near_pod()
-	if not near_pod:
-		_p("워프는 탐사정 근처에서만 가능합니다. (동굴 밖, 착륙선 옆으로 가세요)", UIStyle.HIGHLIGHT)
+	if not _near_pod():
+		var v := _card(_content, UIStyle.HIGHLIGHT, 0.9)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 14)
+		v.add_child(row)
+		row.add_child(UIGlyph.make("pod", UIStyle.fs(34), UIStyle.HIGHLIGHT))
+		var far := ""
+		if world != null and world.has_method("pod_position") and world.get("player") != null:
+			far = " (여기서 %s)" % Objective.distance_text(Objective.distance({"pos": world.pod_position()}, world.player.global_position))
+		row.add_child(UIStyle.para("워프는 탐사정 옆에서 할 수 있어요%s. 레이더의 흰 점이 탐사정이에요." % far, 18, UIStyle.TEXT))
 		if world != null and world.has_method("can_rescue") and world.can_rescue():
 			var sp: int = world.RESCUE_SP
-			_row("구조 비콘", "빠져나올 수 없는 곳에 갇혔다면 탐사정을 불러 착륙지로 돌아갑니다. 과학 점수 %d SP." % sp,
-				"탐사정 호출", GameState.science >= sp, func(): rescue_call(), UIStyle.HIGHLIGHT)
-	_p("행성을 고른 뒤 지역을 고르세요. 지금 행성의 다른 지역은 탐사정으로 짧게 날아가는 지역 이동입니다.", UIStyle.MUTED, 16)
-	var g := _grid()
-	for id in Planets.ORDER:
-		var p: Dictionary = Planets.ALL[id]
-		var sec_open: bool = Sectors.is_open(Sectors.of_planet(id))   # (every sector in free exploration)
-		var locked: bool = Travel.route_locked(id)
-		var here: bool = id == GameState.current_planet
-		var v := _card(g, UIStyle.ACCENT if locked else UIStyle.VIOLET, 0.9)
-		var head := HBoxContainer.new()
-		head.add_theme_constant_override("separation", 12)
-		head.add_child(PlanetIcon.make(id, 64.0))
-		var hv := VBoxContainer.new()
-		hv.add_child(UIStyle.kicker(p["short_name"], UIStyle.VIOLET))
-		hv.add_child(UIStyle.label(p["name"], 22, UIStyle.TEXT, "heavy"))
-		head.add_child(hv)
-		v.add_child(head)
-		v.add_child(UIStyle.label("★".repeat(int(p["difficulty"])) if p["difficulty"] > 0 else "거점", 18, UIStyle.HIGHLIGHT))
-		v.add_child(UIStyle.para(p["type_label"], 16, UIStyle.MUTED))
-		var status := []
-		if GameState.cores.has(id):
-			status.append("코어 회수")
-		if GameState.visited.has(id):
-			status.append("방문")
-		if not sec_open:
-			status.append("잠김 — 이전 성계의 관문을 먼저 여세요")
-		elif locked:
-			status.append("잠김 — 성계 코어 %d개 필요" % Sectors.core_total(Sectors.of_planet(id)))
-		if not status.is_empty():
-			v.add_child(UIStyle.para(" · ".join(status), 16, UIStyle.ACCENT if locked else UIStyle.GREEN))
-		var missing := []
-		var broken := []   # v4.7 B4: a broken item does nothing there either — named as broken, not as not owned
-		for r in p["recommended"]:
-			if not GameState.has_item(r):
-				missing.append(Items.by_id(r)["name"])
-			elif GameState.is_broken(r):
-				broken.append(Items.by_id(r)["name"])
-		if not missing.is_empty():
-			v.add_child(UIStyle.para("권장 장비 없음: " + ", ".join(missing), 16, UIStyle.HIGHLIGHT))
-		if not broken.is_empty():
-			v.add_child(UIStyle.para("권장 장비 고장: " + ", ".join(broken), 16, UIStyle.ACCENT))
-		var pid: String = id
-		var rsel := warp_region(id)
-		var chips := HFlowContainer.new()   # v4 §7: planet -> region
-		chips.add_theme_constant_override("h_separation", 6)
-		chips.add_theme_constant_override("v_separation", 6)
-		for r in Regions.list(id):
-			var rid: String = r["id"]
-			var c := UIStyle.style_button(Button.new(), UIStyle.GREEN, 16)
-			c.text = r["name"] + (" ●" if here and rid == GameState.current_region else "")
-			c.toggle_mode = true
-			c.focus_mode = Control.FOCUS_NONE
-			c.custom_minimum_size = Vector2(UIStyle.TOUCH, UIStyle.TOUCH)
-			c.set_pressed_no_signal(rid == rsel)
-			c.pressed.connect(func(): select_warp_region(pid, rid))
-			chips.add_child(c)
-		v.add_child(chips)
-		var at_spot: bool = here and rsel == GameState.current_region
-		var label := "현재 위치" if at_spot else ("지역 이동 · %s" % Regions.name_of(id, rsel) if here else "워프 · %s" % Regions.name_of(id, rsel))
-		var b := _button(label, near_pod and not locked and not at_spot, func(): warp_to(pid), UIStyle.VIOLET)
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.size_flags_vertical = Control.SIZE_EXPAND | Control.SIZE_SHRINK_END
-		v.add_child(b)
+			var enough: bool = GameState.science >= sp
+			_row("구조 비콘", "빠져나올 수 없는 곳에 갇혔나요? 탐사정을 불러 착륙지로 돌아가요. 과학 점수 %d점이 들어요." % sp,
+				"탐사정 부르기" if enough else "%d SP 부족" % (sp - GameState.science), enough, func(): rescue_call(), UIStyle.HIGHLIGHT)
+	_warp_cards = {}
+	var rec := Objective.planet()
+	if rec == GameState.current_planet:
+		rec = ""
+	if not Planets.ALL.has(_warp_open):
+		_warp_open = rec if rec != "" else GameState.current_planet
+	if rec != "":
+		_h("추천 행성", UIStyle.HIGHLIGHT)
+		_warp_card(rec)
+	for sector in Sectors.ORDER:
+		var list := Sectors.planets_in(sector).filter(func(id): return id != rec)
+		if list.is_empty():
+			continue
+		var name := Sectors.name_of(sector)
+		if Sectors.core_total(sector) > 0:
+			name += " · 코어 %d/%d" % [Sectors.cores_collected(sector), Sectors.core_total(sector)]
+		_h(name + ("" if Sectors.is_open(sector) else " · 잠김"), UIStyle.VIOLET if Sectors.is_open(sector) else UIStyle.MUTED)
+		for pid in list:
+			_warp_card(pid)
+
+## A planet in the warp list: its picture, name and danger on a heading that unfolds the rest.
+func _warp_card(pid: String) -> void:
+	var p: Dictionary = Planets.ALL[pid]
+	var here := pid == GameState.current_planet
+	var locked := _warp_locked(pid)
+	var col := UIStyle.GREEN if here else (UIStyle.MUTED if locked else UIStyle.VIOLET)
+	var f := UIKit.Fold.new(p["name"], func(body): _warp_fill(body, pid), pid == _warp_open, col, PlanetIcon.make(pid, 56.0))
+	f.name = "warp_" + pid
+	var stars := HBoxContainer.new()
+	stars.add_theme_constant_override("separation", 0)
+	stars.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stars.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	stars.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for i in int(p["difficulty"]):
+		stars.add_child(UIGlyph.make("star", UIStyle.fs(15), UIStyle.HIGHLIGHT))
+	f.line.add_child(stars)
+	var tag := "잠김" if locked else ("지금 여기" if here else ("코어 회수" if GameState.cores.has(pid) else ("거점" if p.get("is_hub", false) else ("방문" if GameState.visited.has(pid) else ""))))
+	if tag != "":
+		if locked:
+			f.line.add_child(UIGlyph.make("lock", UIStyle.fs(17), UIStyle.TEXT))
+		var tl := UIStyle.label(tag, 16, UIStyle.TEXT if locked else UIStyle.GREEN, "heavy")
+		tl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		f.line.add_child(tl)
+	f.toggled.connect(func(on: bool):
+		if on:
+			_warp_open = pid
+			for other in _warp_cards:
+				if other != pid and is_instance_valid(_warp_cards[other]) and _warp_cards[other].is_open():
+					_warp_cards[other].set_open(false, false))
+	_warp_cards[pid] = f
+	_content.add_child(f)
+
+## The unfolded part: what the planet is, what gear it asks for, its regions, and the warp button.
+func _warp_fill(body: Node, pid: String) -> void:
+	var focus := get_viewport().gui_get_focus_owner()
+	var held := focus.name if focus != null and body.is_ancestor_of(focus) else &""
+	for c in body.get_children():
+		body.remove_child(c)
+		c.queue_free()
+	var p: Dictionary = Planets.ALL[pid]
+	var here := pid == GameState.current_planet
+	var v := _card(body, UIStyle.VIOLET, 0.9)
+	v.add_theme_constant_override("separation", 12)
+	v.add_child(UIStyle.para(p["type_label"], 18, UIStyle.TEXT))
+	var missing := []
+	var broken := []   # v4.7 B4: a broken item does nothing there either — named as broken, not as not owned
+	for r in p["recommended"]:
+		if not GameState.has_item(r):
+			missing.append(Items.by_id(r)["name"])
+		elif GameState.is_broken(r):
+			broken.append(Items.by_id(r)["name"])
+	if not missing.is_empty():
+		v.add_child(UIStyle.para("권장 장비 없음: " + ", ".join(missing), 16, UIStyle.HIGHLIGHT))
+	if not broken.is_empty():
+		v.add_child(UIStyle.para("권장 장비 고장: " + ", ".join(broken), 16, UIStyle.HIGHLIGHT))
+	var rsel := warp_region(pid)
+	v.add_child(UIStyle.label("착륙할 지역", 17, UIStyle.GREEN, "heavy"))
+	var chips := HFlowContainer.new()   # v4 §7: planet -> region
+	chips.add_theme_constant_override("h_separation", 8)
+	chips.add_theme_constant_override("v_separation", 8)
+	for r in Regions.list(pid):
+		var rid: String = r["id"]
+		var c := UIStyle.style_button(Button.new(), UIStyle.GREEN, 17)
+		c.name = "region_" + rid
+		c.text = r["name"] + (" (지금 여기)" if here and rid == GameState.current_region else "")
+		c.toggle_mode = true
+		c.set_pressed_no_signal(rid == rsel)
+		c.pressed.connect(func(): select_warp_region(pid, rid))
+		chips.add_child(c)
+	v.add_child(chips)
+	var desc := String(Regions.get_region(pid, rsel).get("desc", ""))
+	if desc != "":
+		v.add_child(UIStyle.para(desc, 16, UIStyle.MUTED))
+	var region := Regions.name_of(pid, rsel)
+	var b := UIKit.button(UIKit.to_word(region) + " 지역 이동" if here else (UIKit.to_word(p["name"]) + " 워프" if rsel == "main" else "%s · %s 워프" % [p["name"], UIKit.to_word(region)]), "warp", UIStyle.VIOLET, true, 20)
+	b.name = "warp"
+	b.pressed.connect(func(): warp_to(pid))
+	v.add_child(b)
+	var why := ""
+	if here and rsel == GameState.current_region:
+		b.text = "지금 여기에 있어요"
+		b.disabled = true
+	elif not Sectors.is_open(Sectors.of_planet(pid)):   # (every sector is open in free exploration)
+		why = "이전 성계의 관문을 먼저 여세요"
+	elif _warp_locked(pid):
+		why = "성계 코어 %d개를 모으면 열려요" % Sectors.core_total(Sectors.of_planet(pid))
+	elif not _near_pod():
+		why = "탐사정 옆에서 할 수 있어요"
+	if why != "":
+		_shut(b, why)
+	for x in body.find_children("*", "BaseButton", true, false):
+		x.focus_mode = Control.FOCUS_ALL
+		if held != &"" and x.name == held:
+			x.grab_focus()
+	UIStyle.fit_tree(body)
 
 ## Shown when a gate core is recovered: the newly opened sector, or the ending after the last gate.
 func _tab_ending() -> void:
@@ -1047,7 +1382,8 @@ func _academy_concepts() -> void:
 		v.add_child(b)
 		_gallery[cid] = [k, title]
 	_refresh_gallery()
-	set_process(not _thumb_wait.is_empty())
+	if not _thumb_wait.is_empty():
+		set_process(true)
 
 ## A card's picture in the gallery: its thumbnail (loaded in the background) or a quiet frame.
 func _thumb_tile(pic: String) -> Control:

@@ -23,6 +23,8 @@ class StubPlayer extends Node3D:
 	func add_look(dx: float, dy: float) -> void:
 		turned += Vector2(dx, dy)
 
+const RESCUE_SP := 30
+
 class StubTools extends RefCounted:
 	var holding := false
 

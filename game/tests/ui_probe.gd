@@ -125,3 +125,42 @@ static func small_texts(n: Node, vp: Viewport, min_css: float) -> Array:
 			if fs < min_css - 0.05:
 				out.append("'%s' %.1f CSS px" % [str(c.text).left(20), fs])
 	return out
+
+## Visible words whose colour is too close to what is drawn under them (WCAG contrast below `ratio`):
+## the plates of the labels, buttons and panels around them, laid over the dark base.
+static func low_contrast(n: Node, ratio: float = 4.5) -> Array:
+	var out := []
+	for c in n.find_children("*", "Control", true, false):
+		if not (c is Label or c is Button) or not c.is_visible_in_tree() or c.text == "":
+			continue
+		var ink: Color = c.get_theme_color("font_color")
+		if c is Button and c.disabled:
+			ink = c.get_theme_color("font_disabled_color")
+		elif c is Button and c.button_pressed:
+			ink = c.get_theme_color("font_pressed_color")
+		var got := contrast(ink, _under(c))
+		if got < ratio:
+			out.append("'%s' %.2f:1" % [str(c.text).left(24), got])
+	return out
+
+static func _under(c: Control) -> Color:
+	var plates := []
+	var at: Node = c
+	while at is Control:
+		var sb: StyleBox = null
+		if at is Button:
+			sb = at.get_theme_stylebox("disabled" if at.disabled else ("pressed" if at.button_pressed else "normal"))
+		elif at is PanelContainer:
+			sb = at.get_theme_stylebox("panel")
+		elif at is Label:
+			sb = at.get_theme_stylebox("normal")
+		if sb is StyleBoxFlat:
+			plates.push_front(sb.bg_color)
+		at = at.get_parent()
+	var under := UIStyle.BG
+	for p in plates:
+		under = under.blend(p)
+	return under
+
+static func contrast(a: Color, under: Color) -> float:
+	return UIStyle.contrast(under.blend(a), under)

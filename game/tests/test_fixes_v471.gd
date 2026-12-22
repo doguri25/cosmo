@@ -193,15 +193,18 @@ const NOTES_HEAD := "위험 도감 · 과학 노트"
 
 func _notes_head(term) -> Control:
 	for l in term._content.find_children("*", "Label", true, false):
-		if l.text == NOTES_HEAD:
+		if l.text.begins_with(NOTES_HEAD):   # (v4.8: with their number)
 			return l
 	return null
 
-func _codex_grid(term) -> GridContainer:
-	for c in term._content.get_children():
-		if c is GridContainer:
-			return c
-	return null
+## v4.8: one list a planet; all of them opened here, so the page is as long as it was.
+func _open_codex(term) -> void:
+	for pid in load("res://data/planets.gd").ORDER:
+		term._codex_unfolded[pid] = true
+	term.open("codex")
+
+func _codex_cards(term) -> int:
+	return term._codex_folds.values().reduce(func(n, f): return n + f.body.get_child(0).get_child_count(), 0)
 
 ## F5: the codex builds its species cards over several frames (v4.7 B6). The hazard notes below them
 ## were there at once and slid down the page as each frame's cards came in. They are still built at
@@ -210,18 +213,17 @@ func test_the_codex_notes_wait_for_the_cards() -> void:
 	var codex := Species.codex()
 	var term = load("res://scripts/ui/terminal.gd").new()
 	tree.root.add_child(term)
-	term.open("codex")
+	_open_codex(term)
 	var head := _notes_head(term)
 	assert_true(head != null, "the notes' heading is built at once")
 	assert_false(head.is_visible_in_tree(), "hidden while the cards come in")
-	var g := _codex_grid(term)
 	var frames := 0
-	while g.get_child_count() < codex.size() and frames < 300:
+	while _codex_cards(term) < codex.size() and frames < 300:
 		await tree.process_frame
 		frames += 1
-		if g.get_child_count() < codex.size():
-			assert_false(head.is_visible_in_tree(), "frame %d: still hidden (%d of %d cards)" % [frames, g.get_child_count(), codex.size()])
-	assert_eq(g.get_child_count(), codex.size(), "every card built")
+		if _codex_cards(term) < codex.size():
+			assert_false(head.is_visible_in_tree(), "frame %d: still hidden (%d of %d cards)" % [frames, _codex_cards(term), codex.size()])
+	assert_eq(_codex_cards(term), codex.size(), "every card built")
 	assert_true(head.is_visible_in_tree(), "shown once the last card is in")
 	# left part-way and opened again: hidden again, then shown
 	term.show_tab("shop")
@@ -230,9 +232,8 @@ func test_the_codex_notes_wait_for_the_cards() -> void:
 	term.open("codex")
 	head = _notes_head(term)
 	assert_false(head.is_visible_in_tree(), "opened again: hidden while the cards come in")
-	g = _codex_grid(term)
 	frames = 0
-	while g.get_child_count() < codex.size() and frames < 300:
+	while _codex_cards(term) < codex.size() and frames < 300:
 		await tree.process_frame
 		frames += 1
 	assert_true(head.is_visible_in_tree(), "and shown once they are all in")

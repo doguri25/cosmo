@@ -195,7 +195,7 @@ func test_a_tap_that_stops_a_glide_presses_nothing() -> void:
 	var y0 := scroll.scroll_vertical
 	await tree.process_frame
 	assert_true(scroll.scroll_vertical != y0, "the list glides after the flick (%d → %d)" % [y0, scroll.scroll_vertical])
-	var b: Button = term._content.find_children("*", "Button", true, false).filter(func(x): return box.grow(-40.0).encloses(x.get_global_rect()) and not x.disabled)[0]
+	var b: Button = term._content.find_children("*", "Button", true, false).filter(func(x): return box.grow_individual(0, -40, 0, -40).encloses(x.get_global_rect()) and not x.disabled)[0]   # (v4.8: a planet's header is as wide as the list)
 	await _tap(b.get_global_rect().get_center(), [])
 	assert_eq(presses[0], 0, "the tap that stops the glide presses nothing")
 	var y1 := scroll.scroll_vertical
@@ -205,7 +205,7 @@ func test_a_tap_that_stops_a_glide_presses_nothing() -> void:
 	if not is_instance_valid(b):   # (pressed: the tab was rebuilt)
 		presses = _counted(term)
 		presses[0] = 0
-		b = term._content.find_children("*", "Button", true, false).filter(func(x): return box.grow(-40.0).encloses(x.get_global_rect()) and not x.disabled)[0]
+		b = term._content.find_children("*", "Button", true, false).filter(func(x): return box.grow_individual(0, -40, 0, -40).encloses(x.get_global_rect()) and not x.disabled)[0]
 	await _tap(b.get_global_rect().get_center(), [])
 	assert_eq(presses[0], 1, "the next tap presses")
 	term.queue_free()
