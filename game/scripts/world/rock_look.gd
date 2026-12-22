@@ -41,7 +41,7 @@ static func material(skin: Color, _glow: Color = Color.WHITE, opts: Dictionary =
 	m.shader = SHADER
 	m.set_shader_parameter("skin", skin)
 	var plant: Color = opts.get("plant", skin.lerp(Color(0.26, 0.4, 0.18), 0.65))
-	m.set_shader_parameter("moss_color", plant.darkened(0.3))
+	m.set_shader_parameter("moss_color", plant.darkened(0.38).lerp(skin, 0.25))   # (v4.8: less of a neon patch)
 	m.set_shader_parameter("dust_color", opts.get("dust", skin.lightened(0.3).lerp(Color(0.78, 0.7, 0.56), 0.35)))
 	m.set_shader_parameter("moss_amount", float(opts.get("moss", 0.35)))
 	m.set_shader_parameter("dust_amount", float(opts.get("dust_amount", 0.45)))

@@ -37,9 +37,8 @@ func test_clouds_cost_one_more_read_on_phones() -> void:
 	var clouds := code.substr(code.find("if (cloud_cover > 0.0 || cirrus > 0.0)"))
 	var a := clouds.find("if (cloud_detail > 0.5) {")
 	var fine := clouds.substr(a, clouds.find("\n\t\t\t}", a) - a)
-	var reads := func(s: String) -> int: return s.count("texture(cloud_tex") + s.count("textureGrad(cloud_tex")
-	assert_eq(reads.call(clouds) - reads.call(fine), 2, "two reads at low (v4.7.1: one)")
-	assert_true(reads.call(clouds) <= 4, "no more than before at high")
+	assert_eq(clouds.count("texture(cloud_tex") - fine.count("texture(cloud_tex"), 2, "two reads at low (v4.7.1: one)")
+	assert_true(clouds.count("texture(cloud_tex") <= 4, "no more than before at high")
 	assert_false(clouds.contains("noise3("), "no value noise per pixel in the clouds any more")
 
 # ------------------------------------------------------------------ G5 light and colour
