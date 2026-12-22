@@ -453,23 +453,21 @@ func test_touch_menu_button_opens_map_terminal_flashlight_help() -> void:
 	assert_true(hud.menu_open(), "it opens the menu")
 	var seen := {}
 	var on_map := func(): seen["map"] = true
-	var on_term := func(t): seen["terminal"] = t
+	var on_term := func(t): seen["settings" if t == "settings" else "terminal"] = t
 	var on_help := func(): seen["help"] = true
 	Events.open_map.connect(on_map)
 	Events.open_terminal.connect(on_term)
 	Events.open_help.connect(on_help)
-	for spec in [["지도", "map"], ["터미널", "terminal"], ["손전등", "flashlight"], ["조작", "help"]]:
+	for spec in [["지도", "map"], ["터미널", "terminal"], ["손전등", "flashlight"], ["조작", "help"], ["설정", "settings"]]:
 		if not hud.menu_open():
 			hud.menu_button.pressed.emit()
 		var b: Button = hud.menu_item(spec[1])
 		assert_true(b != null and b.is_visible_in_tree() and String(b.text).begins_with(spec[0]), "the menu has %s" % spec[0])
 		b.pressed.emit()
 		assert_false(hud.menu_open(), "%s closes the menu" % spec[0])
-	assert_true(seen.has("map") and seen.has("help") and seen.has("terminal"), "map, terminal and help open (%s)" % str(seen))
+	assert_true(seen.has("map") and seen.has("help") and seen.has("terminal") and seen.has("settings"), "map, terminal, help and settings open (%s)" % str(seen))
 	assert_eq(w.player.flashlight, 1, "the flashlight turns on")
-	hud.menu_button.pressed.emit()
-	hud.menu_item("hud_mode").pressed.emit()
-	assert_eq(hud.hud_mode, "minimal", "the menu changes the HUD mode")
+	hud.set_hud_mode("minimal")   # v4.8 U2: the HUD mode is one of the settings (설정 in the menu)
 	assert_true(hud.menu_button.is_visible_in_tree(), "the menu button stays in every mode")
 	hud.set_hud_mode("full")
 	Events.open_map.disconnect(on_map)

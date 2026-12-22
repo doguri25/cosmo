@@ -126,13 +126,18 @@ func test_death_enter_respawns() -> void:
 
 func test_title_enter() -> void:
 	GameState.reset()
-	DirAccess.remove_absolute(GameState.save_path)
+	for m in GameState.MODES:
+		DirAccess.remove_absolute(GameState.slot_path(m))
 	var t = load("res://scenes/title.tscn").instantiate()
 	t.standalone = true
 	tree.root.add_child(t)
 	await tree.process_frame
 	t._unhandled_input(_key(KEY_ENTER))
-	assert_true(GameState.has_save(), "Enter starts a new game")
+	assert_eq(t.page, "mode", "Enter: 새로 시작 (v4.8 U1: a new game in steps)")
+	for i in t.steps().size():
+		assert_false(GameState.has_save(), "nothing starts before the last step")
+		t._unhandled_input(_key(KEY_ENTER))
+	assert_true(GameState.has_save(), "Enter through the steps starts a new game")
 	t.queue_free()
 	GameState.reset()
 

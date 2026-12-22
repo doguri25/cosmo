@@ -29,7 +29,7 @@ var _content: VBoxContainer
 var _badge: Label
 var _title: Label             # "아르카디아 터미널": steps aside on a narrow screen (v4.4: it was cut mid-word)
 var _tab_buttons := {}
-var sound_button: Button          # spec v3.2 §3.3: sound settings over the terminal
+var settings_button: Button       # v4.8 U2: every setting, the sound among them
 var _planet_sel := ""
 var _warp_sel := {}           # v4 §7: planet id -> region chosen in the warp tab
 var _narrow := false
@@ -90,12 +90,10 @@ func _build() -> void:
 	head.add_child(gap)
 	_badge = UIStyle.label("", 22, UIStyle.HIGHLIGHT, "display")
 	head.add_child(_badge)
-	sound_button = UIStyle.style_button(Button.new(), UIStyle.VIOLET)
-	sound_button.text = "소리"
-	sound_button.tooltip_text = "소리 설정"
-	sound_button.focus_mode = Control.FOCUS_NONE
-	sound_button.pressed.connect(open_sound)
-	head.add_child(sound_button)
+	settings_button = UIKit.button("설정", "gear", UIStyle.VIOLET, false, 18)
+	settings_button.focus_mode = Control.FOCUS_NONE
+	settings_button.pressed.connect(open_settings.bind(false))
+	head.add_child(settings_button)
 	var close := UIStyle.style_button(Button.new(), UIStyle.ACCENT)
 	close.text = "닫기 T"
 	close.tooltip_text = "T · Tab · Esc"
@@ -169,6 +167,9 @@ func _apply_layout() -> void:
 		b.alignment = HORIZONTAL_ALIGNMENT_CENTER if _narrow else HORIZONTAL_ALIGNMENT_LEFT
 
 func open(t: String = "") -> void:
+	if t == "settings":   # v4.8 U2: the in-game menu's 설정 (the O key): the settings alone
+		open_settings(true)
+		return
 	if t.begins_with("puzzle:"):
 		_puzzle_key = t.substr(7)
 		var tries: int = GameState.puzzle_tries.get(_puzzle_key, 0)
@@ -216,12 +217,36 @@ func close_terminal() -> void:
 	if world:
 		world.ui_open = false
 
-## The sound settings panel over the terminal (it takes the keys until closed).
-func open_sound() -> void:
+## v4.8 U2: the settings over the terminal (they take the keys until closed); `alone`: opened from the
+## game, so closing them goes back to the game. The terminal hosts them there: it already stops the world.
+func open_settings(alone: bool = false) -> void:
+	if settings_panel() != null:
+		return
+	var s := SettingsPanel.new()
+	s.on_title = false
+	if alone:
+		visible = true
+		_frame.visible = false
+		if world:
+			world.ui_open = true
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	s.hud_mode_picked.connect(func(m: String):
+		if world != null and world.get("hud") != null:
+			world.hud.set_hud_mode(m))
+	s.closed.connect(func():
+		if alone:
+			close_terminal()
+			_frame.visible = true
+		else:
+			_page_stamp = -1   # the level or the word size may be another now
+			show_tab(tab))
+	add_child(s)
+
+func settings_panel() -> SettingsPanel:
 	for c in get_children():
-		if c is SoundPanel:
-			return
-	add_child(SoundPanel.new())
+		if c is SettingsPanel and not c.is_queued_for_deletion():
+			return c
+	return null
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not visible:
@@ -947,7 +972,7 @@ func _academy_row() -> void:
 		b.focus_mode = Control.FOCUS_NONE
 		b.set_pressed_no_signal(GameState.edu_level == lv)
 		var l: String = lv
-		b.pressed.connect(func(): GameState.set_edu_level(l); GameState.save_game(); _feedback = {}; show_tab(tab))
+		b.pressed.connect(func(): GameState.choose_edu_level(l); GameState.save_game(); _feedback = {}; show_tab(tab))
 		row.add_child(b)
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(12, 0)

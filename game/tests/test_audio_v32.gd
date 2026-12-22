@@ -309,14 +309,17 @@ func test_title_and_terminal_open_the_sound_panel() -> void:
 	var title = load("res://scripts/ui/title.gd").new()
 	title.standalone = true
 	tree.root.add_child(title)
-	assert_true(title.sound_button != null and title.sound_button.text.contains("소리"), "title has a sound button")
-	title.sound_button.pressed.emit()
+	title.settings_button.pressed.emit()   # v4.8 U2: the sound stands with the other settings
+	var snd: Button = title._settings.sound_button
+	assert_true(snd != null and snd.text.contains("소리"), "the title's settings have a sound button")
+	snd.pressed.emit()
 	assert_eq(_panels(title), 1, "it opens the panel")
 	title.queue_free()
 	var term = load("res://scripts/ui/terminal.gd").new()
 	tree.root.add_child(term)
-	assert_true(term.sound_button != null, "terminal has a sound button")
-	term.sound_button.pressed.emit()
+	assert_true(term.settings_button != null, "terminal has the settings")
+	term.settings_button.pressed.emit()
+	term.settings_panel().sound_button.pressed.emit()
 	assert_eq(_panels(term), 1, "it opens the panel")
 	term.queue_free()
 	await tree.process_frame

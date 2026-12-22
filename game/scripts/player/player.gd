@@ -165,7 +165,7 @@ func head_under() -> bool:
 
 ## HUD hint while the head is under ("" otherwise).
 func head_under_hint() -> String:
-	return "Space로 떠오르기" if head_under() else ""
+	return ("점프 버튼으로 떠오르기" if InputMode.by_touch() else "Space로 떠오르기") if head_under() else ""
 
 ## How far the helmet is under the surface (m; 0 out of the liquid).
 func head_depth() -> float:
@@ -226,18 +226,21 @@ func breath_short() -> bool:
 ## Status-panel line while swimming ("" otherwise): diving, stroking up, the suit's float with the head
 ## under, or how to dive from the surface (v4.2). Under water it shows the breath left.
 func swim_status() -> String:
-	if not swimming:
-		return ""
-	var breath := "숨 %d초" % int(floor(breath_seconds()))
-	if stroke < 0:
-		return "물속 · 잠수 중 · %s · 시선을 들면 멈춤 · Space로 떠오르기" % breath
-	if head_under():
-		if _dive_held:
-			return "물속 · 숨이 모자라 더 내려갈 수 없음 · %s · Space로 떠오르기" % breath
-		if stroke > 0:
+	return swim_words(stroke, head_under(), _dive_held, breath_seconds(), InputMode.by_touch()) if swimming else ""
+
+## v4.8 U4: on a touch screen the line names the 점프 button, not the Space key.
+func swim_words(going: int, under: bool, held: bool, breath_sec: float, touch: bool) -> String:
+	var breath := "숨 %d초" % int(floor(breath_sec))
+	var up := "점프 버튼으로 떠오르기" if touch else "Space로 떠오르기"
+	if going < 0:
+		return "물속 · 잠수 중 · %s · 시선을 들면 멈춤 · %s" % [breath, up]
+	if under:
+		if held:
+			return "물속 · 숨이 모자라 더 내려갈 수 없음 · %s · %s" % [breath, up]
+		if going > 0:
 			return "물속 · 위로 헤엄치는 중 · %s" % breath
-		return "물속 · 슈트가 떠오르는 중 · %s · %s" % [breath, head_under_hint()]
-	return "수영 · 이동 %d%% · Space 위로 · 아래를 보며 W 잠수" % int(round(swim_factor() * 100.0))
+		return "물속 · 슈트가 떠오르는 중 · %s · %s" % [breath, up]
+	return "수영 · 이동 %d%% · %s 위로 · 아래를 보며 %s 잠수" % [int(round(swim_factor() * 100.0)), "점프 버튼:" if touch else "Space", "앞으로 가면" if touch else "W"]
 
 ## v4.6: the jet boots wear by the ground walked (1 % per 150 m at Lv1), the dive kit by the time the
 ## helmet is under (1 % per 20 s) — only while each works, and not behind a menu.
@@ -286,7 +289,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	# mouse look: with the pointer locked (C), or while dragging with the right button
 	if event is InputEventMouseMotion and (Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or (event.button_mask & MOUSE_BUTTON_MASK_RIGHT) != 0):
-		add_look(event.relative.x * mouse_sensitivity, event.relative.y * mouse_sensitivity)
+		var d := GameState.look_by(event.relative * mouse_sensitivity, false)   # v4.8 U2: the settings
+		add_look(d.x, d.y)
 
 func _physics_process(dt: float) -> void:
 	var mv := Vector2.ZERO

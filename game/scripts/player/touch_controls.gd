@@ -15,13 +15,20 @@ extends CanvasLayer
 ##   laptops still wait for the first touch.
 ## - The HUD places the buttons clear of its panels (HUD.attach_touch / layout()); each is at least
 ##   UIStyle.TOUCH_CSS CSS px on the screen.
+## v4.8 (U4): every button has its icon over its name; 상호 lights up and takes the name of what stands
+## there (set_prompt); a faint ring at the lower left shows where the walking thumb goes.
 
 const RADIUS := 90.0
 const LOOK := 0.0055               # radians per logical px of drag
 const DESIGN := Vector2(118, 74)   # the button's size where that is big enough on the screen
 const GAP := 10.0
 const MARGIN := 16.0
-const SPECS := [["사용", "use", UIStyle.GREEN], ["상호", "interact", UIStyle.AMBER], ["점프", "jump", UIStyle.CYAN]]
+const SPECS := [["사용", "use", UIStyle.GREEN, "use"], ["상호", "interact", UIStyle.AMBER, "hand"], ["점프", "jump", UIStyle.CYAN, "jump"]]
+const REST_R := 62.0               # the ring at rest (smaller than the stick under a thumb)
+## What 상호 is called where it does something: [a word of the world's prompt, name, icon], first match.
+const THINGS := [["탐사정", "탐사정", "pod"], ["진입", "동굴", "cave"], ["나가기", "나가기", "back"], ["오벨리스크", "비석", "look"],
+	["정비소", "정비소", "wrench"], ["분석소", "분석소", "look"], ["상점", "상점", "bag"], ["임무", "대화", "talk"],
+	["이야기", "대화", "talk"], ["대화", "대화", "talk"], ["실험", "실험", "look"]]
 
 var world: Node = null
 var buttons := {}                  # act -> Button
@@ -34,6 +41,8 @@ var _last_look := Vector2.ZERO
 var _use_fingers := {}             # v4.5.2: index -> last spot on the canvas of each finger on 사용, in press order
 var _held := {}                    # act -> true while its button is down
 var _pad: Control
+var _prompt := ""                  # the world's prompt 상호 is named by now
+var _rest := Vector2.ZERO          # the middle of the resting ring
 
 func _ready() -> void:
 	layer = 9
@@ -48,6 +57,13 @@ func _ready() -> void:
 		var act: String = spec[1]
 		b.name = act
 		b.text = spec[0]
+		for st in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:   # the button's height is the icon's and the name's
+			var sb: StyleBox = b.get_theme_stylebox(st)
+			sb.content_margin_top = 2.0
+			sb.content_margin_bottom = 2.0
+			sb.content_margin_left = 4.0
+			sb.content_margin_right = 4.0
+		UIGlyph.over_button(b, spec[3], 40.0)
 		b.custom_minimum_size = DESIGN
 		b.size = DESIGN
 		b.add_theme_font_size_override("font_size", 20)
@@ -60,6 +76,7 @@ func _ready() -> void:
 			b.button_up.connect(func(): _button(act, false))
 		add_child(b)
 		buttons[act] = b
+	Events.interact_prompt.connect(set_prompt)
 	get_viewport().size_changed.connect(_on_resize)
 	_on_resize()
 	if InputMode.is_mobile_device():   # v4.4: a phone or tablet shows them at once (a laptop waits for a touch)
@@ -122,10 +139,47 @@ func place(rects: Dictionary) -> void:
 	for act in buttons:
 		var b: Button = buttons[act]
 		var r: Rect2 = rects[act]
-		b.custom_minimum_size = r.size
+		var big := clampf(r.size.y / DESIGN.y, 1.0, 1.5)
+		b.add_theme_font_size_override("font_size", int(roundf(20.0 * big * (1.0 + (UIStyle.text_scale - 1.0) * 0.5))))   # larger words: as far as the button holds them
+		UIGlyph.over_button(b, b.get_meta("glyph"), floorf(r.size.y - 6.0 - b.get_theme_font("font").get_height(b.get_theme_font_size("font_size"))))
+		b.custom_minimum_size = r.size   # (after the icon and the words shrank: a button is never smaller than those)
 		b.position = r.position
 		b.size = r.size
-		b.add_theme_font_size_override("font_size", int(roundf(20.0 * clampf(r.size.y / DESIGN.y, 1.0, 1.5))))
+
+## v4.8 U4: 상호 lights up and is called what it does here ("E · 탐사정 …" -> 탐사정); "" lets it rest.
+## (The world says its prompt every frame: only a new one changes anything.)
+func set_prompt(t: String) -> void:
+	if t == _prompt:
+		return
+	_prompt = t
+	var b: Button = buttons["interact"]
+	var is_on := t != ""
+	var thing := thing_of(t) if is_on else ["", SPECS[1][0], SPECS[1][3]]
+	b.text = thing[1]
+	UIGlyph.over_button(b, thing[2], b.get_meta("glyph_px"))
+	var sb := b.get_theme_stylebox("normal") as StyleBoxFlat
+	sb.bg_color = Color(UIStyle.AMBER, 0.62 if is_on else 0.14)
+	sb.border_color = UIStyle.HIGHLIGHT if is_on else Color(UIStyle.AMBER, 0.75)
+
+static func thing_of(prompt: String) -> Array:
+	for th in THINGS:
+		if prompt.contains(th[0]):
+			return th
+	return ["", "조사", "look"]
+
+## Where the ring rests: the lower left corner, or over the tool bar where that reaches the corner.
+func set_rest(sz: Vector2, tools: Rect2) -> void:
+	var r := REST_R
+	_rest = Vector2(MARGIN + r, sz.y - MARGIN - r)
+	if Rect2(_rest - Vector2(r, r), Vector2(r, r) * 2.0).grow(4.0).intersects(tools):
+		_rest.y = tools.position.y - 12.0 - r
+	_pad.queue_redraw()
+
+func rest_rect() -> Rect2:
+	return Rect2(_rest - Vector2(REST_R, REST_R), Vector2(REST_R, REST_R) * 2.0)
+
+func shows_rest() -> bool:
+	return _move_id == -1 and _rest != Vector2.ZERO
 
 ## The whole cluster on screen (the HUD keeps its panels out of it).
 func bounds() -> Rect2:
@@ -139,11 +193,13 @@ func _on_resize() -> void:
 	if hud == null:   # no HUD to ask (tests): its default radar and hotbar
 		var sz := get_viewport().get_visible_rect().size
 		place(layout(sz, sz.y > sz.x, button_size(get_viewport()), 452.0, sz.y - 124.0))
+		set_rest(sz, Rect2())
 
 func show_controls() -> void:
 	if visible:
 		return
 	visible = true
+	InputMode.fingers = true
 	if world != null and world.get("hud") != null and world.hud.has_method("attach_touch"):
 		world.hud.attach_touch(self)
 
@@ -185,7 +241,8 @@ func _aim(event: InputEvent) -> void:
 		var d: Vector2 = at - _use_fingers[event.index]
 		_use_fingers[event.index] = at
 		if event.index == _use_fingers.keys().back() and _held.get("use", false) and _can_steer():
-			world.player.add_look(d.x * LOOK, d.y * LOOK)
+			var turn := GameState.look_by(d * LOOK, true)   # v4.8 U2: the settings
+			world.player.add_look(turn.x, turn.y)
 
 ## A finger on 사용 lifted (or came down somewhere else: its lift was lost). The last one lets go of
 ## 사용 once the button itself is up (the button's own release comes before or after this one).
@@ -265,7 +322,8 @@ func _input(event: InputEvent) -> void:
 			var dl: Vector2 = event.position - _last_look
 			_last_look = event.position
 			if _can_steer():
-				world.player.add_look(dl.x * LOOK, dl.y * LOOK)
+				var turn := GameState.look_by(dl * LOOK, true)
+				world.player.add_look(turn.x, turn.y)
 
 ## A touch that no control took: the joystick on the left half, the view on the right half.
 func _unhandled_input(event: InputEvent) -> void:
@@ -290,6 +348,16 @@ func _unhandled_input(event: InputEvent) -> void:
 	_pad.queue_redraw()
 
 func _draw_pad() -> void:
+	if shows_rest():   # faint: where to put the thumb
+		var c := Color(UIStyle.TEXT, 0.34)
+		_pad.draw_circle(_rest, REST_R, Color(UIStyle.BG, 0.14))
+		_pad.draw_arc(_rest, REST_R - 1.5, 0, TAU, 48, c, 3.0, true)
+		_pad.draw_circle(_rest, 20.0, Color(UIStyle.TEXT, 0.2))
+		for a in 4:
+			var d := Vector2.UP.rotated(a * PI * 0.5)
+			var n := Vector2(-d.y, d.x)
+			var tip := _rest + d * (REST_R - 12.0)
+			_pad.draw_polyline(PackedVector2Array([tip - d * 9.0 + n * 9.0, tip, tip - d * 9.0 - n * 9.0]), c, 3.0, true)
 	if _move_id == -1:
 		return
 	_pad.draw_circle(_origin, RADIUS, Color(0.22, 0.88, 0.97, 0.12))

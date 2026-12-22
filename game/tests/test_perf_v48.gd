@@ -107,6 +107,30 @@ func test_desktop_gives_up_features_after_the_scale() -> void:
 	_done(r)
 	GameState.save_settings()
 
+## The last step is the low quality from the next landing on, told to the player; one who chose "high" in
+## the settings keeps it, and the settings' button gives everything back.
+func test_the_last_step_is_low_quality_where_the_game_chooses() -> void:
+	var told := []
+	var hear := func(t: String): told.append(t)
+	Events.toast.connect(hear)
+	var mode: String = GameState.quality_mode
+	for choice in ["auto", "high"]:
+		var r := _governor()
+		GameState.quality_mode = choice
+		GameState.perf_step = RenderBudget.MAX_STEP - 1
+		told.clear()
+		_feed(r[1], 40.0, 60)
+		assert_eq(GameState.perf_step, RenderBudget.MAX_STEP, choice)
+		assert_eq(GameState.quality, "low" if choice == "auto" else "high", choice + ": the quality of the next landing")
+		assert_eq(GameState.quality_for(choice), GameState.quality, choice + ": and of the next visit")
+		assert_eq(told.size(), 1 if choice == "auto" else 0, "%s: told once (%s)" % [choice, told])
+		GameState.reset_perf_step()
+		assert_eq(GameState.quality, "high", choice + ": given back")
+		_done(r)
+	Events.toast.disconnect(hear)
+	GameState.quality_mode = mode
+	GameState.save_settings()
+
 ## A slow spell in the first seconds after a landing (shaders, streaming) costs no feature.
 func test_no_feature_is_given_up_while_landing_settles() -> void:
 	var r := _governor()

@@ -136,6 +136,8 @@ func test_title_cards_fit_and_relayout() -> void:
 		var t = load("res://scenes/title.tscn").instantiate()
 		t.standalone = true
 		var vp := _in_viewport(sz, t)
+		t.start_new()   # v4.8 U1: the roles are the second step of a new game
+		t.next_step()
 		await _settle()
 		for id in t.role_buttons:
 			var b: Button = t.role_buttons[id]

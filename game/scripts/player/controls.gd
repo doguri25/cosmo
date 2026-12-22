@@ -11,6 +11,7 @@ const BINDINGS := {
 	"flashlight": [KEY_F], "map": [KEY_M], "terminal": [KEY_TAB, KEY_T],
 	"refill": [KEY_R], "pause": [KEY_ESCAPE], "mouse_lock": [KEY_C], "help": [KEY_H],
 	"hud_mode": [KEY_U], "hud_info": [KEY_I],   # v4.5 §2: HUD mode (full → minimal → hidden), status details
+	"settings": [KEY_O],   # v4.8 U2
 }
 
 static func ensure_actions() -> void:

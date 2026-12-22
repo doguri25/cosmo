@@ -41,6 +41,11 @@ func _initialize() -> void:
 			print("LOAD FAIL ", f)
 			failed += 1
 			continue
+		# v4.8: no settings (graphics choice, HUD mode, look, word size, level) from another file's tests
+		DirAccess.remove_absolute(gs.settings_path())
+		gs.quality_mode = "auto"
+		gs._take_settings({})
+		load("res://scripts/player/input_mode.gd").reset()   # nor a finger that played
 		for m in script.get_script_method_list():
 			var name: String = m["name"]
 			if not name.begins_with("test_"):
@@ -81,6 +86,7 @@ func _initialize() -> void:
 		await create_timer(0.25).timeout
 	DirAccess.remove_absolute("user://test_runner_save.json")
 	DirAccess.remove_absolute("user://test_runner_save_story.json")   # story-mode slot (v4)
+	DirAccess.remove_absolute("user://test_runner_save_settings.json")
 	# drop static caches so the engine doesn't report them as leaks at exit
 	ModelLib._parts_cache.clear()
 	Warmup.release()   # v4.2 §8: the session's kept shaders and shared assets

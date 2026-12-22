@@ -91,6 +91,7 @@ static func fit_fingers(vp: Viewport, handheld: bool) -> void:
 static func _refit() -> void:
 	var vp: Viewport = _fit_vp if is_instance_valid(_fit_vp) else null
 	finger = touch_px(vp, TOUCH) if _handheld else float(TOUCH)
+	text_floor = ceili(MENU_TEXT_CSS / maxf(css_per_px(vp), 0.01) - 0.001) if _handheld else 0
 
 ## v4.5: HUD text is at least TEXT_CSS CSS px on the screen (a 16 px label on a phone's 720 px canvas
 ## is about 8 CSS px).
@@ -98,7 +99,20 @@ const TEXT_CSS := 11.0
 
 ## Font size in logical px for `design` px text on a screen of `css` CSS px per logical px.
 static func text_px(design: int, css: float) -> int:
-	return maxi(design, ceili(TEXT_CSS / maxf(css, 0.01) - 0.001))
+	return roundi(maxi(design, ceili(TEXT_CSS / maxf(css, 0.01) - 0.001)) * text_scale)
+
+## v4.8 U5: text on the menu screens (everything built by label() and style_button()) is at least
+## MENU_TEXT_CSS CSS px on a phone or tablet: a 17 px line was about 9 CSS px on a phone. The HUD keeps
+## its own floor (TEXT_CSS, through text_px): it shares the screen with the world.
+const MENU_TEXT_CSS := 13.0
+static var text_floor := 0      # logical px, set with `finger`
+## v4.8 U2: the player's text size (설정 · 글자 크기): 1.0 보통, LARGE_TEXT 크게.
+const LARGE_TEXT := 1.18
+static var text_scale := 1.0
+
+## The font size in logical px of `design` px text on this screen, at the player's text size.
+static func fs(design: int) -> int:
+	return maxi(maxi(roundi(design * text_scale), FS_LABEL), roundi(text_floor * text_scale))
 
 ## The smallest button: finger tall, and 44 CSS px wide (a row of tabs must still fit a phone).
 static func finger_size() -> Vector2:
@@ -217,10 +231,26 @@ static func slant(fill: Color, border: Color, bw: int = 2, margin_h: float = 22.
 	sb.content_margin_bottom = margin_v
 	return sb
 
+## Tall elements (cards to choose from): upright, with the panel's cut corners.
+static func card(fill: Color, border: Color, bw: int = 2, margin_h: float = 20.0, margin_v: float = 10.0) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = fill
+	sb.border_color = border
+	sb.set_border_width_all(bw)
+	sb.corner_radius_top_right = 18
+	sb.corner_radius_bottom_left = 18
+	sb.corner_detail = 1
+	sb.content_margin_left = margin_h
+	sb.content_margin_right = margin_h
+	sb.content_margin_top = margin_v
+	sb.content_margin_bottom = margin_v
+	return sb
+
 # ------------------------------------------------------------------ widgets
 const STAGGER := 0.05   # cards appear 0.05 s apart (spec v2 §5)
 
 static func style_button(b: Button, col: Color = PRIMARY, size: int = FS_BODY) -> Button:
+	b.language = WHOLE_WORDS
 	b.add_theme_stylebox_override("normal", slant(Color(col, 0.14), Color(col, 0.75)))
 	b.add_theme_stylebox_override("hover", slant(Color(col, 0.32), col))
 	b.add_theme_stylebox_override("pressed", slant(col, col))
@@ -234,7 +264,8 @@ static func style_button(b: Button, col: Color = PRIMARY, size: int = FS_BODY) -
 	b.add_theme_color_override("font_hover_pressed_color", BG)
 	b.add_theme_color_override("font_disabled_color", MUTED)
 	b.add_theme_font_override("font", font("heavy"))
-	b.add_theme_font_size_override("font_size", maxi(size, FS_LABEL))
+	b.set_meta("fs", maxi(size, FS_LABEL))   # the design size: the HUD fits it to its own floor (_fit_text)
+	b.add_theme_font_size_override("font_size", fs(size))
 	b.custom_minimum_size = b.custom_minimum_size.max(finger_size())
 	b.pressed.connect(func(): Audio.play("ui_click", -12.0))
 	b.mouse_entered.connect(func(): if not b.disabled: Audio.ui_hover())
@@ -258,11 +289,16 @@ static func cta_button(b: Button, col: Color = ACCENT, size: int = 26) -> Button
 	b.custom_minimum_size = b.custom_minimum_size.max(Vector2(finger_size().x, maxf(64.0, finger)))
 	return b
 
+## v4.8 U: Korean lines break between words, not inside one ("보세 / 요."): the line breaker's phrase mode.
+const WHOLE_WORDS := "ko-u-lw-phrase"
+
 static func label(text: String, size: int = FS_BODY, col: Color = TEXT, kind: String = "body") -> Label:
 	var l := Label.new()
 	l.text = text
+	l.language = WHOLE_WORDS
 	l.add_theme_font_override("font", font(kind))
-	l.add_theme_font_size_override("font_size", maxi(size, FS_LABEL))
+	l.set_meta("fs", maxi(size, FS_LABEL))
+	l.add_theme_font_size_override("font_size", fs(size))
 	l.add_theme_color_override("font_color", col)
 	return l
 
@@ -271,7 +307,32 @@ static func para(text: String, size: int = FS_BODY, col: Color = TEXT) -> Label:
 	var l := label(text, size, col)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	l.resized.connect(no_orphan.bind(l))
 	return l
+
+## v4.8 U: no last line with a syllable or two alone on it ("…갈 수 있어 / 요."): Hangul may break inside a
+## word, so a paragraph a hair too wide left its last syllable behind. The lines are made a little
+## narrower instead, so the last one takes a few syllables more. Called when a paragraph gets its width;
+## call it again after changing the words of one that keeps it.
+static func no_orphan(l: Label, words_changed: bool = false) -> void:
+	if (not words_changed and is_equal_approx(l.get_meta("lines_for", -1.0), l.size.x)) or l.size.x < 40.0:
+		return
+	l.set_meta("lines_for", l.size.x)
+	var sb: StyleBoxEmpty = l.get_meta("lines_box") if l.has_meta("lines_box") else null
+	if sb != null:
+		sb.content_margin_right = 0.0
+	var n := l.get_line_count()
+	if n < 2 or l.max_lines_visible > 0 or l.text.contains("\n"):
+		return
+	var px := float(l.get_theme_font_size("font_size"))
+	var last := l.get_character_bounds(l.text.length() - 1)
+	if last.end.x - last.size.x > px * 2.2 or last.size.x <= 0.0:
+		return
+	if sb == null:
+		sb = StyleBoxEmpty.new()
+		l.set_meta("lines_box", sb)
+		l.add_theme_stylebox_override("normal", sb)
+	sb.content_margin_right = minf(ceilf(px * 3.4 / float(n - 1)), l.size.x * 0.3)
 
 ## Spaced-out latin tag ("MISSION", "OXYGEN").
 static func kicker(text: String, col: Color = PRIMARY, size: int = FS_LABEL) -> Label:

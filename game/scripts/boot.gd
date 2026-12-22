@@ -13,7 +13,7 @@ func _ready() -> void:
 	WebHooks.restore_saves()          # v4.4 review: a save made as the page hid, kept in localStorage
 	GameState.load_latest()   # spec v4 §9: the slot (story / free) played last
 	if not GameState.has_save():
-		GameState.quality = default_quality()
+		GameState.quality = GameState.quality_for(GameState.quality_mode)   # v4.8 U2: the setting ("auto": default_quality)
 	var args := read_args()
 	apply_args(args)
 	call_deferred("_route", args)

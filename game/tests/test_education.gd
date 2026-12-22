@@ -118,8 +118,9 @@ func test_title_level_select() -> void:
 	t.standalone = true
 	tree.root.add_child(t)
 	await tree.process_frame
-	assert_eq(t.level_buttons.size(), 3, "three learning levels")
-	t.select_level("elementary")
+	t.open_settings()   # v4.8 U2: the learning level stands with the other settings
+	assert_eq(t._settings.level_buttons.size(), 3, "three learning levels")
+	t._settings.level_buttons["elementary"].pressed.emit()
 	assert_eq(GameState.edu_level, "elementary", "level picked on the title screen")
 	t.queue_free()
 	GameState.reset()
@@ -161,7 +162,9 @@ func test_level_choice_persists() -> void:
 	t.standalone = true
 	tree.root.add_child(t)
 	await tree.process_frame
-	t.select_level("elementary")
+	t.open_settings()
+	t._settings.level_buttons["elementary"].pressed.emit()
+	t._settings.close()
 	t.continue_game()
 	assert_eq(GameState.edu_level, "elementary", "continue keeps the level picked on the title")
 	GameState.load_game()
