@@ -52,6 +52,8 @@ var _lights := 0
 
 func _ready() -> void:
 	if auto_build:
+		if PackGate.hold(get_tree(), PackGate.CAVE):   # v4.8 P: (its creatures are in the planet's packs)
+			return
 		var id: String = get_tree().get_meta("cave_planet", GameState.current_planet)
 		build(id)
 		if SceneCover.is_up(get_tree()) and not headless_fast:   # v4.5 §1: entered from the planet

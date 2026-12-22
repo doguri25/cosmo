@@ -309,9 +309,10 @@ func _warm_lights() -> void:
 ## warm_build_step() has built every part), rig (in front of the warp's camera, with the warm-up
 ## lights)]; the caller builds the scene a part a step, then draws the proxies a step at a time
 ## (WarmupIdle, WarmupPre: the viewport draws once per step, its camera sees only the proxies), keeps
-## each drawn material, marks `ctx` drawn and frees the viewport. [] when already warm.
+## each drawn material, marks `ctx` drawn and frees the viewport. [] when already warm, or (v4.8 P) while
+## the ship's pack is not here: a scene without the ship would count as warmed.
 static func warm_host(parent: Node, ctx: String) -> Array:
-	if Warmup.is_drawn(ctx):
+	if Warmup.is_drawn(ctx) or not PlanetPacks.try_mount(PlanetPacks.SHIP):
 		return []
 	var vp := SubViewport.new()
 	vp.name = "WarpWarmup"
