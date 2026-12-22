@@ -338,7 +338,7 @@ func _process(dt: float) -> void:
 			_model.rotation.z = sin(_t * 0.9 + _phase) * 0.04
 			_model.scale.y = _model.scale.x * (1.0 + sin(_t * 1.7 + _phase) * 0.03)
 		"water":
-			position.y = water_level + sin(_t * 1.1 + _phase) * 0.12
+			position.y = hf.water_level + sin(_t * 1.1 + _phase) * 0.12   # the sea of now (a tide or a tsunami lifts it)
 			rotation.y += dt * 0.08
 		"fly":
 			if brain != null and brain.state != "wander":

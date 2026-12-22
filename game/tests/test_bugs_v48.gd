@@ -317,3 +317,26 @@ func test_the_candle_goes_out_before_the_oxygen_is_used_up() -> void:
 	for q in load("res://data/education.gd").QUIZ:
 		if q["concept"] == "fire_needs":
 			assert_false(String(q["why"]).contains("산소를 다 쓰"), q["id"] + ": the oxygen runs short, not out")
+
+# ------------------------------------------------------------------ creatures
+## Floating animals (the sail jellyfish, the lotuses) ride the water: when a tide or a tsunami lifts the
+## sea they lay under it, at the height the sea had when they were made.
+func test_floating_animals_ride_the_rising_sea() -> void:
+	var w = await _fake("thalassia")
+	var at := Vector3.INF
+	for r in range(200, 900, 20):
+		if at == Vector3.INF and w.hf.height_at(float(r), 0.0) < w.hf.water_level - 4.0:
+			at = Vector3(r, w.hf.water_level, 0.0)
+	assert_true(at != Vector3.INF, "open sea")
+	var c := Creature.new()
+	w.add_child(c)
+	c.setup(load("res://data/species.gd").by_id("sail_siphon"), at, w.hf, w.hf.water_level, 0.0)
+	c.set_process(false)
+	c._process(0.05)
+	assert_near(c.position.y, w.hf.water_level, 0.3, "afloat")
+	w.hf.water_level += 2.0   # the tide comes in
+	for i in 60:
+		c._process(0.05)
+	assert_near(c.position.y, w.hf.water_level, 0.3, "still afloat at high tide")
+	w.hf.water_level -= 2.0
+	await _free(w)
