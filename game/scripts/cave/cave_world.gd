@@ -461,7 +461,7 @@ func exit_cave() -> void:
 func scan_targets() -> Array:
 	if GameState.cores.has(planet_id):
 		return []   # the altar is empty
-	return [{"pos": _core_pos, "radius": 3.0, "title": "봉인 코어", "sub": "스캐너로 해독해 회수", "on_scan": func(): collect_core()}]
+	return [{"pos": _core_pos, "radius": 3.0, "title": "봉인 코어", "sub": "성소가 봉인되어 있어요" if _sealed() else "스캐너로 해독해 회수", "on_scan": func(): collect_core()}]
 
 ## Footsteps in a cave: ice, sandstone or rock by planet (spec v3.2 §3.2).
 func footstep_surface(_feet: Vector3) -> String:

@@ -40,6 +40,46 @@ func test_the_first_screen_with_a_saved_game_warms_quickly() -> void:
 
 ## Measured on a phone's second visit (no GPU): a rest in proportion after each compile left the title thirteen
 ## draws in ten seconds, and what it does not do the loading screen does.
+## Measured on a phone's first visit: the first landing looks at the town, but the intro warmed the view away
+## from it first; the loading screen drew the town's programs (3.1 -> 4.0 s).
+func test_the_intro_prepares_the_town_for_a_first_landing() -> void:
+	for been in [false, true]:
+		GameState.reset()
+		if been:
+			GameState.visited["novaterra"] = true
+		var rest := false
+		var late := 0
+		var town := 0
+		for it in WarmupPre.build_queue("novaterra", "low"):
+			if not it.has("r") or it["state"] == "shadow":
+				continue
+			var r: Dictionary = it["r"]
+			var seen: bool = it["state"] in r.get("around", {}).get("novaterra", [])
+			if seen:
+				town += 1
+				late += int(rest)
+			elif not it["state"] in r.get("first", {}).get("novaterra", []):
+				rest = true
+		assert_true(town >= 15, "the record knows the town (%d)" % town)
+		if been:
+			assert_true(late > 0, "back again: in its turn")
+		else:
+			assert_eq(late, 0, "the first landing: before the rest of the planet")
+	GameState.reset()
+
+## (review) `이어하기` waits only for the planet it lands on: the other planets' draws take the usual rests.
+func test_quick_is_for_the_planet_of_the_saved_game() -> void:
+	var pre := WarmupPre.new()
+	pre.planet = "aether"
+	pre.queue = [{"r": {"planets": {"aether": 3.0}}, "state": ""}]
+	assert_true(pre.hurries(WarmupPre.QUICK), "its own draws")
+	assert_false(pre.hurries(WarmupPre.PACED), "on the other pages never")
+	pre.queue = [{"r": {"planets": {"pyro": 3.0}}, "state": ""}]
+	assert_false(pre.hurries(WarmupPre.QUICK), "another planet's")
+	pre.queue = [{"warp": "warp:low"}]
+	assert_false(pre.hurries(WarmupPre.QUICK), "the warp")
+	pre.free()
+
 func test_quick_does_not_wait_in_proportion() -> void:
 	assert_eq(WarmupPre.wait_after(850.0, 66.0, false), 18, "the other pages: in proportion to what the frame cost")
 	assert_eq(WarmupPre.wait_after(850.0, 66.0, true), 2, "quickly: two frames, for a press to be seen")

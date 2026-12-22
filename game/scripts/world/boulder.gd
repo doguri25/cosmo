@@ -88,6 +88,10 @@ func _ready() -> void:
 		look.position = -aabb.get_center() * s
 		add_child(look)
 
+## How near its middle comes to somebody it hits.
+func reach() -> float:
+	return radius + Player.CAPSULE_RADIUS + 0.35
+
 ## The landing's shields turn a boulder back (v4.8.1: they rolled over the spot where the explorer wakes up
 ## again and carried them off, or killed them once more).
 func _stop_at_landing() -> void:
@@ -96,7 +100,7 @@ func _stop_at_landing() -> void:
 	for s in world.landing_shields():
 		var out: Vector2 = Vector2(global_position.x, global_position.z) - s[0]
 		var d := out.length()
-		if d >= float(s[1]) + radius or d < 0.01:
+		if d >= float(s[1]) + reach() or d < 0.01:
 			continue
 		var n := out / d
 		var inward := -Vector2(linear_velocity.x, linear_velocity.z).dot(n)
@@ -130,7 +134,7 @@ func _physics_process(dt: float) -> void:
 		Audio.spot("boulder_%d" % (_id % 3), "boulder_roll", global_position, -4.0 + minf(linear_velocity.length(), 10.0) * 0.6, 70.0)
 	var to_pl: Vector3 = pl.global_position - global_position
 	var sp := impact_speed(linear_velocity, to_pl)
-	if _hit_cd <= 0.0 and to_pl.length() < radius + Player.CAPSULE_RADIUS + 0.35 and sp > 0.0:
+	if _hit_cd <= 0.0 and to_pl.length() < reach() and sp > 0.0:
 		var h := hit(mass, sp)
 		if h["dmg"] > 0.0:
 			_hit_cd = HIT_COOLDOWN

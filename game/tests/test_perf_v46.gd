@@ -293,6 +293,8 @@ func test_computer_warm_up_rests_while_the_explorer_moves() -> void:
 ## landing's loading screen warms that in any case): measured, they compiled in place in the first
 ## minute of play.
 func test_pre_queue_puts_the_planet_unlit_before_what_is_at_hand() -> void:
+	GameState.reset()
+	GameState.visited["novaterra"] = true   # (the very first landing puts the town before both: test_perf_v481)
 	for q in ["high", "low"]:
 		Warmup.release()
 		var start := "novaterra"
@@ -315,6 +317,7 @@ func test_pre_queue_puts_the_planet_unlit_before_what_is_at_hand() -> void:
 				rest += 1
 		assert_true(rest > 0 and first_hand >= 0, "%s: both in the queue (%d unlit, at hand from %d)" % [q, rest, first_hand])
 		assert_true(last_rest < first_hand, "%s: the planet unlit (last at %d) before what is at hand (from %d)" % [q, last_rest, first_hand])
+	GameState.reset()
 	Warmup.release()
 
 ## A held cut's batch draws a caster unlit with its shadow pass, not the shadow pass on a proxy of its own.

@@ -53,3 +53,11 @@ test("a shell that cannot be read: nobody knows", async () => {
   browser({ "exolens-4.8.0-aaaaaaaaaa": page(V48), "exolens-4.3.0-e": "?" }, null);
   assert.equal(await offlineNeeds("4.8.1-c"), null);
 });
+
+// The old build's page, opened from its cache on a slow link, swept what the new build had downloaded.
+test("beside a newer build's shell: nothing is swept", async () => {
+  browser({ "exolens-4.8.0-aaaaaaaaaa": page(V48), "exolens-4.8.1-c": null }, V48.version);
+  assert.equal(await offlineNeeds(V48.version), null);
+  browser({ "exolens-4.9.0-a": page(V47), "exolens-4.10.0-c": null }, "4.9.0-a");
+  assert.equal(await offlineNeeds("4.9.0-a"), null, "4.10 is newer than 4.9");
+});

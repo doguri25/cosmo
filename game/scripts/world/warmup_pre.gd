@@ -202,8 +202,11 @@ static func build_queue(start: String, q: String) -> Array:
 				add.call(r, st)
 	for it in again + plain:
 		add.call(it[0], it[1])
+	# v4.8.1: the very first landing at Nova Terra looks at the town (planet_world), which the record, made by
+	# somebody who has been there, has all round them
+	var town: bool = start == "novaterra" and not GameState.visited.has(start)
 	for r in mine:   # v4.7 P: then the view all round the landing spot (high: AROUND_EARLY)
-		if AROUND_EARLY.has(q) and float(r["planets"][start]) > 0.0:
+		if town or AROUND_EARLY.has(q) and float(r["planets"][start]) > 0.0:
 			for st in r.get("around", {}).get(start, []):
 				if not queued.has(r["sig"] + "#" + st) and not Warmup.drawn_in(r["sig"], st):
 					add.call(r, st)
@@ -295,7 +298,7 @@ func _process(_dt: float) -> void:
 	if SceneCover.of(get_tree()) != null:
 		return   # v4.5: the game is starting (its cover is coming up): no warm frame now
 	var mode: int = gate.call() if gate.is_valid() else PACED
-	_quick = mode == QUICK
+	_quick = hurries(mode)
 	if mode == NONE:
 		return
 	if mode == BURST:   # v4.6 P: nothing on screen moves: a batch now, and again next frame
@@ -318,6 +321,10 @@ func _process(_dt: float) -> void:
 		_warm_frame = true
 		get_viewport().disable_3d = _proxy == null   # (a warp step draws in its own viewport)
 		Warmup.stamp("pre_step:" + ("proxy" if _proxy != null else "warp"))   # (perf trace)
+
+## QUICK is for what `이어하기` waits for, the draws of the planet it lands on; the others take the usual rests.
+func hurries(mode: int) -> bool:
+	return mode == QUICK and not queue.is_empty() and queue[0].has("r") and (queue[0]["r"]["planets"] as Dictionary).has(planet)
 
 ## The frames to wait after a warm frame of `frame_ms`, where a frame of this screen takes `base`.
 static func wait_after(frame_ms: float, base: float, quick: bool) -> int:

@@ -381,7 +381,9 @@ func test_pre_queue_puts_the_view_all_round_after_the_first_frame() -> void:
 ## loading screen, and its first visit compiled nothing turning round.
 func test_pre_queue_at_low_keeps_the_planet_unlit_after_the_first_frame() -> void:
 	Warmup.release()
+	GameState.reset()
 	var start := "novaterra"
+	GameState.visited[start] = true   # (the very first landing puts the town before it: test_perf_v481)
 	var queue: Array = WarmupPre.build_queue(start, "low")
 	var seen_rest := false
 	var early := []
@@ -399,6 +401,7 @@ func test_pre_queue_at_low_keeps_the_planet_unlit_after_the_first_frame() -> voi
 			early.append("[%s] %s" % [st, r["sig"].substr(0, 50)])
 	assert_true(seen_rest, "the planet unlit is queued")
 	assert_eq(early, [], "no lit state of the view all round before the planet unlit")
+	GameState.reset()
 	Warmup.release()
 
 func _frames_for(ms: int, each: Callable = Callable()) -> void:

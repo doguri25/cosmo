@@ -53,7 +53,7 @@ var _narrow := false
 var academy_view := "concepts"
 var _feedback := {}           # last quiz answer: {q, ok, reward}
 var _quiz_round := 0               # questions gone past
-var _round_from := 0               # and where among them every one of the level had been answered
+var _round_from := -1              # and where among them the row of all the answered ones began (-1: not begun)
 var _puzzle_key := ""
 var _puzzle_qs: Array = []
 var _puzzle_i := 0
@@ -1330,7 +1330,7 @@ func _academy_row() -> void:
 		b.focus_mode = Control.FOCUS_NONE
 		b.set_pressed_no_signal(GameState.edu_level == lv)
 		var l: String = lv
-		b.pressed.connect(func(): GameState.choose_edu_level(l); GameState.save_game(); _feedback = {}; show_tab(tab))
+		b.pressed.connect(func(): GameState.choose_edu_level(l); GameState.save_game(); _feedback = {}; _round_from = -1; show_tab(tab))
 		row.add_child(b)
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(12, 0)
@@ -1495,17 +1495,20 @@ func current_quiz() -> Dictionary:
 	var pool := Education.quiz(GameState.edu_level)
 	for q in pool:
 		if not GameState.quiz_done.has(q["id"]) and not GameState.quiz_tried.has(q["id"]):
-			_round_from = _quiz_round + 1
+			_round_from = -1
 			return q
 	# all of them answered: round again, the ones answered wrong first
 	var wrong := pool.filter(func(q): return not GameState.quiz_done.has(q["id"]))
 	pool = wrong + pool.filter(func(q): return GameState.quiz_done.has(q["id"]))
-	return pool[maxi(0, _quiz_round - _round_from) % pool.size()] if not pool.is_empty() else {}
+	if _round_from < 0:
+		_round_from = _quiz_round
+	return pool[(_quiz_round - _round_from) % pool.size()] if not pool.is_empty() else {}
 
 ## `다음 문제`.
 func next_quiz() -> void:
 	# (a wrong one answered right leaves the front of the row: the next has moved up into its place)
-	if not (_feedback.get("ok", false) and _feedback.get("again", false)):
+	# (and a lens quiz in between was none of the row)
+	if not (_feedback.get("ok", false) and _feedback.get("again", false)) and not (_round_from >= 0 and _feedback.get("lens", false)):
 		_quiz_round += 1
 	_feedback = {}
 	show_tab("academy")
@@ -1585,8 +1588,9 @@ func answer(qid: String, choice: int) -> void:
 	var q := Education.question(qid)
 	var ok := Education.grade(qid, choice)
 	var again: bool = GameState.quiz_tried.has(qid) and not GameState.quiz_done.has(qid)
+	var lens: bool = GameState.pending_quiz.has(qid)
 	var reward := GameState.answer_quiz(qid, ok)
-	_feedback = {"q": q, "ok": ok, "reward": reward, "again": again}
+	_feedback = {"q": q, "ok": ok, "reward": reward, "again": again, "lens": lens}
 	Audio.play("scan_done" if ok else "ui_error", -8.0)
 	show_tab("academy")
 

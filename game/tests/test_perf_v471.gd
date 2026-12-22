@@ -10,8 +10,9 @@ extends "res://tests/test_case.gd"
 ##    takes the view all round in its other light states too (the tool lights: scanner and laser) (P2/F6).
 ## Counters and frame orders only (no absolute times: the machine running the tests may be busy).
 
-## A planet whose first look leaves draws behind the explorer (v4.8.1: Nova Terra's first landing shows the whole town).
-const AWAY := "aether"
+## A first look that leaves draws behind the explorer: Nova Terra's by somebody who has been there (v4.8.1:
+## the very first landing looks at the whole town).
+const AWAY := "novaterra"
 const PW = preload("res://scripts/world/planet_world.gd")
 var _pw: Script = load("res://scripts/world/planet_world.gd")
 
@@ -26,6 +27,8 @@ func after_each(_t) -> void:
 func _world(id: String, quality: String, fast := false) -> Node:
 	GameState.reset()
 	GameState.quality = quality
+	if id == AWAY:
+		GameState.visited[id] = true
 	var w = load("res://scripts/world/planet_world.gd").new()
 	w.headless_fast = fast
 	tree.root.add_child(w)
@@ -269,7 +272,7 @@ func test_high_landing_after_the_title_warmed_part_of_the_view_all_round() -> vo
 		for st in sts:
 			Warmup.mark_drawn(r["sig"], st)
 		marked[r["sig"]] = true
-	assert_true(marked.size() > 4, "the title warmed part of the recorded view all round (%d)" % marked.size())
+	assert_true(marked.size() > 5, "the title warmed part of the recorded view all round (%d)" % marked.size())
 	var w = await _world(AWAY, "high")
 	assert_true(w.warms_around(), "(no intro: the view all round at the landing)")
 	var draws := Warmup.draws(w, w.warm_context())

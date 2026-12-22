@@ -479,7 +479,9 @@ func _process(dt: float) -> void:
 	for d in defs:
 		if d["kind"] != "zone" and d.get("scope", "") != "zones":
 			continue
-		var inside := on_thin_ice(feet) if d["id"] == "thin_ice" else zone_intensity(d["id"], feet) > 0.0
+		var inside := zone_intensity(d["id"], feet) > 0.0
+		if d["id"] == "thin_ice":   # (a hop over the ice is not leaving it)
+			inside = inside and (on_thin_ice(feet) or bool(_zone_inside.get("thin_ice", false)) and not pl.is_on_floor())
 		if inside and not _zone_inside.get(d["id"], false):
 			Events.notify("주의 · " + d["warn_text"])
 			note_once(d["note_id"], d["id"])

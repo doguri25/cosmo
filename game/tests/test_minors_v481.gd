@@ -87,6 +87,20 @@ func test_the_thin_ice_notice_comes_on_the_ice_only() -> void:
 	hd._process(0.1)
 	assert_true(_notes.any(func(t): return t.contains(warn)), "the notice on the ice")
 	assert_true(hd.status_text().contains("얇은 얼음"), "the zone line on the ice")
+	# (review) the notice says to keep moving: a hop is not leaving the ice, and each one warned again
+	var at: Vector3 = w.player.global_position
+	for k in 3:
+		w.player.global_position = at + Vector3(0, 2.5, 0)
+		hd._process(0.1)
+		assert_true(hd.status_text().contains("얇은 얼음"), "the line stays through a hop")
+		w.player.global_position = at
+		hd._process(0.1)
+	assert_eq(_notes.filter(func(t): return t.contains(warn)).size(), 1, "one notice, however often they hop")
+	w.player.global_position = at + Vector3(float(z["r"]) + 5.0, 2.5, 0)
+	hd._process(0.1)
+	w.player.global_position = at
+	hd._process(0.1)
+	assert_eq(_notes.filter(func(t): return t.contains(warn)).size(), 2, "back from outside: said again")
 	await _free(w)
 
 # ------------------------------------------------------------------ F3/F4: two pictures that contradicted their labels
@@ -140,6 +154,14 @@ func test_boulders_stop_at_the_landing() -> void:
 		far = maxf(far, w.player.global_position.distance_to(p0))
 	assert_true(far < 0.5, "the explorer stays where they woke up (moved %.1f m)" % far)
 	assert_near(GameState.suit, suit, 0.5, "and is not hurt there")
+	# (review) far enough out that it does not reach somebody at the edge of the shield either
+	var s: Array = w.landing_shields()[0]
+	var b := Boulder.spawn(hd, w, Vector3(s[0].x, w.hf.height_at(s[0].x, s[0].y) + 40.0, s[0].y), Vector3.ZERO, 1.0)
+	b.global_position.x = s[0].x + float(s[1]) + b.radius + Player.CAPSULE_RADIUS + 0.3
+	b.global_position.z = s[0].y
+	b.linear_velocity = Vector3(-6.0, 0.0, 0.0)
+	b._stop_at_landing()
+	assert_true(b.linear_velocity.x >= 0.0, "turned back before it touches them (%.1f m/s)" % b.linear_velocity.x)
 	await _free(w)
 
 # ------------------------------------------------------------------ F6: the shop's cards
@@ -302,12 +324,9 @@ func test_the_notices_tell_the_credits() -> void:
 	w._scan_poi("test", "글")
 	var got: int = GameState.credits - before
 	assert_true(got > 0 and _notes.back().contains("+%d CR" % got), "the record: %s" % _notes.back())
-	var c: Creature = null
-	for n in tree.get_nodes_in_group("creature"):
-		if n is Creature and int(n.species["value_cr"]) >= 40 and not GameState.discovered.has(n.species["id"]):
-			c = n
-			break
-	assert_true(c != null, "somebody to scan")
+	var c := Creature.new()
+	w.add_child(c)
+	c.setup(load("res://data/species.gd").by_id("volt_mantis"), Vector3(0, w.hf.height_at(0, 0), 0), w.hf, w.hf.water_level, 0.0)
 	_notes = []
 	before = GameState.credits
 	w.tools.apply_tool_to("scanner", c, 1000.0)
@@ -328,6 +347,7 @@ func test_a_sealed_sanctum_says_what_opens_it() -> void:
 	cw.build(gate)
 	assert_true(cw.quest_text().contains("봉인") and cw.quest_text().contains("0/%d" % Sectors.core_total("boreas")), cw.quest_text())
 	assert_false(cw.quest_text().contains("해독하세요"), "nothing to scan yet")
+	assert_false(String(cw.scan_targets()[0]["sub"]).contains("해독"), "nor does the core say so: " + cw.scan_targets()[0]["sub"])
 	for id in Planets.ORDER:
 		if Sectors.of_planet(id) == "boreas" and not Sectors.is_gate(id):
 			GameState.cores[id] = true
@@ -366,3 +386,33 @@ func test_the_quake_at_a_cave_mouth_says_what_to_leave() -> void:
 	q._ctx = {"near_cave_mouth": false, "steep_above": true}
 	assert_true(q.status_lines()[0].contains("절벽"), q.status_lines()[0])
 	q.free()
+
+## (review) Questions of the lens answered in between, or a level finished before, moved the place in the row:
+## the second round began behind the first wrong ones.
+func test_the_second_round_begins_at_its_first_question() -> void:
+	var w = load("res://tests/stub_ui_world.gd").new()
+	tree.root.add_child(w)
+	var t = load("res://scripts/ui/terminal.gd").new()
+	t.world = w
+	w.add_child(t)
+	var pool: Array = load("res://data/education.gd").quiz(GameState.edu_level)
+	for q in pool:
+		GameState.quiz_done[q["id"]] = true
+		GameState.quiz_tried[q["id"]] = true
+	var wrong := [pool[3]["id"], pool[7]["id"]]
+	for id in wrong + [pool[-1]["id"]]:
+		GameState.quiz_done.erase(id)
+	GameState.quiz_tried.erase(pool[-1]["id"])
+	GameState.pending_quiz = [pool[-1]["id"]]   # the last one nobody answered waits as a lens quiz
+	t.open("academy:quiz")
+	var step := func(right: bool) -> String:
+		var q: Dictionary = t.current_quiz()
+		t.answer(q["id"], int(q["answer"]) if right else (int(q["answer"]) + 1) % q["choices"].size())
+		t.next_quiz()
+		return q["id"]
+	assert_eq(step.call(true), pool[-1]["id"], "the lens quiz first")
+	assert_eq(step.call(false), wrong[0], "then the first wrong one")
+	GameState.pending_quiz = [pool[0]["id"]]
+	assert_eq(step.call(true), pool[0]["id"], "another lens quiz in between")
+	assert_eq(step.call(true), wrong[1], "goes on where the round was")
+	await _free(w)

@@ -26,17 +26,26 @@ export function readBuildInfo(): BuildInfo | null {
   return null;
 }
 
+/** Whether build a ("4.10.0-<hash>") is of a later version than build b. */
+const newer = (a: string, b: string) => {
+  const [x, y] = [a, b].map((v) => v.split("-")[0].split(".").map(Number));
+  const i = x.findIndex((n, k) => n !== y[k]);
+  return i >= 0 && x[i] > y[i];
+};
+
 /** The engine and the packs an offline start still needs of an older build (v4.8 opened once and closed at
  *  once left the old shell without its pack): none once this build's service worker has stored the new
  *  shell. A worker that never gets that far must not let the files of build after build pile up, so it is
  *  only what the shell that would start names (its worker is the active one), in its index.html. null: that
- *  shell cannot be read (before v4.4 it does not name its engine). */
+ *  shell cannot be read (before v4.4 it does not name its engine), or a newer build's is here too. */
 export async function offlineNeeds(version: string): Promise<string[] | null> {
   const mine = `exolens-${version}`;
   const index = new URL("index.html", window.location.href).href;
   let older: string[];
   try {
     older = (await caches.keys()).filter((n) => n.startsWith("exolens-") && n !== FILES_CACHE && n !== mine);
+    // this page is the old one, out of its worker's cache: the newer build's files are not its to sweep
+    if (older.some((n) => newer(n.slice("exolens-".length), version))) return null;
     if (older.length === 0 || (await caches.match(index, { cacheName: mine }))) return [];
   } catch {
     return [];   // no Cache Storage: nothing to keep
