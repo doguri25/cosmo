@@ -1,0 +1,224 @@
+// The add-on packs (a planet's maps, a creature, a sector's sky, the city, the ship) after the core pack
+// has started: which are there, fetching one now, fetching the rest ahead. The game asks through
+// window.__exolens_packs (game/scripts/planet_packs.gd); the browser tests use the same object.
+//
+//   request   the player needs it: fetched at once, decoded and put into the engine's file system, where
+//             the game mounts it (a pack cannot be unmounted, so only what a visited planet needs)
+//   want      fetched ahead, one at a time, into Cache Storage only: no memory, no work for the page
+//
+// Fetching ahead starts when nothing is being waited for, stops while the player waits for something,
+// and does not happen with the browser's data saver on, on a 2G or 3G link, without Cache Storage or
+// once the device has no space left.
+import type { FileSpec, Loader } from "./store";
+
+export interface PackFile {
+  file: string;
+  size: number;   // raw bytes
+  gz: number;     // as shipped
+}
+export interface AddonManifest {
+  addons: Record<string, PackFile>;
+  planets: Record<string, string[]>;
+  ship: string[];
+}
+/** idle: not here · loading: on its way for the player · ready: in the engine's file system, to be
+ *  mounted · mounted · error: could not be fetched (request it again) */
+export type AddonState = "idle" | "loading" | "ready" | "mounted" | "error";
+interface Entry {
+  state: AddonState;
+  stored: boolean;
+  loaded: number;
+  total: number;
+  error: string;
+  net: number;
+}
+interface Copier {
+  copyToFS(path: string, buffer: ArrayBuffer): void;
+}
+
+const DIR = "/packs/";
+export const fileOf = (f: PackFile): FileSpec => ({ name: f.file, url: new URL(f.file, window.location.href).href, size: f.size, gz: f.gz });
+
+/** A planet by name, or "ship": what has to be mounted for it. */
+export function packsFor(m: AddonManifest, id: string): string[] {
+  return id === "ship" ? m.ship : m.planets[id] || [];
+}
+
+/** The planet this page will most likely land on first: ?planet=, the one the game noted at the last
+ *  landing (exolens-planet), the newest save the page mirrors; a first visit starts on Nova Terra. ""
+ *  when there is a save it cannot read: the game says, once it runs. */
+export async function likelyStart(m: AddonManifest): Promise<string> {
+  const known = (p: unknown) => (typeof p === "string" && m.planets[p] ? p : "");
+  const asked = known(new URLSearchParams(window.location.search).get("planet"));
+  if (asked) return asked;
+  try {
+    const noted = known(window.localStorage.getItem("exolens-planet"));
+    if (noted) return noted;
+    let best = "";
+    let at = -1;
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const key = window.localStorage.key(i) || "";
+      if (!key.startsWith("exolens-save:")) continue;
+      const save = JSON.parse(window.localStorage.getItem(key) || "null");
+      const when = Number(save?.saved_at) || 0;
+      if (known(save?.current_planet) && when > at) [best, at] = [save.current_planet, when];
+    }
+    if (best) return best;
+  } catch {
+    // no storage, or a save that is not JSON
+  }
+  try {
+    const dbs = await window.indexedDB.databases();
+    if (dbs.some((d) => (d.name || "").includes("userfs"))) return "";   // has played before v4.8
+  } catch {
+    // Firefox before 126: no databases()
+  }
+  return known("novaterra");
+}
+
+export function startAddons(manifest: AddonManifest, kind: string, loader: Loader, core: string[], engine: Promise<Copier>) {
+  const entries: Record<string, Entry> = {};
+  for (const name of Object.keys(manifest.addons)) entries[name] = { state: "idle", stored: false, loaded: 0, total: manifest.addons[name].gz, error: "", net: 0 };
+  const byUrl = new Map(Object.keys(manifest.addons).map((n) => [fileOf(manifest.addons[n]).url, n]));
+  const running = new Map<string, Promise<void>>();
+  let order: string[] = [];         // packs to fetch ahead, first first
+  let ahead: string | null = null;  // the one on its way
+  let held = true;                  // until the engine and the core pack are here
+  let stopped = "";                 // why nothing is fetched ahead any more
+
+  const path = (name: string) => `${DIR}${name}.pck`;
+  /** What must stay on the device when space runs out: the engine, the core pack, what is mounted or asked for. */
+  const protect = () => core.concat(Object.keys(entries).filter((n) => entries[n].state !== "idle" && entries[n].state !== "error").map((n) => fileOf(manifest.addons[n]).url));
+  const track = (e: Entry) => (loaded: number, total: number) => {
+    e.loaded = loaded;
+    e.total = total;
+  };
+
+  async function bring(name: string): Promise<void> {
+    const e = entries[name];
+    e.state = "loading";
+    e.error = "";
+    try {
+      const got = await loader.get(fileOf(manifest.addons[name]), { deliver: true, protect: protect(), onProgress: track(e) });
+      e.net += got.net;
+      if (got.source === "cache") e.stored = true;
+      (await engine).copyToFS(path(name), got.buffer!);
+      e.loaded = e.total;
+      e.state = "ready";
+    } catch (err) {
+      e.state = "error";
+      e.loaded = 0;
+      e.error = err instanceof Error ? err.message : String(err);
+      throw err;
+    }
+  }
+
+  function fetchPack(name: string): Promise<void> {
+    const e = entries[name];
+    if (!e) return Promise.reject(new Error(`no pack ${name}`));
+    if (e.state === "ready" || e.state === "mounted") return Promise.resolve();
+    let p = running.get(name);
+    if (!p) {
+      p = bring(name).finally(() => {
+        running.delete(name);
+        pump();
+      });
+      running.set(name, p);
+    }
+    return p;
+  }
+
+  const link = () => (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+  /** Why nothing is fetched ahead now ("" when it may be). */
+  function resting(): string {
+    if (stopped) return stopped;
+    if (held) return "starting";
+    if (running.size > 0) return "the player waits";
+    if (!navigator.onLine) return "offline";
+    const c = link();
+    if (c?.saveData) return "data saver";
+    if (/2g|3g/.test(c?.effectiveType || "")) return `a ${c!.effectiveType} link`;
+    return "";
+  }
+
+  function pump(): void {
+    if (ahead !== null || resting()) return;
+    const name = order.find((n) => entries[n].state === "idle" && !entries[n].stored);
+    if (!name) return;
+    const e = entries[name];
+    ahead = name;
+    loader.get(fileOf(manifest.addons[name]), { deliver: false, protect: protect(), onProgress: track(e) }).then((got) => {
+      e.net += got.net;
+      e.stored = true;
+      return true;
+    }, (err) => {
+      if (e.state === "idle") e.loaded = 0;
+      const why = err instanceof Error ? err.message : String(err);
+      if (/not stored/.test(why)) stopped = why;       // no space, or no store: what is needed still comes
+      order = order.filter((n) => n !== name);         // gone from the server, or the link broke
+      return navigator.onLine;
+    }).then((on) => {
+      ahead = null;
+      if (on) pump();
+    });
+  }
+  window.addEventListener("online", () => pump());
+
+  const api = {
+    split: true,
+    kind,
+    manifest,
+    state: entries,
+    /** Fetches a pack into the engine's file system; rejects when it cannot. */
+    fetch: fetchPack,
+    /** The same for the game (a comma-separated list): starts, and the game reads status(). */
+    request(names: string): void {
+      for (const n of names.split(",")) if (n) fetchPack(n).catch((e) => console.warn(`pack ${n}: ${e instanceof Error ? e.message : e}`));
+    },
+    /** Packs to fetch ahead, first first (replaces the list before). */
+    want(names: string): void {
+      order = [...new Set(names.split(",").filter((n) => entries[n]))];
+      pump();
+    },
+    /** Where the game stands with these packs, as JSON: all "ready" or "mounted", the bytes, the first
+     *  error, and whether they are all on this device already. */
+    status(names: string): string {
+      const list = names.split(",").filter((n) => n);
+      const es = list.map((n) => entries[n]).filter((e) => e);
+      const here = (e: Entry) => e.state === "ready" || e.state === "mounted";
+      return JSON.stringify({
+        ready: es.length === list.length && es.every(here),
+        stored: es.length === list.length && es.every((e) => here(e) || e.stored),
+        loaded: es.reduce((a, e) => a + e.loaded, 0),
+        total: es.reduce((a, e) => a + e.total, 0),
+        error: es.map((e) => (e.state === "error" ? e.error : "")).find((t) => t) || "",
+        online: navigator.onLine,
+      });
+    },
+    path,
+    mounted(name: string): void {
+      if (entries[name]) entries[name].state = "mounted";
+    },
+    resting,
+    next: () => ({ ahead, order: order.filter((n) => entries[n].state === "idle" && !entries[n].stored) }),
+  };
+
+  return {
+    api,
+    onStored(url: string): void {
+      const name = byUrl.get(url);
+      if (name) entries[name].stored = true;
+    },
+    /** The engine and the core pack are here: the start planet and the ship now, then what was wanted. */
+    async begin(): Promise<void> {
+      for (const url of await loader.stored([...byUrl.keys()]).catch(() => [] as string[])) entries[byUrl.get(url)!].stored = true;
+      const start = await likelyStart(manifest);
+      held = false;
+      const first = start ? packsFor(manifest, start) : [];
+      const quiet = (p: Promise<unknown>) => p.catch((e) => console.warn(`pack: ${e instanceof Error ? e.message : e}`));
+      await Promise.all(first.map((n) => quiet(fetchPack(n))));
+      if (start) await Promise.all(packsFor(manifest, "ship").map((n) => quiet(fetchPack(n))));
+      pump();
+    },
+  };
+}

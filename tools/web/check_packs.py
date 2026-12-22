@@ -1,4 +1,5 @@
-"""Check the two web packs after a build.
+"""Check the two web packs after a build: as Godot exported them, or as they ship (v4.8: a gzipped core
+pack and add-ons per kind, tools/web/finish_web.py), unzipped and read as one.
 
 Usage: python3 tools/web/check_packs.py build/web [game/.godot/imported]
 
@@ -8,16 +9,23 @@ Usage: python3 tools/web/check_packs.py build/web [game/.godot/imported]
   - Mobile textures are the import cache too, except mipmapped ones with a side of at least
     mobile_pack.MIN_SIDE px, which are exactly one level smaller; none is then above
     MOBILE_MAX_SIDE px.
-  - Every other file is the same in both packs (one build), the mobile pack fits its budget and the
-    whole site fits GitHub Pages.
+  - Every other file is the same in both packs (one build), all mobile packs together fit their budget
+    (unzipped) and the whole site fits GitHub Pages.
+  - As shipped: every file index.html names is there under its content's name with the sizes it gives,
+    nothing else as large lies around, a core pack fits its budget (what a player downloads before the
+    title, with the engine), and every pack a planet needs is one that exists.
 """
 from __future__ import annotations
 
+import gzip
 import hashlib
+import json
 import os
 import pathlib
 import re
+import shutil
 import sys
+import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import ctex  # noqa: E402
@@ -27,7 +35,8 @@ import pck  # noqa: E402
 DESKTOP_PACK = "index.pck"
 MOBILE_PACK = "index.mobile.pck"
 FEATURES = {"desktop": {"s3tc", "bptc"}, "mobile": {"etc2", "astc"}}
-MOBILE_BUDGET_MB = 180.0       # v4.3: 173.5 MB (design goal 150 MB, see docs/perf/v4.3-mobile.md)
+MOBILE_BUDGET_MB = 180.0       # all mobile packs, unzipped (v4.3: 173.5 MB, docs/perf/v4.3-mobile.md)
+CORE_BUDGET_MB = {"mobile": 60.0, "desktop": 110.0}   # v4.8: a core pack as shipped (gzipped)
 SITE_LIMIT_MB = 1000.0         # GitHub Pages: published sites may be no larger than 1 GB
 MOBILE_MAX_SIDE = 1024         # no mipmapped phone texture above this (one level below the 2048 sources)
 _VRAM = re.compile(r"\.(s3tc|bptc|etc2|astc)\.ctex$")
@@ -36,9 +45,19 @@ MB = 1e6
 
 
 def content_name(plain: str, digest: str) -> str:
-    """v4.4 #6: the shipped name of a large file: index.pck -> index.<digest>.pck (finish_web.py)."""
-    stem, ext = plain.rsplit(".", 1)
-    return f"{stem}.{digest}.{ext}"
+    """v4.4 #6: the shipped name of a large file: index.pck.gz -> index.<digest>.pck.gz (finish_web.py)."""
+    gz = ".gz" if plain.endswith(".gz") else ""
+    stem, ext = plain.removesuffix(gz).rsplit(".", 1)
+    return f"{stem}.{digest}.{ext}{gz}"
+
+
+def digest(path) -> str:
+    """The content part of a shipped name."""
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()[:10]
 
 
 def find_file(web_dir, plain: str) -> pathlib.Path:
@@ -46,22 +65,104 @@ def find_file(web_dir, plain: str) -> pathlib.Path:
     web_dir = pathlib.Path(web_dir)
     if (web_dir / plain).is_file():
         return web_dir / plain
-    stem, ext = plain.rsplit(".", 1)
-    found = sorted(p for p in web_dir.glob(f"{stem}.*.{ext}") if re.fullmatch(re.escape(stem) + r"\.[0-9a-f]{10}\." + re.escape(ext), p.name))
+    found = sorted(p for p in web_dir.iterdir() if p.is_file() and re.fullmatch(re.escape(content_name(plain, "@")).replace("@", "[0-9a-f]{10}"), p.name))
     return found[0] if len(found) == 1 else web_dir / plain
+
+
+_BUILD_TAG = re.compile(r'<script id="exo-build" type="application/json">(.*?)</script>', re.S)
+
+
+def build_info(web_dir) -> dict | None:
+    """What index.html says this build ships; None before finish_web.py has filled it in."""
+    index = pathlib.Path(web_dir) / "index.html"
+    m = _BUILD_TAG.search(index.read_text(encoding="utf-8")) if index.is_file() else None
+    info = json.loads(m.group(1)) if m else {}
+    return info if "engine" in info and "packs" in info else None
+
+
+class Shipped:
+    """A core pack and its add-ons, read as the one pack Godot exported."""
+
+    def __init__(self, parts: list):
+        self.parts = parts
+        self.godot = parts[0].godot
+        self._home = {e.path: p for p in parts for e in p.entries}
+        self.entries = [e for p in parts for e in p.entries]
+
+    def get(self, path: str) -> pck.Entry | None:
+        return self._home[path].get(path) if path in self._home else None
+
+    def read(self, entry: pck.Entry) -> bytes:
+        return self._home[entry.path].read(entry)
+
+    @property
+    def total_size(self) -> int:
+        return sum(p.total_size for p in self.parts)
+
+
+def pack_files(info: dict, kind: str) -> dict:
+    """{pack name: {file, size, gz}} of one kind of device, "core" first."""
+    pack = info["packs"][kind]
+    return {"core": {k: pack[k] for k in ("file", "size", "gz")}, **pack["addons"]}
+
+
+def open_shipped(web_dir, info: dict, kind: str, work) -> Shipped:
+    """Unzips a kind's packs into `work` and reads them as one."""
+    parts = []
+    for name, f in pack_files(info, kind).items():
+        out = pathlib.Path(work) / f"{kind}.{name}.pck"
+        with gzip.open(pathlib.Path(web_dir) / f["file"]) as src, open(out, "wb") as dst:
+            shutil.copyfileobj(src, dst, 1 << 20)
+        if out.stat().st_size != f["size"]:
+            raise ValueError(f"{f['file']} unzips to {out.stat().st_size} bytes, index.html says {f['size']}")
+        parts.append(pck.read_pack(out))
+    return Shipped(parts)
+
+
+def check_names(web_dir, info: dict) -> list:
+    """The shipped files against index.html: names, sizes, nothing missing, nothing left over."""
+    web_dir = pathlib.Path(web_dir)
+    bad: list = []
+    named = {info["engine"]["file"]: info["engine"]}
+    for kind in info["packs"]:
+        named.update({f["file"]: f for f in pack_files(info, kind).values()})
+        for owner, packs in [*info["planets"].items(), ("the warp", info["ship"])]:
+            for name in packs:
+                if name not in info["packs"][kind]["addons"]:
+                    bad.append(f"{owner} needs the {kind} pack {name}, which does not exist")
+    for name, f in named.items():
+        path = web_dir / name
+        if not path.is_file():
+            bad.append(f"{name} is missing")
+        elif path.stat().st_size != f["gz"]:
+            bad.append(f"{name} is {path.stat().st_size} bytes, index.html says {f['gz']}")
+        elif digest(path) not in name:
+            bad.append(f"{name} is not named after its content")
+    for path in web_dir.rglob("*"):
+        if re.search(r"\.(pck|wasm)(\.gz)?$", path.name) and path.relative_to(web_dir).as_posix() not in named:
+            bad.append(f"{path.relative_to(web_dir)} ships, but no page asks for it")
+    return bad
 
 
 def _is_texture(path: str) -> bool:
     return path.startswith(".godot/imported/") and path.endswith((".ctex", ".ctexarray"))
 
 
-def check(web_dir, imported_dir, mobile_budget_mb: float = MOBILE_BUDGET_MB, site_limit_mb: float = SITE_LIMIT_MB):
-    web_dir, imported_dir = pathlib.Path(web_dir), pathlib.Path(imported_dir)
+def check(web_dir, imported_dir, mobile_budget_mb: float = MOBILE_BUDGET_MB, site_limit_mb: float = SITE_LIMIT_MB,
+          core_budget_mb: dict = CORE_BUDGET_MB):
+    with tempfile.TemporaryDirectory(prefix="exolens-packs-") as work:
+        return _check(pathlib.Path(web_dir), pathlib.Path(imported_dir), work, mobile_budget_mb, site_limit_mb, core_budget_mb)
+
+
+def _check(web_dir, imported_dir, work, mobile_budget_mb, site_limit_mb, core_budget_mb):
     bad: list = []
     packs = {}
+    info = build_info(web_dir)
+    if info:
+        bad += check_names(web_dir, info)
     for kind, name in (("desktop", DESKTOP_PACK), ("mobile", MOBILE_PACK)):
         try:
-            packs[kind] = pck.read_pack(find_file(web_dir, name))
+            packs[kind] = open_shipped(web_dir, info, kind, work) if info else pck.read_pack(web_dir / name)
         except (OSError, ValueError) as e:
             bad.append(f"{kind} pack {name}: {e}")
     if len(packs) < 2:
@@ -120,6 +221,14 @@ def check(web_dir, imported_dir, mobile_budget_mb: float = MOBILE_BUDGET_MB, sit
         "largest_mobile": largest_mobile,
         "site_mb": sum(f.stat().st_size for f in web_dir.rglob("*") if f.is_file()) / MB,
     }
+    if info:
+        summary["engine_gz_mb"] = info["engine"]["gz"] / MB
+        for kind in packs:
+            files = pack_files(info, kind)
+            summary[f"{kind}_core_gz_mb"] = files["core"]["gz"] / MB
+            summary[f"{kind}_gz_mb"] = sum(f["gz"] for f in files.values()) / MB
+            if summary[f"{kind}_core_gz_mb"] > core_budget_mb[kind]:
+                bad.append(f"the {kind} core pack ships as {summary[f'{kind}_core_gz_mb']:.1f} MB, over its {core_budget_mb[kind]:.0f} MB budget")
     if summary["mobile_mb"] > mobile_budget_mb:
         bad.append(f"mobile pack is {summary['mobile_mb']:.1f} MB, over its {mobile_budget_mb:.0f} MB budget")
     if summary["site_mb"] > site_limit_mb:
@@ -137,6 +246,9 @@ def main(argv: list) -> int:
     if summary:
         print(f"desktop {summary['desktop_mb']:.1f} MB, mobile {summary['mobile_mb']:.1f} MB "
               f"({summary['reduced']} textures one level smaller, largest {summary['largest_mobile']} px), site {summary['site_mb']:.1f} MB")
+        if "engine_gz_mb" in summary:
+            print(f"as shipped: engine {summary['engine_gz_mb']:.1f} MB; " + "; ".join(
+                f"{k} core {summary[f'{k}_core_gz_mb']:.1f} of {summary[f'{k}_gz_mb']:.1f} MB" for k in ("desktop", "mobile")))
     for f in found:
         print("FAIL", f)
     print("PACKS OK" if not found else f"PACKS FAILED ({len(found)})")
