@@ -485,7 +485,7 @@ func _process(dt: float) -> void:
 			note_once(d["note_id"], d["id"])
 		_zone_inside[d["id"]] = inside
 	_update_fires(pl, dt)
-	_update_fx()
+	_update_fx(dt)
 	_update_sounds(pos, dt)
 	var scanning: bool = world.has_method("current_tool") and world.current_tool() == "scanner"
 	for mk in crevasse_markers:
@@ -853,7 +853,7 @@ func _update_fires(pl: Player, dt: float) -> void:
 	if dps > 0.0:
 		GameState.apply_damage(dps * resist("heat") * dt, 0.0, "불타는 거목")
 
-func _update_fx() -> void:
+func _update_fx(dt: float = 0.0) -> void:
 	var heave: HazardEvent = events.get("ground_heave")
 	if heave:
 		for fx in _heave_fx:
@@ -874,8 +874,8 @@ func _update_fx() -> void:
 		for l in _crystal_lights:
 			l.light_energy = (2.0 + randf() * 6.0) if crystal.is_active() else (0.6 + 0.6 * sin(_t * 12.0) if crystal.is_warning() else 0.0)
 	for r in get_tree().get_nodes_in_group("float_rock"):
-		r.position.y += sin(_t * 0.8 + r.get_meta("bob")) * 0.01
-		r.rotation.y += 0.004
+		r.position.y += sin(_t * 0.8 + r.get_meta("bob")) * 0.6 * dt   # (v4.8.1: was a step per drawn frame)
+		r.rotation.y += 0.24 * dt
 
 ## Spec v3.2 §3.2: distant lightning flickers during a storm and its thunder rolls in seconds
 ## later (sound is 343 m/s, light is instant); lava cracks in caves bubble where you stand.

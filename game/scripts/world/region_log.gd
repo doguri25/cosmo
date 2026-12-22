@@ -80,4 +80,4 @@ func check() -> void:
 	var g := GameState.add_rewards(int(Regions.LOG_SP * 1.5), Regions.LOG_SP)
 	var name_ := Regions.full_name(world.planet_id, Regions.region_of(world))
 	GameState.add_journal("지역 탐사 기록 완성", "%s의 생물 %d종과 특산물을 모두 기록했다. (+%d CR · +%d SP)" % [name_, pr["total"], g.x, g.y])
-	Events.notify("지역 탐사 기록 완성 · %s" % name_)
+	Events.notify("지역 탐사 기록 완성 · %s (%s)" % [name_, GameState.reward_text(g)])

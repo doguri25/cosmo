@@ -570,7 +570,7 @@ func _scan_poi(key: String, text: String) -> void:
 	var g := GameState.add_rewards(40, int(round(60 * float(GameState.role()["core_mult"]))))
 	GameState.add_journal("유적 기록 해독", text)
 	Events.say(text)
-	Events.notify("기록 해독 (+%d SP)" % g.y)
+	Events.notify("기록 해독 (%s)" % GameState.reward_text(g))
 
 func scan_targets() -> Array:
 	return poi_targets

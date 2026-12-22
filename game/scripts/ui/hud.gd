@@ -1480,7 +1480,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_respawn()   # Enter starts again from the death panel (spec v3.1 §5)
 		get_viewport().set_input_as_handled()
 		return
-	if world != null and world.get("ui_open") == true:
+	if death_panel and death_panel.visible or world != null and world.get("ui_open") == true:
 		return
 	if quiz_toast and quiz_toast.visible and event.physical_keycode == KEY_Y:
 		_open_quiz()

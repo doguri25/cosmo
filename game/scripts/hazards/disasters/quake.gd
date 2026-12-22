@@ -224,7 +224,12 @@ func countdown_lines() -> Array:
 func status_lines() -> Array:
 	match phase:
 		HazardEvent.ACTIVE:
-			var out := ["■ S파 — 착륙지 보호막 안, 안전" if _ctx.get("landing", false) else ("■ S파 — 탁 트인 평지, 안전" if safe_now else "● S파 — 절벽 아래를 피해 평지로")]
+			var say := "■ S파 — 탁 트인 평지, 안전"
+			if _ctx.get("landing", false):
+				say = "■ S파 — 착륙지 보호막 안, 안전"
+			elif not safe_now:
+				say = "● S파 — 절벽 아래를 피해 평지로" if _ctx.get("steep_above", false) else "● S파 — 동굴 입구에서 떨어져 평지로"
+			var out := [say]
 			if cave_xz() != null:
 				out.append("■ 동굴 입구 붕괴 위험 — 멎은 뒤 진입")
 			return out

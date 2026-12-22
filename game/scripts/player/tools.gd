@@ -111,7 +111,7 @@ func apply_tool_to(tool_id: String, c: Creature, dt: float) -> bool:
 					GameState.queue_quiz("note:" + note)   # v4: notes with a quiz (square_cube)
 				var gain := GameState.add_rewards(int(c.species["value_cr"]) / 4, int(c.species["value_sp"]))
 				GameState.add_journal("생물 등록: " + c.species["name"], c.species["desc"] + " " + c.species["deep_note"])
-				Events.notify("도감 등록: %s (+%d SP)" % [c.species["name"], gain.y])
+				Events.notify("도감 등록: %s (%s)" % [c.species["name"], GameState.reward_text(gain)])
 				Audio.play("scan_done")
 				Events.say(c.species["deep_note"])
 				Events.quest_changed.emit()

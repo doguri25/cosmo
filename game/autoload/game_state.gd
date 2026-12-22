@@ -557,6 +557,10 @@ func add_rewards(cr: int, sp: int) -> Vector2i:
 	changed.emit()
 	return Vector2i(c, s)
 
+## What a notice says of a reward paid (add_rewards' answer): "+40 CR · +60 SP", without a part that is 0.
+static func reward_text(paid: Vector2i) -> String:
+	return " · ".join(PackedStringArray((["+%d CR" % paid.x] if paid.x > 0 else []) + (["+%d SP" % paid.y] if paid.y > 0 else [])))
+
 # ------------------------------------------------------------------ save / load
 func to_dict() -> Dictionary:
 	var out := {

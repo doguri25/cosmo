@@ -409,12 +409,16 @@ func _spawn_guardians() -> void:
 		i += 1
 
 # ------------------------------------------------------------------ gameplay
+## Free exploration lands on a gate world before the cores that open its sanctum are in (v4.6 §F).
+func _sealed() -> bool:
+	return Sectors.is_gate(planet_id) and not Progression.gate_unlocked(Sectors.of_planet(planet_id))
+
 func collect_core() -> void:
 	if GameState.cores.has(planet_id):
 		Events.notify("이 행성의 코어는 이미 회수했습니다.")
 		return
 	var sec := Sectors.of_planet(planet_id)
-	if Sectors.is_gate(planet_id) and not Progression.gate_unlocked(sec):
+	if _sealed():
 		# v4.6 §F: free exploration flies to a gate world early; its sanctum stays sealed until the
 		# sector's cores are in (the story never gets here before that), so chapters keep their order
 		Audio.play("ui_error", -10.0)
@@ -559,7 +563,7 @@ func _process(dt: float) -> void:
 	for it in interactables:
 		if player.global_position.distance_to(it["pos"]) < it["r"]:
 			near = it["prompt"]
-	Events.interact_prompt.emit(near)
+	Events.interact_prompt.emit(near if not ui_open else "")
 	FieldCards.tick(self, hud, dt)   # v4.5 §3: a field card when its time comes
 	GameState.tick_gear(dt)   # v4.6: resist gear wear, the nano mend
 	GameState.autosave(dt)   # v4.4: as on the surface (the planet is the cave's: a load lands at its pod)
@@ -589,7 +593,12 @@ func active_hazard_text() -> String:
 	return hazard_status
 
 func quest_text() -> String:
-	var here := "봉인 코어를 찾아 스캐너로 해독하세요" if not GameState.cores.has(planet_id) else "코어 회수 완료 — 입구의 빛기둥으로 나가세요"
+	var here := "봉인 코어를 찾아 스캐너로 해독하세요"
+	if GameState.cores.has(planet_id):
+		here = "코어 회수 완료 — 입구의 빛기둥으로 나가세요"
+	elif _sealed():
+		var sec := Sectors.of_planet(planet_id)
+		here = "성소가 봉인되어 있어요. %s의 봉인 코어를 먼저 모으세요 (%d/%d)" % [Sectors.name_of(sec), Sectors.cores_collected(sec), Sectors.core_total(sec)]
 	return here + "\n" + Progression.quest_line()
 
 func near_pod() -> bool:

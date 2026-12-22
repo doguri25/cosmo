@@ -236,3 +236,133 @@ func test_the_near_bodies_are_prepared_at_high() -> void:
 	assert_eq(w.warm_roots(), [w.tools.fx, w.player], "a phone draws one body only, in view already")
 	await _free(w)
 	GameState.quality = "high"
+
+# ------------------------------------------------------------------ what the bug test left open
+func _key(code: Key) -> InputEventKey:
+	Controls.ensure_actions()
+	var k := InputEventKey.new()
+	k.physical_keycode = code
+	k.keycode = code
+	k.pressed = true
+	return k
+
+func _hud() -> Array:
+	var w = load("res://tests/stub_ui_world.gd").new()
+	tree.root.add_child(w)
+	var hud = load("res://scripts/ui/hud.gd").new()
+	w.add_child(hud)
+	hud.bind(w)
+	await tree.process_frame
+	return [w, hud]
+
+## Fallen, the keys of the HUD still worked: O opened the settings over the death screen, Y the quiz.
+func test_the_death_screen_takes_only_its_own_key() -> void:
+	var got: Array = await _hud()
+	var hud = got[1]
+	var mode: Variant = hud.hud_mode
+	hud._on_died("시험")
+	assert_true(hud.death_panel.visible)
+	for code in [KEY_U, KEY_I, KEY_O, KEY_Y]:
+		hud._unhandled_input(_key(code))
+	assert_eq(hud.hud_mode, mode, "U leaves the HUD as it is")
+	assert_false(hud.details_open(), "I unfolds nothing")
+	assert_true(hud.death_panel.visible)
+	hud._respawn()
+	hud._unhandled_input(_key(KEY_I))
+	assert_true(hud.details_open(), "after starting again they work")
+	await _free(got[0])
+
+## "E · 지표로 나가기" stayed on the screen over an open menu in a cave (on the surface it goes).
+func test_a_cave_hides_its_prompt_under_a_menu() -> void:
+	var cw = load("res://scripts/cave/cave_world.gd").new()
+	cw.auto_build = false
+	tree.root.add_child(cw)
+	await tree.process_frame
+	cw.build("aether")
+	cw.headless_fast = false
+	var said := []
+	var hear := func(t: String) -> void: said.append(t)
+	Events.interact_prompt.connect(hear)
+	cw.player.global_position = cw._exit_pos
+	cw._process(0.016)
+	assert_true(said.back() != "", "at the way out: '%s'" % said.back())
+	cw.ui_open = true
+	cw._process(0.016)
+	assert_eq(said.back(), "", "a menu is open")
+	Events.interact_prompt.disconnect(hear)
+	await _free(cw)
+
+## A scanned creature and a deciphered record pay credits too; the notice told only the points.
+func test_the_notices_tell_the_credits() -> void:
+	assert_eq(GameState.reward_text(Vector2i(40, 60)), "+40 CR · +60 SP")
+	assert_eq(GameState.reward_text(Vector2i(0, 60)), "+60 SP")
+	assert_eq(GameState.reward_text(Vector2i(40, 0)), "+40 CR")
+	var w = await _world("aether")
+	var before: int = GameState.credits
+	w._scan_poi("test", "글")
+	var got: int = GameState.credits - before
+	assert_true(got > 0 and _notes.back().contains("+%d CR" % got), "the record: %s" % _notes.back())
+	var c: Creature = null
+	for n in tree.get_nodes_in_group("creature"):
+		if n is Creature and int(n.species["value_cr"]) >= 40 and not GameState.discovered.has(n.species["id"]):
+			c = n
+			break
+	assert_true(c != null, "somebody to scan")
+	_notes = []
+	before = GameState.credits
+	w.tools.apply_tool_to("scanner", c, 1000.0)
+	got = GameState.credits - before
+	assert_true(got > 0 and _notes.any(func(t): return t.contains(c.species["name"]) and t.contains("+%d CR" % got)), "the creature: %s" % [_notes])
+	await _free(w)
+
+## Free exploration lands on a gate world before its seal opens: in its cave the mission said to scan the
+## core, which answers only that it is closed.
+func test_a_sealed_sanctum_says_what_opens_it() -> void:
+	GameState.reset()
+	var gate := Sectors.gate_of("boreas")
+	var cw = load("res://scripts/cave/cave_world.gd").new()
+	cw.headless_fast = true
+	cw.auto_build = false
+	tree.root.add_child(cw)
+	await tree.process_frame
+	cw.build(gate)
+	assert_true(cw.quest_text().contains("봉인") and cw.quest_text().contains("0/%d" % Sectors.core_total("boreas")), cw.quest_text())
+	assert_false(cw.quest_text().contains("해독하세요"), "nothing to scan yet")
+	for id in Planets.ORDER:
+		if Sectors.of_planet(id) == "boreas" and not Sectors.is_gate(id):
+			GameState.cores[id] = true
+	assert_true(cw.quest_text().contains("해독하세요"), "open: " + cw.quest_text())
+	await _free(cw)
+
+## The rocks of a gravity anomaly turned and bobbed by the drawn frame: twice as fast and as far at 144 Hz.
+func test_floating_rocks_move_the_same_at_any_frame_rate() -> void:
+	var w = await _fake("architect")
+	var hd := _director(w)
+	var rocks := hd.get_children().filter(func(n): return n.is_in_group("float_rock"))
+	assert_true(rocks.size() > 0, "an anomaly with its rocks")
+	var r: Node3D = rocks[0]
+	var from := r.position.y
+	var got := []
+	for fps in [20, 60, 144]:
+		r.position.y = from
+		r.rotation.y = 0.0
+		hd._t = 0.0
+		for i in fps * 2:
+			hd._t += 1.0 / fps
+			hd._update_fx(1.0 / fps)
+		got.append([r.rotation.y, r.position.y - from])
+	for k in [0, 2]:
+		assert_near(got[k][0], got[1][0], 0.02, "turned: %s" % [got])
+		assert_near(got[k][1], got[1][1], 0.05, "risen: %s" % [got])
+	await _free(w)
+
+## At a cave's mouth, on flat ground, a quake told the explorer to leave the foot of the cliff.
+func test_the_quake_at_a_cave_mouth_says_what_to_leave() -> void:
+	var q := Quake.new()
+	q.phase = HazardEvent.ACTIVE
+	q.safe_now = false
+	q._ctx = {"near_cave_mouth": true, "steep_above": false}
+	assert_true(q.status_lines()[0].contains("동굴 입구"), q.status_lines()[0])
+	q._ctx = {"near_cave_mouth": false, "steep_above": true}
+	assert_true(q.status_lines()[0].contains("절벽"), q.status_lines()[0])
+	q.free()
