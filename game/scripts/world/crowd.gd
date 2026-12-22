@@ -214,6 +214,7 @@ var _spot_count := {}            # spot id -> reservations
 var _plan_budget := 0
 var _placed := 0                 # people placed at the start (the others are not standing anywhere yet)
 var _tg := {}                    # activity joint targets (reused)
+var jobs: CrowdJobs = null       # v4.8 M2: the jobs above the heads of those nearby
 var _carry_mm: MultiMesh = null
 var _bench_mm: MultiMesh = null
 var _seed := 77
@@ -335,6 +336,7 @@ func setup(loops: Array, n: int, field, pl: Node3D, stops: Array = [], seed_valu
 		p["cd"] = Color(c.r, c.g, c.b, float(p["dress"]))
 		p["ftile"] = face_for(t, i, seed_value)   # (not "face": the errands' facing target has that key)
 		p["cdf"] = with_face(p["cd"], p["ftile"])
+		p["job"] = CrowdJobs.job_for(t, i, seed_value)
 		if _sched:
 			var r := RandomNumberGenerator.new()
 			r.seed = seed_value * 7919 + i * 104729 + 13
@@ -358,6 +360,9 @@ func setup(loops: Array, n: int, field, pl: Node3D, stops: Array = [], seed_valu
 		_fill_pool(per_type)
 	if _sched:   # T10b: the benches and the carried crates exist at landing (the warm-up sees their materials)
 		_build_props()
+	jobs = CrowdJobs.new()
+	add_child(jobs)
+	jobs.setup(_area, hf.height_at(_area.get_center().x, _area.get_center().y) if hf else 0.0)
 	for i in people.size():
 		if _sets.has(people[i]["type"]):
 			_assign(i, 1 if _lod_only or (_sets[people[i]["type"]] as Array)[0] == null else 0)
@@ -586,6 +591,8 @@ func _load_set(t: String, path: String, n: int, mat: Material, tag: String, rig:
 			_parts[t][part] = {"xform": xf}
 			if part.begins_with("Shin"):
 				_parts[t][part]["foot"] = foot_points(mi.mesh)
+			elif part == "Head":
+				_parts[t][part]["top"] = (xf * mi.get_aabb()).end.y
 		var mesh := merge_surfaces(mi.mesh, skin_ref)
 		mesh.surface_set_material(0, mat)
 		var mm := MultiMesh.new()
@@ -664,6 +671,7 @@ func _lod_pass(cam: Vector3) -> void:
 			_assign(i, want)
 	if _film:
 		_skin_pass()
+	jobs.choose(people, cam)
 
 # ------------------------------------------------------------------ skinned near set (v4.2 §7c)
 ## Who is skinned: the nearest SKIN_MAX people within SKIN_NEAR (members keep their place out to
@@ -888,6 +896,7 @@ func _build_rig(t: String) -> void:
 		r["elbow_" + sd] = o.call("Forearm_" + sd) - o.call("UpperArm_" + sd)
 		r["foot_" + sd] = P["Shin_" + sd].get("foot", [Vector3.ZERO, Vector3.ZERO])
 	r["neck"] = o.call("Head") - pelvis
+	r["top"] = P["Head"].get("top", 1.8) if P.has("Head") else 1.8
 	r["tail"] = o.call("Tail") - pelvis
 	var leg: float = maxf(0.3, (r["hip_L"] as Vector3).y)
 	r["swing"] = asin(clampf(STEP * 0.5, 0.0, 0.9))   # half a step each way: the stance foot stays planted
@@ -1826,6 +1835,7 @@ func _process(dt: float, force: bool = false) -> void:
 		_plan_budget = PLANS_PER_FRAME
 		for i in people.size():
 			_step(i, people[i], dt, pl)
+		jobs.follow(people, _rig)
 		return
 	for i in people.size():
 		var p: Dictionary = people[i]
@@ -1880,6 +1890,7 @@ func _process(dt: float, force: bool = false) -> void:
 		var head := atan2(_dir.x, _dir.y) - clampf(side_v * 0.35, -0.45, 0.45)   # lean into the sidestep
 		p["yaw"] = lerp_angle(p["yaw"], head, clampf(dt * 6.0, 0.0, 1.0)) if dt > 0.0 else head
 		_draw(i, p, 1.0 if moving or absf(side_v) > 0.05 else 0.0, dt)
+	jobs.follow(people, _rig)
 
 ## Position `s` metres along a citizen's own loop -> _pt, _dir (loop mode).
 func _walk(loop: PackedVector2Array, L: float, s: float) -> void:

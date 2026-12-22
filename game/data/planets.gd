@@ -17,7 +17,7 @@ const ALL := {
 		"river": {"kind": "", "name": ""},
 		"cave_name": "",
 		"desc": "인류의 거점 도시. 빅터의 정비소에서 장비를 사고, 엘레나 국장에게 임무를 받는다.",
-		"arrival": "노바 테라 도착. 정비소에서 장비를 하나 갖추고 출항하세요. 탐사정에서 행성 이동(워프)이 가능합니다.",
+		"arrival": "노바 테라 도착. 정비소에서 장비를 하나 갖추고 출항하세요. 마을에서는 어디서나 터미널의 워프로 다른 행성에 갈 수 있습니다.",
 		"recommended": [],
 		"ground": {"low": "#3d6b47", "mid": "#4f7d52", "high": "#8a9a8c", "rock": "#6b7280", "sand": "#c2b280", "materials": ["soil", "gravel", "sand", "rock"]},
 		"weather": {

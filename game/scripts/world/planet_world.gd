@@ -335,6 +335,11 @@ func rock_shade_at(pos: Vector3) -> bool:
 func near_pod() -> bool:
 	return player != null and player.global_position.distance_to(_pod_pos) < POD_SHELTER_R * 2.5
 
+## v4.8 M1: a warp (or a flight to another region) starts beside the ship, in the town from anywhere: its
+## landing pad sends the ship.
+func can_warp() -> bool:
+	return near_pod() or (planet.get("is_hub", false) and region_id == "main")
+
 ## Leave this planet (or this region) through the warp scene (scenes/warp.tscn); another region
 ## of the same planet is a short flight from the pod.
 func request_warp(target: String, region: String = "main") -> void:

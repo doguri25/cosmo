@@ -110,7 +110,7 @@ static func files_in(dir: String) -> Array:
 ## The city's files: the folders its scripts load from.
 static func city_files() -> Array:
 	var out := {}
-	for dir in [Market.M, Crowd.MODEL.get_base_dir(), Crowd.TEX.get_base_dir(), NovaTerra.T, NovaTerra.SHOP_DIR]:
+	for dir in [Market.M, Crowd.MODEL.get_base_dir(), Crowd.TEX.get_base_dir(), CrowdJobs.PICTURE.get_base_dir(), NovaTerra.T, NovaTerra.SHOP_DIR]:
 		for f in files_in(dir):
 			out[f] = true
 	for f in files_in("res://assets/models/characters"):   # the city's own characters (CityNpc)

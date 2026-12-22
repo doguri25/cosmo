@@ -416,7 +416,6 @@ func test_the_reset_row_goes_when_the_choice_did_its_work() -> void:
 	assert_true(s.reset_button != null, "lowered: it can be undone")
 	s.choices["quality"].buttons["high"].grab_focus()
 	P.key(_vp, KEY_ENTER)
-	GameState.perf_step = 0   # (set_quality_mode("high") does this)
 	await P.frames(tree, 4)
 	assert_true(s.reset_button == null, "nothing left to undo")
 	assert_eq(_vp.gui_get_focus_owner(), s.choices["quality"].buttons["high"], "the focus stays on 높음")

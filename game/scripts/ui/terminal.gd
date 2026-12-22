@@ -477,7 +477,7 @@ func _animate_cards() -> void:
 func _stamp(t: String) -> int:
 	match t:
 		"shop":
-			return hash([GameState.credits, GameState.science, GameState.items, GameState.consumables, GameState.oxygen < 100.0, GameState.suit < 100.0, GameState.captured.size(), GameState.role_id, _in_hub(), _near_pod(), _columns()])
+			return hash([GameState.credits, GameState.science, GameState.items, GameState.consumables, GameState.oxygen < 100.0, GameState.suit < 100.0, GameState.captured.size(), GameState.role_id, _in_hub(), _can_warp(), _columns()])
 		"mission":
 			return hash([GameState.credits, GameState.science, GameState.items.size(), GameState.cores, GameState.journal.size(), GameState.mode, GameState.story, GameState.current_planet])
 	return -1
@@ -509,8 +509,9 @@ func _columns() -> int:
 	var room := sz.x - (332.0 if _shape_for(sz) == "wide" else 52.0)
 	return clampi(int((room + 14.0) / (300.0 * UIStyle.fs(18) / 18.0 + 14.0)), 1, 3)
 
-func _near_pod() -> bool:
-	return world != null and world.has_method("near_pod") and world.near_pod()
+## A warp can start here: beside the ship, or anywhere in the town (v4.8 M1).
+func _can_warp() -> bool:
+	return world != null and (world.can_warp() if world.has_method("can_warp") else world.has_method("near_pod") and world.near_pod())
 
 func _card(parent: Node, accent: Color, alpha: float = 0.9) -> VBoxContainer:
 	var pc := PanelContainer.new()
@@ -625,7 +626,7 @@ func _shop_away() -> void:
 		_warp_sel["novaterra"] = "main"
 		warp_to("novaterra"))
 	home.add_child(go)
-	_shut(go, "" if _near_pod() else "탐사정 옆에서 할 수 있어요")
+	_shut(go, "" if _can_warp() else "탐사정 옆에서 할 수 있어요")
 	var f := UIKit.Fold.new("상점 목록 · 노바 테라에서 살 수 있어요", func(body): _catalogue(body, false), false, UIStyle.PRIMARY)
 	f.name = "catalogue"
 	_content.add_child(f)
@@ -1143,7 +1144,7 @@ func warp_to(pid: String) -> void:
 	var rid := warp_region(pid)
 	if _warp_locked(pid) or (pid == GameState.current_planet and rid == GameState.current_region):
 		return
-	if not _near_pod():
+	if not _can_warp():
 		return
 	close_terminal()
 	if world.has_method("request_warp"):
@@ -1156,7 +1157,7 @@ func rescue_call() -> void:
 ## v4.8 U5: the planets by star sector, the one the mission points at on top and unfolded; one card is
 ## open at a time, and only that one shows its regions and its warp button.
 func _tab_warp() -> void:
-	if not _near_pod():
+	if not _can_warp():
 		var v := _card(_content, UIStyle.HIGHLIGHT, 0.9)
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 14)
@@ -1166,11 +1167,7 @@ func _tab_warp() -> void:
 		if world != null and world.has_method("pod_position") and world.get("player") != null:
 			far = " (여기서 %s)" % Objective.distance_text(Objective.distance({"pos": world.pod_position()}, world.player.global_position))
 		row.add_child(UIStyle.para("워프는 탐사정 옆에서 할 수 있어요%s. 레이더의 흰 점이 탐사정이에요." % far, 18, UIStyle.TEXT))
-		if world != null and world.has_method("can_rescue") and world.can_rescue():
-			var sp: int = world.RESCUE_SP
-			var enough: bool = GameState.science >= sp
-			_row("구조 비콘", "빠져나올 수 없는 곳에 갇혔나요? 탐사정을 불러 착륙지로 돌아가요. 과학 점수 %d점이 들어요." % sp,
-				"탐사정 부르기" if enough else "%d SP 부족" % (sp - GameState.science), enough, func(): rescue_call(), UIStyle.HIGHLIGHT)
+		_rescue_row()
 	_warp_cards = {}
 	var rec := Objective.planet()
 	if rec == GameState.current_planet:
@@ -1190,6 +1187,16 @@ func _tab_warp() -> void:
 		_h(name + ("" if Sectors.is_open(sector) else " · 잠김"), UIStyle.VIOLET if Sectors.is_open(sector) else UIStyle.MUTED)
 		for pid in list:
 			_warp_card(pid)
+	if _can_warp():
+		_rescue_row()
+
+## v4.8 M1: below the planets in the town, where nobody needs the ship to leave (only who is stuck).
+func _rescue_row() -> void:
+	if world != null and world.has_method("can_rescue") and world.can_rescue():
+		var sp: int = world.RESCUE_SP
+		var enough: bool = GameState.science >= sp
+		_row("구조 비콘", "빠져나올 수 없는 곳에 갇혔나요? 탐사정을 불러 착륙지로 돌아가요. 과학 점수 %d점이 들어요." % sp,
+			"탐사정 부르기" if enough else "%d SP 부족" % (sp - GameState.science), enough, func(): rescue_call(), UIStyle.HIGHLIGHT)
 
 ## A planet in the warp list: its picture, name and danger on a heading that unfolds the rest.
 func _warp_card(pid: String) -> void:
@@ -1277,7 +1284,7 @@ func _warp_fill(body: Node, pid: String) -> void:
 		why = "이전 성계의 관문을 먼저 여세요"
 	elif _warp_locked(pid):
 		why = "성계 코어 %d개를 모으면 열려요" % Sectors.core_total(Sectors.of_planet(pid))
-	elif not _near_pod():
+	elif not _can_warp():
 		why = "탐사정 옆에서 할 수 있어요"
 	if why != "":
 		_shut(b, why)

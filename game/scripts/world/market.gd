@@ -41,6 +41,15 @@ const VENDORS := [
 	["제로", "블랙홀 엽서", "porter", "#8d5524", ["블랙홀 곁에선 빛도 휘어요. 그래서 뒤쪽 별이 고리처럼 보이죠."]],
 ]
 
+## v4.8 M2: what each of them does, above the head (CrowdJobs), under the name and the goods.
+const VENDOR_JOBS := ["과일 상인", "수정 세공사", "과자 장수", "유리 공예가", "지도 제작자", "향신료 상인", "로봇 수리공",
+	"사진사", "기념품 상인", "장비 상인", "시계공", "엽서 화가"]
+const JOB_Y := 2.02
+## The name and the words stand over the stall's front edge: behind it the awning hid them from the street.
+const FRONT := 3.45            # m from the vendor to there
+const NAME_Y := 2.95
+const BUBBLE_Y := 3.5
+
 var world: Node = null
 var stalls: Array = []
 var vendors: Array = []     # {node, label, lines, i, data}
@@ -110,6 +119,8 @@ func build(w: Node) -> void:
 			stops.append(Vector2(side * 6.8, z))   # the outer street lane, in front of the baskets
 	crowd.setup(paths(), CROWD_LOW if GameState.quality == "low" else CROWD_HIGH, hf, w.player, stops,
 		GameState.seed_for("novaterra:crowd"), {"spots": activity_spots(), "benches": BENCHES, "world": w, "area": NAV_AREA})
+	for i in vendors.size():
+		crowd.jobs.fix(vendors[i]["at"] + Vector3(0, JOB_Y, 0), VENDOR_JOBS[i])
 
 ## Walking loops, kept clear of the stalls, baskets, holo signs, NPCs and the landing pod
 ## (test_crowd_clears_obstacles_and_walks_smoothly): two street loops between the stall
@@ -215,11 +226,11 @@ func _vendor(i: int, pos: Vector3, side: int) -> void:
 		body.rotation.y = -side * PI * 0.5   # models face +Z: turn toward the street (x = 0)
 		add_child(body)
 	var tag := ModelLib.label3d("%s · %s" % [d[0], d[1]], 30, Color("#fef3c7"))
-	tag.position = pos + Vector3(0, 2.6, 0)
+	tag.position = pos + Vector3(-side * FRONT, NAME_Y, 0)
 	tag.visibility_range_end = 28.0
 	add_child(tag)
 	var bubble := ModelLib.label3d(d[4][0], 24, Color("#e0f2fe"))
-	bubble.position = pos + Vector3(0, 3.2, 0)
+	bubble.position = pos + Vector3(-side * FRONT, BUBBLE_Y, 0)
 	bubble.width = 520.0
 	bubble.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	bubble.visibility_range_end = 16.0
@@ -234,7 +245,7 @@ func _vendor(i: int, pos: Vector3, side: int) -> void:
 				mi.set_instance_shader_parameter("tint_cd", tint)
 	if tail:
 		tail.rotation.y = VENDOR_TAIL   # swept along the stall, out of the walkway behind it
-	var v := {"node": body, "label": bubble, "lines": d[4], "i": 0, "data": d, "base_y": pos.y, "tail": tail,
+	var v := {"node": body, "label": bubble, "tag": tag, "at": pos, "lines": d[4], "i": 0, "data": d, "base_y": pos.y, "tail": tail,
 		"head": body.find_child("Head*", true, false) if body else null,
 		"arm": body.find_child("Forearm_R*", true, false) if body else null,
 		"upper": body.find_child("UpperArm_R*", true, false) if body else null}

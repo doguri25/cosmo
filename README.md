@@ -15,6 +15,8 @@ Gemini로 만든 단일 HTML(Three.js) 게임 `legacy/exo_lens_arcadia_v7.html`�
 | ![title](docs/screenshots/v4.8-title-planet.jpg) | ![map](docs/screenshots/v4.8-map.jpg) |
 | **v4.8 · 행성별로 접히는 도감** | **v4.8 · 모든 설정을 한곳에** |
 | ![codex](docs/screenshots/v4.8-codex.jpg) | ![settings](docs/screenshots/v4.8-settings.jpg) |
+| **v4.8 · 마을 사람들의 직업** | **v4.8 · 상인의 직업과 이름** |
+| ![jobs](docs/screenshots/v4.8-jobs.jpg) | ![vendors](docs/screenshots/v4.8-vendors.jpg) |
 | **v4.5 · 그림 카드 — 블렌더 삽화 위에 수준별 이름표** | **v4.5 · 그림 문제(아이폰 가로) — 이름표 하나를 ?로 가림** |
 | ![picture card](docs/screenshots/v4.5-picture-card.jpg) | ![picture quiz](docs/screenshots/v4.5-picture-quiz-iphone.jpg) |
 | **v4.5 · HUD 정리 전(v4.4)** | **v4.5 · HUD 정리 후 — 게임 화면을 비움** |
@@ -104,6 +106,7 @@ Gemini로 만든 단일 HTML(Three.js) 게임 `legacy/exo_lens_arcadia_v7.html`�
 | 그래픽 | 얼룩지고 경계가 부드러운 땅, 무리 지어 나는 풀(휴대폰에도), 행성마다 다른 지평선의 산줄기, 부드러운 구름과 지평선의 빛, 행성별 색 보정, 휴대폰에도 둥근 그림자, 동굴의 바위와 속이 비치는 수정, 얕은 물과 거품 |
 | 타이틀·설정 | 첫 화면은 이어하기·새로 시작·설정. 새로 시작은 방식 → 역할 → 행성을 한 화면에 하나씩. 그래픽·시점 감도·글자 크기 등 모든 설정을 한 화면에(타이틀, 터미널, O 키) |
 | 플레이 화면 | 첫 착륙의 세 단계 길잡이, 나침반과 레이더의 목적지 표시와 거리, 그림과 이름이 있는 터치 버튼, 싸울 때 나오지 않는 퀴즈 |
+| 마을 | 노바 테라의 마을에서는 우주선 곁에 가지 않아도 어디서나 다른 행성으로 워프. 시장 사람과 상인의 머리 위에 직업 표시(선생님·온실 농부·로봇 정비사 등 38가지) |
 | 터미널·지도 | 터미널의 탭에 이름, 행성별로 접히는 도감과 찾은 수, 임무 행성이 맨 위인 워프 목록, 못 누르는 버튼의 까닭. 한 화면을 다 쓰는 지도(두 배 확대, 겹치지 않는 이름). 기기에 맞는 조작법 그림 |
 | 버그 수정 | 화면 주사율에 따라 달라지던 바람·해류·생물의 회전, 물이 차지 않던 바다 동굴의 밀물, 마른 땅에서 깨지던 얼음, 화면 전환 중의 피해, 실제와 다르던 보상 알림, 끝낼 수 없던 기록, 휴대폰의 번쩍이는 나뭇잎 등 20여 건(전체 목록은 `docs/releases/v4.8.0.md`) |
 
