@@ -1,6 +1,9 @@
 extends Control
 ## North-up radar: crop of the baked colour map around the player + markers.
 
+## v4.8 P5: the radar is drawn this many times a second (it was drawn every frame, markers and all).
+const RADAR_HZ := 20.0
+
 var world: Node = null
 var glitch := false
 var range_m := 160.0
@@ -19,8 +22,13 @@ func _ready() -> void:
 func radar_range() -> float:
 	return range_m * GameState.gear("exp_radar")
 
-func _process(_dt: float) -> void:
-	queue_redraw()
+var _since := 1.0   # since the last drawing
+
+func _process(dt: float) -> void:
+	_since += dt
+	if _since >= 1.0 / RADAR_HZ - 0.001:
+		_since = 0.0
+		queue_redraw()
 
 func _draw() -> void:
 	var sz := size

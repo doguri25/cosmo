@@ -92,6 +92,10 @@ const ELBOW_SWING := 0.36
 ## v4.2 errands
 const LOD_NEAR := 25.0           # detailed model within this distance of the camera (m)
 const LOD_HYST := 2.0
+const LOD_EVERY := 3             # v4.8: distances, views and the models that go with them, every n-th frame
+const FAR_STEP := 45.0           # v4.8: everybody farther than this is updated every 4th frame (update_every)
+const MAX_WAIT := 0.1            # ... but nobody waits this long (s): at ten frames a second everybody moves in each
+const VIEW_MARGIN := 3.0         # v4.8: a person this far outside the view's cone still counts as in view (m)
 const CELL := 0.5                # navigation grid cell (m)
 const NAV_MARGIN := 0.75         # a walkable cell centre keeps this far from every obstacle footprint
 const SLOT_MARGIN := 0.42        # an activity slot keeps this far from obstacle footprints
@@ -224,6 +228,10 @@ var _pool := {}                  # type -> Array of free skinned entries
 var _skinned: Array = []         # person indices drawn skinned
 var _contact: MultiMesh = null   # 3 instances per person: body, left foot, right foot
 var _cam := Vector3.ZERO
+var _viewed := false             # v4.8: a camera shows the crowd (without one everybody counts as in view)
+var _lod_wait := 0.0
+var _look := Vector3.FORWARD
+var _cone := 0.0                 # cosine of the angle from the view's middle to its corner
 
 func count() -> int:
 	return people.size()
@@ -635,8 +643,10 @@ func _lod_pass(cam: Vector3) -> void:
 	_cam = cam
 	for i in people.size():
 		var p: Dictionary = people[i]
-		var d := cam.distance_to(p["pos"])
+		var to: Vector3 = p["pos"] - cam
+		var d := to.length()
 		p["cam"] = d
+		p["view"] = not _viewed or to.dot(_look) > d * _cone - VIEW_MARGIN
 		if int(p["skin"]) >= 0:
 			continue
 		var s = _sets.get(p["type"])
@@ -1649,8 +1659,31 @@ func _turn_to(p: Dictionary, d: Vector2, dt: float) -> bool:
 	p["phase"] = p["phase"] + dt * 3.0
 	return false
 
+## v4.8 P5: how often a citizen is updated (every n-th frame, with the time of all n): walkers in view near
+## the camera every frame; people standing at a spot (slow idle motions) every 2nd frame, every 3rd beyond
+## 12 m; walkers beyond LOD_NEAR every 2nd, standing ones every 4th; everybody out of the camera's view, and
+## walkers beyond FAR_STEP, every 4th. (Until v4.8 only the pose waited, and people behind the camera had
+## their full rate: the city's 60 people were its dearest script.)
+func update_every(p: Dictionary) -> int:
+	var lv: float = p["lowv"]
+	var still: bool = p["state"] == "act" and (lv == 0.0 or lv == 1.0)
+	var d := float(p.get("cam", 0.0))
+	if not p.get("view", true) or d > FAR_STEP:
+		return 4
+	if p["lod"] == 1 or d > LOD_NEAR:
+		return 4 if still else 2
+	if still:
+		return 3 if d > 12.0 else 2
+	return 1
+
 ## One update of a citizen in errand mode.
 func _step(i: int, p: Dictionary, dt: float, pl: Vector2) -> void:
+	var every := update_every(p)
+	dt += float(p.get("ddt", 0.0))
+	if every > 1 and (_frame + i) % every != 0 and dt < MAX_WAIT:
+		p["ddt"] = dt
+		return
+	p["ddt"] = 0.0
 	var walk_to := 0.0
 	var st: String = p["state"]
 	p["timer"] = float(p["timer"]) - dt
@@ -1690,20 +1723,7 @@ func _step(i: int, p: Dictionary, dt: float, pl: Vector2) -> void:
 		_place_low(p)
 	p["cv"] = move_toward(p["cv"], 1.0 if p["carry"] else 0.0, dt * 3.0)
 	p["pause"] = 0.0 if p["state"] == "walk" else maxf(0.05, float(p["timer"]))
-	# pose rate: walkers near the camera every frame; people standing at a spot (slow idle motions)
-	# every 2nd frame, every 3rd beyond 12 m; walkers beyond LOD_NEAR every 2nd, standing ones every 4th
-	var lv: float = p["lowv"]
-	var still: bool = p["state"] == "act" and (lv == 0.0 or lv == 1.0)
-	var every := 1
-	if p["lod"] == 1 or float(p.get("cam", 0.0)) > LOD_NEAR:
-		every = 4 if still else 2
-	elif still:
-		every = 3 if float(p.get("cam", 0.0)) > 12.0 else 2
-	if every > 1 and (_frame + i) % every != 0:
-		p["ddt"] = float(p.get("ddt", 0.0)) + dt
-		return
-	_draw(i, p, walk_to, dt + float(p.get("ddt", 0.0)))
-	p["ddt"] = 0.0
+	_draw(i, p, walk_to, dt)
 
 ## Walks person p along its route, stepping aside for the player onto free ground. Returns
 ## whether it is moving (false while waiting for the player).
@@ -1797,7 +1817,17 @@ func _process(dt: float, force: bool = false) -> void:
 	var pl := Vector2(pp.x, pp.z)
 	_player2d = pl
 	var cam := get_viewport().get_camera_3d() if is_inside_tree() and get_viewport() else null
-	_lod_pass(cam.global_position if cam else pp)
+	_viewed = cam != null
+	if _viewed:
+		_look = -cam.global_transform.basis.z
+		var size := cam.get_viewport().get_visible_rect().size
+		var half := tan(deg_to_rad(cam.fov) * 0.5)   # (the view's corner, a little wide of its sides)
+		_cone = 1.0 / sqrt(1.0 + half * half * (1.0 + pow(size.x / maxf(size.y, 1.0), 2.0)))
+	_lod_wait += dt
+	var eye := cam.global_position if cam else pp
+	if not _sched or not _viewed or _frame % LOD_EVERY == 0 or _lod_wait >= MAX_WAIT or eye.distance_squared_to(_cam) > 4.0:   # (a landing, a respawn)
+		_lod_wait = 0.0
+		_lod_pass(eye)
 	if _sched:
 		_frame += 1
 		_plan_budget = PLANS_PER_FRAME

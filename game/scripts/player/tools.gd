@@ -141,7 +141,10 @@ func _process(dt: float) -> void:
 		return
 	if world.ui_open or GameState.dead:
 		holding = false
-	target = _find_target()
+	_pool_t -= dt
+	if _pool_t <= 0.0 or _pool_tool != active or _pool_of != world.creatures.size():
+		_gather_pool()
+	target = _find_target(_pool)
 	resisting = false
 	var cam: Camera3D = world.player.camera
 	if target is Creature:
@@ -307,13 +310,42 @@ func _update_fx(cam: Camera3D, dt: float) -> void:
 		scan_r = float(target.get("radius", 2.0)) * 0.5
 	fx.update_scan({"on": holding and active == "scanner" and target != null, "from": from, "to": scan_to, "radius": scan_r})
 
-func _find_target():
+## An animal's aim point lies at most this far (and its size) from its origin (a school's nearest fish).
+const AIM_SLACK := 30.0
+## v4.8 P5: the animals a frame's search looks through — those within the tool's reach and POOL_MARGIN of the
+## explorer, gathered this many times a second (every frame went through all of the planet's, 150 of them).
+const POOL_HZ := 8.0
+const POOL_MARGIN := 15.0
+var _pool: Array = []
+var _pool_t := 0.0
+var _pool_tool := ""
+var _pool_of := -1
+
+func _gather_pool() -> void:
+	_pool_t = 1.0 / POOL_HZ
+	_pool_tool = active
+	_pool_of = world.creatures.size()
+	_pool = []
+	var origin: Vector3 = world.player.camera.global_position
+	var r := range_of(active) + AIM_SLACK + POOL_MARGIN
+	for c in world.creatures:
+		var reach: float = r + 2.0 * c.radius
+		if c is Colossus or c.global_position.distance_squared_to(origin) <= reach * reach:
+			_pool.append(c)
+
+func _find_target(among: Array = world.creatures):
 	var cam: Camera3D = world.player.camera
 	var origin := cam.global_position
 	var fwd := -cam.global_transform.basis.z
 	var r := range_of(active)
 	var candidates := []   # [along, target, point to check the line of sight to]
-	for c in world.creatures:
+	for c in among:
+		# v4.8 P5: most of a planet's animals are nowhere near: a quick no before anything is asked of them
+		if not is_instance_valid(c):
+			continue   # (freed since the pool was gathered)
+		var reach: float = r + AIM_SLACK + 2.0 * c.radius
+		if c.global_position.distance_squared_to(origin) > reach * reach and not c is Colossus:
+			continue
 		if not c.is_alive() or not c.visible:
 			continue
 		if c is Colossus:   # v4 §5: hit test against its body, scanner reach 1.5 km

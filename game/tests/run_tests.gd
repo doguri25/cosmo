@@ -30,6 +30,13 @@ func _initialize() -> void:
 		if filter != "" and not Array(filter.split(",")).any(func(part): return f.contains(part)):
 			continue
 		var t0 := Time.get_ticks_msec()
+		# each file starts from the same settings, whichever ran before it (the files run in any order in
+		# tools/test_all.sh's shares): GameState.reset() keeps them
+		gs.quality = "high"
+		gs.run_seed = 1234
+		gs.forced_time = ""
+		gs.hud_mode = "full"
+		gs.perf_step = 0
 		var script: GDScript = load("res://tests/" + f)
 		if script == null or not script.can_instantiate():
 			print("LOAD FAIL ", f)
