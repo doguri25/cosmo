@@ -628,7 +628,7 @@ func _shut(b: Button, why: String) -> void:
 		b.get_parent().add_child(row)
 
 func _price_text(p: Vector2i) -> String:
-	return "%d CR · %d SP" % [p.x, p.y] if p.y > 0 else "%d CR" % p.x
+	return ("%d\u00a0CR · %d\u00a0SP" % [p.x, p.y] if p.y > 0 else "%d\u00a0CR" % p.x)   # (a number and its unit stay on one line)
 
 ## v4.8 U5: what is missing for a price: "120 CR 부족" ("" when it can be paid).
 func _short_of(p: Vector2i) -> String:
