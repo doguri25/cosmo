@@ -153,8 +153,9 @@ func _build() -> void:
 	scroll.follow_focus = true
 	var rim := StyleBoxEmpty.new()   # room for the slanted edges: the list cuts at its own sides
 	rim.content_margin_left = 9
-	rim.content_margin_right = 20   # (and for the scroll bar)
+	rim.content_margin_right = 12   # (a page that does not scroll)
 	scroll.add_theme_stylebox_override("panel", rim)
+	scroll.add_theme_constant_override("scrollbar_h_separation", 10)   # v4.8.1: the bar lay over the slanted ends
 	UIStyle.touch_scroll(scroll)   # v4.5.2: a finger on a card or button scrolls the tab
 	_body.add_child(scroll)
 	_content = VBoxContainer.new()

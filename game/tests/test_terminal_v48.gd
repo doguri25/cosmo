@@ -367,3 +367,20 @@ func test_enter_on_a_button_of_the_quiz_is_that_buttons() -> void:
 	nxt.grab_focus()
 	P.key(_vp, KEY_ENTER)
 	assert_eq(t._quiz_round, at + 1, "다음 문제: one question on")
+
+# ------------------------------------------------------------------ v4.8.1
+## Seen side by side with v4.7.1's pictures: the scroll bar lay over the slanted ends of the folding rows.
+func test_the_scroll_bar_stands_clear_of_the_slanted_rows() -> void:
+	for d in [0, LAPTOP]:
+		var t = await _terminal("pyro", P.DEVICES[d])
+		for page in ["warp", "codex"]:
+			t.open(page)
+			await P.frames(tree)
+			var scroll: ScrollContainer = t._content.get_parent()
+			var bar := scroll.get_v_scroll_bar()
+			assert_true(bar.visible, "%s scrolls on device %d" % [page, d])
+			for f in _folds(t):
+				var r: Rect2 = f.header.get_global_rect()
+				var tip := r.end.x + r.size.y * absf(UIStyle.SKEW.x) * 0.5   # the slant leans out by half its height
+				assert_true(tip <= bar.get_global_rect().position.x + 0.5, "%s: the row ends at %.0f, the bar begins at %.0f"
+					% [page, tip, bar.get_global_rect().position.x])
