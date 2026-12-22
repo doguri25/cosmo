@@ -719,6 +719,7 @@ static func shows_through(e: Dictionary) -> bool:
 	return m is BaseMaterial3D and (m as BaseMaterial3D).no_depth_test
 
 # ------------------------------------------------------------------ recorded draws (the title screen)
+const WORLD_FONT := "gen:world_font"   # in a record: the world labels' font (ModelLib.korean_font, made in code)
 ## A draw as plain data (data/warm_draws.json, tools/warm_draws.gd): its material rebuilt from its
 ## shader file (ShaderMaterial) or from its key flags and texture slots (BaseMaterial3D) compiles the same
 ## shader variants on any mesh. {} when it cannot be rebuilt (a shader made in code).
@@ -738,9 +739,11 @@ static func recipe(e: Dictionary) -> Dictionary:
 		var lp := {}
 		for k in e["label"]:
 			var v = e["label"][k]
-			if v is Resource:
+			if v is Font and v == ModelLib.korean_font():
+				v = WORLD_FONT
+			elif v is Resource:
 				if (v as Resource).resource_path == "" or (v as Resource).resource_path.contains("::"):
-					return {}   # a font made in code
+					return {}   # another font made in code
 				v = (v as Resource).resource_path
 			lp[k] = v
 		r["label"] = lp
@@ -876,6 +879,8 @@ static func entry_of(r: Dictionary) -> Dictionary:
 		var lp := {}
 		for k in r["label"]:
 			var v = r["label"][k]
+			if v is String and v == WORLD_FONT:
+				v = ModelLib.korean_font()
 			lp[k] = load(v) if v is String and String(v).begins_with("res://") else (int(v) if v is float else v)
 		e["label"] = lp
 		return e
