@@ -257,12 +257,12 @@ func _fill_keys(room: Vector2) -> void:
 		h.add_child(UIStyle.label(g[0], 22, g[2], "heavy"))
 		v.add_child(h)
 		for r in g[3]:
-			v.add_child(_key_row(r[0], r[1], cols >= 3))
+			v.add_child(_key_row(r[0], r[1]))
 
-## The key on a cap, what it does beside it (`narrow`: under it).
-func _key_row(key: String, what: String, narrow: bool) -> Control:
-	var row: BoxContainer = VBoxContainer.new() if narrow and key.length() > 9 else HBoxContainer.new()
-	row.add_theme_constant_override("separation", 2 if row is VBoxContainer else 12)
+## The key on a cap, what it does beside it.
+func _key_row(key: String, what: String) -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
 	var cap := UIStyle.label(key, 17, UIStyle.TEXT, "heavy")
 	var sb := UIStyle.slant(Color(UIStyle.TEXT, 0.1), Color(UIStyle.TEXT, 0.45), 1, 10.0, 3.0)
 	sb.skew = Vector2.ZERO

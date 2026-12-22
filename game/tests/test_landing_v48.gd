@@ -134,6 +134,8 @@ func test_the_quiz_keeps_clear_of_the_jump_button() -> void:
 
 # ------------------------------------------------------------------ the guide
 func test_a_new_game_asks_for_the_guide_once() -> void:
+	for m in GameState.MODES:   # (another file's game would be asked about first)
+		DirAccess.remove_absolute(GameState.slot_path(m))
 	_vp = P.screen(tree, P.DEVICES[9])
 	var t = Title.new()
 	t.standalone = true

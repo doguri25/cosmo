@@ -91,29 +91,43 @@ func test_the_loading_screen_is_not_filled_with_the_view_all_round() -> void:
 		await _free(w)
 
 # ------------------------------------------------------------------ the codex closed while it is built
-func _grids(term) -> Array:
-	return term._content.get_children().filter(func(c): return c is GridContainer and not c.is_queued_for_deletion())
+## The codex' planets on the page (v4.8: one list a planet, all opened here).
+func _lists(term) -> Array:
+	return term._content.get_children().filter(func(c): return String(c.name).begins_with("codex_") and not c.is_queued_for_deletion())
 
 ## Each card's first line, in order (the species' name once it is in the codex).
-func _titles(g: Node) -> Array:
-	return g.get_children().map(func(c): return (c.find_children("*", "Label", true, false)[0] as Label).text)
+func _titles(term) -> Array:
+	var out := []
+	for f in _lists(term):
+		for g in f.body.get_children():
+			out.append_array(g.get_children().map(func(c): return (c.find_children("*", "Label", true, false)[0] as Label).text))
+	return out
 
 func _notes(term) -> Array:
-	return term._content.find_children("*", "Label", true, false).filter(func(l): return l.text == NOTES_HEAD)
+	return term._content.find_children("*", "Label", true, false).filter(func(l): return l.text.begins_with(NOTES_HEAD))
 
 func test_the_codex_closed_and_opened_while_its_cards_are_built() -> void:
 	GameState.reset()
 	var codex: Array = Species.codex()
 	for sp in codex:   # (each card shows its species' name)
 		GameState.discovered[sp["id"]] = 1
-	var want := codex.map(func(sp): return sp["name"])
+	GameState.current_planet = "pyro"   # (at Nova Terra T opens the shop: v4.8)
+	var planets: Array = load("res://data/planets.gd").ORDER.duplicate()
+	planets.erase("pyro")
+	planets.push_front("pyro")   # this planet's list first
+	var want := []
+	for pid in planets:
+		want.append_array(codex.filter(func(sp): return sp["planet"] == pid).map(func(sp): return sp["name"]))
 	for how in ["at once", "a few frames later", "by another tab"]:
 		var term = load("res://scripts/ui/terminal.gd").new()
 		tree.root.add_child(term)
-		term.open("codex")
+		for pid in planets:
+			term._codex_unfolded[pid] = true
+		term.open("")
+		term.choose_tab("codex")
 		for i in 3:
 			await tree.process_frame
-		assert_true(_titles(_grids(term)[0]).size() < want.size(), how + ": closed while the cards come in")
+		assert_true(_titles(term).size() < want.size(), how + ": closed while the cards come in")
 		term.close_terminal()
 		if how != "at once":
 			for i in 4:
@@ -126,14 +140,14 @@ func test_the_codex_closed_and_opened_while_its_cards_are_built() -> void:
 			term.open("")   # (T: the tab that was up)
 		assert_eq(term.tab, "codex", how + ": the codex is up again")
 		var frames := 0
-		while _titles(_grids(term)[0]).size() < want.size() and frames < 400:
+		while _titles(term).size() < want.size() and frames < 400:
 			assert_false(_notes(term).any(func(l): return l.is_visible_in_tree()), "%s: the notes wait for the cards" % how)
 			await tree.process_frame
 			frames += 1
 		for i in 3:
 			await tree.process_frame
-		assert_eq(_grids(term).size(), 1, how + ": one page of cards")
-		assert_eq(_titles(_grids(term)[0]), want, how + ": every card once, in order")
+		assert_eq(_lists(term).size(), planets.size(), how + ": one list a planet")
+		assert_eq(_titles(term), want, how + ": every card once, in order")
 		var notes := _notes(term)
 		assert_true(notes.size() == 1 and notes[0].is_visible_in_tree(), how + ": the notes under them, once")
 		term.queue_free()
