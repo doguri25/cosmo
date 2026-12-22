@@ -178,6 +178,51 @@ test("a Cache Storage that hangs does not hold a needed file back", async () => 
   same((await net.get(f.spec, { deliver: true })).buffer, f.data);
 });
 
+test("nor two of them, one behind the other", async () => {
+  const a = file("a.1.pck.gz", 20000);
+  const b = file("b.1.pck.gz", 20000, 2);
+  const { net, store } = setup([a, b]);
+  store.hang = true;
+  const t0 = Date.now();
+  await Promise.all([a, b].map(async (f) => same((await net.get(f.spec, { deliver: true })).buffer, f.data)));
+  assert.ok(Date.now() - t0 < 250, `${Date.now() - t0} ms, the store gets 100`);
+});
+
+// v4.8: on a slow link the pack's download takes longer than Cache Storage may take for a part
+test("a file waits its turn to be stored for as long as the one before it takes to arrive", async () => {
+  const slow = file("slow.1.pck.gz", 9000);
+  const fast = file("fast.1.pck.gz", 9000, 2);
+  const { net, store, answers } = setup([slow, fast]);
+  let sent = 0;
+  answers.set(slow.spec.url, () => new Response(new ReadableStream({
+    async pull(c) {
+      if (sent > PART) await new Promise((r) => setTimeout(r, 60));   // (its first part is there at once: its turn)
+      if (sent >= slow.bytes.length) return c.close();
+      c.enqueue(slow.bytes.slice(sent, sent + 700));
+      sent += 700;
+    },
+  })));
+  await Promise.all([slow, fast].map((f) => net.get(f.spec, { deliver: true })));
+  await settled(() => store.names().includes("slow.1.pck.gz") && store.names().includes("fast.1.pck.gz"));
+});
+
+test("a small file that has arrived is stored before a bigger one that has only begun", async () => {
+  const slow = file("slow.1.pck.gz", 9000);
+  const small = file("small.1.pck.gz", 700, 2);
+  const { net, store, answers } = setup([slow, small]);
+  let go = () => {};
+  const gate = new Promise((r) => (go = r));
+  answers.set(slow.spec.url, () => new Response(new ReadableStream({
+    async start(c) { c.enqueue(slow.bytes.slice(0, 500)); await gate; c.enqueue(slow.bytes.slice(500)); c.close(); },
+  })));
+  const first = net.get(slow.spec, { deliver: true });
+  await net.get(small.spec, { deliver: true });
+  await settled(() => store.names().includes("small.1.pck.gz"));   // (a page closed now keeps it)
+  go();
+  await first;
+  await settled(() => store.names().includes("slow.1.pck.gz"));
+});
+
 test("without Cache Storage files still arrive", async () => {
   const f = file("a.1.pck.gz", 3000);
   const { net } = setup([f], { caches: null });
