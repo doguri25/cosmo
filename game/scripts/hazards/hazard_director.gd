@@ -108,9 +108,14 @@ static func is_strikes(d: Dictionary) -> bool:
 func disaster(id: String) -> Disaster:
 	return disasters.get(id)
 
+## Whether feet stand on the thin ice: in its zone and at the lake's level (v4.8: the zone's circle also
+## takes in the shore, up to 10 m above the ice).
+func on_thin_ice(feet: Vector3) -> bool:
+	return world != null and zone_intensity("thin_ice", feet) > 0.0 and absf(feet.y - world.hf.water_level) < 1.2
+
 ## Ground changed by a hazard at pos (TerrainSurface): thin ice is ice, ash fall coats with ash.
 func surface_override(pos: Vector3) -> String:
-	if _ice_body != null and zone_intensity("thin_ice", pos) > 0.0 and world != null and absf(pos.y - world.hf.water_level) < 1.2:
+	if _ice_body != null and on_thin_ice(pos):
 		return "ice"
 	for id in disasters:
 		var s: String = disasters[id].surface_override(pos)
@@ -224,6 +229,8 @@ func exposure(pos: Vector3, sheltered: bool, shaded: bool = false) -> Dictionary
 			if k <= 0.0:
 				continue
 			if id == "thin_ice":
+				if not on_thin_ice(pos):
+					continue
 				res["slow"] = minf(res["slow"], float(d.get("slow", 1.0)) + (0.0 if _dunk > 0.0 else 0.3))
 				if _dunk <= 0.0:
 					continue
@@ -551,7 +558,7 @@ func _update_thin_ice(pl: Player, dt: float) -> void:
 		_dunk -= dt
 		pl.camera_sink = maxf(pl.camera_sink, 1.1 * clampf(_dunk / 1.5, 0.0, 1.0))
 		return
-	var on_ice := zone_intensity("thin_ice", pl.global_position) > 0.0 and pl.is_on_floor()
+	var on_ice := pl.is_on_floor() and on_thin_ice(pl.global_position - Vector3(0, Player.CAPSULE_HALF_HEIGHT, 0))
 	var still := Vector2(pl.velocity.x, pl.velocity.z).length() < 1.2
 	_still = _still + dt if on_ice and still else maxf(0.0, _still - dt * 2.0)
 	var d: Dictionary = Hazards.by_id("thin_ice")

@@ -192,3 +192,29 @@ func test_every_volcano_throws_glowing_bombs() -> void:
 					flash = n
 			assert_true(flash != null and flash.light_color.r > flash.light_color.b * 2.0, pair[1] + ": a hot flash where it lands")
 		await _free(w)
+
+# ------------------------------------------------------------------ thin ice
+## On Glacies a quarter of the thin-ice circle is the shore, up to 10 m above the ice: standing still on that
+## dry ground "broke the ice" and dunked the explorer in methane, again every 3 s.
+func test_thin_ice_breaks_only_on_the_ice() -> void:
+	var w = await _fake("glacies")
+	var hd := _director(w)
+	hd.set_process(false)
+	var z: Dictionary = w.layout["hazard_zones"].filter(func(q): return q["type"] == "thin_ice")[0]
+	var spot := Vector3.INF
+	for i in 72 * 9:
+		var p := Vector2(z["c"][0], z["c"][1]) + Vector2.from_angle(i * TAU / 72.0) * float(z["r"]) * (0.95 - 0.1 * (i / 72))
+		if w.hf.height_at(p.x, p.y) > w.hf.water_level + 2.0 and w.hf.normal_at(p.x, p.y).y > 0.94:
+			spot = Vector3(p.x, 0, p.y)
+			break
+	assert_true(spot != Vector3.INF, "there is land inside the circle")
+	w.place_player(spot.x, spot.z)
+	for i in 30:
+		await tree.physics_frame
+	assert_true(w.player.is_on_floor(), "standing on the ground")
+	for i in 60:
+		hd._process(0.1)
+	assert_eq(hd.ice_breaks, 0, "no ice breaks on dry land")
+	assert_near(GameState.suit, 100.0, 0.01, "nobody falls into methane on dry land")
+	assert_near(hd.exposure(w.player.global_position - Vector3(0, Player.CAPSULE_HALF_HEIGHT, 0), false)["slow"], 1.0, 0.001, "no careful steps on dry land")
+	await _free(w)
