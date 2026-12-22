@@ -5,6 +5,8 @@ extends "res://tests/test_case.gd"
 ## camera as often as those in front, animals far away moved every frame, the radar was drawn every frame.
 
 const PW := preload("res://scripts/world/planet_world.gd")
+const Planets := preload("res://data/planets.gd")
+const Regions := preload("res://data/regions.gd")
 
 func before_each(_t) -> void:
 	expect_error("material_get_instance_shader_parameters")   # dummy renderer noise
@@ -223,3 +225,47 @@ func test_the_radar_is_drawn_at_its_own_rate() -> void:
 	assert_true(draws[0] >= 14 and draws[0] <= m.RADAR_HZ + 2, "%d draws in a second" % draws[0])
 	m.queue_free()
 	await tree.process_frame
+
+# ------------------------------------------------------------------ the terrain's shading, worked out before
+## Every map ships its occlusion grid (game/tools/bake_ao.gd): over a second of the first landing on a
+## planet in a browser. Rebake after a map changes: this fails when a grid is missing or older than its map.
+func test_every_map_ships_its_occlusion_grid() -> void:
+	TerrainAO.clear_cache()
+	for id in Planets.ALL:
+		for r in Regions.ids(id):
+			var hf := HeightField.load_planet(id, r)
+			var g := TerrainAO.cached_grid(hf)
+			assert_eq(g.size(), TerrainAO.M * TerrainAO.M, "%s: a baked grid" % hf.map_id)
+			if g.size() != TerrainAO.M * TerrainAO.M:
+				continue
+			var want := TerrainAO.new_grid()
+			var off := 0.0
+			for row in [3, 70, 128, 199, 250]:
+				TerrainAO.compute_row(hf, want, row)
+				for i in range(row * TerrainAO.M, (row + 1) * TerrainAO.M):
+					off = maxf(off, absf(g[i] - want[i]))
+			assert_true(off < 0.001, "%s: the grid of this very map (off by %.4f)" % [hf.map_id, off])
+	TerrainAO.clear_cache()
+
+## The first landing on a map computes no grid at all.
+func test_first_landing_computes_no_occlusion() -> void:
+	TerrainAO.clear_cache()
+	var tc := TerrainChunks.new()
+	tc.setup(HeightField.load_planet("verdant"), StandardMaterial3D.new(), "low")
+	assert_true(tc.ao_ready(), "the grid is there before the first chunk")
+	tc.free()
+	TerrainAO.clear_cache()
+
+## The grids earlier versions wrote into the browser's storage (up to 12 of 264 KB, read into memory at
+## every start) go; nothing else in that folder does.
+func test_old_occlusion_files_leave_the_storage() -> void:
+	var dir := "user://test_old_ao"
+	DirAccess.make_dir_recursive_absolute(dir)
+	for n in ["ao1_verdant_00000000.bin", "ao1_pyro_00000001.bin", "notes.bin"]:
+		var f := FileAccess.open(dir + "/" + n, FileAccess.WRITE)
+		f.store_32(1)
+		f.close()
+	TerrainAO.sweep_old_files(dir)
+	assert_eq(Array(DirAccess.get_files_at(dir)), ["notes.bin"], "only the old grids are removed")
+	DirAccess.remove_absolute(dir + "/notes.bin")
+	DirAccess.remove_absolute(dir)

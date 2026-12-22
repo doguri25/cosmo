@@ -98,28 +98,6 @@ func test_river_cache_hit_skips_sections_and_banks() -> void:
 	assert_eq(RiverSystem.ribbon_sections(rs.river, b.hf, 1.5).size(), rs.sections.size(), "the pure function agrees")
 	await _free(b)
 
-func test_ao_disk_cache_hit_skips_the_grid() -> void:
-	var dir := "user://test_perf_ao"
-	TerrainAO.disk_dir = dir
-	TerrainAO.clear_cache()
-	var hf := HeightField.load_planet("glacies")
-	var g := TerrainAO.grid(hf)
-	assert_true(FileAccess.file_exists(TerrainAO.disk_path(hf)), "the computed grid is written to the disk cache")
-	TerrainAO.clear_cache()
-	var reads := TerrainAO.disk_reads
-	var again := TerrainAO.cached_grid(hf)
-	assert_eq(TerrainAO.disk_reads, reads + 1, "a later session reads the grid (no recompute)")
-	assert_true(again == g, "the same floats")
-	var changed := HeightField.load_planet("glacies")
-	changed.heights[1000] += 1.0
-	TerrainAO.clear_cache()
-	assert_true(TerrainAO.cached_grid(changed).is_empty(), "other heights (an updated map) do not hit")
-	for f in DirAccess.get_files_at(dir):
-		DirAccess.remove_absolute(dir + "/" + f)
-	DirAccess.remove_absolute(dir)
-	TerrainAO.disk_dir = ""
-	TerrainAO.clear_cache()
-
 func test_terrain_meshes_kept_for_the_last_map() -> void:
 	var a = await _world("glacies")
 	var built: int = TerrainChunks.meshes_built
