@@ -28,7 +28,11 @@ static func material(color: Color, emissive: Color, kind: String, emission: floa
 	m.set_shader_parameter("noise_tex", noise_tex())
 	return m
 
-static func sea_plane(planet: Dictionary, water_level: float) -> MeshInstance3D:
+## v4.8 §G9: how much foam a liquid makes along its shore, and its colour toward white.
+const FOAM := {"water": [0.85, 0.85], "methane": [0.6, 0.75], "blackwater": [0.45, 0.35], "acid": [0.6, 0.6], "plasma": [0.0, 0.5]}
+
+## hf (v4.8 §G9): the map's heights, for the shallows and the foam along the shore.
+static func sea_plane(planet: Dictionary, water_level: float, hf: HeightField = null) -> MeshInstance3D:
 	var liq: Dictionary = planet["liquid"]
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(HeightField.SIZE, HeightField.SIZE)
@@ -38,7 +42,16 @@ static func sea_plane(planet: Dictionary, water_level: float) -> MeshInstance3D:
 	if kind == "lava":   # v4.1: a crusted lava sea with glowing cracks in slow convection cells
 		pm.material = LavaLook.sea_material(LavaLook.low_quality())
 	else:
-		pm.material = material(Color(liq["color"]), Color(liq["emissive"]), kind, 0.8 if kind == "plasma" else 0.35)
+		var m := material(Color(liq["color"]), Color(liq["emissive"]), kind, 0.8 if kind == "plasma" else 0.35)
+		if hf != null:
+			var c := Color(liq["color"])
+			var f: Array = FOAM.get(kind, [0.5, 0.6])
+			m.set_shader_parameter("height_tex", GroundLook.height_texture(hf))
+			m.set_shader_parameter("shore", 1 if LavaLook.low_quality() else 2)
+			m.set_shader_parameter("shallow_color", c.lightened(0.35).lerp(Color(planet["ground"]["sand"]), 0.3))
+			m.set_shader_parameter("foam_color", c.lerp(Color.WHITE, f[1]))
+			m.set_shader_parameter("foam", f[0])
+		pm.material = m
 	var mi := MeshInstance3D.new()
 	mi.name = "Sea"
 	mi.mesh = pm

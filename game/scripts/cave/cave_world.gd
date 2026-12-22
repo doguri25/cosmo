@@ -49,6 +49,7 @@ var _core_sign: Label3D = null
 var _core_pos := Vector3.ZERO
 var _exit_pos := Vector3.ZERO
 var _lights := 0
+var _mats := {}                  # kit piece -> the cave's shared material
 
 func _ready() -> void:
 	if auto_build:
@@ -174,14 +175,16 @@ func build(id: String) -> void:
 func _build_env() -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.0, 0.0, 0.01)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	var glow := Color(PropsScatter.STYLE.get(planet_id, PropsScatter.STYLE["aether"])["glow"])
 	env.ambient_light_color = glow.darkened(0.55)
-	env.ambient_light_energy = 0.6
+	env.ambient_light_energy = 0.8
+	# v4.8 §G8: the dark has the planet's hue, so far walls and passages read as depth, not as holes
+	var dark := glow.lerp(_rock_color(), 0.4).darkened(0.8)
+	env.background_color = dark
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.02, 0.03, 0.04)
-	env.fog_density = 0.035
+	env.fog_light_color = dark
+	env.fog_density = 0.03
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.glow_enabled = GameState.quality == "high"
 	var we := WorldEnvironment.new()
@@ -214,11 +217,7 @@ func _build_floor() -> void:
 	arrays[Mesh.ARRAY_INDEX] = TerrainChunks._grid_indices(n)
 	var am := ArrayMesh.new()
 	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	var m := StandardMaterial3D.new()
-	m.albedo_color = _rock_color().lightened(0.1)
-	m.albedo_texture = Water.noise_tex()
-	m.roughness = 0.95
-	am.surface_set_material(0, m)
+	am.surface_set_material(0, CaveLook.rock(planet, _rock_color(), _glow_color(), "floor"))   # v4.8 §G8
 	var mi := MeshInstance3D.new()
 	mi.name = "CaveFloor"
 	mi.mesh = am
@@ -236,8 +235,14 @@ func _build_floor() -> void:
 	body.position = Vector3(hf.origin.x + size * 0.5, 0, hf.origin.y + size * 0.5)
 	add_child(body)
 
+## A kit piece in the planet's rock; walls, ceiling and crystals in the cave's own shared materials (v4.8 §G8).
 func _kit(name: String) -> Node3D:
-	return ModelLib.instance_tinted(KIT + name + ".glb", _rock_color(), _glow_color())
+	var n := ModelLib.instance_tinted(KIT + name + ".glb", _rock_color(), _glow_color())
+	if name in ["cave_wall", "cave_ceiling", "cave_crystals"]:
+		if not _mats.has(name):
+			_mats[name] = CaveLook.crystal(_glow_color(), -0.35, 0.9, 1.5) if name == "cave_crystals" else CaveLook.rock(planet, _rock_color(), _glow_color(), name.trim_prefix("cave_"))
+		CaveLook.put(n, _mats[name])
+	return n
 
 func _build_cells() -> void:
 	var cells: Dictionary = layout["cells"]
@@ -294,6 +299,7 @@ func _build_cells() -> void:
 				cr.position = Vector3(px, hf.height_at(px, pz) - 0.1, pz)
 				cr.scale = Vector3.ONE * rng.randf_range(0.8, 1.8)
 				add_child(cr)
+			_stalagmites(k, c)
 			if _lights < 7:
 				var l := OmniLight3D.new()
 				l.light_color = _glow_color()
@@ -302,6 +308,22 @@ func _build_cells() -> void:
 				l.position = Vector3(c.x, base + 4.0, c.y)
 				add_child(l)
 				_lights += 1
+
+## v4.8 §G8: stalagmites grow in two corners of a room, below the stalactites, clear of its middle and of the
+## openings (placed by the cell, not by the kit's dice, so every room keeps the layout it had).
+func _stalagmites(cell: Vector2i, c: Vector2) -> void:
+	var r := RandomNumberGenerator.new()
+	r.seed = hash([planet_id, cell])
+	var first := r.randi() % 4
+	for j in 2:
+		var a := PI * 0.25 + (first + j * 2) * PI * 0.5
+		var p := c + Vector2(cos(a), sin(a)) * CaveHeight.CELL * 0.5 * r.randf_range(1.02, 1.12)
+		var st := _kit("cave_stalactites")
+		st.position = Vector3(p.x, hf.height_at(p.x, p.y) - 0.35, p.y)
+		st.rotation = Vector3(PI, r.randf() * TAU, 0.0)   # (the same model, upside down)
+		st.scale = Vector3.ONE * r.randf_range(0.55, 0.9)
+		st.name = "Stalagmites"
+		add_child(st, true)
 
 func _wall(edge: Vector2, rot: float, bottom: float, height: float, collide: bool = true) -> void:
 	var w := _kit("cave_wall")

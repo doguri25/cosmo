@@ -151,11 +151,11 @@ func test_no_script_or_scene_preloads_a_file_of_an_add_on() -> void:
 	assert_true(seen > 50, "looked at %d" % seen)
 	assert_eq(bad, [])
 
-## Every baked map file (heights, biomes, meta, the v4.8 shading) leaves the core pack: a kind of file the
-## rules do not name would go to everybody.
+## Every baked map file (heights, biomes, meta, the v4.8 shading and soft borders) leaves the core pack: a
+## kind of file the rules do not name would go to everybody. Only the map's picture stays (the terminal).
 func test_no_map_data_stays_in_the_core_pack() -> void:
 	for f in DirAccess.get_files_at("res://assets/terrain"):
-		if f.ends_with(".bin") or f.ends_with("_meta.json"):
+		if Planets.ALL.has(f.get_slice("_", 0)) and not f.ends_with("_map.png") and not f.ends_with(".import"):
 			assert_eq(_pack_of("assets/terrain/" + f), "planet." + f.get_slice("_", 0), f)
 
 ## The same from the other side: what a planet's real world holds once it is built, in every region, is in

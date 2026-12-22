@@ -8,6 +8,24 @@ const GODRAY := preload("res://shaders/godray.gdshader")
 const RIM := preload("res://shaders/rim.gdshader")
 const POSTFX := preload("res://shaders/postfx.gdshader")
 const LensFlareScript := preload("res://scripts/world/lens_flare.gd")
+## v4.8 §G5: the picture's grade per planet (high quality; phones have no post pass): [tint of the shadows,
+## tint of the lights, S-curve, saturation]
+const GRADE := {
+	"novaterra": [Color(0.93, 0.98, 1.08), Color(1.05, 1.02, 0.94), 0.42, 1.14],
+	"aether": [Color(0.9, 0.99, 1.1), Color(1.07, 1.03, 0.95), 0.22, 1.08],
+	"verdant": [Color(0.9, 1.0, 1.08), Color(1.06, 1.02, 0.95), 0.12, 0.84],
+	"solaris": [Color(1.02, 0.93, 1.06), Color(1.04, 1.01, 0.93), 0.24, 1.06],
+	"pyro": [Color(1.02, 0.93, 1.0), Color(1.06, 1.0, 0.9), 0.1, 1.04],
+	"glacies": [Color(0.92, 0.98, 1.08), Color(1.0, 0.99, 0.97), 0.1, 1.0],
+	"architect": [Color(0.94, 0.94, 1.1), Color(1.07, 1.0, 0.98), 0.16, 1.06],
+	"mnemosyne": [Color(0.98, 0.94, 1.08), Color(1.05, 1.02, 0.93), 0.26, 1.08],
+	"abyssia": [Color(0.96, 0.94, 1.1), Color(1.06, 0.98, 1.04), 0.06, 1.06],
+	"terminus": [Color(0.97, 0.94, 1.1), Color(1.07, 1.0, 0.92), 0.14, 1.06],
+	"lumen": [Color(0.94, 0.95, 1.08), Color(1.04, 1.02, 1.0), 0.16, 1.06],
+	"thalassia": [Color(0.92, 0.99, 1.08), Color(1.07, 1.03, 0.94), 0.26, 1.08],
+	"meteora": [Color(0.95, 0.97, 1.1), Color(1.07, 1.02, 0.93), 0.2, 1.14],
+	"nyx": [Color(0.96, 0.94, 1.1), Color(1.06, 0.98, 1.04), 0.06, 1.06],
+}
 const POSTFX_LAYER := 5          # under the HUD (10), terminal (20) and map (19)
 
 var world: Node = null
@@ -78,6 +96,14 @@ func setup(w: Node, q: String, with_flare: bool) -> void:
 		postfx.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var m := ShaderMaterial.new()
 		m.shader = POSTFX
+		var id = w.get("planet_id")
+		if id is String and GRADE.has(id):
+			var gr: Array = GRADE[id]
+			m.set_shader_parameter("shadow_tint", Vector3(gr[0].r, gr[0].g, gr[0].b))
+			m.set_shader_parameter("light_tint", Vector3(gr[1].r, gr[1].g, gr[1].b))
+			m.set_shader_parameter("curve", gr[2])
+			m.set_shader_parameter("saturation", gr[3])
+			m.set_shader_parameter("contrast", 1.0)   # (the curve does it)
 		postfx.material = m
 		layer.add_child(postfx)
 		if with_flare:

@@ -879,8 +879,7 @@ func test_warm_record_covers_the_start_planets() -> void:
 func test_low_quality_still_skips_what_it_skipped() -> void:
 	Warmup.release()
 	var w = await _world("verdant", false, "low")
-	assert_true(w.ground_cover == null, "no ground cover on phones")
-	assert_eq(w.find_children("Cover_*", "", true, false).size(), 0, "no cover multimeshes")
+	assert_eq(w.find_children("Cover_*", "", true, false).size(), 1, "one cover multimesh on phones (v4.8 §G2)")
 	assert_eq(w.find_children("PostFX", "", true, false).size(), 0, "no post-processing")
 	for n in w.props.get_children():
 		var nm := String(n.name)

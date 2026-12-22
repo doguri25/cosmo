@@ -156,7 +156,7 @@ void fragment() {
 		vec3 tint = mix(vec3(1.0), skin * tint_gain, v_tint);
 		float ao = mix(1.0, v_ao, 0.9);
 		ALBEDO = tx * tint * ao;
-		AO = ao;
+		AO = mix(ao, 1.0, 0.6);   // (v4.8: the bark's own shade is in its colour; twice left the trunks black)
 		NORMAL_MAP = texture(normal_tex, UV).rgb;
 		NORMAL_MAP_DEPTH = normal_depth * (1.0 - cap);
 		ROUGHNESS = rough;

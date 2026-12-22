@@ -1,6 +1,10 @@
 shader_type spatial;
 render_mode blend_mix, cull_disabled, specular_schlick_ggx;
 // Ocean/lake/river liquids. kind: 0 water, 1 lava, 2 methane, 3 plasma, 4 blackwater, 5 acid
+// v4.8 §G9: the sea knows the ground under it (height_tex: GroundLook.height_texture): it is paler and
+// clearer in the shallows, and foam runs along the shore. shore 2 (high): the depth of each pixel, one
+// more read; shore 1 (low): the depth at the plane's vertices only, no read per pixel and no foam lines;
+// shore 0: no ground known (a hazard's pool).
 
 uniform vec3 liquid_color : source_color = vec3(0.05, 0.35, 0.45);
 uniform vec3 emissive_color : source_color = vec3(0.0);
@@ -10,10 +14,22 @@ uniform int kind = 0;
 uniform vec2 flow = vec2(0.0, 0.02);   // world-space flow speed (m/s scaled)
 uniform sampler2D noise_tex : filter_linear_mipmap, repeat_enable;
 
+uniform sampler2D height_tex : filter_linear, repeat_disable;
+uniform int shore = 0;
+uniform vec3 shallow_color : source_color = vec3(0.3, 0.65, 0.65);
+uniform vec3 foam_color : source_color = vec3(0.92, 0.96, 0.97);
+uniform float foam = 0.0;
+
 varying vec3 wpos;
+varying float vdepth;
+
+float bed(vec2 xz) {
+	return textureLod(height_tex, (xz / 1536.0 + 0.5) * (512.0 / 513.0) + 0.5 / 513.0, 0.0).r;
+}
 
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	vdepth = shore > 0 ? wpos.y - bed(wpos.xz) : 20.0;
 	float t = TIME;
 	float wave = sin(wpos.x * 0.15 + t * 1.2) * 0.08 + cos(wpos.z * 0.12 + t * 0.9) * 0.08;
 	if (kind == 1) { wave *= 0.4; }
@@ -37,9 +53,30 @@ void fragment() {
 		c = vec3(0.05, 0.035, 0.02) + liquid_color * n * 0.15;
 		e += vec3(0.25, 0.35, 0.1) * smoothstep(0.82, 0.9, n);
 	}
-	ALBEDO = c + fres * 0.15;
+	float a = kind == 1 ? 1.0 : clamp(alpha + fres * 0.15, 0.0, 1.0);
+	float rough = kind == 1 ? 0.8 : 0.08;
+	c += fres * 0.15;
+	if (shore > 0) {
+		float depth = shore > 1 ? wpos.y - bed(wpos.xz) : vdepth;
+		float shallow = 1.0 - smoothstep(0.0, 4.5, depth + (n - 0.5) * 0.8);
+		c = mix(c, shallow_color * (0.8 + n * 0.4), shallow * 0.65);
+		a *= 1.0 - 0.4 * shallow * shallow;
+		if (shore > 1 && foam > 0.0) {
+			// a ragged edge of foam, and two thin lines that roll in and break up as they come
+			float d = depth + (n - 0.5) * 0.9;
+			float f = 1.0 - smoothstep(0.1, 0.5, d);
+			float roll = fract(d * 0.55 + TIME * 0.09 + n * 0.25);
+			f = max(f, smoothstep(0.86, 0.95, roll) * (1.0 - smoothstep(0.95, 1.0, roll)) * smoothstep(0.42, 0.56, n) * (1.0 - smoothstep(0.8, 3.2, depth)));
+			f *= foam;
+			c = mix(c, foam_color, f);
+			a = max(a, f * 0.9);
+			rough = mix(rough, 0.7, f);
+			e *= 1.0 - f;
+		}
+	}
+	ALBEDO = c;
 	EMISSION = e;
-	ROUGHNESS = kind == 1 ? 0.8 : 0.08;
+	ROUGHNESS = rough;
 	METALLIC = 0.0;
-	ALPHA = kind == 1 ? 1.0 : clamp(alpha + fres * 0.15, 0.0, 1.0);
+	ALPHA = a;
 }
