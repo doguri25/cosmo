@@ -23,6 +23,10 @@ const width = Number(wArg || 1280);
 const height = Number(hArg || 720);
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 const PORT = 8767;
+// SKIP_MS / PLAY_MS: "steady" is the frames of PLAY_MS after the first SKIP_MS of the world (default: the
+// frames after the first ten, in 8 s). EXTRA=scale=0.75 pins the 3D scale, so two builds draw as many pixels.
+const SKIP_MS = Number(process.env.SKIP_MS || 0);
+const PLAY_MS = Number(process.env.PLAY_MS || 8000);
 const BASE = `http://localhost:${PORT}/index.html`;
 const probe = () => fetch(BASE).then(async (r) => { await r.arrayBuffer().catch(() => {}); return r.ok; }, () => false);
 if (await probe()) { console.error(`port ${PORT} is already in use`); process.exit(2); }
@@ -70,13 +74,14 @@ for (const planet of planetsArg.split(",")) {
     await page.waitForFunction(() => window.__exolens_perf_use, null, { timeout: 900000, polling: 250 });
     use = await page.evaluate(() => window.__exolens_perf_use);
   } else {
-    await page.waitForTimeout(8000);
+    await page.waitForTimeout(SKIP_MS + PLAY_MS);
   }
-  const res = await page.evaluate((at) => {
+  const res = await page.evaluate(([at, skip]) => {
     const f = window.__frames;
     const gaps = [];
     for (let i = 1; i < f.length; i++) if (f[i] >= at) gaps.push(+(f[i] - f[i - 1]).toFixed(1));
-    const tail = gaps.slice(Math.min(10, gaps.length)).sort((a, b) => a - b);
+    const late = skip > 0 ? f.slice(1).map((t, i) => [t, t - f[i]]).filter(([t]) => t >= at + skip).map(([, g]) => +g.toFixed(1)) : gaps.slice(10);
+    const tail = [...late].sort((a, b) => a - b);
     // the title screen's frames (from the title mark to the world's loading screen): how it kept answering
     let title = null;
     if (window.__titleAt) {
@@ -88,11 +93,12 @@ for (const planet of planetsArg.split(",")) {
         peak_ms: s.length ? +s[s.length - 1].toFixed(1) : null };
     }
     return { perf: window.__exolens_perf || null, first_gaps: gaps.slice(0, 10), first_peak: Math.max(0, ...gaps.slice(0, 30)),
-      steady_median: tail.length ? tail[Math.floor(tail.length / 2)] : null, title };
-  }, worldAt);
+      steady_median: tail.length ? tail[Math.floor(tail.length / 2)] : null,
+      steady_mean: tail.length ? +(tail.reduce((a, b) => a + b, 0) / tail.length).toFixed(1) : null, steady_frames: tail.length, title };
+  }, [worldAt, SKIP_MS]);
   const row = { web: true, planet, quality, action, title_dwell_ms: Number(process.env.TITLE_DWELL || 0), boot_ms: bootMs, load_ms: res.perf ? res.perf.total_ms : null,
     stages: res.perf ? res.perf.stages : null, first_gaps_ms: res.first_gaps, first_peak_ms: res.first_peak,
-    steady_median_ms: res.steady_median, title: res.title, use, errors, load_avg: os.loadavg().map((x) => x.toFixed(2)).join(" ") };
+    steady_median_ms: res.steady_median, steady_mean_ms: res.steady_mean, steady_frames: res.steady_frames, title: res.title, use, errors, load_avg: os.loadavg().map((x) => x.toFixed(2)).join(" ") };
   console.log("PERF_WEB", JSON.stringify(row));
   fs.appendFileSync(out, JSON.stringify(row) + "\n");
   await ctx.close();
