@@ -49,6 +49,7 @@ var _pod_cover := false               # v4.6: the pod's shield extension has wor
 const RADAR_LEAD := 5.0               # v4.6: the AI radar's early warning (s) at its range ×2 (Lv4)
 var _geyser_fx := []
 var _crystal_lights := []
+var _heave_fx := []                   # [light, gas] per heaving zone
 var _t := 0.0
 var _shaded := false
 var trees: Array = []                 # Vector2 xz of giant trees (alien_tree_* props)
@@ -622,6 +623,17 @@ func _build_zone_visuals() -> void:
 				l.position = Vector3(c.x, y + 8.0, c.y)
 				add_child(l)
 				_crystal_lights.append(l)
+			"ground_heave":
+				# what the warning says to leave: the ground glows brighter until it bursts (_update_fx)
+				var hl := OmniLight3D.new()
+				hl.light_color = Color(style["glow"])
+				hl.omni_range = float(z["r"]) * 1.1
+				hl.light_energy = 0.0
+				hl.position = Vector3(c.x, y + 7.0, c.y)
+				add_child(hl)
+				var gas := _steam(Vector3(c.x, y + 0.4, c.y), Color(style["glow"], 0.55), float(z["r"]) * 0.7, false)
+				add_child(gas)
+				_heave_fx.append([hl, gas])
 			"thin_ice":
 				var ice := MeshInstance3D.new()
 				var im := CylinderMesh.new()
@@ -842,6 +854,11 @@ func _update_fires(pl: Player, dt: float) -> void:
 		GameState.apply_damage(dps * resist("heat") * dt, 0.0, "불타는 거목")
 
 func _update_fx() -> void:
+	var heave: HazardEvent = events.get("ground_heave")
+	if heave:
+		for fx in _heave_fx:
+			fx[0].light_energy = heave.intensity() * 5.0
+			fx[1].emitting = heave.is_warning() or heave.is_active()
 	var geyser = events.get("geyser")
 	if geyser:
 		for g in _geyser_fx:

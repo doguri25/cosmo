@@ -415,3 +415,32 @@ func test_nothing_hurts_while_the_scene_changes() -> void:
 	for k in ["next_planet", "next_region", "spawn_at", "cave_planet", "warp_target", "warp_region", "warp_time"]:
 		if tree.has_meta(k):
 			tree.remove_meta(k)
+
+## Nyx warns "빛나는 땅에서 벗어나세요" before the ground bursts, but nothing on the ground glowed.
+func test_the_heaving_ground_glows_before_it_bursts() -> void:
+	var w = await _fake("nyx")
+	var hd := _director(w)
+	var z: Dictionary = {}
+	for q in hd.zones:
+		if q["type"] == "ground_heave" and z.is_empty():
+			z = q
+	assert_false(z.is_empty(), "a heaving zone")
+	var glow := func() -> float:
+		var e := 0.0
+		for l in hd.find_children("*", "OmniLight3D", true, false):
+			if Vector2(l.global_position.x, l.global_position.z).distance_to(z["c"]) < float(z["r"]):
+				e = maxf(e, l.light_energy)
+		return e
+	hd._update_fx()
+	assert_near(glow.call(), 0.0, 0.01, "dark while it rests")
+	var ev: HazardEvent = hd.events["ground_heave"]
+	var guard := 0
+	while not ev.is_warning() and guard < 5000:
+		ev.tick(0.1)
+		guard += 1
+	assert_true(ev.is_warning(), "the warning")
+	for i in 30:
+		ev.tick(0.1)
+	hd._update_fx()
+	assert_true(glow.call() > 0.5, "the ground glows during the warning (%.2f)" % glow.call())
+	await _free(w)
