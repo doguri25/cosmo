@@ -133,7 +133,7 @@ func close() -> void:
 	if _closing:
 		return
 	_closing = true
-	GameState.save_game()
+	GameState.save_to(GameState.slot_path(GameState.mode))   # (its time stays: on the title nothing was played)
 	Audio.play("ui_close", -14.0)
 	UIKit.hold_focus(self, false)
 	closed.emit()

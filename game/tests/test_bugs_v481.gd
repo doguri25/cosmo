@@ -229,6 +229,20 @@ func test_a_story_of_no_role_is_a_new_one() -> void:
 	for odd in [null, 1, true, [], {}]:
 		assert_eq(StoryBook.parse({"role": odd, "done": ["main_p_arrival"]}, "engineer")["done"], {}, "%s" % [odd])
 
+## Turning the sound down on the title made the game of three days ago one of "방금 전".
+func test_the_sound_panel_leaves_the_time_of_the_last_game() -> void:
+	GameState.visited["aether"] = true
+	GameState.saved_at = 1000.0
+	GameState.save_to(GameState.slot_path("free"))
+	var panel := SoundPanel.new()
+	tree.root.add_child(panel)
+	(panel.sliders["music"] as HSlider).value = 0.2
+	panel.close()
+	assert_eq(GameState.peek_slot("free")["saved_at"], 1000.0, "the slot keeps the time it was played")
+	assert_near(float(GameState.peek_slot("free")["audio"]["music"]), 0.2, 0.001, "and holds the new volume")
+	DirAccess.remove_absolute(GameState.slot_path("free"))
+	await tree.process_frame
+
 # ------------------------------------------------------------------ the story's end
 ## The last mission's "임무 완료", its reward (or the 2,000 CR paid back) were never told when the ending
 ## followed in the same talk: the notices wait for the dialogue to close, and the ending took its place.
