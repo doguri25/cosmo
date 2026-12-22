@@ -38,6 +38,8 @@ import sys
 sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent))
 import bpy  # noqa: E402
 import numpy as np  # noqa: E402
+
+import cover_scalp  # noqa: E402
 from mathutils import Matrix, Vector  # noqa: E402
 
 import common as C  # noqa: E402
@@ -344,6 +346,13 @@ def _decimate(objs, target):
     return FK.tris(objs)
 
 
+def _cover(path):
+    """v4.9: the scalp that the decimation let through the hair is hair (cover_scalp.py)."""
+    glb = cover_scalp.Glb(path)
+    if cover_scalp.cover(glb):
+        glb.write(path)
+
+
 def _export_mid(name, parts):
     n = _decimate(parts, MID_TRIS)
     K.bake_ao(parts, near={"Head": 0.045})
@@ -353,6 +362,7 @@ def _export_mid(name, parts):
     out = C.MODELS / "citizens"
     bpy.ops.export_scene.gltf(filepath=str(out / f"{name}.glb"), export_format="GLB", use_selection=True, export_apply=True,
                               export_yup=True, export_vertex_color="ACTIVE", export_image_format="NONE")
+    _cover(out / f"{name}.glb")
 
 
 def _export_far(name, parts):
@@ -363,6 +373,7 @@ def _export_far(name, parts):
     FK.select(parts)
     bpy.ops.export_scene.gltf(filepath=str(C.MODELS / "citizens" / f"{name}_lod.glb"), export_format="GLB", use_selection=True,
                               export_apply=True, export_yup=True, export_vertex_color="ACTIVE", export_image_format="NONE")
+    _cover(C.MODELS / "citizens" / f"{name}_lod.glb")
 
 
 # ================================================================== citizens
