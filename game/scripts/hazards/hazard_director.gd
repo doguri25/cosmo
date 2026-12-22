@@ -1007,7 +1007,7 @@ func _impact(s: Dictionary, ppos: Vector3, sheltered: bool) -> void:
 	var dis: Disaster = disasters.get(d["id"])
 	if dis != null:
 		dis.on_impact(s, ppos, sheltered)   # crater, shockwave, debris, delayed boom
-	if sheltered and d["id"] != "icicles":
+	if sheltered and d["planet"] != "cave":   # a cave shelters from the sky, not from its own roof
 		return
 	var dmg := strike_damage(d, at, ppos)
 	if dmg > 0.0:

@@ -143,3 +143,31 @@ func test_the_tide_rises_in_every_sea_cave() -> void:
 				hd._process(0.1)
 			assert_true(pools[0].position.y > y0 + 0.8, "%s: the water rises (%.2f m)" % [pair[0], pools[0].position.y - y0])
 		await _free(cw)
+
+## Icicles in Terminus's cave and impact glass in Meteora's fell on the explorer's head and did nothing:
+## a cave shelters from the sky's impacts, and only Glacies's icicles were let through.
+func test_what_falls_from_a_cave_roof_hurts() -> void:
+	for pair in [["glacies", "icicles"], ["terminus", "terminus_icicles"], ["meteora", "crater_shards"]]:
+		GameState.reset()
+		var cw = await _cave(pair[0])
+		var hd: HazardDirector = cw.hazards
+		var pos: Vector3 = cw.player.global_position
+		var d: Dictionary = Hazards.by_id(pair[1])
+		var ring := Node3D.new()
+		hd.add_child(ring)
+		hd._impact({"def": d, "pos": pos, "t": 0.0, "marker": ring}, pos, true)   # sheltered: underground
+		assert_true(GameState.suit < 100.0, "%s hits in the cave (suit %.0f)" % [pair[1], GameState.suit])
+		await _free(cw)
+
+## ... while the sky's own strikes still stop at the pod's shield.
+func test_shelter_still_stops_strikes_from_the_sky() -> void:
+	var w = await _fake("meteora")
+	var hd := _director(w)
+	hd.set_process(false)
+	var pos: Vector3 = w.player.global_position
+	for id in ["meteor_meteora", "eruption_meteora"]:
+		var ring := Node3D.new()
+		hd.add_child(ring)
+		hd._impact({"def": Hazards.by_id(id), "pos": pos, "t": 0.0, "marker": ring, "from": pos + Vector3(0, 50, 0)}, pos, true)
+	assert_near(GameState.suit, 100.0, 0.001, "sheltered from the sky")
+	await _free(w)
