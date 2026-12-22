@@ -63,10 +63,10 @@ void fragment() {
 		a *= 1.0 - 0.4 * shallow * shallow;
 		if (shore > 1 && foam > 0.0) {
 			// a ragged edge of foam, and two thin lines that roll in and break up as they come
-			float d = depth + (n - 0.5) * 0.9;
-			float f = 1.0 - smoothstep(0.1, 0.5, d);
+			float d = depth + (n - 0.5) * 0.55;
+			float f = (1.0 - smoothstep(0.03, 0.26, d)) * (0.5 + 0.5 * smoothstep(0.4, 0.6, n));
 			float roll = fract(d * 0.55 + TIME * 0.09 + n * 0.25);
-			f = max(f, smoothstep(0.86, 0.95, roll) * (1.0 - smoothstep(0.95, 1.0, roll)) * smoothstep(0.42, 0.56, n) * (1.0 - smoothstep(0.8, 3.2, depth)));
+			f = max(f, smoothstep(0.86, 0.95, roll) * (1.0 - smoothstep(0.95, 1.0, roll)) * smoothstep(0.46, 0.6, n) * (1.0 - smoothstep(0.4, 2.2, depth)) * 0.8);
 			f *= foam;
 			c = mix(c, foam_color, f);
 			a = max(a, f * 0.9);

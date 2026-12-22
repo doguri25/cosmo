@@ -52,6 +52,7 @@ var _warp_cards := {}         # planet id -> its UIKit.Fold on the page
 var _narrow := false
 var academy_view := "concepts"
 var _feedback := {}           # last quiz answer: {q, ok, reward}
+var _quiz_round := 0               # questions gone past once every one of the level was answered
 var _puzzle_key := ""
 var _puzzle_qs: Array = []
 var _puzzle_i := 0
@@ -1473,7 +1474,18 @@ func current_quiz() -> Dictionary:
 	for q in pool:
 		if not GameState.quiz_done.has(q["id"]) and not GameState.quiz_tried.has(q["id"]):
 			return q
-	return pool[(GameState.quiz_done.size()) % pool.size()] if not pool.is_empty() else {}
+	# all of them answered: round again, the ones answered wrong first
+	var wrong := pool.filter(func(q): return not GameState.quiz_done.has(q["id"]))
+	pool = wrong + pool.filter(func(q): return GameState.quiz_done.has(q["id"]))
+	return pool[_quiz_round % pool.size()] if not pool.is_empty() else {}
+
+## `다음 문제`.
+func next_quiz() -> void:
+	# (a wrong one answered right leaves the front of the row: the next has moved up into its place)
+	if not (_feedback.get("ok", false) and _feedback.get("again", false)):
+		_quiz_round += 1
+	_feedback = {}
+	show_tab("academy")
 
 ## v4.5: one compact line heads the question (kind, score, the card); the answers sit two by two on a
 ## wide screen (a phone in landscape sees all four without scrolling, v4.4 deferred #2); a picture
@@ -1542,15 +1554,16 @@ func _academy_quiz() -> void:
 		var msg := ("정답! +%d SP" % _feedback["reward"] if _feedback["reward"] > 0 else "정답!") if ok else "아쉬워요 — 정답은 %d번" % (int(q["answer"]) + 1)
 		v.add_child(UIStyle.label(msg, 20, UIStyle.GREEN if ok else UIStyle.ACCENT, "heavy"))
 		v.add_child(UIStyle.para(q.get("why", ""), 17, UIStyle.TEXT))
-		var nxt := _button("다음 문제", true, func(): _feedback = {}; show_tab("academy"), UIStyle.HIGHLIGHT)
+		var nxt := _button("다음 문제", true, next_quiz, UIStyle.HIGHLIGHT)
 		nxt.size_flags_horizontal = Control.SIZE_SHRINK_END
 		v.add_child(nxt)
 
 func answer(qid: String, choice: int) -> void:
 	var q := Education.question(qid)
 	var ok := Education.grade(qid, choice)
+	var again: bool = GameState.quiz_tried.has(qid) and not GameState.quiz_done.has(qid)
 	var reward := GameState.answer_quiz(qid, ok)
-	_feedback = {"q": q, "ok": ok, "reward": reward}
+	_feedback = {"q": q, "ok": ok, "reward": reward, "again": again}
 	Audio.play("scan_done" if ok else "ui_error", -8.0)
 	show_tab("academy")
 

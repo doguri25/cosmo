@@ -8,8 +8,14 @@
 Gemini로 만든 단일 HTML(Three.js) 게임 `legacy/exo_lens_arcadia_v7.html`을 **Godot 4.7 + WebGL 2**로 다시 만든 리마스터입니다.
 3D 에셋은 **Blender(bpy) 스크립트**로 생성하고, 거점 도시 모델은 **3dassets.dev CC0** 모델을 사용합니다.
 
-| **v4.5 · 그림 카드 — 블렌더 삽화 위에 수준별 이름표** | **v4.5 · 그림 문제(아이폰 가로) — 이름표 하나를 ?로 가림** |
+| **v4.8 · 베르단트의 땅과 풀, 나뭇잎 (왼쪽이 이전)** | **v4.8 · 아에테르의 구름과 능선 (왼쪽이 이전)** |
 |---|---|
+| ![verdant](docs/screenshots/v4.8-verdant.jpg) | ![aether](docs/screenshots/v4.8-aether.jpg) |
+| **v4.8 · 새 게임은 한 화면에 하나씩 (휴대폰 가로)** | **v4.8 · 한 화면을 다 쓰는 지도** |
+| ![title](docs/screenshots/v4.8-title-planet.jpg) | ![map](docs/screenshots/v4.8-map.jpg) |
+| **v4.8 · 행성별로 접히는 도감** | **v4.8 · 모든 설정을 한곳에** |
+| ![codex](docs/screenshots/v4.8-codex.jpg) | ![settings](docs/screenshots/v4.8-settings.jpg) |
+| **v4.5 · 그림 카드 — 블렌더 삽화 위에 수준별 이름표** | **v4.5 · 그림 문제(아이폰 가로) — 이름표 하나를 ?로 가림** |
 | ![picture card](docs/screenshots/v4.5-picture-card.jpg) | ![picture quiz](docs/screenshots/v4.5-picture-quiz-iphone.jpg) |
 | **v4.5 · HUD 정리 전(v4.4)** | **v4.5 · HUD 정리 후 — 게임 화면을 비움** |
 | ![hud before](docs/screenshots/v4.5-hud-before.jpg) | ![hud after](docs/screenshots/v4.5-hud-after.jpg) |
@@ -87,8 +93,19 @@ Gemini로 만든 단일 HTML(Three.js) 게임 `legacy/exo_lens_arcadia_v7.html`�
 (v2·v3 스크린샷은 Xvfb의 Godot OpenGL 렌더러로, 나머지는 헤드리스 Chromium의 소프트웨어 WebGL로 찍었습니다.)
 
 - **기술 문서**: [docs/technical.md](docs/technical.md) — 구조·데이터·렌더링·입력·저장·테스트·빌드·확장 방법
-- 설계 문서: [v1 리마스터](docs/superpowers/specs/2026-11-27-exolens-godot-remaster-design.md) · [v2 확장](docs/superpowers/specs/2026-11-27-exolens-v2-design.md) · [v3 코르비스](docs/superpowers/specs/2026-11-27-exolens-v3-design.md) · [v3.1 무작위·조작·마무리](docs/superpowers/specs/2026-11-28-exolens-v3.1-design.md) · [v3.2 그래픽·사운드·연출](docs/superpowers/specs/2026-11-28-exolens-v3.2-design.md) · [v4 물리·재해·리라·스토리](docs/superpowers/specs/2026-11-28-exolens-v4-design.md) · [v4.1 블렌더 용암·물길·나무·워프](docs/superpowers/specs/2026-11-30-exolens-v4.1-design.md) · [v4.2 실사 인물·지형·호전 생물·최적화](docs/superpowers/specs/2026-11-30-exolens-v4.2-design.md) · [v4.3 아이폰·PWA](docs/superpowers/specs/2026-12-01-exolens-v4.3-design.md) · [v4.4 고정 카메라·코스믹 호러·버그 사냥](docs/superpowers/specs/2026-12-04-exolens-v4.4-design.md) · [v4.5 그림 과학·HUD 정리·끊김](docs/superpowers/specs/2026-12-05-exolens-v4.5-design.md) · [v4.5.1 아이폰 동시 조작·미룬 문제](docs/superpowers/specs/2026-12-06-exolens-v4.5.1-design.md) · [v4.5.2 터치 스크롤·미룬 문제](docs/superpowers/specs/2026-12-06-exolens-v4.5.2-design.md) · [v4.6 첫 실행·자유 탐사·생물 두 배·장비 레벨](docs/superpowers/specs/2026-12-06-exolens-v4.6-design.md) · [v4.7 초기 행성 호러·별 수 공격성·첫 실행 2차](docs/superpowers/specs/2026-12-06-exolens-v4.7-design.md) · [v4.7.1 미룬 문제·첫 실행 3차](docs/superpowers/specs/2026-12-09-exolens-v4.7.1-design.md)
-- 구현 계획: [v1](docs/superpowers/plans/2026-11-27-exolens-godot-remaster.md) · [v2](docs/superpowers/plans/2026-11-27-exolens-v2.md) · [v3](docs/superpowers/plans/2026-11-27-exolens-v3.md) · [v3.1](docs/superpowers/plans/2026-11-28-exolens-v3.1.md) · [v3.2](docs/superpowers/plans/2026-11-28-exolens-v3.2.md) · [v4](docs/superpowers/plans/2026-11-28-exolens-v4.md) · [v4.1](docs/superpowers/plans/2026-11-30-exolens-v4.1.md) · [v4.2](docs/superpowers/plans/2026-11-30-exolens-v4.2.md) · [v4.3](docs/superpowers/plans/2026-12-01-exolens-v4.3.md) · [v4.4](docs/superpowers/plans/2026-12-04-exolens-v4.4.md) · [v4.5](docs/superpowers/plans/2026-12-05-exolens-v4.5.md) · [v4.6](docs/superpowers/plans/2026-12-06-exolens-v4.6.md) · [v4.7](docs/superpowers/plans/2026-12-06-exolens-v4.7.md) · [v4.7.1](docs/superpowers/plans/2026-12-09-exolens-v4.7.1.md)
+- 설계 문서: [v1 리마스터](docs/superpowers/specs/2026-11-27-exolens-godot-remaster-design.md) · [v2 확장](docs/superpowers/specs/2026-11-27-exolens-v2-design.md) · [v3 코르비스](docs/superpowers/specs/2026-11-27-exolens-v3-design.md) · [v3.1 무작위·조작·마무리](docs/superpowers/specs/2026-11-28-exolens-v3.1-design.md) · [v3.2 그래픽·사운드·연출](docs/superpowers/specs/2026-11-28-exolens-v3.2-design.md) · [v4 물리·재해·리라·스토리](docs/superpowers/specs/2026-11-28-exolens-v4-design.md) · [v4.1 블렌더 용암·물길·나무·워프](docs/superpowers/specs/2026-11-30-exolens-v4.1-design.md) · [v4.2 실사 인물·지형·호전 생물·최적화](docs/superpowers/specs/2026-11-30-exolens-v4.2-design.md) · [v4.3 아이폰·PWA](docs/superpowers/specs/2026-12-01-exolens-v4.3-design.md) · [v4.4 고정 카메라·코스믹 호러·버그 사냥](docs/superpowers/specs/2026-12-04-exolens-v4.4-design.md) · [v4.5 그림 과학·HUD 정리·끊김](docs/superpowers/specs/2026-12-05-exolens-v4.5-design.md) · [v4.5.1 아이폰 동시 조작·미룬 문제](docs/superpowers/specs/2026-12-06-exolens-v4.5.1-design.md) · [v4.5.2 터치 스크롤·미룬 문제](docs/superpowers/specs/2026-12-06-exolens-v4.5.2-design.md) · [v4.6 첫 실행·자유 탐사·생물 두 배·장비 레벨](docs/superpowers/specs/2026-12-06-exolens-v4.6-design.md) · [v4.7 초기 행성 호러·별 수 공격성·첫 실행 2차](docs/superpowers/specs/2026-12-06-exolens-v4.7-design.md) · [v4.7.1 미룬 문제·첫 실행 3차](docs/superpowers/specs/2026-12-09-exolens-v4.7.1-design.md) · [v4.8 최적화·그래픽·사용성·버그](docs/superpowers/specs/2026-12-22-exolens-v4.8-design.md)
+- 구현 계획: [v1](docs/superpowers/plans/2026-11-27-exolens-godot-remaster.md) · [v2](docs/superpowers/plans/2026-11-27-exolens-v2.md) · [v3](docs/superpowers/plans/2026-11-27-exolens-v3.md) · [v3.1](docs/superpowers/plans/2026-11-28-exolens-v3.1.md) · [v3.2](docs/superpowers/plans/2026-11-28-exolens-v3.2.md) · [v4](docs/superpowers/plans/2026-11-28-exolens-v4.md) · [v4.1](docs/superpowers/plans/2026-11-30-exolens-v4.1.md) · [v4.2](docs/superpowers/plans/2026-11-30-exolens-v4.2.md) · [v4.3](docs/superpowers/plans/2026-12-01-exolens-v4.3.md) · [v4.4](docs/superpowers/plans/2026-12-04-exolens-v4.4.md) · [v4.5](docs/superpowers/plans/2026-12-05-exolens-v4.5.md) · [v4.6](docs/superpowers/plans/2026-12-06-exolens-v4.6.md) · [v4.7](docs/superpowers/plans/2026-12-06-exolens-v4.7.md) · [v4.7.1](docs/superpowers/plans/2026-12-09-exolens-v4.7.1.md) · [v4.8](docs/superpowers/plans/2026-12-22-exolens-v4.8.md)
+
+## v4.8.0에서 달라진 것
+| | 내용 |
+|---|---|
+| 필요한 것만 받기 | 게임을 공용 팩과 행성·생물·하늘·도시·우주선 팩으로 나누고 gzip으로 실음. 타이틀까지 받는 양 휴대폰 215 → 54 MB, 데스크톱 293 → 91 MB. 갈 행성은 인트로와 타이틀 동안 뒤에서 받고, 못 받으면 까닭과 `다시 시도`를 보임. 새 버전에서는 바뀐 팩만 다시 받음 |
+| 가벼운 프레임 | 노바 테라의 그리기 명령 낮음 1,027 → 209번, 높음 1,540 → 372번. 높음은 재질마다 셰이더를 네 가지 대신 한 가지만 컴파일. 데스크톱도 해상도를 스스로 맞추고, 그래도 느리면 기능을 한 단계씩 낮춤. 지형의 그늘은 파일로 받아 첫 착륙마다 약 1.3초를 아낌(`docs/perf/v4.8.md`) |
+| 그래픽 | 얼룩지고 경계가 부드러운 땅, 무리 지어 나는 풀(휴대폰에도), 행성마다 다른 지평선의 산줄기, 부드러운 구름과 지평선의 빛, 행성별 색 보정, 휴대폰에도 둥근 그림자, 동굴의 바위와 속이 비치는 수정, 얕은 물과 거품 |
+| 타이틀·설정 | 첫 화면은 이어하기·새로 시작·설정. 새로 시작은 방식 → 역할 → 행성을 한 화면에 하나씩. 그래픽·시점 감도·글자 크기 등 모든 설정을 한 화면에(타이틀, 터미널, O 키) |
+| 플레이 화면 | 첫 착륙의 세 단계 길잡이, 나침반과 레이더의 목적지 표시와 거리, 그림과 이름이 있는 터치 버튼, 싸울 때 나오지 않는 퀴즈 |
+| 터미널·지도 | 터미널의 탭에 이름, 행성별로 접히는 도감과 찾은 수, 임무 행성이 맨 위인 워프 목록, 못 누르는 버튼의 까닭. 한 화면을 다 쓰는 지도(두 배 확대, 겹치지 않는 이름). 기기에 맞는 조작법 그림 |
+| 버그 수정 | 화면 주사율에 따라 달라지던 바람·해류·생물의 회전, 물이 차지 않던 바다 동굴의 밀물, 마른 땅에서 깨지던 얼음, 화면 전환 중의 피해, 실제와 다르던 보상 알림, 끝낼 수 없던 기록, 휴대폰의 번쩍이는 나뭇잎 등 20여 건(전체 목록은 `docs/releases/v4.8.0.md`) |
 
 ## v4.7.1에서 달라진 것
 | | 내용 |

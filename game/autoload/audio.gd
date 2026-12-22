@@ -31,6 +31,7 @@ const RIVER_SOUND := {"lava": "lava_loop", "plasma": "plasma_loop"}   # other ri
 const RANDOM_START := ["amb", "rain", "wind", "breath", "breath_hard"]  # long beds start anywhere
 
 var muted := false
+var _music_waits := false   # the intro began with the sound off: its music starts when it comes on
 var duck_db := {}                   # bus -> dB under its slider volume (v4.3: the web's underwater muffle)
 var cave := false                   # "_cave" variants replace dry sounds
 var started := 0                    # sounds started so far (tests)
@@ -101,6 +102,9 @@ func apply_settings() -> void:
 	var a: Dictionary = GameState.audio
 	muted = a.get("muted", false) == true
 	AudioServer.set_bus_mute(0, muted)
+	if _music_waits and not muted:
+		_music_waits = false
+		_music.play()
 	AudioServer.set_bus_volume_db(0, AudioRules.slider_db(float(a.get("master", 1.0))))
 	for pair in [["SFX", "sfx"], ["UI", "sfx"], ["Ambience", "ambience"], ["Music", "music"]]:
 		var i := AudioServer.get_bus_index(pair[0])
@@ -324,6 +328,7 @@ func pending() -> Array:
 # ------------------------------------------------------------------ beds
 func ambience(planet_id: String, in_cave: bool = false) -> void:
 	_music.stop()
+	_music_waits = false
 	for k in ["laser", "sizzle", "capture", "scan", "rocket"]:   # a new scene: no beam left humming
 		if _loops.has(k):
 			_loops[k]["target"] = 0.0
@@ -340,11 +345,13 @@ func ambience(planet_id: String, in_cave: bool = false) -> void:
 func music_intro() -> void:
 	stop_all()
 	_music.stream = _stream("music_intro")
+	_music_waits = muted and _music.stream != null
 	if not muted and _music.stream:
 		_music.play()
 
 func stop_all() -> void:
 	_music.stop()
+	_music_waits = false
 	for key in _loops:
 		var l: Dictionary = _loops[key]
 		(l["p"] as AudioStreamPlayer2D).stop()

@@ -14,7 +14,7 @@ extends RefCounted
 ## strongly], and for a few planets veins: [colour, how strongly, glow of their own].
 const PATCHES := {
 	"novaterra": ["#93a05c", "#2a5a40", 0.8],
-	"aether": ["#86a58a", "#1f2f52", 0.75],
+	"aether": ["#86a58a", "#173f4e", 0.75],
 	"verdant": ["#6c8a36", "#0b3a2c", 0.75],
 	"solaris": ["#ecc48a", "#8f4a2a", 0.8],
 	"pyro": ["#7d5a34", "#150e10", 0.8],
