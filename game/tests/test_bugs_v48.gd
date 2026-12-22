@@ -575,3 +575,42 @@ func test_the_name_of_a_far_animal_stays_readable() -> void:
 		c.queue_free()
 		pl.queue_free()
 	await _free(w)
+
+## Everyone in the city looked over the explorer's head: the point they looked at was 1.5 m above the
+## middle of the explorer, not above the feet.
+func test_people_look_the_explorer_in_the_eyes() -> void:
+	expect_error("material_get_instance_shader_parameters")   # dummy renderer noise
+	expect_error("instance_set_shader_parameter")
+	var w = load("res://scripts/world/planet_world.gd").new()
+	w.headless_fast = true
+	tree.root.add_child(w)
+	await tree.process_frame
+	await w.load_planet("novaterra")
+	var victor: CityNpc = w.find_child("Victor", true, false)
+	w.player.global_position = Vector3(14, w.hf.height_at(14, 38) + Player.CAPSULE_HALF_HEIGHT, 38)
+	var eyes: Vector3 = w.player.global_position + Vector3(0, Player.EYE_HEIGHT, 0)
+	for k in 240:
+		victor._process(1.0 / 30.0)
+	var head: Vector3 = victor.skel.global_transform * victor.skel.get_bone_global_pose(victor.skel.find_bone("Head")).origin + Vector3(0, 0.1, 0)
+	var pitch := atan2(eyes.y - head.y, Vector2(eyes.x - head.x, eyes.z - head.z).length())
+	assert_near(-victor._gz.y, pitch, 0.06, "Victor looks into the explorer's eyes, 2 m away (up, rad)")
+	var c: Crowd = w.find_child("Crowd", true, false)
+	c.set_process(false)
+	w.player.global_position = Vector3(0, w.hf.height_at(0, 58) + Player.CAPSULE_HALF_HEIGHT, 58)
+	for k in 30:
+		c._process(1.0 / 30.0)
+	var met := 0
+	for i in c.people.size():
+		var p: Dictionary = c.people[i]
+		if int(p["skin"]) < 0 or not p["type"] in ["colonist", "trader", "porter"] or p["state"] != "act" or p["pose"] != "stand":
+			continue
+		p["timer"] = 60.0   # it stays, the explorer comes to 2 m in front
+		var at: Vector3 = p["pos"] + Vector3(sin(p["yaw"]), 0, cos(p["yaw"])) * 2.0
+		w.player.global_position = Vector3(at.x, w.hf.height_at(at.x, at.z) + Player.CAPSULE_HALF_HEIGHT, at.z)
+		for k in 60:
+			c._process(1.0 / 30.0)
+		if int(p["skin"]) >= 0 and float(p["gw"]) > 0.5:
+			met += 1
+			assert_true(absf(p["gz"].y) < 0.2, "a %s of about the explorer's height looks straight ahead (%.2f rad)" % [p["type"], p["gz"].y])
+	assert_true(met > 0, "met %d people" % met)
+	await _free(w)
