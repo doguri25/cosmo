@@ -224,10 +224,23 @@ func test_vendors_use_the_new_models() -> void:
 	var m: Market = w.find_child("Market", true, false)
 	for v in m.vendors:
 		var body: Node3D = v["node"]
-		assert_true(body.find_child("Shin_L", true, false) != null and body.find_child("Forearm_R", true, false) != null,
+		# (v4.8: the parts that do not move are one mesh in the street, so the knees are looked for in the model)
+		var model: Node3D = load(Market.C % v["data"][2]).instantiate()
+		assert_true(model.find_child("Shin_L", true, false) != null and model.find_child("Forearm_R", true, false) != null,
 			"vendor %s has knees and elbows" % v["data"][0])
+		assert_eq(_triangles(body), _triangles(model), "vendor %s: every part of the model is in the street" % v["data"][0])
+		assert_true(v["arm"] != null and v["arm"].get_parent() == v["upper"], "vendor %s bends the arm at the elbow" % v["data"][0])
+		model.free()
 	w.queue_free()
 	await tree.process_frame
+
+func _triangles(root: Node) -> int:
+	var n := 0
+	for mi: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
+		if mi.mesh != null:
+			for s in mi.mesh.get_surface_count():
+				n += mi.mesh.surface_get_arrays(s)[Mesh.ARRAY_INDEX].size() / 3
+	return n
 
 # ------------------------------------------------------------------ protagonists and NPCs
 func test_protagonists_and_npcs() -> void:

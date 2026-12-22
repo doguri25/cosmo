@@ -982,6 +982,15 @@ v4.2 최종 검토에서 미룬 것. 테스트는 `test_minors_v43.gd`.
 - **테스트**: `test_education_v45.gd`(12개). 자리표시 그림은 `tests/picture_fixtures.gd`가 user://에 만든다(1024×640 jpg + json, 계획의 라벨 점 표). `Illustrations.override_dir`가 그쪽을 가리킨다. res://assets/illustrations/에는 쓰지 않는다. `tests/field_world.gd`는 현장 카드용 가짜 월드다.
 - **화면 사진**: `tools/edu_shot.gd`(`card:<개념>`, `card_quiz:<문제>`, `gallery`, `quiz:<문제>`, `banner:<개념>`; 플래그 `placeholders`, `css=`, `level=`). `docs/shots/v4.5/`.
 
+### 7.v48 사용자 화면 (v4.8 U)
+- **공용 조각**: `UIGlyph`(선 아이콘), `UIKit`(단계 표시, 아래 고정 버튼 줄, 칸 고르기, 진행 막대, 못 누르는 까닭, 접기, 확인 창). 새 화면은 이것으로 짠다. 휴대폰의 글자는 CSS 13 px 이상이다.
+- **타이틀**(`ui/title.gd`): 첫 화면은 `이어하기`(장소·역할·지난 시간)·`새로 시작`·`설정`뿐이다. 새로 시작은 방식 → 역할 → 출발 행성(자유 탐사만)을 한 화면에 하나씩 묻고, `이전`·`다음`은 화면 크기와 상관없이 늘 아래에 보인다. 저장을 덮어쓸 때는 확인 창을 띄운다. 배치는 `wide`·`tall`·`square` 셋이다.
+- **설정**(`ui/settings_panel.gd`): 타이틀, 터미널, 게임 안(O 키)에서 여는 화면 하나. 고르면 바로 적용되고 바로 `settings.json`에 남는다. 모르는 키는 지우지 않고, 없는 키는 기본값이다. `quality_mode`(자동·높음·낮음)가 실제 품질을 정한다(`GameState.auto_quality`). v4.8 전에 저장에 고른 품질은 이어받는다. 시점 감도와 뒤집기는 `GameState.look_*`가, 글자 크기는 `UIStyle.text_scale`이 맡고 열린 화면은 `text_size_changed`에 다시 배치한다.
+- **길잡이**(`ui/coach.gd`): 새 게임의 첫 착륙에서만 둘러보기 → 걷기 → 스캔을 하나씩 알려 준다. 해내거나 `건너뛰기`를 누르면 `coach_done`이 남아 다시 나오지 않는다. 그동안 다른 안내와 퀴즈는 기다린다. 퀴즈는 착륙 뒤 60초가 지나고 싸우지 않을 때만 나온다.
+- **목적지**(`ui/objective.gd`): 임무의 장(`Progression`)과 지도로 갈 곳 하나(정비소, 코어가 남은 동굴이나 오벨리스크, 탐사정)를 정하고, 나침반·레이더·지도가 같은 것을 거리와 함께 표시한다. 월드가 `quest_goal()`을 가지면 그것이 이긴다.
+- **터치**: 사용·상호·점프는 아이콘과 이름이 함께 있고, 상호는 곁의 것에 따라 밝아지며 이름이 바뀐다. 쉬는 동안 왼쪽 아래에 옅은 조이스틱 자리가 보인다. 터치 화면에는 키 이름을 쓰지 않는다(안내 글을 쓸 때 `InputMode`를 보고 나눈다).
+@TERM_DOC@
+
 ## 7.v4 스토리 모드 (v4)
 - **타이틀 모드**: 스토리 모드 / 자유 탐사. 저장 칸 2개: 자유는 `save.json`, 스토리는 `save_story.json`. 옛 저장은 자유 칸이 된다.
 - **주인공 6명**(직업):
@@ -1111,6 +1120,17 @@ v4.2 최종 검토에서 미룬 것. 테스트는 `test_minors_v43.gd`.
 - **페이지 숨김 = 초점 잃음**(`WebHooks.watch_page`, 부팅 때): 웹 엔진은 캔버스 자신의 초점(`WM_WINDOW_FOCUS_OUT`)만 알리고 페이지 가시성은 알리지 않는다. 터치로만 하는 휴대폰은 캔버스에 초점을 주지 않으므로 앱 전환·iOS 홈 화면·탭 닫기에서 월드의 초점 잃음 저장(v4.4 B2)과 터치의 손가락 놓기가 돌지 않았다(측정: 숨긴 페이지가 아무것도 쓰지 않음). `visibilitychange`·`pagehide`를 `NOTIFICATION_APPLICATION_FOCUS_OUT`(돌아오면 `_IN`)으로 트리 전체에 보낸다.
   - 검토 M3: 그 저장은 엔진의 메모리 파일 시스템(MEMFS)에 쓰이고 IndexedDB 동기화는 다음 메인 루프 프레임(rAF)에 시작하는데, 숨은 페이지는 프레임을 돌리지 않는다. 숨기고 프레임 없이 얼린 뒤 버린 페이지(iOS)는 마지막 자동 저장만 남았다(측정). 그래서 숨길 때 저장 칸(자유·스토리)의 글을 localStorage(`exolens-save:<경로>`, 동기·영속)에도 복사하고, 부팅 때 `WebHooks.restore_saves`가 저장을 읽기 전에 파일보다 `saved_at`이 늦은 복사본을 되돌려 쓴다(`mirror_is_newer`). 스모크: 숨김 → 프레임 없음 → `Page.setWebLifecycleState` frozen → 버림 → 다시 열면 숨길 때의 저장이 남는다. localStorage를 못 쓰면(사생활 모드 등) 잃는 것은 마지막 자동 저장(5초마다) 뒤의 진행뿐이다.
 - 화면 조사(`tools/web/ui_survey.mjs`, 13가지 기기): 콘솔 오류·경고 0건(바꾸기 전과 뒤 모두).
+
+### 11.v48 나눠 받기와 압축 (v4.8 P1·P2)
+v4.7.1까지는 팩 하나(휴대폰 176 MB, 데스크톱 254 MB)와 엔진을 다 받아야 시작했고, 그 팩이 게임이 도는 내내 메모리에 있었다. 이제 공용 팩만 받으면 인트로와 타이틀이 돌고, 나머지는 갈 행성의 것만 얹는다.
+- **무엇이 어느 팩에 드는가**(`game/tools/pack_rules.gd`): 게임의 데이터(종·지역·성계 표, 스크립트가 불러오는 상수)로 계산한다. 손으로 적은 목록이 없으므로 새 종이나 지역은 저절로 자리를 찾는다. `core`(아래에 없는 모든 것), `planet.<id>`(모든 지역의 지도와 환경음), `fauna.<모델>`(같은 행성들에 사는 생물끼리), `sky.<성계>`(밤하늘과 천체), `city`(노바 테라의 도시), `ship`(워프 장면). 행성마다 새 지도 파일의 종류를 더하면 `TERRAIN`에도 적는다(`test_pack_groups`가 공용 팩에 남은 지도 파일을 잡는다).
+- **나누기**(`tools/web/split_pack.py`, `finish_web.py`가 부른다): 내보낸 팩을 그 규칙대로 나누고 검사한다. 나눈 팩을 합치면 원래 팩과 파일 목록·내용이 같아야 하고, 행성이 필요로 하는 파일과 장면이 스스로 불러오는 파일이 `공용 + 그 행성의 팩` 안에 있어야 한다. 하나라도 빠지면 빌드가 멈춘다. 게임은 없는 파일을 만나면 조용히 덜 보여 주기 때문에(`ResourceLoader.exists`) 여기서 막는다.
+- **압축**: 엔진과 모든 팩을 gzip으로 싣는다(`<이름>.<해시>.pck.gz`; GitHub Pages는 `.pck`를 압축하지 않는다). 로더 워커(`web/src/files.ts`)가 받은 그대로 저장하고 넘길 때 `DecompressionStream`으로 푼다. 첫 두 바이트로 gzip인지 보므로 서버가 `Content-Encoding`으로 이미 푼 경우도 된다. 압축본과 푼 것이 메모리에 함께 통째로 있는 때는 없다. `DecompressionStream`이 없는 브라우저(사파리 16.4 전)에는 업데이트하라는 카드를 보인다.
+- **추가 팩 받기**(`web/src/addons.ts`, `window.__exolens_packs`): `request`는 지금 필요한 것(받아서 풀고 엔진의 파일 시스템 `/packs/`에 놓음), `want`는 미리 받기(하나씩, 저장소까지만: 메모리와 메인 스레드를 쓰지 않음). 미리 받기는 플레이어가 무엇을 기다리는 동안 멈추고, 데이터 절약 모드·2G/3G·저장 공간이 없는 기기에서는 하지 않는다. 자리가 모자라면 지금 필요한 파일이 다른 행성의 팩을 밀어낸다.
+- **게임의 문**(`scripts/planet_packs.gd`, `ui/pack_gate.gd`): 월드·동굴·워프 장면은 `SceneCover`를 거치고, 거기서 `PlanetPacks.ready_for(행성)`이 될 때까지 기다린다. 기다리는 동안 받은 양을, 실패하면 까닭(오프라인, 새 버전으로 바뀜, 서버)과 `다시 시도`·돌아가기를 보인다. 오프라인에서 기기에 없는 행성으로의 워프는 드라이브가 닳기 전에 거절한다. 얹은 팩은 엔진이 내려놓지 못하므로 실제로 내린 행성만 얹는다.
+  - 에디터, 데스크톱 실행, 헤드리스 시험, 나누지 않은 빌드에서는 `split()`이 거짓이고 모든 행성이 곧바로 준비된 것이다. 문을 시험할 때는 `PlanetPacks.bridge`에 가짜 페이지를 넣는다(`test_planet_packs`).
+- **새 릴리스**: 이름이 내용의 해시라 바뀌지 않은 팩은 다시 받지 않는다. 시작할 때 이 빌드가 쓰지 않는 파일(옛 엔진, v4.7의 큰 팩)을 먼저 지운다.
+- **검사**(`check_packs.py`): 나온 팩을 하나로 합쳐 v4.3의 규칙을 그대로 보고, 공용 팩의 예산(압축 뒤 휴대폰 60 MB, 데스크톱 110 MB)과 `index.html`이 적은 파일이 모두 있는지 본다. 브라우저 검사는 `tools/web/pack_checks.mjs`(스모크에 포함: 공용 팩만으로 타이틀, 행성 팩 실패와 다시 시도, 압축을 푸는 서버, v4.7.1에서 온 기기, 오프라인 워프), 받는 양은 `tools/web/traffic.mjs`, 메모리는 `pack_memory.mjs`.
 
 ## 12. URL 디버그 파라미터
 `?planet=<id>` `&skip_intro=1` `&cave=1` `&quality=low|high` `&role=<id>` `&terminal=<탭>` `&seed=<정수>` `&time=<dawn|morning|noon|afternoon|dusk|night>` `&pose=x,z,yaw,pitch` `&region=<id>` `&hud=0`(HUD 숨김, 스크린샷용) `&perf=<laser|capture|scanner|terminal|warp>`(v4.2: 착륙 뒤 그것을 처음 쓰고 프레임 시간을 `window.__exolens_perf_use`에 남김, `tools/perf_web.mjs`) `&pack=desktop|mobile`(v4.3: pck 강제) `&sw=0`(v4.3: 서비스 워커 없이, 셸이 읽음) `&store=0`(v4.3: 엔진·pck를 저장하지 않고 Godot가 직접 받음) `&warm_trace=1`(v4.6: 워밍업의 단계마다 콘솔에 `WARM_P`·`PROBE_T` 줄, `TRACE=1 node tools/perf_first_run.mjs`)
