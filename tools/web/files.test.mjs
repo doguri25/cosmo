@@ -464,6 +464,26 @@ for (const deliver of [true, false]) {
   });
 }
 
+test("a whole answer zipped otherwise than the page was told: what it decodes to decides", async () => {
+  const f = file("a.1.pck.gz", 9000);
+  for (const off of [-7, 7]) {
+    const t = setup([f]);
+    t.answers.set(f.spec.url, () => new Response(chunked(f.bytes), { headers: { "Content-Length": String(f.bytes.length) } }));
+    same((await t.net.get({ ...f.spec, gz: f.spec.gz + off }, { deliver: true })).buffer, f.data);
+    assert.equal(t.asked.length, 1);
+    await finished(t, f);
+  }
+});
+
+test("an answer that ends early without an error is a cut one", async () => {
+  const f = file("a.1.pck.gz", 9000);
+  const t = setup([f]);
+  t.answers.set(f.spec.url, (range) => (range ? ranged(f)(range) : new Response(chunked(f.bytes.slice(0, 4321)), { headers: { "Content-Length": String(f.spec.gz) } })));
+  same((await t.net.get(f.spec, { deliver: true })).buffer, f.data);
+  assert.deepEqual(t.from, ["", "bytes=4321-"]);
+  await finished(t, f);
+});
+
 test("a file called off keeps its parts, and the player's request goes on from them", async () => {
   const f = file("planet.1.pck.gz", 9000);
   const t = setup([f], { stallMs: 5000 });

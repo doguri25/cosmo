@@ -501,6 +501,7 @@ export function createFiles(env: Env, cacheName: string) {
           link = link || (await (at > 0 && tries.last() ? askAgain(at) : ask(at)));
           const { res, stop } = link;
           const reader = res.body!.getReader();
+          const start = at;
           for (;;) {
             const r = await alive(reader.read(), stop);
             if (r.done) break;
@@ -514,8 +515,12 @@ export function createFiles(env: Env, cacheName: string) {
             }
             yield r.value;
           }
-          if (at > total()) throw new Error(`${spec.name}: ${at} of ${total()} bytes`);
-          if (at < total()) throw new Cut(`${spec.name}: ${at} of ${total()} bytes`);
+          if (at === total()) return;
+          const short = `${spec.name}: ${at} of ${total()} bytes`;
+          if (at < total() && (res.status === 206 || at - start < Number(res.headers.get("Content-Length")))) throw new Cut(short);
+          // a whole answer of another length than the page was told: what it decodes to decides (collect)
+          if (opt.deliver) return;
+          throw new Error(short);
         } catch (e) {
           if (!(e instanceof Cut)) throw e;
           const more = tries.again(at);

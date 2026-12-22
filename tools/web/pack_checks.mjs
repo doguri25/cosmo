@@ -282,19 +282,21 @@ export async function packChecks(browser, { base, port, outDir, failures, benign
     const shell = () => page.evaluate(() => window.__shell);
     const parts = () => page.evaluate(async ([files, name]) => (await (await caches.open(files)).keys()).map((r) => new URL(r.url)).filter((u) => u.pathname.endsWith(name)).map((u) => u.search || "index"), [FILES, file.file]);
     try {
-      // the link breaks after 20 MB and is back at the second try
-      fs.writeFileSync(marker, "20000000");
+      // the link breaks after 25 MB and is back at the second try (what the browser had not handed over yet
+      // is lost with the connection: it goes on a little before that byte)
+      const CUT = 25e6;
+      fs.writeFileSync(marker, String(CUT));
       const second = page.waitForRequest((r) => r.url().endsWith(file.file) && r.headers().range, { timeout: 60000 });
       await page.goto(`${base}?title=1`);
       await second;
       fs.rmSync(marker);
       await until(page, "the game starts", () => window.__shell?.state === "ready");
-      if (asked[0][0] !== 0 || asked[0][1] !== 200 || asked.slice(1).some(([at, status]) => at !== 20000000 || status !== 206)) throw new Error(`asked for ${JSON.stringify(asked)}`);
+      if (asked[0][0] !== 0 || asked[0][1] !== 200 || asked.length < 2 || asked.slice(1).some(([at, status]) => at < CUT / 2 || at > CUT || status !== 206)) throw new Error(`asked for ${JSON.stringify(asked)}`);
       if ((await shell()).net[file.file] !== file.gz) throw new Error(`${(await shell()).net[file.file]} bytes for a file of ${file.gz}`);
       await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 60000, polling: 250 });
-      // it breaks for good in the middle of the third part: the card
+      // it breaks for good at the end of the third part: the card
       await page.evaluate(async ([files, name]) => { const c = await caches.open(files); for (const r of await c.keys()) if (new URL(r.url).pathname.endsWith(name)) await c.delete(r); }, [FILES, file.file]);
-      fs.writeFileSync(marker, "20000000");
+      fs.writeFileSync(marker, String(CUT));
       await page.reload();
       await until(page, "the card", () => window.__shell?.state === "error", null, 60000);
       const left = await parts();
