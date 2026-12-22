@@ -70,6 +70,12 @@ static func go(tree: SceneTree, target: String, region: String = "main") -> bool
 		return false
 	if SceneCover.is_up(tree):
 		return false   # (a second press while the warp scene comes)
+	if not PlanetPacks.reachable(target):   # v4.8 P: offline, and its data is not on this device
+		Audio.play("ui_error", -10.0)
+		Events.notify("인터넷 연결이 없어서 %s의 데이터를 받을 수 없어요. 받아 둔 행성으로는 갈 수 있어요." % Planets.ALL[target]["name"])
+		return false
+	PlanetPacks.request(target)   # (it comes while the ship flies)
+	tree.set_meta("warp_worn", float(GameState.items.get("warp_mk2", {}).get("dur", -1.0)))
 	tree.set_meta("warp_time", leaving(target))
 	GameState.save_game()
 	tree.set_meta("warp_target", target)
@@ -77,3 +83,17 @@ static func go(tree: SceneTree, target: String, region: String = "main") -> bool
 	# v4.5 §1: the screen is covered first; the warp scene builds behind the cover and lifts it
 	SceneCover.change_scene(tree, "res://scenes/warp.tscn", "워프 준비 중…")
 	return true
+
+## v4.8 P: a warp whose destination could not be fetched did not happen: the drive is as it was before it.
+static func turn_back(tree: SceneTree) -> void:
+	var worn := float(tree.get_meta("warp_worn", -1.0))
+	arrived(tree)
+	if worn >= 0.0 and GameState.items.has("warp_mk2"):
+		GameState.items["warp_mk2"]["dur"] = worn
+		GameState.save_game()
+
+## The trip is over: nothing of it to undo.
+static func arrived(tree: SceneTree) -> void:
+	for m in ["warp_worn", "warp_time"]:
+		if tree.has_meta(m):
+			tree.remove_meta(m)

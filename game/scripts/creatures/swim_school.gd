@@ -66,9 +66,11 @@ func setup(sp: Dictionary, pos: Vector3, field, wl: float, phase: float) -> void
 	add_child(_mm)
 	_scatter_fish()
 	_label = ModelLib.label3d("", 36, Color(0.75, 1.0, 0.9))
-	_label.visibility_range_end = 32.0
+	_label.visibility_range_end = NAME_RANGE
+	_name_y = 1.2
 	add_child(_label)
 	refresh_label()
+	_size_name(0.0)
 	_pick_goal()
 	_update_drawing(0.0)
 
@@ -198,6 +200,7 @@ func revive() -> void:
 	state = "idle"
 	scan_progress = 0.0
 	capture_progress = 0.0
+	taken = 0   # a new school: its own specimens
 	visible = true
 	_scatter_fish()
 	_mm.multimesh.visible_instance_count = -1
@@ -211,6 +214,7 @@ func _process(dt: float) -> void:
 		dist_p = global_position.distance_to(player.global_position)
 		if dist_p > DRAW_R:
 			return
+	_size_name(dist_p)
 	step(dt, dist_p)
 
 ## One frame of the school (also driven by the tests).
@@ -321,4 +325,3 @@ func _update_drawing(_dt: float) -> void:
 		var b := Basis.looking_at(dir.normalized(), Vector3.UP, true)   # the model looks along +Z
 		b = b * Basis(Vector3.UP, sin(_t * 9.0 + float(i) * 1.7) * 0.18)   # the tail beat sways the body
 		mm.set_instance_transform(i, Transform3D(b.scaled(Vector3.ONE * s), fish_pos[i] - c))
-	_label.position = Vector3(0, 1.2, 0)

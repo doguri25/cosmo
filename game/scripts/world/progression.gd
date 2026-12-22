@@ -112,13 +112,18 @@ static func gate_cleared(sector: String) -> bool:
 	var gate := Sectors.gate_of(sector)
 	return gate != "" and GameState.cores.has(gate)
 
+## What the last check() paid for each chapter it returned ({id: Vector2i(CR, SP)}, the role's multipliers in).
+static var paid := {}
+
 ## Pays rewards for newly completed chapters. Returns their ids.
 static func check() -> Array:
 	var out := []
+	paid = {}
 	for ch in chapters():
 		if is_complete(ch) and not GameState.claimed.has(ch["id"]):
 			GameState.claimed[ch["id"]] = true
 			var g := GameState.add_rewards(int(ch["reward_cr"]), int(ch["reward_sp"]))
+			paid[ch["id"]] = g
 			GameState.add_journal("제%d장 완료 · %s" % [ch["num"], ch["title"]], "보상 +%d CR, +%d SP" % [g.x, g.y])
 			out.append(ch["id"])
 	return out

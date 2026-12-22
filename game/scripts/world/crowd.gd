@@ -92,6 +92,10 @@ const ELBOW_SWING := 0.36
 ## v4.2 errands
 const LOD_NEAR := 25.0           # detailed model within this distance of the camera (m)
 const LOD_HYST := 2.0
+const LOD_EVERY := 3             # v4.8: distances, views and the models that go with them, every n-th frame
+const FAR_STEP := 45.0           # v4.8: everybody farther than this is updated every 4th frame (update_every)
+const MAX_WAIT := 0.1            # ... but nobody waits this long (s): at ten frames a second everybody moves in each
+const VIEW_MARGIN := 3.0         # v4.8: a person this far outside the view's cone still counts as in view (m)
 const CELL := 0.5                # navigation grid cell (m)
 const NAV_MARGIN := 0.75         # a walkable cell centre keeps this far from every obstacle footprint
 const SLOT_MARGIN := 0.42        # an activity slot keeps this far from obstacle footprints
@@ -224,6 +228,10 @@ var _pool := {}                  # type -> Array of free skinned entries
 var _skinned: Array = []         # person indices drawn skinned
 var _contact: MultiMesh = null   # 3 instances per person: body, left foot, right foot
 var _cam := Vector3.ZERO
+var _viewed := false             # v4.8: a camera shows the crowd (without one everybody counts as in view)
+var _lod_wait := 0.0
+var _look := Vector3.FORWARD
+var _cone := 0.0                 # cosine of the angle from the view's middle to its corner
 
 func count() -> int:
 	return people.size()
@@ -507,6 +515,14 @@ static func card_code(m: Material) -> Color:
 		return Color(alb.r, alb.g, alb.b, 1.0)
 	return Color(1, 1, 1, 0.4)
 
+## Tangents (1, 0, 0, 1) for a surface that came without any.
+static func plain_tangents(n: int) -> PackedFloat32Array:
+	var out := PackedFloat32Array([1.0, 0.0, 0.0, 1.0])
+	while out.size() < n * 4:
+		out.append_array(out.duplicate())
+	out.resize(n * 4)
+	return out
+
 ## A skinned mesh with two surfaces: 0 = body (film shader), 1 = cards (card shader).
 static func merge_film(mesh: Mesh, skin_ref: Color) -> ArrayMesh:
 	var out := ArrayMesh.new()
@@ -527,11 +543,7 @@ static func merge_film(mesh: Mesh, skin_ref: Color) -> ArrayMesh:
 			acc[Mesh.ARRAY_NORMAL].append_array(a[Mesh.ARRAY_NORMAL])
 			var tg = a[Mesh.ARRAY_TANGENT]
 			if tg == null or (tg as PackedFloat32Array).size() != sv.size() * 4:
-				tg = PackedFloat32Array()
-				tg.resize(sv.size() * 4)
-				for i in sv.size():
-					tg[i * 4] = 1.0
-					tg[i * 4 + 3] = 1.0
+				tg = plain_tangents(sv.size())
 			acc[Mesh.ARRAY_TANGENT].append_array(tg)
 			var uv = a[Mesh.ARRAY_TEX_UV]
 			if uv == null:
@@ -545,9 +557,7 @@ static func merge_film(mesh: Mesh, skin_ref: Color) -> ArrayMesh:
 			acc[Mesh.ARRAY_COLOR].append_array(seg)
 			acc[Mesh.ARRAY_BONES].append_array(a[Mesh.ARRAY_BONES])
 			acc[Mesh.ARRAY_WEIGHTS].append_array(a[Mesh.ARRAY_WEIGHTS])
-			var si = a[Mesh.ARRAY_INDEX]
-			for i in (si if si != null else range(sv.size())):
-				acc[Mesh.ARRAY_INDEX].append(base + i)
+			acc[Mesh.ARRAY_INDEX].append_array(FlatBatch.shifted(a[Mesh.ARRAY_INDEX], base, sv.size()))
 		if (acc[Mesh.ARRAY_VERTEX] as PackedVector3Array).is_empty():
 			continue
 		var arr := []
@@ -635,8 +645,10 @@ func _lod_pass(cam: Vector3) -> void:
 	_cam = cam
 	for i in people.size():
 		var p: Dictionary = people[i]
-		var d := cam.distance_to(p["pos"])
+		var to: Vector3 = p["pos"] - cam
+		var d := to.length()
 		p["cam"] = d
+		p["view"] = not _viewed or to.dot(_look) > d * _cone - VIEW_MARGIN
 		if int(p["skin"]) >= 0:
 			continue
 		var s = _sets.get(p["type"])
@@ -952,11 +964,7 @@ static func merge_surfaces(mesh: Mesh, skin_ref: Color) -> ArrayMesh:
 			uvs.append_array(a[Mesh.ARRAY_TEX_UV])
 			var tg = a[Mesh.ARRAY_TANGENT]
 			if tg == null or (tg as PackedFloat32Array).size() != sv.size() * 4:
-				tg = PackedFloat32Array()
-				tg.resize(sv.size() * 4)
-				for i in sv.size():
-					tg[i * 4] = 1.0
-					tg[i * 4 + 3] = 1.0
+				tg = plain_tangents(sv.size())
 			tans.append_array(tg)
 		var base := verts.size()
 		verts.append_array(sv)
@@ -971,19 +979,14 @@ static func merge_surfaces(mesh: Mesh, skin_ref: Color) -> ArrayMesh:
 		seg.resize(sv.size())
 		var vc = a[Mesh.ARRAY_COLOR]
 		if vc != null and (vc as PackedColorArray).size() == sv.size():
-			for i in sv.size():
-				var ao: float = (vc as PackedColorArray)[i].r
+			var shade: PackedColorArray = vc
+			for i in shade.size():
+				var ao := shade[i].r
 				seg[i] = Color(code.r * ao, code.g * ao, code.b * ao, code.a)
 		else:
 			seg.fill(code)
 		cols.append_array(seg)
-		var si = a[Mesh.ARRAY_INDEX]
-		if si == null:
-			for i in sv.size():
-				idx.append(base + i)
-		else:
-			for i in si:
-				idx.append(base + i)
+		idx.append_array(FlatBatch.shifted(a[Mesh.ARRAY_INDEX], base, sv.size()))
 	var arr := []
 	arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = verts
@@ -1649,8 +1652,31 @@ func _turn_to(p: Dictionary, d: Vector2, dt: float) -> bool:
 	p["phase"] = p["phase"] + dt * 3.0
 	return false
 
+## v4.8 P5: how often a citizen is updated (every n-th frame, with the time of all n): walkers in view near
+## the camera every frame; people standing at a spot (slow idle motions) every 2nd frame, every 3rd beyond
+## 12 m; walkers beyond LOD_NEAR every 2nd, standing ones every 4th; everybody out of the camera's view, and
+## walkers beyond FAR_STEP, every 4th. (Until v4.8 only the pose waited, and people behind the camera had
+## their full rate: the city's 60 people were its dearest script.)
+func update_every(p: Dictionary) -> int:
+	var lv: float = p["lowv"]
+	var still: bool = p["state"] == "act" and (lv == 0.0 or lv == 1.0)
+	var d := float(p.get("cam", 0.0))
+	if not p.get("view", true) or d > FAR_STEP:
+		return 4
+	if p["lod"] == 1 or d > LOD_NEAR:
+		return 4 if still else 2
+	if still:
+		return 3 if d > 12.0 else 2
+	return 1
+
 ## One update of a citizen in errand mode.
 func _step(i: int, p: Dictionary, dt: float, pl: Vector2) -> void:
+	var every := update_every(p)
+	dt += float(p.get("ddt", 0.0))
+	if every > 1 and (_frame + i) % every != 0 and dt < MAX_WAIT:
+		p["ddt"] = dt
+		return
+	p["ddt"] = 0.0
 	var walk_to := 0.0
 	var st: String = p["state"]
 	p["timer"] = float(p["timer"]) - dt
@@ -1690,20 +1716,7 @@ func _step(i: int, p: Dictionary, dt: float, pl: Vector2) -> void:
 		_place_low(p)
 	p["cv"] = move_toward(p["cv"], 1.0 if p["carry"] else 0.0, dt * 3.0)
 	p["pause"] = 0.0 if p["state"] == "walk" else maxf(0.05, float(p["timer"]))
-	# pose rate: walkers near the camera every frame; people standing at a spot (slow idle motions)
-	# every 2nd frame, every 3rd beyond 12 m; walkers beyond LOD_NEAR every 2nd, standing ones every 4th
-	var lv: float = p["lowv"]
-	var still: bool = p["state"] == "act" and (lv == 0.0 or lv == 1.0)
-	var every := 1
-	if p["lod"] == 1 or float(p.get("cam", 0.0)) > LOD_NEAR:
-		every = 4 if still else 2
-	elif still:
-		every = 3 if float(p.get("cam", 0.0)) > 12.0 else 2
-	if every > 1 and (_frame + i) % every != 0:
-		p["ddt"] = float(p.get("ddt", 0.0)) + dt
-		return
-	_draw(i, p, walk_to, dt + float(p.get("ddt", 0.0)))
-	p["ddt"] = 0.0
+	_draw(i, p, walk_to, dt)
 
 ## Walks person p along its route, stepping aside for the player onto free ground. Returns
 ## whether it is moving (false while waiting for the player).
@@ -1797,7 +1810,17 @@ func _process(dt: float, force: bool = false) -> void:
 	var pl := Vector2(pp.x, pp.z)
 	_player2d = pl
 	var cam := get_viewport().get_camera_3d() if is_inside_tree() and get_viewport() else null
-	_lod_pass(cam.global_position if cam else pp)
+	_viewed = cam != null
+	if _viewed:
+		_look = -cam.global_transform.basis.z
+		var size := cam.get_viewport().get_visible_rect().size
+		var half := tan(deg_to_rad(cam.fov) * 0.5)   # (the view's corner, a little wide of its sides)
+		_cone = 1.0 / sqrt(1.0 + half * half * (1.0 + pow(size.x / maxf(size.y, 1.0), 2.0)))
+	_lod_wait += dt
+	var eye := cam.global_position if cam else pp
+	if not _sched or not _viewed or _frame % LOD_EVERY == 0 or _lod_wait >= MAX_WAIT or eye.distance_squared_to(_cam) > 4.0:   # (a landing, a respawn)
+		_lod_wait = 0.0
+		_lod_pass(eye)
 	if _sched:
 		_frame += 1
 		_plan_budget = PLANS_PER_FRAME
@@ -2255,7 +2278,7 @@ func _gaze(i: int, p: Dictionary, body_g: Transform3D, r: Dictionary, dt: float)
 	var head := body_g * (r["neck"] as Vector3) + Vector3(0, 0.1, 0)
 	var pl := Vector3(_player2d.x, 0.0, _player2d.y)
 	if player and is_instance_valid(player):
-		pl = player.global_position + Vector3(0, 1.5, 0)
+		pl = player.global_position + Vector3(0, Player.EYE_HEIGHT, 0)   # (its origin is the middle of the body)
 	var to_pl := pl - head
 	if to_pl.length() < 5.0 and to_pl.normalized().dot(body_g.basis.z) > -0.1:
 		target = pl

@@ -45,12 +45,16 @@ var hazard_status := ""
 var sky = null
 var waypoint = null
 var _core_node: Node3D
+var _core_sign: Label3D = null
 var _core_pos := Vector3.ZERO
 var _exit_pos := Vector3.ZERO
 var _lights := 0
+var _mats := {}                  # kit piece -> the cave's shared material
 
 func _ready() -> void:
 	if auto_build:
+		if PackGate.hold(get_tree(), PackGate.CAVE):   # v4.8 P: (its creatures are in the planet's packs)
+			return
 		var id: String = get_tree().get_meta("cave_planet", GameState.current_planet)
 		build(id)
 		if SceneCover.is_up(get_tree()) and not headless_fast:   # v4.5 §1: entered from the planet
@@ -63,7 +67,7 @@ var warming := false
 
 ## Behind the cover enter_cave raised: what the explorer has at hand (the tool effects, the suit's own
 ## draws: a first shot or scan in the cave meets the cave's environment, new variants) in every light
-## state it is not warmed in this session — the flashlight (a spot) is on wherever the explorer looks,
+## state it is not warmed in this session (at high quality one, SteadyLights) — the flashlight (a spot) is on wherever the explorer looks,
 ## crystal lamps (omni) here and there — a few a frame on a stage far above the cave (its camera sees
 ## only the proxies), then the explorer's first view once, which compiles the cave's own draws in sight
 ## in the states they are shown in. The rest of the cave compiles as it is first seen, as before: all of
@@ -80,7 +84,7 @@ func warm_up() -> void:
 	var screen_fx := Warmup.canvas_rig(self, SceneCover.LAYER)   # (hidden screen effects, under the cover)
 	var stage := Warmup.stage(self, player.global_position)
 	(stage.get_node("WarmCam") as Camera3D).current = true
-	for st in Warmup.STATES:
+	for st in Warmup.states_for(str(GameState.quality)):
 		var todo := hand.filter(func(e): return not Warmup.drawn_in(e["sig"], st))
 		var i := 0
 		while i < todo.size():
@@ -113,6 +117,7 @@ func build(id: String) -> void:
 	hf = CaveHeight.new()
 	hf.build(layout, int(Layout.get_planet(id).get("seed", 1)))
 	_build_env()
+	SteadyLights.add(self, str(GameState.quality))
 	_build_floor()
 	_build_cells()
 	_build_core()
@@ -170,14 +175,16 @@ func build(id: String) -> void:
 func _build_env() -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.0, 0.0, 0.01)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	var glow := Color(PropsScatter.STYLE.get(planet_id, PropsScatter.STYLE["aether"])["glow"])
 	env.ambient_light_color = glow.darkened(0.55)
-	env.ambient_light_energy = 0.6
+	env.ambient_light_energy = 0.8
+	# v4.8 §G8: the dark has the planet's hue, so far walls and passages read as depth, not as holes
+	var dark := glow.lerp(_rock_color(), 0.4).darkened(0.8)
+	env.background_color = dark
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.02, 0.03, 0.04)
-	env.fog_density = 0.035
+	env.fog_light_color = dark
+	env.fog_density = 0.03
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.glow_enabled = GameState.quality == "high"
 	var we := WorldEnvironment.new()
@@ -210,11 +217,7 @@ func _build_floor() -> void:
 	arrays[Mesh.ARRAY_INDEX] = TerrainChunks._grid_indices(n)
 	var am := ArrayMesh.new()
 	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	var m := StandardMaterial3D.new()
-	m.albedo_color = _rock_color().lightened(0.1)
-	m.albedo_texture = Water.noise_tex()
-	m.roughness = 0.95
-	am.surface_set_material(0, m)
+	am.surface_set_material(0, CaveLook.rock(planet, _rock_color(), _glow_color(), "floor"))   # v4.8 §G8
 	var mi := MeshInstance3D.new()
 	mi.name = "CaveFloor"
 	mi.mesh = am
@@ -232,8 +235,14 @@ func _build_floor() -> void:
 	body.position = Vector3(hf.origin.x + size * 0.5, 0, hf.origin.y + size * 0.5)
 	add_child(body)
 
+## A kit piece in the planet's rock; walls, ceiling and crystals in the cave's own shared materials (v4.8 §G8).
 func _kit(name: String) -> Node3D:
-	return ModelLib.instance_tinted(KIT + name + ".glb", _rock_color(), _glow_color())
+	var n := ModelLib.instance_tinted(KIT + name + ".glb", _rock_color(), _glow_color())
+	if name in ["cave_wall", "cave_ceiling", "cave_crystals"]:
+		if not _mats.has(name):
+			_mats[name] = CaveLook.crystal(_glow_color(), -0.35, 0.9, 1.5) if name == "cave_crystals" else CaveLook.rock(planet, _rock_color(), _glow_color(), name.trim_prefix("cave_"))
+		CaveLook.put(n, _mats[name])
+	return n
 
 func _build_cells() -> void:
 	var cells: Dictionary = layout["cells"]
@@ -290,6 +299,7 @@ func _build_cells() -> void:
 				cr.position = Vector3(px, hf.height_at(px, pz) - 0.1, pz)
 				cr.scale = Vector3.ONE * rng.randf_range(0.8, 1.8)
 				add_child(cr)
+			_stalagmites(k, c)
 			if _lights < 7:
 				var l := OmniLight3D.new()
 				l.light_color = _glow_color()
@@ -298,6 +308,22 @@ func _build_cells() -> void:
 				l.position = Vector3(c.x, base + 4.0, c.y)
 				add_child(l)
 				_lights += 1
+
+## v4.8 §G8: stalagmites grow in two corners of a room, below the stalactites, clear of its middle and of the
+## openings (placed by the cell, not by the kit's dice, so every room keeps the layout it had).
+func _stalagmites(cell: Vector2i, c: Vector2) -> void:
+	var r := RandomNumberGenerator.new()
+	r.seed = hash([planet_id, cell])
+	var first := r.randi() % 4
+	for j in 2:
+		var a := PI * 0.25 + (first + j * 2) * PI * 0.5
+		var p := c + Vector2(cos(a), sin(a)) * CaveHeight.CELL * 0.5 * r.randf_range(1.02, 1.12)
+		var st := _kit("cave_stalactites")
+		st.position = Vector3(p.x, hf.height_at(p.x, p.y) - 0.35, p.y)
+		st.rotation = Vector3(PI, r.randf() * TAU, 0.0)   # (the same model, upside down)
+		st.scale = Vector3.ONE * r.randf_range(0.55, 0.9)
+		st.name = "Stalagmites"
+		add_child(st, true)
 
 func _wall(edge: Vector2, rot: float, bottom: float, height: float, collide: bool = true) -> void:
 	var w := _kit("cave_wall")
@@ -335,6 +361,18 @@ func _build_core() -> void:
 	var tag := ModelLib.label3d("봉인 코어", 40, Color("#fde68a"))
 	tag.position = _core_pos + Vector3(0, 2.5, 0)
 	add_child(tag)
+	_core_sign = tag
+	if GameState.cores.has(planet_id):
+		_empty_altar()   # taken on an earlier visit
+
+## The altar once its core is taken: no core on it and no sign over it.
+func _empty_altar() -> void:
+	if _core_sign:
+		_core_sign.visible = false
+	if _core_node:
+		var core = _core_node.find_child("Core", true, false)
+		if core:
+			core.visible = false
 
 func _build_exit() -> void:
 	var c := CaveHeight.cell_center(layout["entrance"])
@@ -393,10 +431,7 @@ func collect_core() -> void:
 		rep["next_name"] if rep["next_open"] else "")
 	Events.say("코어 공명 확인. " + msg)
 	Events.quest_changed.emit()
-	if _core_node:
-		var core = _core_node.find_child("Core", true, false)
-		if core:
-			core.visible = false
+	_empty_altar()
 	GameState.save_game()
 
 ## Radio line after a core is collected; gate_name is "" for a sector without a gate.
@@ -414,8 +449,11 @@ func exit_cave() -> void:
 	t.set_meta("next_region", "main")   # caves are in the main region (v4 §7)
 	t.set_meta("spawn_at", "cave")
 	SceneCover.change_scene(t, "res://scenes/world.tscn", "지상으로 나가는 중…")   # v4.5 §1: covered first
+	ui_open = true   # nothing hurts behind the cover (PlanetWorld.request_warp)
 
 func scan_targets() -> Array:
+	if GameState.cores.has(planet_id):
+		return []   # the altar is empty
 	return [{"pos": _core_pos, "radius": 3.0, "title": "봉인 코어", "sub": "스캐너로 해독해 회수", "on_scan": func(): collect_core()}]
 
 ## Footsteps in a cave: ice, sandstone or rock by planet (spec v3.2 §3.2).
@@ -530,6 +568,8 @@ func _exit_tree() -> void:
 		GameState.menu_open = false
 
 func _notification(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
+		release_inputs()   # v4.8: a button let go outside the game never reaches it (the laser kept firing)
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_CLOSE_REQUEST] \
 			and player != null and not headless_fast and not GameState.dead and can_process():   # not mid-dialogue (planet_world)
 		GameState.save_game()

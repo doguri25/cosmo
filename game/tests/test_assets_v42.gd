@@ -142,14 +142,18 @@ func test_market_props_keep_their_footprint() -> void:
 		root.free()
 
 func test_stall_keeps_the_recolour_slots() -> void:
-	# market.gd tints "Cloth*" per stall and recolours "Glow*"; the stall must still offer them
+	# market.gd gives each stall its cloth and lamp colour; the stall must still offer them. v4.8: its
+	# materials are one surface (FlatBatch), the slots are marked in its vertices
 	var root: Node3D = (load("res://assets/models/market/stall.glb") as PackedScene).instantiate()
-	var names := []
-	for m in _materials(root):
-		names.append(String(m.resource_name))
-	assert_true(names.any(func(n): return n.begins_with("Cloth")), "stall has a Cloth slot (%s)" % [names])
-	assert_true(names.any(func(n): return n.begins_with("Glow")), "stall has a Glow slot")
-	assert_true(names.size() >= 8, "stall has many materials for its flat recolour (%d)" % names.size())
+	var slots := {}
+	var looks := {}
+	for mi in root.find_children("*", "MeshInstance3D", true, false):
+		for uv in mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV]:
+			slots[FlatBatch.unpack(uv)["slot"]] = true
+			looks[uv] = true
+	assert_true(slots.has(FlatBatch.Slot.CLOTH), "stall has a Cloth slot (%s)" % [slots.keys()])
+	assert_true(slots.has(FlatBatch.Slot.GLOW), "stall has a Glow slot")
+	assert_true(looks.size() >= 8, "stall has many looks for its flat recolour (%d)" % looks.size())
 	root.free()
 
 func test_textured_props_are_vram_compressed() -> void:
@@ -157,6 +161,8 @@ func test_textured_props_are_vram_compressed() -> void:
 		var root: Node3D = (load("res://assets/models/market/%s.glb" % name) as PackedScene).instantiate()
 		var textured := 0
 		for m in _materials(root):
+			if not m is BaseMaterial3D:
+				continue   # (the plain ones, FlatBatch)
 			for t in [m.albedo_texture, m.normal_texture]:
 				if t != null:
 					textured += 1

@@ -38,6 +38,7 @@ const PROXY_TILT := Vector3(1.05, 0.5, 0.0)
 ## T7 (the warp's rig): [omni on, spot on] for each light state
 const LIGHT_STATES := [[false, false], [true, false], [false, true], [true, true]]
 const STATES := ["", "o", "s", "os"]
+const STEADY_STATES := ["os"]   # v4.8 P3: high quality (SteadyLights: both kinds of light reach every draw)
 const _BIT := {"": 1, "o": 2, "s": 4, "os": 8, "shadow": 16}   # "shadow": its shadow pass (any state's draw has it)
 ## m: the world drawn from far above while the loading screen warms (its camera sees only proxies)
 const STAGE_UP := 4000.0
@@ -208,9 +209,10 @@ static func draws(root: Node, context: String = "world:high") -> Array:
 # ------------------------------------------------------------------ what has been drawn
 ## The light states a draw is warmed in: none, omni, spot, both (each its own variant at both
 ## qualities: measured with the GL shim, T7b — at high too the base pass changes with the lights that
-## reach a draw, besides the sun's shadowed pass).
-static func states_for(_quality: String) -> Array:
-	return STATES
+## reach a draw, besides the sun's shadowed pass). v4.8 P3: at high quality only the last — the steady
+## lights (SteadyLights) reach every draw, so no draw is ever in another state.
+static func states_for(quality: String) -> Array:
+	return STEADY_STATES if quality == "high" else STATES
 
 ## Bits a draw in `state` covers: its own variant, and its shadow pass (16).
 static func _bits(state: String, _quality: String) -> int:
@@ -233,7 +235,7 @@ static func states_left(sig: String) -> Array:
 ## no one frame compiles all of a material's variants (the title and idle warm-ups: one step a frame).
 static func steps_left(sig: String, cast: int) -> Array:
 	var left := states_left(sig)
-	if cast != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF and _quality_of(sig) == "high" and left.has("") and _drawn.get(sig, 0) & 16 == 0:
+	if cast != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF and _quality_of(sig) == "high" and not left.is_empty() and _drawn.get(sig, 0) & 16 == 0:
 		left.push_front("shadow")
 	return left
 
@@ -356,6 +358,8 @@ static func lit_state(nodes: Array, lights: Array) -> String:
 			if light_box(l).intersects(box):   # as the engine pairs lights with draws
 				omni = omni or l is OmniLight3D
 				spot = spot or l is SpotLight3D
+				if omni and spot:
+					return "os"
 	return ("o" if omni else "") + ("s" if spot else "")
 
 ## v4.5 §1: the draws under `roots` (what the explorer has at hand: the tool effects, waiting hidden until
@@ -395,6 +399,8 @@ static func states_of(lights: Array) -> Array:
 	return _states_from(lights.filter(func(l): return is_instance_valid(l)))
 
 static func _states_from(lights: Array) -> Array:
+	if SteadyLights.among(lights):
+		return STEADY_STATES
 	var omni := false
 	var spot := false
 	for l in lights:
@@ -713,6 +719,7 @@ static func shows_through(e: Dictionary) -> bool:
 	return m is BaseMaterial3D and (m as BaseMaterial3D).no_depth_test
 
 # ------------------------------------------------------------------ recorded draws (the title screen)
+const WORLD_FONT := "gen:world_font"   # in a record: the world labels' font (ModelLib.korean_font, made in code)
 ## A draw as plain data (data/warm_draws.json, tools/warm_draws.gd): its material rebuilt from its
 ## shader file (ShaderMaterial) or from its key flags and texture slots (BaseMaterial3D) compiles the same
 ## shader variants on any mesh. {} when it cannot be rebuilt (a shader made in code).
@@ -732,9 +739,11 @@ static func recipe(e: Dictionary) -> Dictionary:
 		var lp := {}
 		for k in e["label"]:
 			var v = e["label"][k]
-			if v is Resource:
+			if v is Font and v == ModelLib.korean_font():
+				v = WORLD_FONT
+			elif v is Resource:
 				if (v as Resource).resource_path == "" or (v as Resource).resource_path.contains("::"):
-					return {}   # a font made in code
+					return {}   # another font made in code
 				v = (v as Resource).resource_path
 			lp[k] = v
 		r["label"] = lp
@@ -870,6 +879,8 @@ static func entry_of(r: Dictionary) -> Dictionary:
 		var lp := {}
 		for k in r["label"]:
 			var v = r["label"][k]
+			if v is String and v == WORLD_FONT:
+				v = ModelLib.korean_font()
 			lp[k] = load(v) if v is String and String(v).begins_with("res://") else (int(v) if v is float else v)
 		e["label"] = lp
 		return e

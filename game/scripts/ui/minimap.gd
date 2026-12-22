@@ -1,6 +1,9 @@
 extends Control
 ## North-up radar: crop of the baked colour map around the player + markers.
 
+## v4.8 P5: the radar is drawn this many times a second (it was drawn every frame, markers and all).
+const RADAR_HZ := 20.0
+
 var world: Node = null
 var glitch := false
 var range_m := 160.0
@@ -59,8 +62,13 @@ func _draw_goal(sz: Vector2) -> void:
 	draw_rect(Rect2(0, y, sz.x, h), Color(UIStyle.BG, 0.82))
 	draw_string(f, Vector2((sz.x - w) * 0.5, y + f.get_ascent(text_px)), t, HORIZONTAL_ALIGNMENT_LEFT, -1, text_px, UIStyle.HIGHLIGHT)
 
-func _process(_dt: float) -> void:
-	queue_redraw()
+var _since := 1.0   # since the last drawing
+
+func _process(dt: float) -> void:
+	_since += dt
+	if _since >= 1.0 / RADAR_HZ - 0.001:
+		_since = 0.0
+		queue_redraw()
 
 func _draw() -> void:
 	var sz := size

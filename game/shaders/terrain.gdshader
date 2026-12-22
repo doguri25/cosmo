@@ -12,11 +12,18 @@ shader_type spatial;
 //  * material normals perturb the surface normal (NORMAL, UDN blend; the mesh has no tangents)
 //  * wet shore band (0..1.5 m above the water), snow/frost on high gentle ground (snow_amount)
 //  * vertex AO from TerrainChunks (COLOR.r openness, COLOR.g 1 - ridge)
-// Quality: ground_detail / rock_detail = 0 at low: one material sample, no normals, no
-// triplanar. Compatible with the GL Compatibility renderer (WebGL 2): no loops, plain
-// texture() fetches (high: 4 material + 3 rock + 4 maps; low: 1 material + 4 maps).
+// v4.8 §G1, for a ground that is not one flat colour:
+//  * large patches (40-200 m) of two other ground colours of the planet (patch_a dry and pale,
+//    patch_b rich and dark: GroundLook.PATCHES), from one broad noise read; damp low ground leans
+//    to patch_b, the bare earth of gentle slopes to the rock colour, a few planets have veins
+//  * blend_tex: the biome weights, already blurred (tools/terrain/make_ground_blend.py): soft
+//    borders for one read and no `if` per biome
+//  * the sea bed takes the liquid's colour with depth, so the shallows shade off
+// Quality: ground_detail / rock_detail = 0 at low: one material sample, no triplanar; its normal
+// (in the same sample) still perturbs the surface. Compatible with the GL Compatibility renderer
+// (WebGL 2): no loops, plain texture() fetches (high: 4 material + 3 rock + 4 maps; low: 1 + 4).
 
-uniform sampler2D biome_tex : filter_nearest;
+uniform sampler2D blend_tex : filter_linear, repeat_disable;
 uniform sampler2D detail_noise : filter_linear_mipmap, repeat_enable;
 uniform sampler2DArray ground_tex : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec3 col_low : source_color = vec3(0.24, 0.42, 0.28);
@@ -54,15 +61,31 @@ uniform vec3 strata_a : source_color = vec3(0.62, 0.50, 0.40);
 uniform vec3 strata_b : source_color = vec3(0.30, 0.26, 0.24);
 uniform vec3 strata_c : source_color = vec3(0.50, 0.48, 0.46);
 uniform float strata_strength = 1.0;
+// v4.8 patches of other ground, veins (vein_glow > 0: they shine by themselves), the bed of the sea
+uniform vec3 patch_a : source_color = vec3(0.55, 0.55, 0.40);
+uniform vec3 patch_b : source_color = vec3(0.12, 0.22, 0.16);
+uniform float patch_amount = 0.8;
+uniform vec3 pad_col : source_color = vec3(0.42, 0.44, 0.47);
+uniform float pad_mix = 0.3;
+uniform vec3 vein_col : source_color = vec3(0.0, 0.0, 0.0);
+uniform float vein_amount = 0.0;
+uniform float vein_glow = 0.0;
+uniform vec3 sea_col : source_color = vec3(0.05, 0.30, 0.38);
+uniform vec3 mist_col : source_color = vec3(0.5, 0.6, 0.65);
+uniform float mist_amount = 0.0;
+uniform float bed_tint = 1.0;       // 0 under lava and plasma
 
 varying vec3 wpos;
 varying vec3 wnorm;
 varying vec2 vao;
+varying float mist;
 
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wnorm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	vao = COLOR.rg;
+	// mist in the hollows, thicker with distance (Horizon.sync gives its colour and strength)
+	mist = mist_amount * (1.0 - exp(-max(distance(wpos, CAMERA_POSITION_WORLD) - 35.0, 0.0) * 0.007)) * (1.0 - smoothstep(1.0, 26.0, wpos.y - water_level));
 }
 
 // descending compare-swap of (weight, role) pairs
@@ -119,13 +142,17 @@ float height_share(float h1, float w1, float h2, float w2) {
 }
 
 void fragment() {
+	// noise at three scales: grain (22 m a tile), relief (167 m) and patches (530 m, turned, so the
+	// tiles never line up)
 	float n1 = texture(detail_noise, wpos.xz * 0.045).r;
 	float n2 = texture(detail_noise, wpos.xz * 0.006).r;
-	// biome lookup jittered by a few metres so the 3 m biome cells leave ragged, natural edges
-	// (river beds, beaches) instead of stair steps
-	float nj = texture(detail_noise, wpos.xz * 0.23).r;
-	vec2 uv = (wpos.xz + (nj - 0.5) * vec2(7.0, -6.0) + (n1 - 0.5) * vec2(-4.0, 5.0)) / world_size + 0.5;
-	float b = floor(texture(biome_tex, uv).r * 255.0 + 0.5);
+	float nm = texture(detail_noise, vec2(wpos.x * 0.00173 + wpos.z * 0.00077, wpos.z * 0.00173 - wpos.x * 0.00077)).r;
+	// biome weights (pairs that never touch: river / landing, beach / high ground, crater / hazard
+	// zone, day side / night side), their borders frayed by the grain
+	vec4 bw = texture(blend_tex, (wpos.xz / world_size + 0.5) * (256.0 / 257.0) + 0.5 / 257.0) * 2.0 - 1.0;
+	float fray = (n1 - 0.5) * 0.9 + (n2 - 0.5) * 0.3;
+	vec4 bp = smoothstep(vec4(0.22), vec4(0.78), bw + fray * smoothstep(vec4(0.02), vec4(0.3), bw));
+	vec4 bn = smoothstep(vec4(0.22), vec4(0.78), -bw + fray * smoothstep(vec4(0.02), vec4(0.3), -bw));
 	float h = wpos.y - water_level;
 	float slope = 1.0 - wnorm.y;
 	float dist = length(wpos - CAMERA_POSITION_WORLD);
@@ -133,19 +160,26 @@ void fragment() {
 
 	// ---- ground role weights: a chain of mixes (base -> alt -> shore -> snow) as weights
 	float w_alt = smoothstep(24.0, 55.0, h + (n2 - 0.5) * 14.0);
-	if (b > 5.5 && b < 6.5) { w_alt = max(w_alt, 0.45); }                     // high ground
+	w_alt = max(w_alt, 0.45 * bn.y);                                          // high ground
 	float w_shore = 1.0 - smoothstep(0.6, 2.4, h + (n1 - 0.5) * 1.2);
-	if (b > 0.5 && b < 1.5) { w_shore = max(w_shore, 0.7); }                  // beach
-	if (b > 3.5 && b < 4.5) { w_shore = max(w_shore, 0.85); }                 // river bed
-	if (b > 10.5 && b < 11.5) { w_shore = max(w_shore, 0.55); }               // scorched day-side sand
+	w_shore = max(w_shore, max(0.7 * bp.y, max(0.85 * bp.x, 0.55 * bp.w)));   // beach, river bed, scorched day-side sand
 	float snow_line = mix(75.0, -6.0, snow_amount);
 	float w_snow = snow_amount > 0.0 ? smoothstep(snow_line, snow_line + 14.0, h + (n2 - 0.5) * 18.0 + (n1 - 0.5) * 3.0) : 0.0;
-	if (b > 11.5 && b < 12.5) { w_snow = max(w_snow, step(0.001, snow_amount) * 0.8); }   // night-side frost
+	w_snow = max(w_snow, step(0.001, snow_amount) * 0.8 * bn.w);               // night-side frost
 	w_snow *= 1.0 - smoothstep(0.1, 0.3, slope);                               // snow stays on gentle ground
 	float k = (1.0 - w_snow);
 	vec4 W = vec4((1.0 - w_alt) * (1.0 - w_shore) * k, w_alt * (1.0 - w_shore) * k, w_shore * k, w_snow);
 
+	// v4.8: the lowland's colour in large patches; damp ground near the water is richer, the gentle
+	// slopes show some bare earth, so hills and hollows read from afar
 	vec3 c_base = mix(col_low, col_mid, smoothstep(2.0, 18.0, h + (n2 - 0.5) * 10.0));
+	float pm = nm + (n2 - 0.5) * 0.45 + (n1 - 0.5) * 0.16;
+	float pa = smoothstep(0.54, 0.66, pm);
+	float pb = max(1.0 - smoothstep(0.35, 0.47, pm), 0.55 * (1.0 - smoothstep(1.5, 9.0, h + (n2 - 0.5) * 8.0)));
+	c_base = mix(c_base, patch_b, pb * patch_amount);
+	c_base = mix(c_base, patch_a, pa * patch_amount);
+	c_base = mix(c_base, col_rock, 0.5 * smoothstep(0.05, 0.22, slope + (n1 - 0.5) * 0.09));
+	vec3 c_high = mix(col_high, patch_a, 0.45 * pa * patch_amount);
 	vec4 role_layer = vec4(mat_layers.xyz, 4.0);
 
 	// strongest two roles, and the third weight
@@ -156,8 +190,8 @@ void fragment() {
 	vec4 o1 = one_hot(r1);
 	float L0 = dot(o0, role_layer);
 	float L1 = dot(o1, role_layer);
-	vec3 col0 = c_base * o0.x + col_high * o0.y + col_sand * o0.z + col_snow * o0.w;
-	vec3 col1 = c_base * o1.x + col_high * o1.y + col_sand * o1.z + col_snow * o1.w;
+	vec3 col0 = c_base * o0.x + c_high * o0.y + col_sand * o0.z + col_snow * o0.w;
+	vec3 col1 = c_base * o1.x + c_high * o1.y + col_sand * o1.z + col_snow * o1.w;
 
 	float rock_w = smoothstep(0.28, 0.46, slope + (n1 - 0.5) * 0.12);
 	float steep = smoothstep(0.18, 0.5, slope);    // where a top-down projection would smear
@@ -213,13 +247,14 @@ void fragment() {
 	} else {
 		// one sample: the strongest material (rock on cliffs); its contrast fades out where
 		// the strongest role changes, so the swap leaves no seam
-		vec3 cs = c_base * W.x + col_high * W.y + col_sand * W.z + col_snow * W.w;
+		vec3 cs = c_base * W.x + c_high * W.y + col_sand * W.z + col_snow * W.w;
 		float on_rock = step(0.5, rock_w);
 		vec4 t = texture(ground_tex, vec3(wpos.xz / low_period, mix(L0, mat_layers.w, on_rock)));
 		float contrast = mix(smoothstep(0.0, 0.25, a0 - a1) * (1.0 - smoothstep(0.3, 0.5, rock_w)), smoothstep(0.5, 0.7, rock_w), on_rock);
 		contrast *= 1.0 - steep * 0.85;   // a top-down sample would streak down cliffs: leave them to the broad strata
 		alb = mix(1.0, t.a * 2.0, contrast);
 		hgt = t.b;
+		nrm = normalize(wnorm + vec3(t.r * 2.0 - 1.0, 0.0, t.g * 2.0 - 1.0) * (normal_strength * (1.0 - steep) * (1.0 - smoothstep(12.0, 60.0, dist))));
 		rn = n1;
 		c = cs;
 		if (rock_w > 0.0) {   // (the rock colour and its strata only where there is rock: v4.3 #17)
@@ -237,28 +272,39 @@ void fragment() {
 		c = mix(c, night_col * (0.9 + dn * 0.15), smoothstep(0.15, 0.9, -side) * side_strength);
 	}
 	// biome accents
-	if (b > 6.5 && b < 7.5) { c *= vec3(0.72, 0.66, 0.64); }                 // crater
-	if (b > 8.5 && b < 9.5) { c = mix(c, vec3(0.42, 0.44, 0.47), 0.3 + 0.2 * step(0.6, n1)); }  // landing pad / city
-	if (b > 9.5 && b < 10.5) { c = mix(c, col_zone, 0.28 + 0.12 * n1); }      // hazard zone tint
+	c *= mix(vec3(1.0), vec3(0.72, 0.66, 0.64), bp.z);                         // crater
+	c = mix(c, pad_col, bn.x * pad_mix * (0.75 + 0.5 * smoothstep(0.45, 0.62, n2)));     // trodden landing ground / city
+	c = mix(c, col_zone, bn.z * (0.28 + 0.12 * n1));                           // hazard zone tint
 	// tidally locked worlds (baked bands): cracked, scorched desert by day, glazed ice by night
-	if (b > 10.5 && b < 11.5) { c = mix(c, day_col * (0.55 + 0.35 * step(0.45, n1)), 0.35); }
-	if (b > 11.5 && b < 12.5) { c = mix(c, night_col * (1.0 + 0.12 * n2), 0.45); }
-	if (b > 3.5 && b < 4.5) { c = mix(c, col_sand * 0.7, 0.5); }               // river bed
+	c = mix(c, day_col * (0.55 + 0.35 * smoothstep(0.4, 0.5, n1)), 0.35 * bp.w);
+	c = mix(c, night_col * (1.0 + 0.12 * n2), 0.45 * bn.w);
+	c = mix(c, col_sand * 0.7, 0.5 * bp.x);                                    // river bed
 
-	// wet shore: 0 .. 1.5 m above the water (and river beds) are darker and glossier
-	float wet = 1.0 - smoothstep(0.9, 1.5, h + (n1 - 0.5) * 0.5 - hgt * 0.3);
-	if (b > 3.5 && b < 4.5) { wet = max(wet, 0.65); }
-	wet *= wet_strength;
+	// veins: thin winding lines where the relief noise crosses its middle, broken up by the grain
+	float vein = 0.0;
+	if (vein_amount > 0.0) {
+		vein = (1.0 - smoothstep(0.006, 0.035, abs(n2 - 0.5) + n1 * 0.02)) * smoothstep(0.42, 0.6, n1 + (nm - 0.5)) * vein_amount;
+		vein *= smoothstep(1.0, 3.0, h) * (1.0 - bn.x);
+		c = mix(c, vein_col, vein);
+	}
+
+	// wet shore: 0 .. 1.5 m above the water (and river beds) are darker and glossier, most at the
+	// water's edge; v4.8: with a line of dry crust along its top, and a sea bed tinted with depth
+	float hs = h + (n1 - 0.5) * 0.9 + (n2 - 0.5) * 0.6 - hgt * 0.25;
+	float wet = 1.0 - smoothstep(0.35, 1.5, hs);
+	wet = max(wet, 0.65 * bp.x) * wet_strength;
+	c *= 1.0 + 0.22 * wet_strength * w_shore * (1.0 - smoothstep(0.0, 0.35, abs(hs - 1.85)));
+	float deep = bed_tint * (1.0 - exp(min(h + 0.15, 0.0) * 0.55));
+	c = mix(c, sea_col * 0.55, deep * 0.85);
 
 	// vertex AO: valleys and crevices darker, ridges slightly lifted
 	float open = mix(1.0, vao.r, ao_strength);
 	float lift = 1.0 + 0.12 * (1.0 - vao.g);
 
-	ALBEDO = c * alb * (0.88 + n2 * 0.24) * mix(1.0, 0.55, wet) * open * lift;
+	ALBEDO = c * alb * (0.88 + n2 * 0.24) * mix(1.0, 0.55, wet) * open * lift * (1.0 - mist);
 	ROUGHNESS = mix(rough, 0.4, wet);
 	SPECULAR = mix(0.2, 0.42, wet);
 	AO = mix(1.0, vao.r, 0.7);
-	if (hq) {
-		NORMAL = normalize((VIEW_MATRIX * vec4(nrm, 0.0)).xyz);
-	}
+	EMISSION = vein_col * (vein * vein_glow) + mist_col * mist;
+	NORMAL = normalize((VIEW_MATRIX * vec4(nrm, 0.0)).xyz);
 }

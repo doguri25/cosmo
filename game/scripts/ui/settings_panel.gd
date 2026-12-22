@@ -102,9 +102,9 @@ func _fill() -> void:
 	_choice("quality", "그래픽", "자동은 기기에 맞춰 골라요. 느리면 낮음으로 바꿔 보세요." if on_title
 			else "바꾼 그래픽은 다음에 착륙할 때부터 보여요.", QUALITY, GameState.quality_mode, func(id): GameState.set_quality_mode(id))
 	reset_button = null
-	if int(GameState.get("perf_step") if GameState.get("perf_step") != null else 0) > 0:
+	if GameState.perf_step > 0:
 		reset_button = UIKit.button("그래픽 자동 조절 초기화", "gear", UIStyle.VIOLET, false, 18)
-		reset_button.pressed.connect(func(): GameState.call("reset_perf_step"); _build.call_deferred())
+		reset_button.pressed.connect(func(): GameState.reset_perf_step(); _build.call_deferred())
 		_row("자동 조절", "게임이 느려서 그래픽을 낮췄어요. 처음 상태로 되돌릴 수 있어요.", reset_button)
 	if with_touch:
 		_choice("look_touch", "손가락으로 둘러보기", "화면을 밀 때 시점이 도는 빠르기예요.", SPEEDS, _speed_id(GameState.look_touch),

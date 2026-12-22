@@ -48,6 +48,9 @@ const SAFE_POD_R := 10.0           # the explorer is safe this close to the pod
 const SAFE_CAVE_R := 9.0           # ... or at the cave mouth
 const SAFE_SPAWN_R := 8.0          # ... or at the respawn point (v4.3: 12 m from the pod; a cave's entrance)
 const WARN_COLOR := Color(1.0, 0.32, 0.12)
+const NAME_RANGE := 32.0          # m: the name over an animal is drawn this near
+const NAME_KEEPS := 14.0          # m: farther than this it keeps its size on the screen (12 px letters at 720p)
+const TURN_60 := 0.1           # share of the way to its heading a creature turns in 1/60 s
 
 var species: Dictionary
 var home := Vector3.ZERO
@@ -61,7 +64,9 @@ var water_level := 0.0
 var player: Node3D = null
 var _model: Node3D
 var _label: Label3D
+var _name_y := 0.0          # the middle of the name, at its own size (over the body)
 var _t := 0.0
+var _turn := TURN_60        # share of the way _face turns this frame
 var _phase := 0.0
 var _target := Vector3.ZERO
 var _wing_l: Node3D
@@ -97,8 +102,23 @@ var _run_blocked := false    # v4.3: a charger's run to the explorer crosses wat
 var speed_mult := 1.0        # v4.6 §C: a variant's movement speed against its base (species "speed_mult")
 var anim_range := ANIM_RANGE # animated this close to the explorer (anim_range_for)
 
+## v4.8 P5: an animal farther than this from the explorer (x scale / 1.5 for big species) is moved every
+## other frame, with the time of both, and every fourth one beyond QUARTER_RATE_R: at 80 m what an animal
+## moves in a frame is a pixel or less.
+const HALF_RATE_R := 80.0
+const QUARTER_RATE_R := 140.0
+
+const MAX_WAIT := 0.1   # nobody waits this long (s): at ten frames a second every animal moves in each
+var _big := 1.0         # how much bigger than an ordinary animal (HALF_RATE_R goes with it)
+var _beat := 0          # frames so far (the animals take turns)
+var _waited := 0.0      # time of the frames left out
+
 func setup(sp: Dictionary, pos: Vector3, field, wl: float, phase: float) -> void:
 	species = sp
+	_big = maxf(1.0, float(sp.get("scale", 1.0)) / 1.5)
+	if sp.get("horror", "") == "unison":
+		_big = INF   # a herd that moves as one body: no member may be a frame behind the others
+	_beat = int(fposmod(phase * 0.71, 1.0) * 4.0)
 	speed_mult = float(sp.get("speed_mult", 1.0))
 	anim_range = anim_range_for(sp, GameState.quality)
 	home = pos
@@ -152,10 +172,9 @@ func setup(sp: Dictionary, pos: Vector3, field, wl: float, phase: float) -> void
 		_model.add_child(_far)
 	Lighting.add_rim(_model, col.lightened(0.25), 0.75)
 	_label = ModelLib.label3d("", 36, Color(0.75, 1.0, 0.9))
-	_label.position.y = 2.6 * s + 0.6
-	if is_swimmer():
-		_label.position.y = 1.0 * s + 0.4
-	_label.visibility_range_end = 32.0
+	_name_y = maxf((1.0 * s + 0.4) if is_swimmer() else (2.6 * s + 0.6), _model_top(_model, sp["archetype"]) * s + 0.45)
+	_size_name(0.0)
+	_label.visibility_range_end = maxf(NAME_RANGE, _name_y + 20.0)   # (a giant's hangs high over it)
 	add_child(_label)
 	refresh_label()
 	if is_hostile():
@@ -194,6 +213,34 @@ func is_hostile() -> bool:
 
 func is_swimmer() -> bool:
 	return species.get("move", "") == "swim"
+
+## How high a model's body reaches (model space, unscaled), measured once per kind.
+static var _tops := {}
+
+static func _model_top(model: Node3D, kind: String) -> float:
+	if not _tops.has(kind):
+		var top := 0.0
+		for mi in model.find_children("*", "MeshInstance3D", true, false):
+			if mi.mesh == null:
+				continue
+			var x: Transform3D = mi.transform
+			var p: Node = mi.get_parent()
+			while p != model:
+				if p is Node3D:
+					x = p.transform * x
+				p = p.get_parent()
+			top = maxf(top, (x * (mi.mesh as Mesh).get_aabb()).end.y)
+		_tops[kind] = top
+	return _tops[kind]
+
+## v4.8: from NAME_KEEPS on the name keeps its size on the screen: its letters shrank to 5 px at 30 m
+## (less than their strokes need), so they broke up and flickered with every step.
+func _size_name(dist_p: float) -> void:
+	if dist_p > NAME_RANGE + 8.0:
+		return   # (not drawn)
+	var k := maxf(1.0, Vector2(dist_p, _name_y).length() / NAME_KEEPS)   # (a giant's name hangs high)
+	_label.scale = Vector3.ONE * k
+	_label.position.y = _name_y + 0.18 * (k - 1.0)   # its lower edge stays over the body
 
 func refresh_label() -> void:
 	if GameState.discovered.has(species["id"]):
@@ -324,7 +371,16 @@ func _process(dt: float) -> void:
 	if player:
 		dist_p = global_position.distance_to(player.global_position)
 		if dist_p > anim_range:
+			_waited = 0.0
 			return   # far away: skip animation (giants stay alive on the horizon)
+		_size_name(dist_p)
+		dt += _waited
+		_beat += 1
+		if dist_p > HALF_RATE_R * _big and dt < MAX_WAIT and _beat % (4 if dist_p > QUARTER_RATE_R * _big else 2) != 0:
+			_waited = dt
+			return
+	_waited = 0.0
+	_turn = 1.0 - pow(1.0 - TURN_60, dt * 60.0)   # (after the frames left out are in dt)
 	_call_cd -= dt
 	_absorb_note -= dt
 	if _call_cd <= 0.0:
@@ -338,7 +394,7 @@ func _process(dt: float) -> void:
 			_model.rotation.z = sin(_t * 0.9 + _phase) * 0.04
 			_model.scale.y = _model.scale.x * (1.0 + sin(_t * 1.7 + _phase) * 0.03)
 		"water":
-			position.y = water_level + sin(_t * 1.1 + _phase) * 0.12
+			position.y = hf.water_level + sin(_t * 1.1 + _phase) * 0.12   # the sea of now (a tide or a tsunami lifts it)
 			rotation.y += dt * 0.08
 		"fly":
 			if brain != null and brain.state != "wander":
@@ -346,8 +402,10 @@ func _process(dt: float) -> void:
 			else:
 				var a := _t * 0.25 * speed_mult + _phase
 				var target := home + Vector3(cos(a) * 14.0, 5.0 + sin(_t * 0.7 + _phase) * 1.5, sin(a) * 14.0)
+				target.y = maxf(target.y, _fly_floor(target.x, target.z) + 1.5)   # it rises ahead of a slope
 				_face(target - position)
 				position = position.lerp(target, clampf(dt * 1.5, 0, 1))
+				position.y = maxf(position.y, _fly_floor(position.x, position.z))
 			_flap((2.2 if brain == null or brain.phase != "strike" else 0.6) * speed_mult)
 		"ground", "patrol":
 			_walk(dt, dist_p)
@@ -970,11 +1028,12 @@ func _garden(dt: float, dist_p: float) -> void:
 	var want := s * (0.62 if shy else 1.0)
 	_model.scale = _model.scale.lerp(Vector3.ONE * want, clampf(dt * (6.0 if shy else 1.2), 0.0, 1.0))
 
+## Turns toward `dir`: TURN_60 of the way per 1/60 s, whatever the frame rate.
 func _face(dir: Vector3) -> void:
 	if Vector2(dir.x, dir.z).length() < 0.01:
 		return
 	# models look along local +Z (see tools/blender/gen_creatures.py)
-	rotation.y = lerp_angle(rotation.y, atan2(dir.x, dir.z), 0.1)
+	rotation.y = lerp_angle(rotation.y, atan2(dir.x, dir.z), _turn)
 
 func _flap(speed: float) -> void:
 	var a := sin(_t * speed * 3.0) * 0.5

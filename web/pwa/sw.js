@@ -7,7 +7,7 @@
 //   - fetch, shell files: network first, the stored copy when offline or when the whole answer
 //     (headers and body) takes longer than NET_TIMEOUT_MS. The fresh answer always wins, even when
 //     storage is full.
-//   - the engine (index.<hash>.wasm) and the packs: not handled here. The page stores them while it
+//   - the engine (index.<hash>.wasm.gz) and the packs (*.pck.gz): not handled here. The page stores them while it
 //     downloads them (web/src/store.ts): Chrome ends a worker's event after 5 minutes, which would
 //     kill a slow 170-250 MB download the worker is streaming. v4.4 (#6): they are named after their
 //     content and live in exolens-files across releases (an unchanged engine is not downloaded again).

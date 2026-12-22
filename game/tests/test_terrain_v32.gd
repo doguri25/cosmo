@@ -64,7 +64,7 @@ func test_terrain_shader_v32_features() -> void:
 	assert_true(code.contains("snow_amount") and code.contains("col_snow"), "snow / frost")
 	assert_true(code.contains("COLOR") and code.contains("AO ="), "vertex AO from the chunk colours")
 	assert_true(code.contains("ground_detail > 0.5"), "quality switch")
-	for u in ["side_dir", "side_strength", "day_col", "night_col", "biome_tex", "col_zone"]:
+	for u in ["side_dir", "side_strength", "day_col", "night_col", "blend_tex", "col_zone"]:
 		assert_true(code.contains(u), "keeps " + u)
 	assert_false(code.contains("textureGrad") or code.contains("for ("), "no loops, no textureGrad (WebGL 2)")
 
@@ -175,11 +175,16 @@ func test_chunks_carry_ao_on_both_lods_and_skirts() -> void:
 			assert_true(absf(got.r - want.r) < 0.01 and absf(got.g - want.g) < 0.01, "%s: vertex %s AO matches TerrainAO" % [q, str(v)])
 		tc.free()
 
+## A map without a baked grid (a hand-made field) still gets one, in rows within the budget.
 func test_ao_grid_cached_per_planet_and_budgeted() -> void:
 	TerrainAO.clear_cache()
+	var mine := func() -> HeightField:
+		var f := HeightField.load_planet("verdant")
+		f.map_id = "handmade"
+		return f
 	var tc := TerrainChunks.new()
 	tc.chunk_budget_ms = 2.0
-	tc.setup(HeightField.load_planet("verdant"), StandardMaterial3D.new(), "low")
+	tc.setup(mine.call(), StandardMaterial3D.new(), "low")
 	tc.update_focus(Vector3.ZERO)
 	var steps := 0
 	var worst := 0.0
@@ -191,10 +196,10 @@ func test_ao_grid_cached_per_planet_and_budgeted() -> void:
 	assert_true(tc.is_complete(), "finished")
 	assert_true(steps > 5, "AO grid + chunks spread over several steps (%d)" % steps)
 	assert_true(worst < 40.0, "no single step stalls a frame (worst %.1f ms)" % worst)
-	assert_true(TerrainAO.cached("verdant"), "AO grid kept for the next landing")
+	assert_true(TerrainAO.cached("handmade"), "AO grid kept for the next landing")
 	tc.free()
 	var again := TerrainChunks.new()
-	again.setup(HeightField.load_planet("verdant"), StandardMaterial3D.new(), "low")
+	again.setup(mine.call(), StandardMaterial3D.new(), "low")
 	assert_true(again.ao_ready(), "second landing reuses the cached grid")
 	again.free()
 	TerrainAO.clear_cache()
@@ -212,7 +217,8 @@ func test_ground_cover_count_high_vs_low() -> void:
 		assert_eq(mmi.cast_shadow, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "cover casts no shadows")
 	await _free(w)
 	var lo = await _world("verdant", "low")
-	assert_true(lo.ground_cover == null or lo.ground_cover.instance_count() == 0, "low: no ground cover (phones)")
+	lo.ground_cover.fill_all(lo.player.global_position)
+	assert_true(lo.ground_cover.kinds.size() == 1 and lo.ground_cover.instance_count() * 4 < n, "low (v4.8): one light kind (phones)")
 	await _free(lo)
 
 func _check_cover(w: Node) -> void:

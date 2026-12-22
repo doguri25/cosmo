@@ -9,6 +9,8 @@
 // stale index.html (HTTP cache) whose files are gone reloads once into the new release; a full
 // storage leaves no half-stored parts behind and the save still lands; an ETC2 GPU without ASTC still
 // takes the phone pack (measured: the engine decodes the few ASTC panoramas to RGBA8).
+// v4.8: the engine and the packs are gzip files (*.gz) and a build's pack is a core pack plus add-ons
+// (packs/<name>); "the pack" below is the core pack. The add-ons' own checks are in pack_checks.mjs.
 import fs from "node:fs";
 import path from "node:path";
 
@@ -58,9 +60,11 @@ export async function pwaChecks(browser, { base, outDir, failures, overlay, beni
   // the packs a page downloads (the shell's loader worker fetches them; Playwright reports its requests)
   const trackPacks = (page) => {
     const got = [];
-    page.on("response", (r) => { const n = new URL(r.url()).pathname.split("/").pop(); if (n.endsWith(".pck")) got.push(n); });
+    page.on("response", (r) => { const n = new URL(r.url()).pathname; if (n.endsWith(".pck.gz")) got.push(/\/packs\//.test(n) ? `packs/${n.split("/").pop()}` : n.split("/").pop()); });
     return got;
   };
+  const isCore = (n) => !n.startsWith("packs/");
+  const addonsOf = (kind) => new Set(Object.values(info.packs[kind].addons).map((f) => f.file));
   const shellState = (page) => page.evaluate(() => window.__shell);
   const waitReady = (page, timeout = 180000) => page.waitForFunction(() => window.__shell && window.__shell.state === "ready", null, { timeout, polling: 250 });
   const waitScene = (page, scene, timeout = 180000) => page.waitForFunction((s) => window.__exolens && window.__exolens.scene === s, scene, { timeout, polling: 500 });
@@ -80,7 +84,7 @@ export async function pwaChecks(browser, { base, outDir, failures, overlay, beni
     if (hide) await ctx.addInitScript(typeof hide === "string" ? hide : HIDE_S3TC);
     const page = await ctx.newPage();
     const asked = [];
-    await page.route("**/*.pck", (r) => { asked.push(new URL(r.request().url()).pathname.split("/").pop()); r.abort(); });
+    await page.route("**/*.pck.gz", (r) => { asked.push(new URL(r.request().url()).pathname.split("/").pop()); r.abort(); });
     try {
       await page.goto(`${base}?sw=0`, { waitUntil: "domcontentloaded" });
       await page.waitForFunction(() => window.__shell && window.__shell.packFile, null, { timeout: 30000 });
@@ -117,7 +121,8 @@ export async function pwaChecks(browser, { base, outDir, failures, overlay, beni
       await page.waitForTimeout(4000);
       await page.screenshot({ path: path.join(outDir, "pwa-mobile-pack-aether.png") });
       const sh = await shellState(page);
-      if (sh.packFile !== MOBILE || packs.join() !== MOBILE) throw new Error(`loaded ${packs.join(", ")}`);
+      const mine = addonsOf("mobile");
+      if (sh.packFile !== MOBILE || packs.filter(isCore).join() !== MOBILE || !packs.some((n) => !isCore(n)) || packs.some((n) => !isCore(n) && !mine.has(n))) throw new Error(`loaded ${packs.join(", ")}`);
       const c = await page.evaluate(() => { const el = document.getElementById("canvas"); const r = el.getBoundingClientRect(); return { top: r.top, left: r.left, w: r.width, h: r.height, bw: el.width, bh: el.height, dpr: devicePixelRatio, iw: innerWidth, ih: innerHeight }; });
       const wantH = c.ih - inset.top - inset.bottom;
       if (c.top !== inset.top || c.left !== 0 || c.w !== c.iw || c.h !== wantH) throw new Error(`canvas at ${c.left},${c.top} ${c.w}x${c.h}, want 0,${inset.top} ${c.iw}x${wantH}`);
@@ -138,7 +143,7 @@ export async function pwaChecks(browser, { base, outDir, failures, overlay, beni
     const big = [];
     page.on("response", (r) => {
       const name = new URL(r.url()).pathname.split("/").pop();
-      if (/\.(pck|wasm)$/.test(name)) big.push({ name, sw: r.fromServiceWorker(), status: r.status() });
+      if (/\.(pck|wasm)(\.gz)?$/.test(name)) big.push({ name, addon: /\/packs\//.test(r.url()), sw: r.fromServiceWorker(), status: r.status() });
     });
     const cacheList = () => page.evaluate(async () => {
       const out = {};
@@ -294,12 +299,12 @@ export async function pwaChecks(browser, { base, outDir, failures, overlay, beni
     let c = await h.cacheList();
     if (JSON.stringify(Object.keys(c).sort()) !== JSON.stringify([`exolens-${version}`, FILES].sort())) throw new Error(`caches ${JSON.stringify(c)}`);
     if (c[FILES].some((n) => n === MOBILE)) throw new Error("the desktop profile stored the phone pack");
-    if (c[`exolens-${version}`].some((n) => /\.(pck|wasm)$/.test(n))) throw new Error("the shell cache holds the engine or a pack");
+    if (c[`exolens-${version}`].some((n) => /\.(pck|wasm)(\.gz)?$/.test(n))) throw new Error("the shell cache holds the engine or a pack");
     sh = await shellState(page);
     if (sh.engineFile !== ENGINE) throw new Error(`engine ${sh.engineFile}, want the content name ${ENGINE}`);
     if (!sameSources(sh.sources, "network")) throw new Error(`first visit sources ${JSON.stringify(sh.sources)}`);
     for (const n of [ENGINE, DESKTOP]) if (h.big.filter((r) => r.name === n).length !== 1) throw new Error(`${n} downloaded ${h.big.filter((r) => r.name === n).length} times`);
-    if (h.big.some((r) => /^index\.(wasm|pck|mobile\.pck)$/.test(r.name))) throw new Error("a plain-named engine or pack was asked for");
+    if (h.big.some((r) => /^index\.(wasm|pck|mobile\.pck)(\.gz)?$/.test(r.name))) throw new Error("a plain-named engine or pack was asked for");
     ok("engine and pack (content names) stored by the page on first use (one download each)", t0);
 
     // offline: the shell and the engine start from the cache, the save from the planet stays
@@ -342,7 +347,9 @@ export async function pwaChecks(browser, { base, outDir, failures, overlay, beni
     noWorkerDownloads(h.big, from, "new release");
     // v4.4 #6: the same engine and pack under the same names: nothing downloaded again
     if (!sameSources(sh.sources, "cache")) throw new Error(`new release with the same files took ${JSON.stringify(sh.sources)}`);
-    if (h.big.length !== from) throw new Error(`new release downloaded ${h.big.slice(from).map((r) => r.name).join(", ")}`);
+    // (add-ons the first visit had not come round to are still fetched ahead; none twice)
+    const again = h.big.slice(from).filter((r) => !r.addon || h.big.slice(0, from).some((b) => b.name === r.name && b.status === 200));
+    if (again.length) throw new Error(`new release downloaded ${again.map((r) => r.name).join(", ")}`);
     await h.until("only the new release's shell cache and the files", async () => JSON.stringify(Object.keys(await h.cacheList()).sort()) === JSON.stringify([`exolens-${next}`, FILES].sort()), 30000);
     ok("new release after one reload (same engine and pack: no download), old shell cache deleted", t0);
 
@@ -350,7 +357,7 @@ export async function pwaChecks(browser, { base, outDir, failures, overlay, beni
     t0 = Date.now();
     clearOverlay();
     const next2 = `${version}-pack`;
-    const newPack = DESKTOP.replace(/\.[0-9a-f]{10}\.pck$/, ".0123456789.pck");
+    const newPack = DESKTOP.replace(/\.[0-9a-f]{10}\.pck\.gz$/, ".0123456789.pck.gz");
     publish(version, next2, "", newPack);
     const from3 = h.big.length;
     await page.reload();
@@ -360,8 +367,8 @@ export async function pwaChecks(browser, { base, outDir, failures, overlay, beni
     if (sh.sources[ENGINE] !== "cache" || sh.sources[newPack] !== "network") throw new Error(`changed pack: sources ${JSON.stringify(sh.sources)}`);
     noWorkerDownloads(h.big, from3, "changed pack");
     await h.waitCached(newPack, FILES);
-    await h.until("one pack and one engine in exolens-files", async () => {
-      const files = [...new Set((await h.cacheList())[FILES] || [])];
+    await h.until("one core pack and one engine in exolens-files", async () => {
+      const files = [...new Set((await h.cacheList())[FILES] || [])].filter((n) => /^index\./.test(n));
       return files.sort().join() === [ENGINE, newPack].sort().join();
     }, 30000);
     ok("release with a changed pack: new pack downloaded, engine kept, old pack dropped", t0);
@@ -373,11 +380,12 @@ export async function pwaChecks(browser, { base, outDir, failures, overlay, beni
     await waitReady(page);
     await h.waitCached(MOBILE);
     noWorkerDownloads(h.big, from2, "phone pack under the worker");
-    await h.until("the phone pack alone", async () => {
-      const all = await h.cacheList();
-      return [...new Set(Object.values(all).flat().filter((n) => n.endsWith(".pck")))].join() === MOBILE;   // a file is stored in parts
+    const phone = new Set([MOBILE, ...[...addonsOf("mobile")].map((n) => n.split("/").pop())]);
+    await h.until("the phone packs alone", async () => {
+      const all = [...new Set(Object.values(await h.cacheList()).flat().filter((n) => /\.pck(\.gz)?$/.test(n)))];   // a file is stored in parts
+      return all.includes(MOBILE) && all.every((n) => phone.has(n));
     }, 30000);
-    ok("one pack in Cache Storage", t0);
+    ok("one kind of packs in Cache Storage", t0);
   } catch (e) {
     fail("installable app", e);
     await page.screenshot({ path: path.join(outDir, "pwa-FAILED.png") }).catch(() => {});
@@ -488,7 +496,7 @@ export async function pwaChecks(browser, { base, outDir, failures, overlay, beni
     try {
       const oldHtml = fs.readFileSync(path.join(webDir, "index.html"), "utf8");
       const next = `${info.version}-stale`;
-      const newEngine = ENGINE.replace(/\.[0-9a-f]{10}\.wasm$/, ".abcdef0123.wasm");
+      const newEngine = ENGINE.replace(/\.[0-9a-f]{10}\.wasm\.gz$/, ".abcdef0123.wasm.gz");
       fs.writeFileSync(path.join(overlay, "index.html"), oldHtml.split(ENGINE).join(newEngine).split(info.version).join(next));
       fs.symlinkSync(path.join(webDir, ENGINE), path.join(overlay, newEngine));
       let served = 0;
@@ -538,7 +546,8 @@ export async function pwaChecks(browser, { base, outDir, failures, overlay, beni
   }
 
   // e) v4.4: storage too small for the pack (a full phone; the quota is shared with the saves): the
-  //    game still starts, no half-stored parts stay behind, and the landing save is written
+  //    game still starts, no half-stored parts stay behind, and the landing save is written (v4.8: the
+  //    planet's add-ons come all the same, and nothing is fetched ahead)
   {
     const t0 = Date.now();
     const ctx3 = await browser.newContext(DEVICES.desktop);
@@ -551,7 +560,7 @@ export async function pwaChecks(browser, { base, outDir, failures, overlay, beni
       await cdp.send("Storage.overrideQuotaForOrigin", { origin, quotaSize: 80 * 1024 * 1024 });
       await p3.goto(`${base}?sw=0&planet=novaterra&skip_intro=1&quality=low`);
       await waitScene(p3, "world");
-      // the engine (40 MB) fits, the 250 MB pack cannot: its parts must be gone again
+      // the engine (10 MB) fits, the 81 MB core pack cannot: its parts must be gone again
       await h3.until("the stored engine", () => p3.evaluate(async (f) => {
         for (const k of await caches.keys()) if (await (await caches.open(k)).match(f)) return true;
         return false;

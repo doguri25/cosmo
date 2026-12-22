@@ -104,7 +104,7 @@ func test_loading_passes_are_merged_by_light_state() -> void:
 ## A landing at high quality with no intro this session (a second visit): the loading screen draws the
 ## first frame's draws, what is at hand and the view all round in one run of frames per light state —
 ## measured on a second visit (software GL), twelve frames where eight do, and a frame costs 0.25–0.5 s
-## besides its compiles.
+## besides its compiles. (v4.8: high has one light state and the shadow passes, SteadyLights.)
 func test_loading_draws_each_light_state_in_one_run_of_frames() -> void:
 	expect_error("material_get_instance_shader_parameters")   # dummy renderer noise
 	expect_error("Parameter \"material\" is null")
@@ -115,7 +115,7 @@ func test_loading_draws_each_light_state_in_one_run_of_frames() -> void:
 	var want := 0
 	for st in w.warm_counts:
 		want += ceili(w.warm_counts[st] / float(PW.WARM_PER_FRAME))
-	assert_true(w.warm_counts.size() >= 3, "several light states drawn (%s)" % [w.warm_counts])
+	assert_true(w.warm_counts.has("os") and w.warm_counts.size() <= 2, "one light state, and the shadow passes (%s)" % [w.warm_counts])
 	assert_eq(w.warm_frames, want, "one run of frames per light state (%s)" % [w.warm_counts])
 	await _free(w)
 
@@ -200,8 +200,8 @@ func _assert_around_before_the_warp(w: Node, q: String) -> void:
 # ------------------------------------------------------------------ the tool lights all round (F6)
 ## High quality, no intro (a second visit: the landing draws the view all round in the light states it is
 ## seen in). The loading screen and the idle warm-up's still moments up to the warp done, the explorer
-## turns round and holds the scanner, then the laser: no world draw the tool light puts in another light
-## state meets one not drawn yet (the method of test_perf_v45's first-tool-use test, all round). The idle
+## turns round and holds the scanner, then the laser: no world draw is then in a light state not drawn yet
+## (v4.8: high has one, SteadyLights; the method of test_perf_v45's first-tool-use test, all round). The idle
 ## queue ends with the rest of the world in every light state: drawn to its end the check would hold
 ## anyway, so it stops at the warp — what the explorer's first still moments warm.
 func test_tool_lights_all_round_meet_only_warmed_light_states() -> void:
@@ -232,23 +232,23 @@ func test_tool_lights_all_round_meet_only_warmed_light_states() -> void:
 			for i in 4:
 				await tree.process_frame
 			var states := _world_states(w)
+			for l in [w.tools.muzzle_light, w.tools.impact_light, w.tools.scan_light]:
+				lit += int(l.visible)
 			for sig in states:
-				if before.has(sig) and states[sig] != before[sig] and Warmup.drawn_in(sig, before[sig]):
-					lit += 1
-					if not Warmup.drawn_in(sig, states[sig]):
-						cold.append("%d° %s %s [%s → %s]" % [k * 45, tool, String(sig).left(60), before[sig], states[sig]])
+				if before.has(sig) and Warmup.is_drawn(sig) and not Warmup.drawn_in(sig, states[sig]):
+					cold.append("%d° %s %s [%s → %s]" % [k * 45, tool, String(sig).left(60), before[sig], states[sig]])
 			w.tools.holding = false
 			await tree.process_frame
 	w.player.set_look(yaw0, pitch0)
-	assert_true(lit > 0, "the tool lights reach world draws all round (%d)" % lit)
+	assert_true(lit >= 16, "the tool lights are on all round (%d)" % lit)
 	assert_eq(cold, [], "no world draw a tool light lights is in a light state not drawn yet")
 	await _free(w)
 
-## High quality, no intro this session, but the title warmed part of the recorded view all round in the
-## light states it is recorded in (a second visit, or the intro skipped: WarmupPre's AROUND_EARLY, then the
-## explorer pressed start). The loading screen's view all round leaves those out (drawn in that state),
-## and their other light states — the tool lights' — still come before the warp in the idle queue for
-## what turning round sees (final review: they went to the rest of the world, after the warp).
+## High quality, no intro this session, but the title warmed part of the recorded view all round (a second
+## visit, or the intro skipped: WarmupPre's AROUND_EARLY, then the explorer pressed start). The loading
+## screen draws the rest of the view all round, so nothing turning round sees is left when the world shows.
+## (v4.8: high has one light state, SteadyLights — until then the tool lights' states were left for the idle
+## frames, before the warp.)
 func test_high_landing_after_the_title_warmed_part_of_the_view_all_round() -> void:
 	expect_error("material_get_instance_shader_parameters")   # dummy renderer noise
 	expect_error("Parameter \"material\" is null")
@@ -277,32 +277,25 @@ func test_high_landing_after_the_title_warmed_part_of_the_view_all_round() -> vo
 		w.player.set_look(yaw0 - TAU * j / w.AROUND_STEPS, w.player.pitch)
 		view.merge(Warmup.seen(w.player.camera, draws, w.sky.sun))
 	w.player.set_look(yaw0, w.player.pitch)
-	var early := {}
-	for it in w.warm_idle.queue:
-		if it.has("warp"):
-			break
-		if it.has("e"):
-			early[it["e"]["sig"] + "#" + it["state"]] = true
-	var n := 0
 	var late := []
+	var n := 0
 	for e in draws:
-		if not marked.has(e["sig"]) or not view.has(e["sig"]):
+		if not view.has(e["sig"]) or (view[e["sig"]] as Array).is_empty():
 			continue
+		n += int(marked.has(e["sig"]))
 		for st in Warmup.steps_left(e["sig"], e["cast"]):
-			n += 1
-			if not early.has(e["sig"] + "#" + st):
-				late.append("[%s] %s" % [st, String(e["sig"]).left(60)])
-	assert_true(n > 0, "light states left of what the title warmed and turning round sees (%d)" % n)
-	assert_eq(late, [], "what the title warmed of the view all round: its other light states before the warp")
+			late.append("[%s] %s" % [st, String(e["sig"]).left(60)])
+	assert_true(n > 0, "turning round sees draws the title warmed (%d)" % n)
+	assert_eq(late, [], "nothing turning round sees is left for the idle frames")
 	await _free(w)
 
-## The light state each world draw near the explorer is in now ({sig: state}; test_perf_v45's).
+## The light state each world draw shown near the explorer is in now ({sig: state}; test_perf_v45's).
 func _world_states(w: Node) -> Dictionary:
 	var out := {}
 	var lights: Array = Warmup.lights_under(w)
 	var eye: Vector3 = w.player.camera.global_position
 	for e in Warmup.draws(w, w.warm_context()):
-		var near: Array = e["nodes"].filter(func(n): return Warmup.distance_of({"nodes": [n]}, eye) < 80.0 and not w.tools.fx.is_ancestor_of(n))
+		var near: Array = e["nodes"].filter(func(n): return (n as Node3D).is_visible_in_tree() and Warmup.distance_of({"nodes": [n]}, eye) < 80.0 and not w.tools.fx.is_ancestor_of(n))
 		if not near.is_empty():
 			out[e["sig"]] = Warmup.lit_state(near, lights)
 	return out

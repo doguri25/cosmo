@@ -68,8 +68,7 @@ func build(w: Node) -> void:
 			var y := hf.height_at(x, z)
 			var st := _place(M + "stall.glb", Vector3(x, y, z), -side * PI * 0.5)
 			if st:
-				ModelLib.recolor(st, Color(CLOTH[k % CLOTH.size()]), Color("#fde68a"))
-				_tint_cloth(st, Color(CLOTH[k % CLOTH.size()]))
+				_dye(st, Color(CLOTH[k % CLOTH.size()]), Color("#fde68a"))
 				_place(M + ("fruit_basket.glb" if k % 2 == 0 else "crate_stack.glb"), Vector3(x - side * 2.2, y, z + 1.1), 0.3 * k)
 			stalls.append(st if st else Node3D.new())
 			_vendor(k, Vector3(x + side * 1.4, y, z), side)
@@ -173,15 +172,20 @@ func _place(path: String, pos: Vector3, rot: float) -> Node3D:
 	add_child(n)
 	return n
 
-func _tint_cloth(n: Node, col: Color) -> void:
-	for mi in n.find_children("*", "MeshInstance3D", true, false):
-		for s in mi.mesh.get_surface_count():
-			var base: Material = mi.mesh.surface_get_material(s)
-			if base and base.resource_name.begins_with("Cloth"):
-				var m := StandardMaterial3D.new()
-				m.albedo_color = col
-				m.roughness = 0.9
-				mi.set_surface_override_material(s, m)
+var _dyed := {}   # colours -> the stalls' material with them
+
+## A stall's cloth and lamps in its own colours (FlatBatch slots: its surfaces are one, tools/flat_import.gd).
+func _dye(st: Node, cloth: Color, glow: Color) -> void:
+	for mi in st.find_children("*", "MeshInstance3D", true, false):
+		var base := mi.mesh.surface_get_material(0) as ShaderMaterial
+		if base == null:
+			continue
+		if not _dyed.has(cloth):
+			var m: ShaderMaterial = base.duplicate()
+			m.set_shader_parameter("cloth", cloth)
+			m.set_shader_parameter("glow", glow)
+			_dyed[cloth] = m
+		mi.set_surface_override_material(0, _dyed[cloth])
 
 func _vendor(i: int, pos: Vector3, side: int) -> void:
 	var d: Array = VENDORS[i % VENDORS.size()]
@@ -221,6 +225,13 @@ func _vendor(i: int, pos: Vector3, side: int) -> void:
 	bubble.visibility_range_end = 16.0
 	add_child(bubble)
 	var tail: Node3D = body.find_child("Tail*", true, false) if body else null
+	if body:   # v4.8 P6: a draw per part that moves, not one per part and colour (40 a vendor at low quality)
+		var tint = _film_tint(body)
+		FlatBatch.merge(body, [body.find_child("Head*", true, false), body.find_child("UpperArm_R*", true, false),
+			body.find_child("Forearm_R*", true, false), tail])
+		if tint != null:
+			for mi in body.find_children("*", "MeshInstance3D", true, false):
+				mi.set_instance_shader_parameter("tint_cd", tint)
 	if tail:
 		tail.rotation.y = VENDOR_TAIL   # swept along the stall, out of the walkway behind it
 	var v := {"node": body, "label": bubble, "lines": d[4], "i": 0, "data": d, "base_y": pos.y, "tail": tail,
@@ -232,6 +243,13 @@ func _vendor(i: int, pos: Vector3, side: int) -> void:
 	var opens_shop: bool = d.size() > 5 and d[5] == "shop"
 	var prompt := "E · %s의 노점 (%s)" % [d[0], "상점 열기" if opens_shop else "상인 이야기"]
 	world.interactables.append({"pos": pos + Vector3(-side * 2.6, 0, 0), "r": 3.0, "prompt": prompt, "action": func(): talk(idx)})
+
+## The skin, clothes and face of a vendor in the film look (Crowd.dress_film), null in the plain one.
+func _film_tint(body: Node3D):
+	for mi: MeshInstance3D in body.find_children("*", "MeshInstance3D", true, false):
+		if mi.material_override != null:
+			return mi.get_instance_shader_parameter("tint_cd")
+	return null
 
 ## v4: vendors wear clothes from their type's crowd palettes (Cloth, ClothB, Hair) so two
 ## colonist vendors do not look like twins; lips are a shade darker than the skin.

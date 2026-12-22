@@ -11,8 +11,15 @@ extends Node
 ## (the frame is not limited by its pixels) both are taken back and it waits; a step up that brings
 ## slowness back is taken back and the next try waits longer. It holds still while a menu or the
 ## terminal is open, during dialogue (the director stops the world) and when the game is paused.
-## Desktops keep v4.2's fixed scale (high 1.0, low 0.75) and MSAA 2× at high quality; phones and low
-## quality draw without MSAA.
+## High quality on a desktop draws with MSAA 2×; phones and low quality without.
+## v4.8 P4: desktops too. Their 3D stays within DESK_BUDGET_PX (full HD at high is not scaled; a 4K or
+## high-DPI window is) and the governor runs with a desktop's pace (DESK_*). A desktop that is still slow
+## (FEATURE_MS) with the scale at its floor, or whose scale buys nothing, gives up a feature at a time:
+## GameState.perf_step 1 = no MSAA, 2 = short shadows and half the ground cover (the world's
+## apply_perf_step), 3 = low quality from the next landing, where the player left the quality on
+## automatic (GameState.auto_quality). None of them changes a shader variant in play. The step is kept
+## in the settings; a desktop that then runs fast at its full scale for EASE_MS gets one back (from the
+## next landing), except the last, which only the settings screen takes back (no see-saw of qualities).
 
 const BUDGET_PX := 900000.0   # 3D pixels on a phone (design goal: at most 1 MP)
 const FLOOR_PX := 200000.0    # the lowest the governor goes (a phone: 0.26 of its 2532×1170 canvas, below one pixel per CSS pixel)
@@ -27,6 +34,16 @@ const UP_WINDOWS := 3
 const NO_GAIN := 0.92         # up to two steps down that leave the pace above this share of before: undone
 const HOLD_MS := 20000.0      # after undone steps, no step down for this long; after a step up that
                               # brought slowness back, no step up for this long (doubling each time)
+
+const DESK_BUDGET_PX := {"high": 2300000.0, "low": 1200000.0}
+const DESK_FLOOR_PX := {"high": 700000.0, "low": 400000.0}
+const DESK_SLOW_MS := 28.0    # (about 36 fps)
+const DESK_FAST_MS := 19.0
+const FEATURE_MS := 36.0      # slower than this (a 30 Hz display's own pace is not) with the scale
+const FEATURE_WINDOWS := 5    #     spent, this many windows in a row: a feature goes
+const SETTLE_MS := 12000.0    # ... but not in the first seconds of a world (shaders, streaming)
+const EASE_MS := 120000.0
+const MAX_STEP := 3
 
 static var mobile_override := -1   # tests: 1 a phone, 0 not, -1 ask the device
 
@@ -50,6 +67,15 @@ var _fastest := PackedFloat32Array()   # recent windows' fastest frames (the dis
 var _hold_until := 0.0        # ms of play (the windows' sum) until which no step down
 var _played_ms := 0.0
 var _publish_ms := 0.0
+var _mobile := false
+var _slow_ms := SLOW_MS
+var _fast_ms := FAST_MS
+var _down_hold := HOLD_MS     # how long the next undone steps down hold (desktops: doubling each time)
+var _spent := false           # the last steps down bought nothing: the frame is not limited by its pixels
+var _heavy := 0               # windows in a row slower than FEATURE_MS with the scale spent
+var _eased_ms := 0.0          # ms in a row fast at the full scale
+var _eased := false           # a step was given back in this world
+var _settled_at := 0.0        # ms of play from which a slow window can cost a feature
 
 static func is_mobile() -> bool:
 	if mobile_override >= 0:
@@ -57,28 +83,33 @@ static func is_mobile() -> bool:
 	return InputMode.is_mobile_device()
 
 ## The 3D scale for a window of `size` physical pixels at this quality: v4.2's (high 1.0, low 0.75),
-## capped on phones so the 3D stays within BUDGET_PX.
+## capped so the 3D stays within BUDGET_PX on phones and DESK_BUDGET_PX on desktops.
 static func base_scale(size: Vector2i, quality: String, mobile: bool) -> float:
 	var s := 0.75 if quality == "low" else 1.0
 	var px := float(maxi(size.x, 1) * maxi(size.y, 1))
-	if mobile and px * s * s > BUDGET_PX:
-		s = sqrt(BUDGET_PX / px)
+	var most: float = BUDGET_PX if mobile else DESK_BUDGET_PX["low" if quality == "low" else "high"]
+	if px * s * s > most:
+		s = sqrt(most / px)
 	return clampf(s, 0.05, 1.0)
 
-static func floor_for(size: Vector2i, base_s: float) -> float:
+static func floor_for(size: Vector2i, base_s: float, quality: String = "low", mobile: bool = true) -> float:
 	var px := float(maxi(size.x, 1) * maxi(size.y, 1))
-	return minf(base_s, clampf(sqrt(FLOOR_PX / px), 0.05, 1.0))
+	var least: float = FLOOR_PX if mobile else DESK_FLOOR_PX["low" if quality == "low" else "high"]
+	return minf(base_s, clampf(sqrt(least / px), 0.05, 1.0))
 
 static func msaa_for(quality: String, mobile: bool) -> Viewport.MSAA:
-	return Viewport.MSAA_2X if quality == "high" and not mobile else Viewport.MSAA_DISABLED
+	return Viewport.MSAA_2X if quality == "high" and not mobile and GameState.perf_step < 1 else Viewport.MSAA_DISABLED
 
 ## The scale and anti-aliasing for this quality on `vp` (a world, the cave, the warp, the title's warm-up).
 static func apply_base(vp: Viewport, quality: String) -> float:
 	var mobile := is_mobile()
-	var s := base_scale(_size_of(vp), quality, mobile)
+	var s := _base_for(vp, quality, mobile)
 	vp.scaling_3d_scale = s
 	vp.msaa_3d = msaa_for(quality, mobile)
 	return s
+
+static func _base_for(vp: Viewport, quality: String, mobile: bool) -> float:
+	return pinned if pinned > 0.0 else base_scale(_size_of(vp), quality, mobile)
 
 static func _size_of(vp: Viewport) -> Vector2i:
 	var w := vp as Window
@@ -87,14 +118,20 @@ static func _size_of(vp: Viewport) -> Vector2i:
 	var sv := vp as SubViewport
 	return sv.size if sv != null else Vector2i(1280, 720)
 
-## Sets the viewport for the world's quality; the governor runs on phones only.
+## Tools (?scale=0.75): the 3D scale is this and stays (a measurement compares equal frames). 0: off.
+static var pinned := 0.0
+
+## Sets the viewport for the world's quality and starts the governor over.
 func setup(w: Node) -> void:
 	world = w
 	name = "RenderBudget"
 	var vp := w.get_viewport()
+	_mobile = is_mobile()
+	_slow_ms = SLOW_MS if _mobile else DESK_SLOW_MS
+	_fast_ms = FAST_MS if _mobile else DESK_FAST_MS
 	base = apply_base(vp, str(GameState.quality))
 	scale = base
-	floor_scale = floor_for(_size_of(vp), base)
+	floor_scale = floor_for(_size_of(vp), base, str(GameState.quality), _mobile)
 	_frames.clear()   # (a new world, or another quality: the steps start over)
 	_window_ms = 0.0
 	_fast = 0
@@ -105,7 +142,13 @@ func setup(w: Node) -> void:
 	_hold_until = _played_ms
 	_hold_up_until = _played_ms
 	_up_hold = HOLD_MS
-	set_process(is_mobile())
+	_down_hold = HOLD_MS
+	_spent = false
+	_heavy = 0
+	_eased_ms = 0.0
+	_eased = false
+	_settled_at = _played_ms + SETTLE_MS
+	set_process(pinned <= 0.0)
 	if not vp.size_changed.is_connected(_on_resized):
 		vp.size_changed.connect(_on_resized)
 	_publish()
@@ -114,8 +157,9 @@ func _on_resized() -> void:
 	if world == null or not is_instance_valid(world):
 		return
 	var vp := world.get_viewport()
-	base = base_scale(_size_of(vp), str(GameState.quality), is_mobile())
-	floor_scale = floor_for(_size_of(vp), base)
+	base = _base_for(vp, str(GameState.quality), _mobile)
+	floor_scale = floor_for(_size_of(vp), base, str(GameState.quality), _mobile)
+	_spent = false
 	_set_scale(clampf(scale, floor_scale, base))
 
 ## Whether the governor holds still now: a menu, the terminal, the map, help or a paused tree.
@@ -165,10 +209,12 @@ func _judge(pace: float, fastest: float) -> void:
 	_fastest.append(fastest)
 	if _fastest.size() > 8:
 		_fastest.remove_at(0)
-	var fast_ms := maxf(FAST_MS, Array(_fastest).min() * FAST_OF_DISPLAY)   # (relative to the display's pace)
+	if not _mobile:
+		_weigh_features(pace)
+	var fast_ms := maxf(_fast_ms, Array(_fastest).min() * FAST_OF_DISPLAY)   # (relative to the display's pace)
 	if _since_up > 0:   # a step up: if it brought slowness back, down again and no step up for a while
 		_since_up += 1
-		if pace > SLOW_MS:
+		if pace > _slow_ms:
 			_since_up = 0
 			_fast = 0
 			_set_scale(maxf(scale - STEP, floor_scale))
@@ -180,7 +226,8 @@ func _judge(pace: float, fastest: float) -> void:
 	if _probe > 0:   # judging the step(s) down
 		if pace <= _before_ms * NO_GAIN:
 			_probe = 0   # it bought something: kept
-		elif _probe < 2 and pace > SLOW_MS and scale > floor_scale + 0.001:
+			_down_hold = HOLD_MS
+		elif _probe < 2 and pace > _slow_ms and scale > floor_scale + 0.001:
 			_probe = 2   # one more step before judging: the shown interval moves in vsync steps (M7)
 			_set_scale(maxf(scale - STEP, floor_scale))
 			steps_down += 1
@@ -188,9 +235,12 @@ func _judge(pace: float, fastest: float) -> void:
 		else:
 			_probe = 0   # two steps bought nothing: the frame is not limited by its pixels
 			_set_scale(_probe_from)
-			_hold_until = _played_ms + HOLD_MS
+			_hold_until = _played_ms + _down_hold
+			_spent = true
+			if not _mobile:
+				_down_hold = minf(_down_hold * 2.0, HOLD_MS * 16.0)   # (a 30 Hz display is slow for good)
 			return
-	if pace > SLOW_MS:
+	if pace > _slow_ms:
 		_fast = 0
 		if scale > floor_scale + 0.001 and _played_ms >= _hold_until:
 			_before_ms = pace
@@ -200,6 +250,7 @@ func _judge(pace: float, fastest: float) -> void:
 			steps_down += 1
 	elif pace < fast_ms:
 		_fast += 1
+		_spent = false
 		if _fast >= UP_WINDOWS and scale < base - 0.001 and _played_ms >= _hold_up_until:
 			_fast = 0
 			_since_up = 1
@@ -207,6 +258,29 @@ func _judge(pace: float, fastest: float) -> void:
 			steps_up += 1
 	else:
 		_fast = 0
+
+## v4.8 P4: a desktop's feature steps (see above), judged a window at a time beside the scale.
+func _weigh_features(pace: float) -> void:
+	if scale >= base - 0.001 and pace < maxf(_fast_ms, Array(_fastest).min() * FAST_OF_DISPLAY):
+		_eased_ms += WINDOW_MS
+		if _eased_ms >= EASE_MS and not _eased and GameState.perf_step in range(1, MAX_STEP):
+			_eased = true
+			GameState.set_perf_step(GameState.perf_step - 1)   # (the next world starts with it)
+	else:
+		_eased_ms = 0.0
+	var out_of_scale := scale <= floor_scale + 0.001 or _spent
+	if pace <= FEATURE_MS or not out_of_scale or _played_ms < _settled_at or _probe > 0:
+		_heavy = 0
+		return
+	_heavy += 1
+	if _heavy < FEATURE_WINDOWS or GameState.perf_step >= MAX_STEP or _eased:
+		return
+	_heavy = 0
+	GameState.set_perf_step(GameState.perf_step + 1)
+	if world != null and is_instance_valid(world):
+		world.get_viewport().msaa_3d = msaa_for(str(GameState.quality), _mobile)
+		if world.has_method("apply_perf_step"):
+			world.apply_perf_step(GameState.perf_step)
 
 func _set_scale(s: float) -> void:
 	scale = s
@@ -220,7 +294,7 @@ func render_info() -> Dictionary:
 		size = _size_of(world.get_viewport())
 	return {"w": size.x, "h": size.y, "scale": snappedf(scale, 0.001), "base": snappedf(base, 0.001),
 		"px": int(size.x * scale * size.y * scale), "msaa": int(world.get_viewport().msaa_3d) if world != null and is_instance_valid(world) else 0,
-		"down": steps_down, "up": steps_up, "warm": Warmup.idle_proxies}
+		"down": steps_down, "up": steps_up, "step": GameState.perf_step, "warm": Warmup.idle_proxies}
 
 func _publish() -> void:
 	if OS.has_feature("web"):

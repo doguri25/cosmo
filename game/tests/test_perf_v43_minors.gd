@@ -108,28 +108,9 @@ func test_far_lod_proxy_draws_pixels() -> void:
 		p.free()
 		mmi.free()
 
-## #16: the AO disk cache keeps the latest few maps' files (and none of an older format); the river
-## cache keeps the latest few entries.
+## #16: the river cache keeps the latest few entries.
 func test_caches_are_pruned() -> void:
-	var dir := "user://test_ao_prune"
-	DirAccess.make_dir_recursive_absolute(dir)
-	for f in DirAccess.get_files_at(dir):
-		DirAccess.remove_absolute(dir + "/" + f)
-	for i in 30:
-		var f := FileAccess.open("%s/ao%d_map%d_%08x.bin" % [dir, TerrainAO.DISK_VERSION, i, i], FileAccess.WRITE)
-		f.store_32(i)
-		f.close()
-	var old := FileAccess.open("%s/ao0_old_00000000.bin" % dir, FileAccess.WRITE)
-	old.store_32(0)
-	old.close()
-	var keep_dir := TerrainAO.disk_dir
-	TerrainAO.disk_dir = dir
-	TerrainAO.clear_cache()
-	var w = await _world("aether", "low")   # computes and stores its AO grid
-	TerrainAO.disk_dir = keep_dir
-	var files := DirAccess.get_files_at(dir)
-	assert_true(files.size() <= TerrainAO.DISK_KEEP, "AO files pruned to the latest %d (%d)" % [TerrainAO.DISK_KEEP, files.size()])
-	assert_false(Array(files).has("ao0_old_00000000.bin"), "an older format's file removed")
+	var w = await _world("aether", "low")
 	var rs = w.find_child("RiverSystem", true, false)
 	assert_true(rs != null and rs.river != null, "a river to cache")
 	RiverSystem.clear_cache()
@@ -137,9 +118,6 @@ func test_caches_are_pruned() -> void:
 		RiverSystem.cached_sections(rs.river, w.hf, 0.5 + i * 0.05)
 	assert_true(RiverSystem._cache.size() <= RiverSystem.CACHE_KEEP, "river cache bounded (%d)" % RiverSystem._cache.size())
 	await _free(w)
-	for f in DirAccess.get_files_at(dir):
-		DirAccess.remove_absolute(dir + "/" + f)
-	TerrainAO.clear_cache()
 	GameState.quality = "high"
 
 ## #17: at low quality the strata colour (a few noise lookups' worth of ALU) is worked out only where

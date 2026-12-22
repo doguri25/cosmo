@@ -98,10 +98,10 @@ def _pad(f, align: int = PAD) -> None:
         f.write(b"\0" * gap)
 
 
-def write_pack(src: Pack, out_path, replace: dict, add: list | None = None) -> Pack:
+def write_pack(src: Pack, out_path, replace: dict, add: list | None = None, keep: list | None = None) -> Pack:
     """Writes a copy of `src` to `out_path` where the files named in `replace` get new contents and
     the (path, bytes) pairs in `add` are appended. Header fields and the order of the existing
-    files stay as in `src`."""
+    files stay as in `src`. With `keep`, only those files are copied, in that order."""
     if src.version < 3:
         raise ValueError("writing format v2 packs is not supported")
     names = {e.path for e in src.entries}
@@ -111,11 +111,16 @@ def write_pack(src: Pack, out_path, replace: dict, add: list | None = None) -> P
     add = list(add or [])
     if names & {p for p, _ in add}:
         raise KeyError("added files must be new")
+    entries = src.entries
+    order = sorted(entries, key=lambda e: e.offset)
+    if keep is not None:
+        by_path = {e.path: e for e in entries}
+        entries = order = [by_path[p] for p in keep]
     out_path = pathlib.Path(out_path)
     rows = {}
     with open(src.path, "rb") as fin, open(out_path, "wb") as fout:
         fout.write(fin.read(src.file_base))           # header + padding, offsets patched below
-        for e in sorted(src.entries, key=lambda e: e.offset):
+        for e in order:
             start = fout.tell()
             if e.path in replace:
                 data = replace[e.path]
@@ -137,8 +142,8 @@ def write_pack(src: Pack, out_path, replace: dict, add: list | None = None) -> P
             fout.write(data)
             _pad(fout)
         dir_offset = fout.tell()
-        fout.write(struct.pack("<I", len(src.entries) + len(add)))
-        for path, flags in [(e.path, e.flags) for e in src.entries] + [(p, 0) for p, _ in add]:
+        fout.write(struct.pack("<I", len(entries) + len(add)))
+        for path, flags in [(e.path, e.flags) for e in entries] + [(p, 0) for p, _ in add]:
             name = path.encode("utf-8")
             name += b"\0" * ((-len(name)) % 4)
             ofs, size, md5 = rows[path]

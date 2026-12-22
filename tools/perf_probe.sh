@@ -4,6 +4,7 @@
 #   tools/perf_probe.sh load <planet[,planet..]> <low|high> [repeats] OUT.jsonl
 #   tools/perf_probe.sh use <planet> <low|high> <laser|capture|scanner|terminal|warp> OUT.jsonl
 #   HEADLESS=1 tools/perf_probe.sh load ...   (the dummy renderer: CPU work only)
+#   HEADLESS=1 tools/perf_probe.sh scripts <planet> <low|high> OUT.jsonl   (v4.8: each script's ms a frame)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}"

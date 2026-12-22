@@ -28,6 +28,11 @@ var world: Node = null
 var phase := HazardEvent.IDLE
 var t := 0.0           # seconds since the phase began
 var low := false       # phone quality: fewer particles and boulders, simpler looks
+## What this disaster does to the explorer's walk now (m/s; 1 = nothing), set by tick(): the director
+## hands both over once a physics step (v4.8: from a drawn frame they came more or less often than the
+## explorer's own step used them up).
+var push_now := Vector3.ZERO
+var slow_now := 1.0
 
 static func make(d: Dictionary) -> Disaster:
 	var path: String = SCRIPTS.get(d.get("disaster", ""), "")
@@ -72,6 +77,8 @@ func on_state(s: int) -> void:
 
 func tick(dt: float, _pl: Player, _sheltered: bool) -> void:
 	t += dt
+	push_now = Vector3.ZERO
+	slow_now = 1.0
 
 func event() -> HazardEvent:
 	return director.event(def["id"]) if director != null else null

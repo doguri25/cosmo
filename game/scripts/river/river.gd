@@ -37,6 +37,7 @@ var _rib := PackedVector3Array()
 
 func setup(line: Array, w: float, k: String) -> void:
 	_memo_pos = Vector3.INF
+	_memo_pos2 = Vector3.INF
 	_rib = PackedVector3Array()
 	width = w
 	kind = k if KINDS.has(k) else "tidal"
@@ -48,6 +49,14 @@ func setup(line: Array, w: float, k: String) -> void:
 	for i in range(1, pts.size()):
 		_cum.append(_cum[i - 1] + Vector2(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z).length())
 	_total = maxf(0.001, _cum[_cum.size() - 1])
+	_box = Rect2(Vector2(pts[0].x, pts[0].z), Vector2.ZERO) if not pts.is_empty() else Rect2()
+	for q in pts:
+		_box = _box.expand(Vector2(q.x, q.z))
+	_box = _box.grow(width * 0.5 + EDGE_REACH + RIBBON_SLOPE + 1.0)
+
+## v4.8 P5: the ground box beyond which nothing is in the river or at its edge: a quick no without a
+## search of the centreline (a river's 200 points, several times a frame, however far the explorer was).
+var _box := Rect2()
 
 func spec() -> Dictionary:
 	return KINDS[kind]
@@ -55,13 +64,19 @@ func spec() -> Dictionary:
 var searches := 0              # centreline searches actually run (tests: one per position)
 var _memo_pos := Vector3.INF
 var _memo := {}
+var _memo_pos2 := Vector3.INF  # v4.8: the answer before it (the feet and the head ask in turn every frame)
+var _memo2 := {}
 
 ## Closest point on the centreline: {dist, t, point (y = base surface), tangent, index}.
-## The last answer is kept: the many questions asked about the same feet each frame (inside, edge,
-## surface, current, effects) cost one search (v4.1 review).
+## The last two answers are kept: the many questions asked about the same feet and head each frame
+## (inside, edge, surface, current, effects) cost one search each (v4.1 review, v4.8).
 func closest(pos: Vector3) -> Dictionary:
 	if pos.distance_squared_to(_memo_pos) < 1e-8:
 		return _memo
+	if pos.distance_squared_to(_memo_pos2) < 1e-8:
+		return _memo2
+	_memo_pos2 = _memo_pos
+	_memo2 = _memo
 	_memo_pos = pos
 	_memo = _closest(pos)
 	return _memo
@@ -95,7 +110,7 @@ func surface_at(pos: Vector3) -> float:
 
 ## True when a point (the player's feet) is in the liquid.
 func is_inside(pos: Vector3) -> bool:
-	if is_dry() or pts.size() < 2:
+	if not _box.has_point(Vector2(pos.x, pos.z)) or is_dry() or pts.size() < 2:
 		return false
 	var c := closest(pos)
 	return c["dist"] < width * 0.5 and pos.y < float(c["point"].y) + surge * SURGE_HEIGHT + 0.2
@@ -114,7 +129,7 @@ const EDGE_FULL_DEPTH := 1.2   # m of liquid at which the edge hurts as much as 
 ## not reach (past the ends of the line, beyond its banks) there is no edge, and a surge lifts it
 ## as it lifts the ribbon. Without one (a bare River) the surface is the centreline's level.
 func in_edge(pos: Vector3, ground_h: float, sea_level: float = -INF) -> bool:
-	if is_dry() or pts.size() < 2 or ground_h < sea_level:
+	if not _box.has_point(Vector2(pos.x, pos.z)) or is_dry() or pts.size() < 2 or ground_h < sea_level:
 		return false
 	var c := closest(pos)
 	var d: float = c["dist"]

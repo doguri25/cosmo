@@ -130,7 +130,7 @@ const ALL := {
 			"dust": {"label": "유황풍", "temp": 76.5, "fog": "#6b3a16", "fog_density": 0.013, "sky_top": "#2e1808", "sky_mid": "#7a4218", "sky_bot": "#c27828", "sun": 1.0, "sun_color": "#fde047", "ambient": 0.5, "rain": 0.0},
 			"spore": {"label": "화산뇌우", "temp": 69.0, "fog": "#291114", "fog_density": 0.009, "sky_top": "#120508", "sky_mid": "#42141c", "sky_bot": "#7c2d12", "sun": 0.55, "sun_color": "#fb7185", "ambient": 0.46, "rain": 0.35},
 		},
-		"atmosphere": "CO₂ 54% · N₂ 29% · SO₂ 12% · O₂ 0%",
+		"atmosphere": "CO₂ 54% · N₂ 29% · SO₂ 17%",
 		"science": {
 			"star_system": "이그니스 근접 궤도계", "dist_ly": 36.7, "radius_km": "7,420 km", "orbit_period": "88.6일", "rot_period": "51.0시간",
 			"escape_vel": "13.4 km/s", "temp_range": "48°C ~ 94°C", "geology": "현무암 용암 대지 · 흑요석 기둥 · 활성 유황 칼데라",
@@ -265,7 +265,7 @@ const ALL := {
 		"ground": {"low": "#2a1830", "mid": "#3d2346", "high": "#6b4a73", "rock": "#1c1222", "sand": "#4a3352", "materials": ["moss", "gravel", "sand", "rock"]},
 		"weather": {
 			"clear": {"label": "영원한 어스름", "temp": 2.0, "fog": "#2a1838", "fog_density": 0.0042, "sky_top": "#030108", "sky_mid": "#170a24", "sky_bot": "#4a1f3a", "sun": 0.78, "sun_color": "#ff9a7a", "ambient": 0.64, "rain": 0.0},
-			"rain": {"label": "메탄 이슬비", "temp": -1.0, "fog": "#1e1228", "fog_density": 0.007, "sky_top": "#020106", "sky_mid": "#0e0716", "sky_bot": "#2e1530", "sun": 0.55, "sun_color": "#d0a0c0", "ambient": 0.56, "rain": 0.45},
+			"rain": {"label": "검은 이슬비", "temp": -1.0, "fog": "#1e1228", "fog_density": 0.007, "sky_top": "#020106", "sky_mid": "#0e0716", "sky_bot": "#2e1530", "sun": 0.55, "sun_color": "#d0a0c0", "ambient": 0.56, "rain": 0.45},
 			"dust": {"label": "보랏빛 안개", "temp": 3.0, "fog": "#3a1f4a", "fog_density": 0.012, "sky_top": "#0c0414", "sky_mid": "#2e1240", "sky_bot": "#6a2f6a", "sun": 0.6, "sun_color": "#f0a0d0", "ambient": 0.58, "rain": 0.0},
 			"spore": {"label": "성운 그늘", "temp": -4.0, "fog": "#120a1c", "fog_density": 0.005, "sky_top": "#010004", "sky_mid": "#06030c", "sky_bot": "#1a0c22", "sun": 0.42, "sun_color": "#b8a0ff", "ambient": 0.52, "rain": 0.0},
 		},

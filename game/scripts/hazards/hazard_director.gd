@@ -33,6 +33,7 @@ var zones: Array = []                 # [{type, c: Vector2, r, len, angle}]
 var events := {}                      # id -> HazardEvent
 var _strikes: Array = []              # pending impacts
 var _wind := Vector3.ZERO
+var _slow := 1.0                      # the zones' slow going (v4.8: given with the wind, _physics_process)
 var _strike_timer := {}
 var _zone_inside := {}
 var _glitch := false
@@ -48,6 +49,7 @@ var _pod_cover := false               # v4.6: the pod's shield extension has wor
 const RADAR_LEAD := 5.0               # v4.6: the AI radar's early warning (s) at its range ×2 (Lv4)
 var _geyser_fx := []
 var _crystal_lights := []
+var _heave_fx := []                   # [light, gas] per heaving zone
 var _t := 0.0
 var _shaded := false
 var trees: Array = []                 # Vector2 xz of giant trees (alien_tree_* props)
@@ -107,9 +109,14 @@ static func is_strikes(d: Dictionary) -> bool:
 func disaster(id: String) -> Disaster:
 	return disasters.get(id)
 
+## Whether feet stand on the thin ice: in its zone and at the lake's level (v4.8: the zone's circle also
+## takes in the shore, up to 10 m above the ice).
+func on_thin_ice(feet: Vector3) -> bool:
+	return world != null and zone_intensity("thin_ice", feet) > 0.0 and absf(feet.y - world.hf.water_level) < 1.2
+
 ## Ground changed by a hazard at pos (TerrainSurface): thin ice is ice, ash fall coats with ash.
 func surface_override(pos: Vector3) -> String:
-	if _ice_body != null and zone_intensity("thin_ice", pos) > 0.0 and world != null and absf(pos.y - world.hf.water_level) < 1.2:
+	if _ice_body != null and on_thin_ice(pos):
 		return "ice"
 	for id in disasters:
 		var s: String = disasters[id].surface_override(pos)
@@ -223,6 +230,8 @@ func exposure(pos: Vector3, sheltered: bool, shaded: bool = false) -> Dictionary
 			if k <= 0.0:
 				continue
 			if id == "thin_ice":
+				if not on_thin_ice(pos):
+					continue
 				res["slow"] = minf(res["slow"], float(d.get("slow", 1.0)) + (0.0 if _dunk > 0.0 else 0.3))
 				if _dunk <= 0.0:
 					continue
@@ -442,7 +451,7 @@ func _process(dt: float) -> void:
 	var res := exposure(feet, sheltered, _shaded)
 	if res["suit"] > 0.0 or res["o2"] > 0.0:
 		GameState.apply_damage(res["suit"] * dt, res["o2"] * dt, ", ".join(res["causes"]))
-	pl.slow_factor = minf(pl.slow_factor, res["slow"])
+	_slow = res["slow"]
 	pl.external_gravity_scale = res["gravity"]
 	# winds push the player outside shelter; quakes and infrasound shake the view
 	_wind = Vector3.ZERO
@@ -456,8 +465,6 @@ func _process(dt: float) -> void:
 		if d.has("wind") and not sheltered:
 			var wd: Array = d.get("wind_dir", [1.0, 0.0, 0.0])
 			_wind += Vector3(float(wd[0]), float(wd[1]), float(wd[2])).normalized() * float(d["wind"]) * events[d["id"]].intensity()
-	if _wind.length() > 0.0:
-		pl.push(_wind)
 	for id in disasters:
 		shake = maxf(shake, disasters[id].shake())
 	pl.shake = maxf(pl.shake, shake)
@@ -484,6 +491,22 @@ func _process(dt: float) -> void:
 	for mk in crevasse_markers:
 		mk.visible = scanning
 	world.hazard_status = status_text()
+
+## The winds, currents and slow going of the hazards reach the explorer once a physics step, like the
+## river's: Player uses up a push and its slow factor in one step, so what a drawn frame gave came more
+## often than that on a fast screen (a 144 Hz wind blew 2.4 times as hard) and less often on a slow one.
+func _physics_process(_dt: float) -> void:
+	if world == null or world.player == null:
+		return
+	var pl: Player = world.player
+	var push := _wind
+	var slow := _slow
+	for id in disasters:
+		push += disasters[id].push_now
+		slow = minf(slow, disasters[id].slow_now)
+	if push != Vector3.ZERO:
+		pl.push(push)
+	pl.slow_factor = minf(pl.slow_factor, slow)
 
 ## The hazard panel. Countdowns come first (the quake's P–S gap: the most urgent line is always on
 ## top), then each event — an early warning (archaeologist, AI radar) stays listed as such beside
@@ -536,7 +559,7 @@ func _update_thin_ice(pl: Player, dt: float) -> void:
 		_dunk -= dt
 		pl.camera_sink = maxf(pl.camera_sink, 1.1 * clampf(_dunk / 1.5, 0.0, 1.0))
 		return
-	var on_ice := zone_intensity("thin_ice", pl.global_position) > 0.0 and pl.is_on_floor()
+	var on_ice := pl.is_on_floor() and on_thin_ice(pl.global_position - Vector3(0, Player.CAPSULE_HALF_HEIGHT, 0))
 	var still := Vector2(pl.velocity.x, pl.velocity.z).length() < 1.2
 	_still = _still + dt if on_ice and still else maxf(0.0, _still - dt * 2.0)
 	var d: Dictionary = Hazards.by_id("thin_ice")
@@ -600,6 +623,17 @@ func _build_zone_visuals() -> void:
 				l.position = Vector3(c.x, y + 8.0, c.y)
 				add_child(l)
 				_crystal_lights.append(l)
+			"ground_heave":
+				# what the warning says to leave: the ground glows brighter until it bursts (_update_fx)
+				var hl := OmniLight3D.new()
+				hl.light_color = Color(style["glow"])
+				hl.omni_range = float(z["r"]) * 1.1
+				hl.light_energy = 0.0
+				hl.position = Vector3(c.x, y + 7.0, c.y)
+				add_child(hl)
+				var gas := _steam(Vector3(c.x, y + 0.4, c.y), Color(style["glow"], 0.55), float(z["r"]) * 0.7, false)
+				add_child(gas)
+				_heave_fx.append([hl, gas])
 			"thin_ice":
 				var ice := MeshInstance3D.new()
 				var im := CylinderMesh.new()
@@ -820,16 +854,21 @@ func _update_fires(pl: Player, dt: float) -> void:
 		GameState.apply_damage(dps * resist("heat") * dt, 0.0, "불타는 거목")
 
 func _update_fx() -> void:
+	var heave: HazardEvent = events.get("ground_heave")
+	if heave:
+		for fx in _heave_fx:
+			fx[0].light_energy = heave.intensity() * 5.0
+			fx[1].emitting = heave.is_warning() or heave.is_active()
 	var geyser = events.get("geyser")
 	if geyser:
 		for g in _geyser_fx:
 			if geyser.is_active() and not g.emitting:
 				Audio.play_at("geyser", g.global_position, -2.0)
 			g.emitting = geyser.is_active()
-	var flood = events.get("cave_flood")
-	if flood:
-		for fp in get_tree().get_nodes_in_group("flood_plane"):
-			fp.position.y = fp.get_meta("base_y") + flood.intensity() * 1.6
+	for id in events:   # the tide of every sea cave (v4.8: Thalassia's surge too), its pools rise
+		if ZONE_LOOK.get(id, id) == "cave_flood":
+			for fp in get_tree().get_nodes_in_group("flood_plane"):
+				fp.position.y = fp.get_meta("base_y") + events[id].intensity() * 1.6
 	var crystal = events.get("crystal_discharge")
 	if crystal:
 		for l in _crystal_lights:
@@ -933,9 +972,10 @@ func _spawn_strike(d: Dictionary, ppos: Vector3, pl: Player) -> void:
 		sm.radius = maxf(0.4, float(d["strike_radius"]) * 0.22)
 		sm.height = sm.radius * 2.0
 		var bm := StandardMaterial3D.new()
-		bm.albedo_color = Color(0.25, 0.12, 0.08) if d["id"] == "volcanic_bombs" else Color(0.7, 0.75, 0.8)
+		var hot: bool = d.get("arc", false)   # thrown by a volcano (Pyro's, Meteora's): dark rock, glowing
+		bm.albedo_color = Color(0.25, 0.12, 0.08) if hot else Color(0.7, 0.75, 0.8)
 		bm.emission_enabled = true
-		bm.emission = Color(1.0, 0.45, 0.15) if d["id"] == "volcanic_bombs" else Color(0.6, 0.8, 1.0)
+		bm.emission = Color(1.0, 0.45, 0.15) if hot else Color(0.6, 0.8, 1.0)
 		bm.emission_energy_multiplier = 1.5
 		sm.material = bm
 		bomb.mesh = sm
@@ -958,7 +998,7 @@ func _impact(s: Dictionary, ppos: Vector3, sheltered: bool) -> void:
 	if s.has("bomb"):
 		s["bomb"].queue_free()
 	var flash := OmniLight3D.new()
-	flash.light_color = Color(1.0, 0.6, 0.3) if d["id"] == "volcanic_bombs" else Color(0.85, 0.9, 1.0)
+	flash.light_color = Color(1.0, 0.6, 0.3) if d.get("arc", false) else Color(0.85, 0.9, 1.0)
 	flash.omni_range = 18.0
 	flash.light_energy = 6.0
 	flash.position = at + Vector3(0, 2, 0)
@@ -977,7 +1017,7 @@ func _impact(s: Dictionary, ppos: Vector3, sheltered: bool) -> void:
 	add_child(bolt)
 	if d["id"] == "lightning":
 		Audio.thunder_at(at)   # the flash is instant; the thunder follows at the speed of sound
-	elif d["id"] == "volcanic_bombs":
+	elif d.get("arc", false):
 		Audio.play_at("lava_burst", at)
 	else:
 		Audio.play_at("hit", at, -2.0)
@@ -992,7 +1032,7 @@ func _impact(s: Dictionary, ppos: Vector3, sheltered: bool) -> void:
 	var dis: Disaster = disasters.get(d["id"])
 	if dis != null:
 		dis.on_impact(s, ppos, sheltered)   # crater, shockwave, debris, delayed boom
-	if sheltered and d["id"] != "icicles":
+	if sheltered and d["planet"] != "cave":   # a cave shelters from the sky, not from its own roof
 		return
 	var dmg := strike_damage(d, at, ppos)
 	if dmg > 0.0:

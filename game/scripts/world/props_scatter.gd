@@ -44,6 +44,8 @@ const COLUMNS := "basalt_columns"
 const FOOT := {"rock_a": 1.1, "rock_b": 1.8, "rock_c": 0.9, "crystal_cluster": 0.9, "cactus_prism": 0.5, "obsidian_pillar": 1.4,
 	"ice_spire": 1.6, "monolith": 1.1, "obelisk_glyph": 1.0, "rib_fossil": 3.5, "alien_tree_jungle": 0.8, "alien_tree_mushroom": 0.7,
 	"basalt_columns": 2.0}
+## v4.8: models whose "Glow" surface is crystal: [foot (object y), metres it darkens over, light held inside]
+const CRYSTAL := {"crystal_cluster": [-0.6, 0.9, 0.5], "cactus_prism": [-2.0, 1.4, 0.3]}
 ## how deep a model already reaches below its origin (m, before scaling): rocks are sunk ~22% in
 ## their own model, so they only go lower where the ground falls away more than that
 const BURY := {"rock_a": 0.4, "rock_b": 0.6, "rock_c": 0.75}
@@ -86,7 +88,7 @@ const SETS := {
 const STYLE := {
 	"novaterra": {"rock": "#7d8590", "plant": "#4caf6a", "glow": "#38e0f8"},
 	"aether": {"rock": "#7b8794", "plant": "#3fb6a8", "glow": "#5eead4"},
-	"verdant": {"rock": "#5b6b5c", "plant": "#2f9e57", "glow": "#a3e635"},
+	"verdant": {"rock": "#5b6b5c", "plant": "#4f9148", "glow": "#a3e635"},
 	"solaris": {"rock": "#a35a32", "plant": "#e8c070", "glow": "#fde047"},
 	"pyro": {"rock": "#2e2220", "plant": "#3a2a2a", "glow": "#ff6b2b"},
 	"glacies": {"rock": "#6f8fb0", "plant": "#bcd7ee", "glow": "#7dd3fc"},
@@ -101,6 +103,7 @@ const STYLE := {
 }
 
 var colliders: Array = []    # [{x, z, r, model}]
+var feet: Array = []         # v4.8: [x, z, footprint radius, SETS model] of every prop (ContactShadows)
 var instance_count := 0
 var fern_count := 0
 var placed_by_model := {}    # model (tree variants apart) -> instances placed
@@ -229,6 +232,7 @@ func build(planet_id: String, hf: HeightField, layout: Dictionary, density: floa
 					buckets[rk] = []
 				buckets[rk].append(xf)
 			placed_by_model[placed_model] = int(placed_by_model.get(placed_model, 0)) + 1
+			feet.append([x, z, foot * s, model])
 			kept += 1
 			if entry[5] > 0.0:
 				colliders.append({"x": x, "z": z, "r": float(entry[5]) * s, "model": placed_model})
@@ -280,6 +284,7 @@ func _scatter_columns(key: String, hf: HeightField, layout: Dictionary, density:
 			var y := Placement.ground_y(hf, p, FOOT[COLUMNS] * s) - 0.35 * s
 			list.append(Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(s, s * r.randf_range(0.8, 1.25), s)), Vector3(p.x, y, p.y)))
 			colliders.append({"x": p.x, "z": p.y, "r": 1.9 * s, "model": COLUMNS})
+			feet.append([p.x, p.y, FOOT[COLUMNS] * s, COLUMNS])
 			if record:
 				grounded.append({"model": COLUMNS, "c": p, "r": FOOT[COLUMNS] * s, "y": y})
 			got += 1
@@ -556,6 +561,9 @@ func _emit_family(names: Array, lists: Dictionary, mesh: ArrayMesh, mode: int, n
 		var c := Vector3(-HeightField.HALF + (ck.x + 0.5) * cell_size, 0, -HeightField.HALF + (ck.y + 0.5) * cell_size)
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
+		# v4.8: white instance colours. With custom data alone the Compatibility renderer multiplies the vertex
+		# colour (ambient shade, sway, tint) by zero: flat glowing leaves and black trunks, everywhere on phones
+		mm.use_colors = true
 		mm.use_custom_data = true
 		mm.mesh = mesh
 		mm.instance_count = in_cell.size()
@@ -563,6 +571,7 @@ func _emit_family(names: Array, lists: Dictionary, mesh: ArrayMesh, mode: int, n
 			var t: Transform3D = in_cell[i][0]
 			t.origin -= c
 			mm.set_instance_transform(i, t)
+			mm.set_instance_color(i, Color.WHITE)
 			mm.set_instance_custom_data(i, Color(float(in_cell[i][1]), 0.0, 0.0, 0.0))
 		var mmi := MultiMeshInstance3D.new()
 		mmi.multimesh = mm
@@ -706,7 +715,11 @@ func _emit(model: String, buckets: Dictionary, skin: Color, glow: Color) -> void
 		var pxf: Transform3D = part["xform"]
 		var mats := []
 		for s in mesh.get_surface_count():
-			mats.append(ModelLib.tinted(mesh.surface_get_material(s), skin, glow))
+			var base := mesh.surface_get_material(s)
+			if CRYSTAL.has(model) and base != null and base.resource_name.begins_with("Glow"):   # v4.8 §G8: light held inside
+				mats.append(CaveLook.crystal(glow, CRYSTAL[model][0], CRYSTAL[model][1], CRYSTAL[model][2]))
+			else:
+				mats.append(ModelLib.tinted(base, skin, glow))
 		for rk in buckets:
 			var list: Array = buckets[rk]
 			var mm := MultiMesh.new()

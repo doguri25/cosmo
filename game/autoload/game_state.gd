@@ -92,6 +92,7 @@ var _settings_written := ""   # the settings file's text as last written (skips 
 ## v4.5 §2: the HUD mode (full → minimal → hidden), kept in the settings file with the sound.
 const HUD_MODES := ["full", "minimal", "hidden"]
 var hud_mode := "full"
+var perf_step := 0       # v4.8 P4: features a slow desktop gave up (RenderBudget), in the settings file
 var intro_seen := false
 var dead := false
 ## v4.4: a menu is open in the world (PlanetWorld / CaveWorld ui_open: terminal, map, help, a story
@@ -152,6 +153,7 @@ func _take_settings(d: Dictionary) -> void:
 	look_invert = d.get("look_invert") is bool and d["look_invert"]
 	text_size = d["text_size"] if d.get("text_size") is String and d["text_size"] in TEXT_SIZES else "normal"
 	coach_done = d.get("coach_done") is bool and d["coach_done"]
+	perf_step = parse_perf_step(d.get("perf_step"))   # (before the quality: "auto" asks for it)
 	level_choice = d["edu_level"] if d.get("edu_level") is String and d["edu_level"] in EDU_LEVELS else ""
 	UIStyle.text_scale = UIStyle.LARGE_TEXT if text_size == "large" else 1.0
 	if d.has("quality_mode"):
@@ -174,9 +176,9 @@ func set_quality_mode(m: String) -> void:
 func quality_for(m: String) -> String:
 	return auto_quality() if m == "auto" else m
 
-## What "auto" means on this device: its default (boot.gd).
+## What "auto" means on this device: its default (boot.gd), "low" once a desktop gave everything up.
 func auto_quality() -> String:
-	return device_quality()
+	return "low" if perf_step >= RenderBudget.MAX_STEP else device_quality()
 
 func device_quality() -> String:
 	return load("res://scripts/boot.gd").default_quality()
@@ -463,7 +465,7 @@ func save_settings() -> bool:
 	var had = read_settings()
 	var d: Dictionary = had if had is Dictionary else {}
 	d.merge({"audio": audio, "hud_mode": hud_mode, "quality_mode": quality_mode, "look_mouse": look_mouse, \
-			"look_touch": look_touch, "look_invert": look_invert, "text_size": text_size, "coach_done": coach_done}, true)
+			"look_touch": look_touch, "look_invert": look_invert, "text_size": text_size, "coach_done": coach_done, "perf_step": perf_step}, true)
 	if level_choice != "":
 		d["edu_level"] = level_choice
 	var text := JSON.stringify(d)
@@ -476,6 +478,24 @@ func save_settings() -> bool:
 	f.close()
 	_settings_written = text
 	return true
+
+## v4.8 P4: the features a slow desktop gave up (RenderBudget), kept in the settings file. The last one is
+## the high quality, from the next landing on, where the player left the choice to the game ("auto").
+func set_perf_step(n: int) -> void:
+	var had := perf_step
+	perf_step = clampi(n, 0, RenderBudget.MAX_STEP)
+	if quality_mode == "auto" and quality == "high" and perf_step == RenderBudget.MAX_STEP and had < perf_step:
+		quality = "low"
+		Events.notify("화면이 느려서 다음 착륙부터 그래픽을 낮춰요. 메뉴의 설정에서 되돌릴 수 있어요")
+	save_settings()
+
+## The settings' button: everything back, as the game starts on this device.
+func reset_perf_step() -> void:
+	set_perf_step(0)
+	quality = quality_for(quality_mode)
+
+static func parse_perf_step(v) -> int:
+	return clampi(int(v), 0, RenderBudget.MAX_STEP) if (v is int or v is float) and is_finite(float(v)) else 0
 
 ## v4.5 §2: sets the HUD mode (cleaned by parse_hud_mode) and keeps it in the settings file.
 func set_hud_mode(m) -> void:
