@@ -21,6 +21,12 @@ const MOBILE_ANIM_HZ := 5.0         # v4.3: on a phone (the radiance map redrawn
 const MOBILE_APPLY_HZ := 10.0       # v4.3: a phone eases the weather's colours, fog and light at this rate
 const FAR_HIGH := 1400.0            # camera far plane (m)
 const FAR_LOW := 1000.0             # v1 §4.11 'low': shorter draw distance…
+## v4.8 §G5: shapes stay readable in the shade: a share of the ambient light is a plain fill in the sky's
+## hue, never darker than this (linear light), whatever the colour of the sky — a phone's too: it is one value
+const SKY_SHARE := 0.72
+const FILL_DAY := 0.11
+const FILL_NIGHT := 0.032
+const SUN_SCATTER := 0.07           # the haze toward the sun takes its colour
 const FOG_LOW_MULT := 1.8           # …hidden by denser fog (shorter fog distance)
 
 var planet: Dictionary
@@ -181,7 +187,7 @@ func cloud_amount(key: String, w: Dictionary) -> Vector2:
 static func cloud_colors(w: Dictionary, night: bool) -> Array:
 	var sunc := Color(w["sun_color"])
 	var k := clampf(float(w["sun"]) * 0.9, 0.12, 1.25)
-	var lit := sunc.lerp(Color.WHITE, 0.45).lerp(Color(w["sky_bot"]), 0.12) * k
+	var lit := sunc.lerp(Color.WHITE, 0.45).lerp(Color(w["sky_bot"]), 0.34) * k
 	var shade := Color(w.get("sky_mid", w["sky_top"])).lerp(Color(w["fog"]), 0.5).lerp(Color(0.5, 0.52, 0.58), 0.45) * (0.4 + 0.3 * k)
 	if float(w["rain"]) > 0.0:
 		lit = lit.lerp(Color(w["fog"]).lightened(0.35) * k, 0.6)
@@ -258,6 +264,8 @@ func setup(p: Dictionary, quality: String) -> void:
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.fog_enabled = true
 	env.fog_sky_affect = 0.35
+	env.fog_sun_scatter = SUN_SCATTER
+	env.ambient_light_sky_contribution = SKY_SHARE
 	env.glow_enabled = quality == "high"
 	env.glow_intensity = 0.6
 	env.glow_bloom = 0.05
@@ -416,8 +424,22 @@ func _apply(t: float) -> void:
 	var boost := 1.0 if TimeOfDay.is_night(time_slot) else sun_boost   # a flare does not brighten the moonlight
 	sun.light_energy = lerpf(sun.light_energy, float(w["sun"]) * boost, t)
 	env.ambient_light_energy = lerpf(env.ambient_light_energy, float(w["ambient"]), t)
+	if is_equal_approx(env.ambient_light_sky_contribution, SKY_SHARE):   # (Nova Terra's city sets its own film light)
+		env.ambient_light_color = shade_fill(_mid, _hor, env.ambient_light_energy, FILL_NIGHT if TimeOfDay.is_night(time_slot) else FILL_DAY)
 	env.fog_light_color = env.fog_light_color.lerp(Color(w["fog"]), t)
 	env.fog_density = lerpf(env.fog_density, _fog_base * visibility_mult * fog_quality, t)
+
+## The fill's colour: the middle of the sky, less saturated, and at least `least` (linear luminance) after
+## the ambient energy and the fill's share: dark red Pyro and black Nyx get the most of it.
+static func shade_fill(mid: Color, hor: Color, energy: float, least: float) -> Color:
+	var c := mid.lerp(hor, 0.5).srgb_to_linear()
+	var grey := c.get_luminance()
+	c = c.lerp(Color(grey, grey, grey), 0.35)
+	var share := maxf(energy * (1.0 - SKY_SHARE), 0.01)
+	var k := maxf(grey, least / share) / maxf(grey, 1e-4)
+	c = Color(c.r * k, c.g * k, c.b * k).linear_to_srgb()
+	c.a = 1.0
+	return c
 
 func _push_sky() -> void:
 	pushes += 1

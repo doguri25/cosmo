@@ -12,7 +12,7 @@ shader_type sky;
 // Animated parts read `anim_time` (set by SkyWeather at 15 Hz) instead of TIME so the radiance
 // map is not forced into real-time updates; the cubemap pass (ambient light) only gets the
 // gradient and the sun halo. Low quality (SkyWeather): smaller panorama and cloud textures, no
-// bump samples, one cloud sample.
+// bump samples, two cloud samples.
 
 uniform vec3 top_color : source_color = vec3(0.05, 0.1, 0.2);
 uniform vec3 mid_color : source_color = vec3(0.1, 0.3, 0.45);
@@ -67,7 +67,7 @@ uniform float cloud_cover = 0.0;
 uniform float cirrus = 0.0;
 uniform vec3 cloud_lit : source_color = vec3(1.0);
 uniform vec3 cloud_shade : source_color = vec3(0.45, 0.5, 0.6);
-uniform float cloud_detail = 1.0;       // 0 (low quality): one sample, no self-shadow or cirrus parallax
+uniform float cloud_detail = 1.0;       // 0 (low quality): two samples, no fine edges or shading toward the star
 uniform vec2 cloud_wind = vec2(0.006, 0.0025);
 
 float hash31(vec3 p) {
@@ -393,7 +393,9 @@ void sky() {
 	float sun_glow = 0.0;
 	float e = 1.0;
 	vec3 sun = vec3(0.0, 1.0, 0.0);
+	vec3 sun_tint = vec3(1.0);
 	if (LIGHT0_ENABLED) {
+		sun_tint = LIGHT0_COLOR;
 		sun = LIGHT0_DIRECTION;
 		float ang = acos(clamp(dot(dir, sun), -1.0, 1.0));
 		e = clamp(LIGHT0_ENERGY, 0.0, 2.5);
@@ -408,6 +410,11 @@ void sky() {
 		float px = length(fwidth(dir));
 		float above = smoothstep(-0.02, 0.18, dir.y);
 		float dark = 1.0 - clamp(sun_glow * 1.5, 0.0, 1.0);
+		// v4.8: the air scatters light along the horizon, most under the star
+		vec2 flat_dir = dir.xz / max(length(dir.xz), 1e-3);
+		float under = max(dot(flat_dir, sun.xz), 0.0);
+		float low_air = exp(-abs(dir.y) * 9.0) * min(e, 1.4);
+		col += mix(horizon_color, sun_tint, 0.4 * under) * low_air * (0.08 + 0.26 * under * under) * (0.3 + 0.7 * sun_disc);
 		// star light bends around a black hole (pushed outward: an Einstein-ring look)
 		vec3 sdir = dir;
 		if (black_hole.w > 0.0) {
@@ -453,7 +460,7 @@ void sky() {
 			float c = 0.3 + 0.07 * sin(az * 3.0 + anim_time * 0.11 + sin(az * 7.0 - anim_time * 0.17) * 0.7);
 			float dy = dir.y - c;
 			float curtain = dy < 0.0 ? exp(-dy * dy / 0.0016) : exp(-dy * dy / 0.03);
-			float rays = 0.45 + 0.55 * noise3(vec3(az * 14.0, anim_time * 0.35, 0.0));
+			float rays = 0.45 + 0.55 * noise3(vec3(dir.xz / max(length(dir.xz), 1e-3) * 14.0, anim_time * 0.35))   /* by direction: an angle has a seam at +-180 degrees */;
 			vec3 ac = mix(aurora_color, aurora_color.bgr, smoothstep(0.0, 0.22, dy));
 			col += ac * curtain * rays * aurora * dark * 0.9;
 		}
@@ -501,39 +508,36 @@ void sky() {
 				col *= smoothstep(r * 0.96, r * 1.02, ang);
 			}
 		}
-		// cloud layers: cumulus (thresholded by the cover, self-shadowed toward the star) and
-		// cirrus higher up, both drifting with the wind, fading into the horizon haze
+		// cloud layers: cumulus (thresholded by the cover, lit from the star's side) and cirrus higher up,
+		// both drifting with the wind, taking the horizon's colour far away. v4.8: a second, three times
+		// larger sample gathers the clouds into banks with open sky between them (and carries the cirrus),
+		// and the layer is domed, so far clouds are not squeezed into streaks.
 		if (cloud_cover > 0.0 || cirrus > 0.0) {
-			float hgt = max(dir.y, 0.0) + 0.08;
-			vec2 cuv = dir.xz / hgt * 0.4 + cloud_wind * anim_time;
-			vec4 cs = texture(cloud_tex, cuv);
-			float field = cs.a;
-			float ci = cs.g;
-			float core = cs.r;
+			float hgt = max(dir.y, 0.0) * 0.9 + 0.15;
+			// (turned, and the two reads against each other: the texture's grid would show as lines)
+			vec2 cuv = mat2(vec2(0.829, 0.559), vec2(-0.559, 0.829)) * (dir.xz / hgt * 0.28) + cloud_wind * anim_time;
+			vec2 texel = cuv * vec2(textureSize(cloud_tex, 0)) + 0.5;
+			vec2 in_texel = fract(texel);
+			vec4 cs = textureGrad(cloud_tex, (floor(texel) + in_texel * in_texel * (3.0 - 2.0 * in_texel) - 0.5) / vec2(textureSize(cloud_tex, 0)), dFdx(cuv), dFdy(cuv));
+			vec4 bank = texture(cloud_tex, mat2(vec2(0.6, 0.8), vec2(-0.8, 0.6)) * cuv * 0.31 + vec2(0.37, 0.61));
+			float body = (cs.r * 0.5 + bank.a * 0.5 - 0.5) * 1.35 + 0.5;
+			float fray = cs.b - 0.5;
+			float relief = (cs.a - cs.r) * 0.7;               // bumps lighter, folds darker
 			if (cloud_detail > 0.5) {
-				// cloud systems: a smooth large-scale noise groups the cells into banks;
-				// fine detail three times smaller frays the edges
-				float big = noise3(vec3(cuv * 1.3, 1.7)) * 0.62 + noise3(vec3(cuv * 2.9, 5.3)) * 0.38;
-				float fine = texture(cloud_tex, cuv * 3.1 + vec2(0.13, 0.71)).b;
-				field = cs.a * 0.55 + big * 0.45 + (fine - 0.5) * 0.14;
-				core = cs.r * 0.55 + big * 0.45;
-				ci = texture(cloud_tex, dir.xz / hgt * 0.12 + cloud_wind * anim_time * 1.8).g;
+				fray += texture(cloud_tex, cuv * 3.1 + vec2(0.13, 0.71)).b - 0.5;    // finer edges
+				vec2 toward = mat2(vec2(0.829, 0.559), vec2(-0.559, 0.829)) * normalize(sun.xz + vec2(1e-4)) * 0.035;
+				relief += (cs.r - texture(cloud_tex, cuv + toward).r) * 1.5;        // the star's side bright, the far one in shade
 			}
 			float lo = 1.0 - cloud_cover;
-			float soft = cloud_detail > 0.5 ? 0.0 : 0.12;    // the one low-quality sample: softer edges
-			float dens = smoothstep(lo - 0.08 - soft, lo + 0.3 + soft, field);
-			core = smoothstep(lo, 1.0, core);                 // deep inside a cloud: its shaded base
-			float self_sh = core;
-			if (cloud_detail > 0.5) {
-				vec2 toward = normalize(sun.xz + vec2(1e-4)) * 0.03;
-				self_sh = mix(core, smoothstep(lo, 1.0, texture(cloud_tex, cuv + toward).r), 0.5);
-			}
-			float cir = smoothstep(1.0 - cirrus, 1.0 - cirrus + 0.6, ci) * 0.16;
-			vec3 lit = mix(cloud_lit, cloud_shade, clamp(self_sh * 0.6 + cloud_cover * cloud_cover * 0.4, 0.0, 1.0));
-			float fwd = pow(max(dot(dir, sun), 0.0), 6.0) * sun_disc;
-			lit += cloud_lit * fwd * (1.0 - core) * 0.7;      // silver lining toward the sun
-			vec3 cc = mix(cloud_lit * 0.95 + cloud_lit * fwd * 0.4, lit, dens);
-			float a = max(dens * dens * (3.0 - 2.0 * dens), cir) * smoothstep(0.0, 0.18, dir.y);
+			float dens = smoothstep(lo - 0.16, lo + 0.42, body + fray * 0.1);
+			float thick = smoothstep(lo + 0.05, lo + 0.75, body);   // deep inside a cloud: its shaded base
+			float light = clamp((1.0 - thick * 0.8) * (1.0 + relief) - cloud_cover * cloud_cover * 0.3, 0.2, 1.0);
+			float near = max(dot(dir, sun), 0.0) * sun_disc;
+			vec3 cc = mix(cloud_shade, cloud_lit, light);
+			cc += cloud_lit * (near * near * near * 0.22 + pow(near, 20.0) * (1.0 - thick) * 0.8);   // brighter toward the star, a silver lining
+			cc = mix(horizon_color, cc, 0.3 + 0.7 * smoothstep(0.02, 0.4, dir.y));
+			float cir = smoothstep(1.0 - cirrus, 1.0 - cirrus + 0.6, bank.g) * 0.2 * (1.0 - dens);
+			float a = max(dens, cir) * smoothstep(0.0, 0.14, dir.y);
 			col = mix(col, cc, a * (0.55 + 0.4 * sun_disc));
 		}
 	}
