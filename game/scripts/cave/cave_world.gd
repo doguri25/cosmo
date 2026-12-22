@@ -45,6 +45,7 @@ var hazard_status := ""
 var sky = null
 var waypoint = null
 var _core_node: Node3D
+var _core_sign: Label3D = null
 var _core_pos := Vector3.ZERO
 var _exit_pos := Vector3.ZERO
 var _lights := 0
@@ -335,6 +336,18 @@ func _build_core() -> void:
 	var tag := ModelLib.label3d("봉인 코어", 40, Color("#fde68a"))
 	tag.position = _core_pos + Vector3(0, 2.5, 0)
 	add_child(tag)
+	_core_sign = tag
+	if GameState.cores.has(planet_id):
+		_empty_altar()   # taken on an earlier visit
+
+## The altar once its core is taken: no core on it and no sign over it.
+func _empty_altar() -> void:
+	if _core_sign:
+		_core_sign.visible = false
+	if _core_node:
+		var core = _core_node.find_child("Core", true, false)
+		if core:
+			core.visible = false
 
 func _build_exit() -> void:
 	var c := CaveHeight.cell_center(layout["entrance"])
@@ -393,10 +406,7 @@ func collect_core() -> void:
 		rep["next_name"] if rep["next_open"] else "")
 	Events.say("코어 공명 확인. " + msg)
 	Events.quest_changed.emit()
-	if _core_node:
-		var core = _core_node.find_child("Core", true, false)
-		if core:
-			core.visible = false
+	_empty_altar()
 	GameState.save_game()
 
 ## Radio line after a core is collected; gate_name is "" for a sector without a gate.
@@ -416,6 +426,8 @@ func exit_cave() -> void:
 	SceneCover.change_scene(t, "res://scenes/world.tscn", "지상으로 나가는 중…")   # v4.5 §1: covered first
 
 func scan_targets() -> Array:
+	if GameState.cores.has(planet_id):
+		return []   # the altar is empty
 	return [{"pos": _core_pos, "radius": 3.0, "title": "봉인 코어", "sub": "스캐너로 해독해 회수", "on_scan": func(): collect_core()}]
 
 ## Footsteps in a cave: ice, sandstone or rock by planet (spec v3.2 §3.2).

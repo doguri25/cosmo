@@ -272,3 +272,22 @@ func test_losing_focus_lets_go_of_the_tool() -> void:
 			assert_eq(world.player.input_move, Vector2.ZERO, "%s: and the stick" % world.name)
 	await _free(cw)
 	await _free(w)
+
+# ------------------------------------------------------------------ the core that was already taken
+## Coming back to a cave whose core is in the bag: the core glowed on its altar again under its "봉인 코어"
+## sign and asked to be scanned, only to say it had been taken.
+func test_a_taken_core_is_gone_from_its_altar() -> void:
+	var cw = await _cave("pyro")
+	var core = cw._core_node.find_child("Core", true, false)
+	assert_true(core != null and core.visible, "the core waits on its altar")
+	assert_eq(cw.scan_targets().size(), 1, "and can be scanned")
+	cw.collect_core()
+	assert_true(cw.scan_targets().is_empty(), "nothing left to scan once it is taken")
+	await _free(cw)
+	cw = await _cave("pyro")
+	core = cw._core_node.find_child("Core", true, false)
+	assert_true(core == null or not core.visible, "the altar is empty when the explorer comes back")
+	assert_true(cw.scan_targets().is_empty(), "and has nothing to scan")
+	var signs := cw.find_children("*", "Label3D", true, false).filter(func(l): return l.visible and l.text == "봉인 코어")
+	assert_true(signs.is_empty(), "no sign over an empty altar")
+	await _free(cw)
