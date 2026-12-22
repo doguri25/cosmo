@@ -21,6 +21,8 @@ var sound_button: Button
 var intro_button: Button
 var close_button: Button
 var reset_button: Button           # "그래픽 자동 조절 초기화": only while the automatic step has lowered it
+var report_button: Button          # "보기": the device's numbers (DeviceReport), then in its place ...
+var report_label: Label            # ... the numbers
 var on_title := true               # opened from the title (the intro can be watched again from there)
 var with_mouse := not InputMode.is_mobile_device()   # a phone has no mouse to set
 var with_touch := InputMode.is_mobile_device() or DisplayServer.is_touchscreen_available()
@@ -29,6 +31,7 @@ var _scroll: ScrollContainer
 var _sound: SoundPanel
 var _closing := false
 var _narrow := false
+var _reported := false             # the numbers are shown (kept when the panel is built again)
 
 func _ready() -> void:
 	name = "SettingsPanel"
@@ -118,7 +121,7 @@ func _show_focus() -> void:
 
 ## The buttons by what they are, the same before and after the panel is built again.
 func _buttons() -> Dictionary:
-	var out := {"close": close_button, "sound": sound_button, "intro": intro_button, "reset": reset_button}
+	var out := {"close": close_button, "sound": sound_button, "intro": intro_button, "reset": reset_button, "report": report_button}
 	for id in choices:
 		for o in choices[id].buttons:
 			out[id + ":" + o] = choices[id].buttons[o]
@@ -154,6 +157,20 @@ func _fill() -> void:
 		intro_button = UIKit.button("인트로 다시 보기", "film", UIStyle.VIOLET, false, 18)
 		intro_button.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/intro.tscn"))
 		_row("이야기", "처음에 나온 장면을 다시 볼 수 있어요.", intro_button)
+	var report := VBoxContainer.new()
+	report_button = UIKit.button("숫자 보기", "help", UIStyle.PRIMARY, false, 18)
+	report_label = UIStyle.para(DeviceReport.now() if _reported else "", 16, UIStyle.TEXT)
+	report_label.visible = _reported
+	report_button.pressed.connect(_report)
+	report.add_child(report_button)
+	report.add_child(report_label)
+	_row("기기 상태", "게임이 느리거나 화면이 이상할 때, 누르고 화면을 찍어서 보여 주세요.", report)
+
+func _report() -> void:
+	_reported = true
+	report_label.text = DeviceReport.now()
+	report_label.visible = true
+	_scroll.ensure_control_visible.call_deferred(report_label)
 
 ## 높음 picked by hand gives back what the automatic step took: nothing is left to undo, its row goes.
 func _check_reset() -> void:

@@ -22,7 +22,7 @@ extends Node
 ## next landing), except the last, which only the settings screen takes back (no see-saw of qualities).
 
 const BUDGET_PX := 900000.0   # 3D pixels on a phone (design goal: at most 1 MP)
-const FLOOR_PX := 200000.0    # the lowest the governor goes (a phone: 0.26 of its 2532×1170 canvas, below one pixel per CSS pixel)
+const FLOOR_PX := 300000.0    # the lowest the governor goes (v4.9: about one pixel per CSS pixel of an upright phone; 200000 before)
 const STEP := 0.08            # scale per governor step
 const WINDOW_MS := 1000.0     # frame time is judged over windows this long ...
 const MIN_FRAMES := 8         # ... and at least this many frames (a single long frame is no window)
@@ -43,6 +43,7 @@ const FEATURE_MS := 36.0      # slower than this (a 30 Hz display's own pace is 
 const FEATURE_WINDOWS := 5    #     spent, this many windows in a row: a feature goes
 const LAST_WINDOWS := 30      #     (the last, the quality, does not come back by itself: a slow half minute)
 const SETTLE_MS := 12000.0    # ... but not in the first seconds of a world (shaders, streaming)
+const PHONE_SETTLE_MS := 8000.0   # v4.9: a phone's scale holds in the first seconds of a world, for the same reason
 const EASE_MS := 120000.0
 const MAX_STEP := 3
 
@@ -76,7 +77,7 @@ var _spent := false           # the last steps down bought nothing: the frame is
 var _heavy := 0               # windows in a row slower than FEATURE_MS with the scale spent
 var _eased_ms := 0.0          # ms in a row fast at the full scale
 var _eased := false           # a step was given back in this world
-var _settled_at := 0.0        # ms of play from which a slow window can cost a feature
+var _settled_at := 0.0        # ms of play from which a slow window can cost a feature (a phone: sharpness)
 
 static func is_mobile() -> bool:
 	if mobile_override >= 0:
@@ -148,7 +149,7 @@ func setup(w: Node) -> void:
 	_heavy = 0
 	_eased_ms = 0.0
 	_eased = false
-	_settled_at = _played_ms + SETTLE_MS
+	_settled_at = _played_ms + (PHONE_SETTLE_MS if _mobile else SETTLE_MS)
 	set_process(pinned <= 0.0)
 	if not vp.size_changed.is_connected(_on_resized):
 		vp.size_changed.connect(_on_resized)
@@ -244,7 +245,7 @@ func _judge(pace: float, fastest: float) -> void:
 			return
 	if pace > _slow_ms:
 		_fast = 0
-		if scale > floor_scale + 0.001 and _played_ms >= _hold_until:
+		if scale > floor_scale + 0.001 and _played_ms >= _hold_until and (not _mobile or _played_ms >= _settled_at):
 			_before_ms = pace
 			_probe_from = scale
 			_probe = 1

@@ -70,6 +70,7 @@ func _governor(quality := "low") -> Array:
 	var g := RenderBudget.new()
 	host.add_child(g)
 	g.setup(host)
+	g._settled_at = 0.0   # (v4.9: past the first seconds of a world)
 	g.set_process(false)   # frames fed by the test
 	return [host, g]
 
