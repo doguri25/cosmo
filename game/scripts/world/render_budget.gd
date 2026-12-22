@@ -24,6 +24,8 @@ extends Node
 const BUDGET_PX := 900000.0   # 3D pixels on a phone (design goal: at most 1 MP)
 const FLOOR_PX := 300000.0    # the lowest the governor goes (v4.9: about one pixel per CSS pixel of an upright phone; 200000 before)
 const STEP := 0.08            # scale per governor step
+const CRAWL := 2.0            # v4.9: a phone slower than this many times SLOW_MS goes CRAWL_STEPS down at once:
+const CRAWL_STEPS := 3.0      #     at 5 frames a second a window is long, and one step at a time took half a minute
 const WINDOW_MS := 1000.0     # frame time is judged over windows this long ...
 const MIN_FRAMES := 8         # ... and at least this many frames (a single long frame is no window)
 const TRIM := 0.1             # a window's slowest tenth is left out of its pace
@@ -249,7 +251,7 @@ func _judge(pace: float, fastest: float) -> void:
 			_before_ms = pace
 			_probe_from = scale
 			_probe = 1
-			_set_scale(maxf(scale - STEP, floor_scale))
+			_set_scale(maxf(scale - STEP * (CRAWL_STEPS if _mobile and pace > _slow_ms * CRAWL else 1.0), floor_scale))
 			steps_down += 1
 	elif pace < fast_ms:
 		_fast += 1

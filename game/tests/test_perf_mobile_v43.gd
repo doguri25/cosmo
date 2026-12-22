@@ -88,10 +88,10 @@ func test_governor_follows_the_frame_time() -> void:
 	var top := g.scale
 	assert_eq(top, g.base, "it starts at the budget's scale")
 	assert_true(g.floor_scale < g.base - RenderBudget.STEP * 2.0, "room for a few steps (%.3f..%.3f)" % [g.floor_scale, g.base])
-	_feed(g, 100.0, 1.0)
+	_feed(g, 88.0, 1.0)   # (v4.9: slower than CRAWL times SLOW_MS goes further at once, test_budget_v49)
 	assert_true(g.scale < top, "a slow second steps down (%.3f)" % g.scale)
 	var after_one := g.scale
-	_feed(g, 80.0, 1.0)   # faster than before: the step bought something; still slow: down again
+	_feed(g, 76.0, 1.0)   # faster than before: the step bought something; still slow: down again
 	assert_true(g.scale < after_one, "still slow but better: down again (%.3f)" % g.scale)
 	_feed(g, 64.0, 1.0)
 	_feed(g, 50.0, 1.0)
@@ -117,13 +117,13 @@ func test_governor_takes_back_a_step_that_buys_nothing() -> void:
 	var r := _governor()
 	var g: RenderBudget = r[1]
 	var top := g.scale
-	_feed(g, 100.0, 1.0)
+	_feed(g, 80.0, 1.0)
 	assert_true(g.scale < top, "stepped down")
-	_feed(g, 100.0, 1.0)
+	_feed(g, 80.0, 1.0)
 	assert_true(g.scale < top - RenderBudget.STEP * 1.5, "no faster yet: a second step before judging (vsync buckets)")
-	_feed(g, 100.0, 1.0)
+	_feed(g, 80.0, 1.0)
 	assert_eq(g.scale, top, "two steps bought nothing: both taken back")
-	_feed(g, 100.0, 10.0)
+	_feed(g, 80.0, 10.0)
 	assert_eq(g.scale, top, "and it does not try again at once (no see-saw)")
 	_done(r)
 

@@ -54,3 +54,22 @@ func test_never_below_300_000_pixels() -> void:
 	assert_true(px > 299000.0, "a readable picture (%d px)" % int(px))
 	assert_true(px < 320000.0, "all the help there is (%d px)" % int(px))
 	r[0].queue_free()
+
+func test_a_very_slow_phone_is_helped_within_seconds() -> void:
+	var r := _governor()
+	var g: RenderBudget = r[1]
+	var top := g.scale
+	g._settled_at = 0.0
+	for k in 20:   # 5 frames a second, all of it for the pixels: four seconds of it
+		g.observe(200.0 * pow(g.scale / top, 2.0))
+	assert_true(pow(g.scale / top, 2.0) < 0.55, "half the pixels are gone by then (%.2f of them left)" % pow(g.scale / top, 2.0))
+	r[0].queue_free()
+
+func test_a_slow_phone_that_pixels_do_not_help_stays_sharp() -> void:
+	var r := _governor()
+	var g: RenderBudget = r[1]
+	var top := g.scale
+	g._settled_at = 0.0
+	_feed(g, 200.0, 6.0)   # as slow with fewer pixels
+	assert_near(g.scale, top, 0.0001, "what was tried is taken back")
+	r[0].queue_free()
