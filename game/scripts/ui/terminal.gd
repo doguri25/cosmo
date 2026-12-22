@@ -52,7 +52,8 @@ var _warp_cards := {}         # planet id -> its UIKit.Fold on the page
 var _narrow := false
 var academy_view := "concepts"
 var _feedback := {}           # last quiz answer: {q, ok, reward}
-var _quiz_round := 0               # questions gone past once every one of the level was answered
+var _quiz_round := 0               # questions gone past
+var _round_from := 0               # and where among them every one of the level had been answered
 var _puzzle_key := ""
 var _puzzle_qs: Array = []
 var _puzzle_i := 0
@@ -1493,11 +1494,12 @@ func current_quiz() -> Dictionary:
 	var pool := Education.quiz(GameState.edu_level)
 	for q in pool:
 		if not GameState.quiz_done.has(q["id"]) and not GameState.quiz_tried.has(q["id"]):
+			_round_from = _quiz_round + 1
 			return q
 	# all of them answered: round again, the ones answered wrong first
 	var wrong := pool.filter(func(q): return not GameState.quiz_done.has(q["id"]))
 	pool = wrong + pool.filter(func(q): return GameState.quiz_done.has(q["id"]))
-	return pool[_quiz_round % pool.size()] if not pool.is_empty() else {}
+	return pool[maxi(0, _quiz_round - _round_from) % pool.size()] if not pool.is_empty() else {}
 
 ## `다음 문제`.
 func next_quiz() -> void:

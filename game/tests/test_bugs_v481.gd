@@ -243,6 +243,57 @@ func test_the_sound_panel_leaves_the_time_of_the_last_game() -> void:
 	DirAccess.remove_absolute(GameState.slot_path("free"))
 	await tree.process_frame
 
+## All of a level answered: the wrong ones come first again, however many questions this landing has seen
+## (the count of them carried over, and the round began somewhere among the solved ones).
+func test_the_second_round_of_the_quiz_begins_with_the_wrong_ones() -> void:
+	var w = load("res://tests/stub_ui_world.gd").new()
+	tree.root.add_child(w)
+	var t = load("res://scripts/ui/terminal.gd").new()
+	t.world = w
+	w.add_child(t)
+	var pool: Array = load("res://data/education.gd").quiz(GameState.edu_level)
+	for i in pool.size() - 10:   # solved on earlier landings
+		GameState.quiz_done[pool[i]["id"]] = true
+		GameState.quiz_tried[pool[i]["id"]] = true
+	t.open("academy:quiz")
+	var wrong := []
+	for i in 10:
+		var q: Dictionary = t.current_quiz()
+		var ok := i % 3 != 0
+		if not ok:
+			wrong.append(q["id"])
+		t.answer(q["id"], int(q["answer"]) if ok else (int(q["answer"]) + 1) % q["choices"].size())
+		t.next_quiz()
+	var again := []
+	for i in wrong.size():
+		var q: Dictionary = t.current_quiz()
+		again.append(q["id"])
+		t.answer(q["id"], int(q["answer"]))
+		t.next_quiz()
+	assert_eq(again, wrong, "the four answered wrong, in their order")
+	await _free(w)
+
+# ------------------------------------------------------------------ gear
+## A river burns in the physics step, 60 times a second; on a screen of 240 Hz half of the frames between
+## two steps counted as rest, and a resist suit wore 5 % where its card says 10.
+func test_a_resist_suit_wears_the_same_on_a_fast_screen() -> void:
+	GameState.set_item("heat_coat", 1)
+	var burn := func(): GameState.resist_factor("heat")
+	tree.physics_frame.connect(burn)
+	await tree.physics_frame
+	await tree.process_frame
+	GameState.set_item("heat_coat", 1)
+	for i in 60:   # (the test run draws about 150 frames a second)
+		GameState.tick_gear(0.05)
+		await tree.process_frame
+	tree.physics_frame.disconnect(burn)
+	assert_near(100.0 - GameState.durability("heat_coat"), 1.5, 0.03, "3 s of cutting harm: 1.5 %")
+	for i in 4:
+		await tree.physics_frame
+	var left := GameState.durability("heat_coat")
+	GameState.tick_gear(1.0)
+	assert_eq(GameState.durability("heat_coat"), left, "and nothing once it stopped")
+
 # ------------------------------------------------------------------ the story's end
 ## The last mission's "임무 완료", its reward (or the 2,000 CR paid back) were never told when the ending
 ## followed in the same talk: the notices wait for the dialogue to close, and the ending took its place.

@@ -40,7 +40,9 @@ var visited := {}         # planet_id -> true
 var items := {}
 var consumables := {}     # v4.6: consumable id -> count (1..Items.CONSUMABLE_MAX)
 var _since_hit := 0.0     # seconds since the suit last took damage (the nano mend waits MEND_WAIT s)
-var _resist_seen := {}    # resist gear id -> the frame it last cut damage (worn by tick_gear while it works)
+## resist gear id -> [in a physics step?, the step or drawn frame] it last cut damage in (tick_gear wears it while
+## it works). v4.8.1: a river burns in physics steps, and a fast screen draws several frames to a step.
+var _resist_seen := {}
 const MEND_WAIT := 5.0
 var claimed := {}         # chapter_id -> true (reward paid)
 var journal: Array = []   # [{title, body, planet}]
@@ -368,7 +370,8 @@ func resist_factor(channel: String, blow: bool = false) -> float:
 		if blow:
 			wear(id, 2.0)
 		else:
-			_resist_seen[id] = Engine.get_process_frames()
+			var step := Engine.is_in_physics_frame()
+			_resist_seen[id] = [step, Engine.get_physics_frames() if step else Engine.get_process_frames()]
 	return f
 
 ## Called by the world every frame while the explorer plays: wears the resist suits that cut damage
@@ -376,9 +379,10 @@ func resist_factor(channel: String, blow: bool = false) -> float:
 func tick_gear(dt: float) -> void:
 	if dead or menu_open or dt <= 0.0:
 		return
-	var now := Engine.get_process_frames()
 	for id in _resist_seen.keys():
-		if now - int(_resist_seen[id]) <= 1:
+		var seen: Array = _resist_seen[id]
+		var now := Engine.get_physics_frames() if seen[0] else Engine.get_process_frames()
+		if now - int(seen[1]) <= 1:
 			wear(id, dt)
 		else:
 			_resist_seen.erase(id)
