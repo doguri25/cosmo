@@ -185,6 +185,8 @@ func _rebuild() -> void:
 	_build()
 	move_child(_dim, 0)
 	move_child(_frame, 1)   # (the settings stay on top)
+	if settings_panel() != null:
+		UIKit.hold_focus(settings_panel())
 	_frame.visible = shown
 	if visible:
 		show_tab(tab if tab != "" else opening_tab())
@@ -339,14 +341,21 @@ func open_settings(alone: bool = false) -> void:
 	s.hud_mode_picked.connect(func(m: String):
 		if world != null and world.get("hud") != null:
 			world.hud.set_hud_mode(m))
+	var at := _page_buttons().find(get_viewport().gui_get_focus_owner())
 	s.closed.connect(func():
 		if alone:
 			close_terminal()
 			_frame.visible = true
 		else:
 			_page_stamp = -1   # the level or the word size may be another now
-			show_tab(tab))
+			show_tab(tab)
+			var bs := _page_buttons()   # the highlight goes back to the button it was on (the page is a new one)
+			if at >= 0 and at < bs.size():
+				bs[at].grab_focus())
 	add_child(s)
+
+func _page_buttons() -> Array:
+	return _content.find_children("*", "BaseButton", true, false)
 
 func settings_panel() -> SettingsPanel:
 	for c in get_children():
@@ -406,11 +415,14 @@ func _choose(n: int) -> bool:
 			return true
 	return false
 
-## Enter with no highlighted button: the page's main action (next question).
+## Enter with no highlighted button: the page's main action (next question). A highlighted one acts
+## itself, when the key comes up.
 func _enter() -> bool:
+	var f := get_viewport().gui_get_focus_owner()
+	if f is BaseButton and is_ancestor_of(f):
+		return false
 	if tab == "academy" and academy_view == "quiz" and not _feedback.is_empty():
-		_feedback = {}
-		show_tab("academy")
+		next_quiz()
 		return true
 	return false
 

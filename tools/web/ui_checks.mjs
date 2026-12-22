@@ -13,6 +13,15 @@ export async function uiChecks(browser, { run, game, outDir, waitScene }) {
 
   // a new player at a computer: Enter means the next step on every page
   await run(browser, "ui-desktop-title", title, "title", "", { settle: 1500, context: DESK }, async (page) => {
+    for (const key of ["ArrowDown", "ArrowDown", "Enter"]) {   // 설정 by the arrows: Enter is that button's
+      await page.keyboard.press(key);
+      await page.waitForTimeout(400);
+    }
+    await shot(page, "ui-desktop-title-settings");
+    if (await page.evaluate(() => window.__exolens.detail) === "mode") throw new Error("Enter on 설정 began a new game");
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(400);
+    await page.keyboard.press("ArrowUp");   // back to 새로 시작
     for (const step of ["mode", "role", "planet"]) {
       await page.keyboard.press("Enter");
       await waitScene(page, "title", step, 15000);

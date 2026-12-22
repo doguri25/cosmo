@@ -65,6 +65,7 @@ func _ready() -> void:
 	_refresh()
 	Audio.play("ui_open", -14.0)
 	UIStyle.slide_in(_card, 0.0, Vector2(0, 24), 0.28)
+	UIKit.hold_focus(self)
 	(sliders["master"] as HSlider).call_deferred("grab_focus")
 
 func _row(key: String, title: String) -> HBoxContainer:
@@ -134,6 +135,7 @@ func close() -> void:
 	_closing = true
 	GameState.save_game()
 	Audio.play("ui_close", -14.0)
+	UIKit.hold_focus(self, false)
 	closed.emit()
 	queue_free()
 

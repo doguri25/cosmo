@@ -103,6 +103,15 @@ class ActionBar extends PanelContainer:
 		row.add_child(b)
 		return b
 
+# ------------------------------------------------------------------ focus
+## A panel over a screen has the keys for itself: what stands beside it in the tree (behind it on the
+## screen) takes no focus while it is up, so the arrows and Tab stay in the panel and Enter presses
+## nothing behind it. `on` false: when it closes.
+static func hold_focus(panel: Control, on: bool = true) -> void:
+	for c in panel.get_parent().get_children():
+		if c is Control and c != panel:
+			(c as Control).focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED if on else Control.FOCUS_BEHAVIOR_INHERITED
+
 # ------------------------------------------------------------------ segmented choice
 ## A row of buttons of which exactly one is on: [보통 | 크게]. ← → move between them, Enter picks.
 class Segmented extends HBoxContainer:

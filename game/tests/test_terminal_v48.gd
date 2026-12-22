@@ -329,3 +329,41 @@ func test_the_lists_work_from_the_keyboard() -> void:
 	assert_true(t._codex_folds["glacies"].is_open(), "Enter opens a list")
 	P.key(_vp, KEY_ESCAPE)
 	assert_false(t.visible, "Esc closes")
+
+# ------------------------------------------------------------------ Enter in the quiz
+## Enter after an answer is `다음 문제`: with every question of the level answered it showed the same one again.
+func test_enter_goes_on_to_the_next_question() -> void:
+	var t = await _terminal("novaterra")
+	for q in load("res://data/education.gd").quiz(GameState.edu_level):
+		GameState.quiz_done[q["id"]] = true
+	t.open("academy:quiz")
+	var before := ""
+	for i in 4:
+		var q: Dictionary = t.current_quiz()
+		assert_true(q["id"] != before, "question %d is another one (%s)" % [i, q["id"]])
+		before = q["id"]
+		P.key(_vp, KEY_1)
+		assert_false(t._feedback.is_empty(), "answered")
+		P.key(_vp, KEY_ENTER)
+		assert_true(t._feedback.is_empty(), "Enter: on")
+
+## With a button highlighted Enter is that button's (it acts when the key comes up): one step, not two.
+func test_enter_on_a_button_of_the_quiz_is_that_buttons() -> void:
+	var t = await _terminal("novaterra")
+	t.open("academy:quiz")
+	P.key(_vp, KEY_1)
+	var at: int = t._quiz_round
+	var other: Button = t._content.find_children("*", "Button", true, false).filter(func(b): return b.focus_mode == Control.FOCUS_ALL and not b.disabled and b.text != "다음 문제")[0]
+	var pressed := []
+	other.pressed.connect(func(): pressed.append(other.text))
+	other.grab_focus()
+	P.key(_vp, KEY_ENTER)
+	assert_eq(pressed.size(), 1, "the highlighted button was pressed")
+	t.academy_view = "quiz"
+	t._feedback = {"q": t.current_quiz(), "ok": true, "reward": 0, "again": false}
+	t.show_tab("academy")
+	at = t._quiz_round
+	var nxt: Button = t._content.find_children("*", "Button", true, false).filter(func(b): return b.text == "다음 문제")[0]
+	nxt.grab_focus()
+	P.key(_vp, KEY_ENTER)
+	assert_eq(t._quiz_round, at + 1, "다음 문제: one question on")
