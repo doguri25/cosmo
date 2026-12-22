@@ -44,6 +44,8 @@ const COLUMNS := "basalt_columns"
 const FOOT := {"rock_a": 1.1, "rock_b": 1.8, "rock_c": 0.9, "crystal_cluster": 0.9, "cactus_prism": 0.5, "obsidian_pillar": 1.4,
 	"ice_spire": 1.6, "monolith": 1.1, "obelisk_glyph": 1.0, "rib_fossil": 3.5, "alien_tree_jungle": 0.8, "alien_tree_mushroom": 0.7,
 	"basalt_columns": 2.0}
+## v4.8: models whose "Glow" surface is crystal: [foot (object y), metres it darkens over, light held inside]
+const CRYSTAL := {"crystal_cluster": [-0.6, 0.9, 0.5], "cactus_prism": [-2.0, 1.4, 0.3]}
 ## how deep a model already reaches below its origin (m, before scaling): rocks are sunk ~22% in
 ## their own model, so they only go lower where the ground falls away more than that
 const BURY := {"rock_a": 0.4, "rock_b": 0.6, "rock_c": 0.75}
@@ -713,7 +715,11 @@ func _emit(model: String, buckets: Dictionary, skin: Color, glow: Color) -> void
 		var pxf: Transform3D = part["xform"]
 		var mats := []
 		for s in mesh.get_surface_count():
-			mats.append(ModelLib.tinted(mesh.surface_get_material(s), skin, glow))
+			var base := mesh.surface_get_material(s)
+			if CRYSTAL.has(model) and base != null and base.resource_name.begins_with("Glow"):   # v4.8 §G8: light held inside
+				mats.append(CaveLook.crystal(glow, CRYSTAL[model][0], CRYSTAL[model][1], CRYSTAL[model][2]))
+			else:
+				mats.append(ModelLib.tinted(base, skin, glow))
 		for rk in buckets:
 			var list: Array = buckets[rk]
 			var mm := MultiMesh.new()
