@@ -515,14 +515,15 @@ func test_menu_buttons_are_finger_sized_on_phones() -> void:
 		await tree.process_frame
 	UIStyle.fit_fingers(null, false)
 
-# The interact prompt names the E key; with the touch controls up it names the 상호 button instead.
+# The interact prompt names the E key; with the touch controls up it names no key: v4.8 the button itself
+# lights up and takes the name of the thing (test_touch_v48), so the prompt is what happens alone.
 func test_interact_prompt_names_the_touch_button() -> void:
-	assert_eq(HUDScript.prompt_text("E · 탐사정 (보급 · 행성·지역 이동)", true), "상호 · 탐사정 (보급 · 행성·지역 이동)", "touch: the 상호 button")
+	assert_eq(HUDScript.prompt_text("E · 탐사정 (보급 · 행성·지역 이동)", true), "탐사정 (보급 · 행성·지역 이동)", "touch: no key")
 	assert_eq(HUDScript.prompt_text("E · 탐사정 (보급 · 행성·지역 이동)", false), "E · 탐사정 (보급 · 행성·지역 이동)", "keyboard: E")
 	assert_eq(HUDScript.prompt_text("", true), "", "no prompt")
 	var got: Array = await _hud_on(Vector2(1463, 720), 0.5125)
 	Events.interact_prompt.emit("E · 지표로 나가기")
-	assert_eq(got[1].interact_label.text, "상호 · 지표로 나가기", "the HUD shows the touch wording once the touch controls are up")
+	assert_eq(got[1].interact_label.text, "지표로 나가기", "the HUD shows the touch wording once the touch controls are up")
 	got[0].queue_free()
 	await tree.process_frame
 

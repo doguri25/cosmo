@@ -39,7 +39,6 @@ const MISSION_SEC := 6.0
 const MENU_SEC := 8.0
 const TAP_SLIDE := 24.0        # v4.5.2 (D4): a menu item works on a tap: moved less than this
 const TAP_SEC := 0.5           # and held less than this
-const TOOL_NAME_SEC := 1.5
 const CARD_GAP := 12.0
 const CARD_FRAC := 0.45        # wide screens: the banner is at most this share of the width
 const THUMB := Vector2(96, 60) # the banner's picture
@@ -139,9 +138,8 @@ var _rocket_shown := Vector2i(-1, -1)
 var _info_t := 0.0                # world readouts refresh at 4 Hz (and at once on quest changes)
 var _low_shown := Vector2i(-1, -1)   # oxygen / suit below 25 % as last coloured (v4.2 §8)
 var _tool_box := {}
-var _tool_tags := {}              # tool id -> its number label (the tool's name shows there briefly)
+var _tool_tags := {}              # tool id -> the label with its name
 var _active_tool := ""
-var _tool_name_left := 0.0
 var _details_left := 0.0
 var _mission_left := 0.0
 var _menu_left := 0.0
@@ -182,6 +180,7 @@ var _map_px := MAP_PX
 var _panel_w := PANEL_W
 var _info_w := INFO_W
 var _hot_px := HOT_PX
+var _hot_w := HOT_PX              # a tool button's width: its name fits (v4.8 U4)
 var _hot_rect := Rect2()           # the tool bar where it is (centred; moved left of touch buttons)
 var _prompt_h := 34.0
 var _right_end := 0.0              # bottom of the right column (radar, info line, menu button)
@@ -326,21 +325,29 @@ func _size_for_touch(sz: Vector2) -> void:
 	_radar.offset_left = -(16.0 + _map_px + 16.0)
 	_radar.offset_right = -16.0
 	_hot_px = _fp(HOT_PX) if on else maxf(HOT_PX, UIStyle.finger)
+	_show_tool_tags()
+	var any: Label = _tool_tags["scanner"]
+	var words := 0.0
+	for id in _tool_tags:
+		words = maxf(words, any.get_theme_font("font").get_string_size(_tool_tags[id].text, HORIZONTAL_ALIGNMENT_LEFT, -1, any.get_theme_font_size("font_size")).x)
+	_hot_w = maxf(_hot_px, ceilf(words) + 14.0)
+	_hot_px = maxf(_hot_px, 30.0 + any.get_theme_font("font").get_height(any.get_theme_font_size("font_size")))
 
 ## The tool bar (centred at the bottom) and the interact prompt above it.
 func _size_bottom(sz: Vector2) -> void:
-	var on := touch != null
-	var w := _hot_px * 3.0 + 16.0
+	var w := _hot_w * 3.0 + 16.0
+	var name_h := 0.0
+	for id in _tool_tags:
+		name_h = maxf(name_h, (_tool_tags[id] as Label).get_combined_minimum_size().y)
 	for b in hotbar.get_children():
-		b.custom_minimum_size = Vector2(_hot_px, _hot_px)
+		b.custom_minimum_size = Vector2(_hot_w, _hot_px)
 		var ic: Control = b.get_meta("icon")
-		ic.custom_minimum_size = Vector2.ONE * roundf(_hot_px * (0.62 if on else 0.52))
+		ic.custom_minimum_size = Vector2.ONE * floorf(_hot_px - name_h - 6.0)
 	_hot_rect = Rect2(sz.x * 0.5 - w * 0.5, sz.y - 16.0 - _hot_px, w, _hot_px)
 	hotbar.offset_left = -w * 0.5
 	hotbar.offset_right = w * 0.5
 	hotbar.offset_top = -(16.0 + _hot_px)
 	hotbar.offset_bottom = -16.0
-	_show_tool_tags()
 	_prompt_h = ceilf(interact_label.get_theme_font("font").get_height(interact_label.get_theme_font_size("font_size")) + 10.0)
 	_prompt_row.offset_bottom = -(16.0 + _hot_px + 8.0)
 	_prompt_row.offset_top = _prompt_row.offset_bottom - _prompt_h
@@ -483,12 +490,13 @@ func _place_touch(sz: Vector2) -> void:
 		touch_rects = rects
 		touch.place(rects)
 	var b: Rect2 = rects["bounds"]
-	var w := _hot_px * 3.0 + 16.0
+	var w := _hot_w * 3.0 + 16.0
 	var hb := Rect2(sz.x * 0.5 - w * 0.5, hotbar_top, w, _hot_px)
 	var shift := minf(0.0, b.position.x - 12.0 - hb.end.x) if hb.intersects(b.grow(12.0)) else 0.0
 	hotbar.offset_left = -w * 0.5 + shift
 	hotbar.offset_right = w * 0.5 + shift
 	_hot_rect = Rect2(hb.position + Vector2(shift, 0.0), hb.size)
+	touch.set_rest(sz, _hot_rect)
 	var row_top := hotbar_top - 8.0 - _prompt_h
 	var m := (sz.x - b.position.x + 12.0) if Rect2(0.0, row_top, sz.x, _prompt_h).intersects(b) else 0.0
 	if sz.x - 2.0 * m < interact_label.get_combined_minimum_size().x + 8.0:
@@ -953,7 +961,7 @@ func _on_lens(t: String) -> void:
 	if not warn_band.visible and not _lens_held:
 		unfold_mission()
 
-## Counts the folds down (every frame; tests drive it): details, mission, the touch menu, the tool name.
+## Counts the folds down (every frame; tests drive it): details, mission, the touch menu.
 func tick_folds(dt: float) -> void:
 	if _details_left > 0.0:
 		_details_left -= dt
@@ -968,10 +976,6 @@ func tick_folds(dt: float) -> void:
 		_menu_left -= dt
 		if _menu_left <= 0.0:
 			open_menu(false)
-	if _tool_name_left > 0.0:
-		_tool_name_left -= dt
-		if _tool_name_left <= 0.0:
-			_show_tool_tags()
 
 # ------------------------------------------------------------------ build
 func _build() -> void:
@@ -1193,9 +1197,10 @@ func _build_radar() -> void:
 	counters.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_radar_info.add_child(counters)
 
-## v4.4: the interact prompt ("E · 탐사정 …") names the 상호 button once the touch controls are up.
+## The interact prompt ("E · 탐사정 …"). v4.8 U4: with the touch controls up the 상호 button itself
+## lights up and is named after the thing, so the line says only what is there.
 static func prompt_text(t: String, touch_on: bool) -> String:
-	return "상호 · " + t.substr(4) if touch_on and t.begins_with("E · ") else t
+	return t.substr(4) if touch_on and t.begins_with("E · ") else t
 
 ## A HUD button's text: the key it stands for, except on touch screens, which have no keys.
 static func button_text(label: String, key: String, touch_on: bool) -> String:
@@ -1290,7 +1295,7 @@ func _build_bottom() -> void:
 		ic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		inner.add_child(ic)
 		b.set_meta("icon", ic)
-		var tag := UIStyle.label(spec[0], 16, UIStyle.PRIMARY, "heavy")
+		var tag := UIStyle.label(spec[1], 16, UIStyle.TEXT, "heavy")
 		tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		inner.add_child(tag)
 		_tool_tags[spec[2]] = tag
@@ -1302,15 +1307,10 @@ func _build_bottom() -> void:
 	toast_box.name = "Toasts"
 	_g_full.add_child(toast_box)
 
-## Under each tool its key (keyboards) — or, for TOOL_NAME_SEC after a change, the chosen tool's name.
+## v4.8 U4: under each tool its name, on a keyboard with its key ("1 스캐너").
 func _show_tool_tags() -> void:
-	var keys := touch == null and not DisplayServer.is_touchscreen_available()
 	for spec in TOOLS:
-		var tag: Label = _tool_tags[spec[2]]
-		var naming: bool = _tool_name_left > 0.0 and spec[2] == _active_tool
-		tag.text = spec[1] if naming else spec[0]
-		tag.visible = naming or keys
-		tag.add_theme_color_override("font_color", UIStyle.TEXT if naming else UIStyle.PRIMARY)
+		(_tool_tags[spec[2]] as Label).text = spec[1] if touch != null else "%s %s" % [spec[0], spec[1]]
 
 func _build_warning() -> void:
 	warn_band = PanelContainer.new()
@@ -1542,8 +1542,6 @@ func _process(dt: float) -> void:
 			b.add_theme_stylebox_override("normal", _tool_box[String(b.name)][1 if on else 0])
 			b.modulate = Color.WHITE if on else Color(1, 1, 1, 0.72)
 		target_bar.add_theme_stylebox_override("fill", _bar_fill(UIStyle.ROSE if cur == "laser" else (UIStyle.PRIMARY if cur != "" else UIStyle.GREEN)))
-		_tool_name_left = TOOL_NAME_SEC if cur != "" else 0.0
-		_show_tool_tags()
 	_update_reticle(cur, dt)
 	update_threat(dt)
 	tick_cards(dt)

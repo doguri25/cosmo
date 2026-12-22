@@ -122,11 +122,33 @@ static func on_button(b: Button, name: String, px: float = 26.0, after: bool = f
 	b.queue_redraw()
 	return b
 
+## Puts the icon over a styled button's words, the two centred together. (The Button's own icon on top
+## counts the height of the words twice: buttons grew into their neighbours.)
+static func over_button(b: Button, name: String, px: float) -> Button:
+	var had: float = b.get_meta("glyph_top", 0.0)
+	for st in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
+		var sb := b.get_theme_stylebox(st)
+		if sb is StyleBoxFlat and b.has_theme_stylebox_override(st):
+			sb.content_margin_top += px - had
+	b.set_meta("glyph", name)
+	b.set_meta("glyph_px", px)
+	b.set_meta("glyph_top", px)
+	var paint := _paint.bind(b)
+	if not b.draw.is_connected(paint):
+		b.draw.connect(paint)
+	b.update_minimum_size()
+	b.queue_redraw()
+	return b
+
 static func _paint(b: Button) -> void:
 	var t := tex(b.get_meta("glyph"), b.get_meta("glyph_px"))
 	if t == null:
 		return
 	var px: float = b.get_meta("glyph_px")
+	if b.has_meta("glyph_top"):
+		var high := px + b.get_theme_font("font").get_height(b.get_theme_font_size("font_size"))
+		b.draw_texture_rect(t, Rect2((b.size.x - px) * 0.5, (b.size.y - high) * 0.5, px, px), false, _ink(b))
+		return
 	var after: bool = b.get_meta("glyph_after")
 	var sb := b.get_theme_stylebox("normal")
 	var room := Rect2(sb.get_margin(SIDE_LEFT), 0, b.size.x - sb.get_minimum_size().x, b.size.y)
@@ -137,6 +159,10 @@ static func _paint(b: Button) -> void:
 	if b.alignment == HORIZONTAL_ALIGNMENT_LEFT:
 		x0 = room.position.x
 	var x := x0 + w + 10.0 if after else x0 - 10.0 - px
+	b.draw_texture_rect(t, Rect2(x, (b.size.y - px) * 0.5, px, px), false, _ink(b))
+
+## The colour of the button's words in its state now.
+static func _ink(b: Button) -> Color:
 	var col := "font_color"
 	match b.get_draw_mode():
 		BaseButton.DRAW_PRESSED:
@@ -147,7 +173,7 @@ static func _paint(b: Button) -> void:
 			col = "font_hover_pressed_color"
 		BaseButton.DRAW_DISABLED:
 			col = "font_disabled_color"
-	b.draw_texture_rect(t, Rect2(x, (b.size.y - px) * 0.5, px, px), false, b.get_theme_color(col))
+	return b.get_theme_color(col)
 
 ## Drops the cached pictures (the test runner's exit; nothing else needs it).
 static func clear() -> void:

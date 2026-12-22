@@ -36,6 +36,7 @@ func _initialize() -> void:
 		DirAccess.remove_absolute(gs.settings_path())
 		gs.quality_mode = "auto"
 		gs._take_settings({})
+		load("res://scripts/player/input_mode.gd").reset()   # nor a finger that played
 		for m in script.get_script_method_list():
 			var name: String = m["name"]
 			if not name.begins_with("test_"):

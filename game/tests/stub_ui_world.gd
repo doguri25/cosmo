@@ -7,6 +7,9 @@ class StubPlayer extends Node3D:
 	var flashlight := 0
 	var rocket_active := false
 	var controls_enabled := true
+	var input_move := Vector2.ZERO
+	var touch_jump := false
+	var touch_jump_held := false
 	var turned := Vector2.ZERO
 	func toggle_flashlight() -> void:
 		flashlight += 1

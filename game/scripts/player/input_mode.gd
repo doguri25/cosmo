@@ -5,6 +5,7 @@ extends RefCounted
 
 static var web_probe := Callable()   # tests: stands in for the page's report (_page_hints)
 static var _handheld := -1           # the cached answer (-1: not asked yet)
+static var fingers := false          # v4.8 U4: the touch controls came up (TouchControls.show_controls)
 
 static func is_real_mouse(event: InputEvent) -> bool:
 	return event is InputEventMouse and event.device != InputEvent.DEVICE_ID_EMULATION
@@ -18,6 +19,11 @@ static func is_mobile_device() -> bool:
 	if _handheld < 0:
 		_handheld = 1 if _detect() else 0
 	return _handheld == 1
+
+## v4.8 U4: the player plays with fingers — a phone or tablet, or a touch laptop once a finger has
+## played: hints then name buttons, not keys.
+static func by_touch() -> bool:
+	return fingers or is_mobile_device()
 
 static func _detect() -> bool:
 	if OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios"):
@@ -46,3 +52,4 @@ static func _page_hints() -> Dictionary:
 ## Forget the cached answer (tests).
 static func reset() -> void:
 	_handheld = -1
+	fingers = false
