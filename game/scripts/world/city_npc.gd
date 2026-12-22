@@ -70,7 +70,7 @@ func setup(npc_id: String, player: Node3D) -> void:
 	var tint := Color(skin.r, skin.g, skin.b, 0.0)
 	if not low and Crowd.NPC_FACE.has(npc_id):   # T10b: their own face tile (the portrait kit's head)
 		tint = Crowd.with_face(tint, Crowd.NPC_FACE[npc_id])
-	mi.set_instance_shader_parameter("tint_cd", tint)
+	Crowd.wear(mi, tint)
 	for b in skel.get_bone_count():
 		_b[skel.get_bone_name(b)] = b
 		_rest[skel.get_bone_name(b)] = skel.get_bone_rest(b).origin

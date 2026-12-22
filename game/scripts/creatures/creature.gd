@@ -172,6 +172,7 @@ func setup(sp: Dictionary, pos: Vector3, field, wl: float, phase: float) -> void
 		_model.add_child(_far)
 	Lighting.add_rim(_model, col.lightened(0.25), 0.75)
 	_label = ModelLib.label3d("", 36, Color(0.75, 1.0, 0.9))
+	Legible.leave(_label)   # (_size_name keeps it readable)
 	_name_y = maxf((1.0 * s + 0.4) if is_swimmer() else (2.6 * s + 0.6), _model_top(_model, sp["archetype"]) * s + 0.45)
 	_size_name(0.0)
 	_label.visibility_range_end = maxf(NAME_RANGE, _name_y + 20.0)   # (a giant's hangs high over it)

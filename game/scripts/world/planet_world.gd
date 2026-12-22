@@ -457,7 +457,10 @@ func _build_pod() -> void:
 	var beacon: Node3D = load("res://assets/thirdparty/beacon.glb").instantiate()
 	beacon.position = _pod_pos + Vector3(7, hf.height_at(l.x + 7, l.y + 3) - _pod_pos.y, 3)
 	add_child(beacon)
-	var tag := ModelLib.label3d("탐사정 · 보급 / 워프 / 지역 이동", 40, Color("#7dd3fc"))
+	var tag := ModelLib.label3d("탐사정", 48, Color("#e0f2fe"))   # (what it is for: the prompt beside it)
+	tag.pixel_size = 0.036   # large: it is read from afar, before the sky and its own beam
+	tag.outline_size = 16
+	tag.outline_modulate = Color(0.02, 0.07, 0.12, 0.9)
 	tag.position = _pod_pos + Vector3(0, 9.0, 0)
 	tag.visibility_range_end = 120.0
 	tag.visibility_range_begin = POD_TAG_FROM   # (nearer, it hangs behind the HUD's top row, cut off)

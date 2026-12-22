@@ -66,6 +66,7 @@ func setup(sp: Dictionary, pos: Vector3, field, wl: float, phase: float) -> void
 	add_child(_mm)
 	_scatter_fish()
 	_label = ModelLib.label3d("", 36, Color(0.75, 1.0, 0.9))
+	Legible.leave(_label)   # (_size_name keeps it readable)
 	_label.visibility_range_end = NAME_RANGE
 	_name_y = 1.2
 	add_child(_label)

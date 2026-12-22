@@ -87,4 +87,5 @@ static func label3d(text: String, size: int = 48, col: Color = Color.WHITE) -> L
 	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	l.no_depth_test = false
 	l.fixed_size = false
+	Legible.watch(l)
 	return l

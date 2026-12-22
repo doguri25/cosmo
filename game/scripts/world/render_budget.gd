@@ -153,6 +153,7 @@ func setup(w: Node) -> void:
 	_eased = false
 	_settled_at = _played_ms + (PHONE_SETTLE_MS if _mobile else SETTLE_MS)
 	set_process(pinned <= 0.0)
+	Legible.fit_all(w.get_tree())
 	if not vp.size_changed.is_connected(_on_resized):
 		vp.size_changed.connect(_on_resized)
 	_publish()
@@ -292,6 +293,8 @@ func _set_scale(s: float) -> void:
 	scale = s
 	if world != null and is_instance_valid(world):
 		world.get_viewport().scaling_3d_scale = s
+		if world.is_inside_tree():
+			Legible.fit_all(world.get_tree())
 
 ## The 3D size now (perf tools: window.__exolens_render on the web).
 func render_info() -> Dictionary:

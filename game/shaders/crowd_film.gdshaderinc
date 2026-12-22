@@ -49,7 +49,9 @@ uniform float fill = 0.0;         // T10c: the character fill (backlit and night
 uniform vec3 rim_tint = vec3(1.0, 0.96, 0.9);
 
 #ifdef FILM_SKINNED
-instance uniform vec4 tint_cd = vec4(1.0, 1.0, 1.0, 0.0);
+// v4.9: a value of the person's own material (Crowd.wear), not a per-instance one: the web's shaders reach
+// 256 rows of the engine's instance buffer, 16 to an object, so everybody past the 16th had black skin
+uniform vec4 tint_cd = vec4(1.0, 1.0, 1.0, 0.0);
 #endif
 
 varying vec4 tint;

@@ -108,10 +108,85 @@ func test_the_pods_name_shows_from_where_it_is_clear_of_the_hud() -> void:
 	await w.load_planet("novaterra")
 	var tag: Label3D = null
 	for l in w.find_children("*", "Label3D", true, false):
-		if (l as Label3D).text.begins_with("탐사정 ·"):
+		if (l as Label3D).text == "탐사정":
 			tag = l
 	assert_true(tag != null, "the pod has a name")
 	var from: Vector3 = w.spawn_point()
 	assert_true(tag.visibility_range_begin > Vector2(from.x - tag.position.x, from.z - tag.position.z).length() + 1.0, "not over the start")
-	assert_true(tag.visibility_range_begin < 40.0 and tag.visibility_range_end > 100.0, "from afar it shows the way back")
+	var was := tree.root.size
+	await tree.process_frame
+	tree.root.size = Vector2i(1280, 720)   # (headless: a window of 64 x 64, again after each frame)
+	Legible.fit_all(tree)
+	var ends := tag.visibility_range_end
+	tree.root.size = was   # (RenderBudget fits them again)
+	assert_true(tag.visibility_range_begin < 40.0 and ends > 55.0, "from afar it shows the way back (to %.0f m)" % ends)
+	assert_true(Legible.reach(tag.font_size * tag.pixel_size, 766.0) > tag.visibility_range_begin + 30.0, "on the slowest phone too")
 	w.free()
+
+# ------------------------------------------------------------------ words that can be read
+## A phone's 3D is drawn at a part of the screen's resolution: far signs were smears of three pixels a letter.
+func _sign(vp: SubViewport, size: int, ends: float) -> Label3D:
+	var l := ModelLib.label3d("정비소", size)
+	vp.add_child(l)
+	l.visibility_range_end = ends   # (some makers set it after they add it)
+	return l
+
+func test_words_too_small_to_read_are_not_drawn() -> void:
+	var vp := SubViewport.new()
+	vp.size = Vector2i(880, 1788)
+	vp.scaling_3d_scale = 0.4367   # the governor's floor: 300 000 pixels
+	tree.root.add_child(vp)
+	var a := _sign(vp, 40, 60.0)
+	var b := _sign(vp, 40, 12.0)
+	var c := _sign(vp, 40, 0.0)
+	await tree.process_frame
+	await tree.process_frame
+	var far := a.visibility_range_end
+	assert_near(far, 0.4 * 781.0 / (2.0 * tan(deg_to_rad(37.0))) / Legible.MIN_PX, 0.2, "a letter is MIN_PX high there")
+	assert_near(b.visibility_range_end, 12.0, 0.001, "a nearer end that was asked for stays")
+	assert_near(c.visibility_range_end, far, 0.001, "one without an end gets one")
+	vp.scaling_3d_scale = 0.75   # sharper again: from farther, up to what was asked for
+	Legible.fit_all(tree)
+	assert_near(a.visibility_range_end, far * 0.75 / 0.4367, 0.2, "sharper: from farther")
+	vp.size = Vector2i(3840, 4320)
+	Legible.fit_all(tree)
+	assert_near(a.visibility_range_end, 60.0, 0.001, "never farther than its maker said")
+	# an animal's name grows with the distance (Creature._size_name): it keeps its own end
+	var swim: Label3D = ModelLib.label3d("", 36)
+	swim.visibility_range_end = 32.0
+	Legible.leave(swim)
+	vp.add_child(swim)
+	vp.size = Vector2i(320, 240)
+	await tree.process_frame
+	Legible.fit_all(tree)
+	assert_near(swim.visibility_range_end, 32.0, 0.001, "one that keeps its size on the screen is left alone")
+	vp.queue_free()
+
+func test_the_governor_moves_the_ends_of_the_words() -> void:
+	RenderBudget.mobile_override = 1
+	GameState.quality = "low"
+	var vp := SubViewport.new()
+	vp.size = Vector2i(880, 1720)
+	tree.root.add_child(vp)
+	var host := Node.new()
+	vp.add_child(host)
+	var l := _sign(vp, 40, 60.0)
+	var g := RenderBudget.new()
+	host.add_child(g)
+	g.setup(host)
+	g.set_process(false)
+	await tree.process_frame
+	var at_first := l.visibility_range_end
+	g._set_scale(g.floor_scale)
+	assert_near(l.visibility_range_end, at_first * g.floor_scale / g.base, 0.2, "blurrier: from nearer")
+	RenderBudget.mobile_override = -1
+	vp.queue_free()
+
+## Who stands right beside the camera: the plate was as wide as the screen and cut off at its edge.
+func test_a_plate_near_by_is_no_larger_than_one_a_few_steps_away() -> void:
+	var on_screen := func(d: float): return CrowdJobs.metre_at(d, CrowdJobs.GROW) / d
+	for d in [1.2, 2.0, 3.0]:
+		assert_near(on_screen.call(d), on_screen.call(5.0), 0.00001, "%.1f m" % d)
+	assert_true(CrowdJobs.metre_at(0.2, CrowdJobs.GROW) > 0.0, "never nothing")
+	assert_near(CrowdJobs.metre_at(12.0, CrowdJobs.GROW), CrowdJobs.METRE * CrowdJobs.GROW, 0.00001, "and it grows no further than before with the distance")
+	assert_true(FileAccess.get_file_as_string("res://shaders/crowd_jobs.gdshader").contains("clamp(d / 5.0, %s, INSTANCE_CUSTOM.z)" % CrowdJobs.LEAST), "the shader draws what choose() reckons with")

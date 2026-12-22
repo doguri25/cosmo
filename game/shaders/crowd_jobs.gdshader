@@ -21,7 +21,7 @@ varying flat float keep;
 void vertex() {
 	vec3 at = MODEL_MATRIX[3].xyz;
 	float d = distance(at, INV_VIEW_MATRIX[3].xyz);
-	float s = metre * clamp(d / 5.0, 0.7, INSTANCE_CUSTOM.z);
+	float s = metre * clamp(d / 5.0, 0.2, INSTANCE_CUSTOM.z);
 	int j = int(INSTANCE_CUSTOM.x + 0.5);
 	origin = vec2(float(j % cols), float(j / cols)) * tile;
 	wide = INSTANCE_CUSTOM.y;

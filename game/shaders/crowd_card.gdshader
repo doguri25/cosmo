@@ -9,7 +9,7 @@ render_mode cull_disabled;
 uniform sampler2D strand_tex : hint_default_white, filter_linear_mipmap, repeat_disable;   // sRGB, decoded below
 uniform vec3 pal_h[8];
 uniform float shine = 1.0;
-instance uniform vec4 tint_cd = vec4(1.0, 1.0, 1.0, 0.0);
+uniform vec4 tint_cd = vec4(1.0, 1.0, 1.0, 0.0);   // the person's own (Crowd.wear)
 
 varying vec3 l_dir;
 

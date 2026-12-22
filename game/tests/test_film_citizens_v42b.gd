@@ -158,7 +158,7 @@ func test_every_human_citizen_has_a_face() -> void:
 		var p: Dictionary = c.people[i]
 		if int(p["skin"]) >= 0 and HUMANS.has(p["type"]):
 			var mi: MeshInstance3D = p["entry"]["mi"]
-			assert_eq(mi.get_instance_shader_parameter("tint_cd"), p["cdf"], "skinned person %d wears its face" % i)
+			assert_eq(Crowd.worn(mi), p["cdf"], "skinned person %d wears its face" % i)
 			checked += 1
 	assert_true(checked > 0, "skinned human citizens checked (%d)" % checked)
 	# the market's vendors of the human kinds wear a face too (their film material: market.gd)
@@ -169,7 +169,7 @@ func test_every_human_citizen_has_a_face() -> void:
 		if not HUMANS.has(t) or v["node"] == null:
 			continue
 		var mi: MeshInstance3D = (v["node"] as Node).find_children("*", "MeshInstance3D", true, false)[0]
-		var tint: Color = mi.get_instance_shader_parameter("tint_cd")
+		var tint: Color = Crowd.worn(mi)
 		assert_true((Crowd.FACE_SETS[t] as Array).has(int(floor(tint.r * 0.5))), "vendor %s wears a face of its kind" % v["data"][0])
 		vend += 1
 	assert_true(vend > 0, "human vendors checked (%d)" % vend)
@@ -202,7 +202,7 @@ func test_victor_wears_his_portrait_face() -> void:
 	for n in w.find_child("NovaTerra", true, false).get_children():
 		if n is CityNpc:
 			var mi: MeshInstance3D = (n as CityNpc).find_children("*", "MeshInstance3D", true, false)[0]
-			var tint: Color = mi.get_instance_shader_parameter("tint_cd")
+			var tint: Color = Crowd.worn(mi)
 			assert_eq(int(floor(tint.r * 0.5)), int(Crowd.NPC_FACE[(n as CityNpc).id]), "%s wears the face tile of their own" % (n as CityNpc).id)
 	await _free(w)
 
@@ -330,3 +330,47 @@ func test_animal_coats() -> void:
 					marked += 1
 		assert_true(marked > 40, "%s: the coat's markings in the textures (%d samples)" % [t, marked])
 	assert_true(FileAccess.get_file_as_string("res://shaders/crowd_film.gdshaderinc").contains("metal * fur"), "the film shader keeps the markings")
+
+## v4.9: a person's colours are a value of their own material. As per-instance uniforms they were lost on
+## the web: the engine's shaders reach 256 rows of that buffer, 16 to an object, so from the 17th object on
+## (the market's vendors alone are dozens) everybody had black skin and the first clothes of the palettes.
+func test_nobodys_colours_are_per_instance_uniforms() -> void:
+	for f in DirAccess.get_files_at("res://shaders"):
+		if f.get_extension() in ["gdshader", "gdshaderinc"]:
+			assert_true(not FileAccess.get_file_as_string("res://shaders/" + f).contains("instance uniform"), "%s: per-instance uniforms are cut off at 16 objects on the web" % f)
+
+func test_two_people_of_a_kind_wear_their_own_colours() -> void:
+	var w = await _hub()
+	var c: Crowd = w.find_child("Crowd", true, false)
+	_into_market(w, c)
+	for k in 60:
+		c._process(1.0 / 30.0)
+	var of := {}   # material -> whose
+	for i in c.people.size():
+		var p: Dictionary = c.people[i]
+		if int(p["skin"]) < 0:
+			continue
+		var mi: MeshInstance3D = p["entry"]["mi"]
+		assert_eq(Crowd.worn(mi), p["cdf"], "person %d" % i)
+		for s in mi.mesh.get_surface_count():
+			var m := mi.get_active_material(s)
+			assert_true(not of.has(m), "person %d does not share a material with person %s" % [i, of.get(m, "")])
+			of[m] = i
+	assert_true(of.size() > 2, "several people near (%d materials)" % of.size())
+	await _free(w)
+
+## Elena and Victor on a phone: the crowd's plain shader took the skin from the multimesh's data, which one
+## person drawn alone does not have (black faces and hands).
+func test_the_city_npcs_have_their_skin_on_a_phone() -> void:
+	assert_true(FileAccess.get_file_as_string("res://shaders/crowd.gdshader").contains("INSTANCE_CUSTOM + tint_cd"), "the plain shader takes one person's own skin")
+	var w = await _hub(1234, "low")
+	var n := 0
+	for c in w.find_child("NovaTerra", true, false).get_children():
+		if c is CityNpc:
+			var mi: MeshInstance3D = (c as CityNpc).find_children("*", "MeshInstance3D", true, false)[0]
+			for s in mi.mesh.get_surface_count():
+				var tint: Color = (mi.get_active_material(s) as ShaderMaterial).get_shader_parameter("tint_cd")
+				assert_true(tint.r > 0.3 and tint.g > 0.2 and tint.b > 0.1, "%s, surface %d: skin %s" % [(c as CityNpc).id, s, tint])
+			n += 1
+	assert_eq(n, 2, "Elena and Victor")
+	await _free(w)

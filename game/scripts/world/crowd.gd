@@ -483,8 +483,8 @@ func _load_film(t: String) -> void:
 
 ## A market vendor (a parts model of kind t) in the film look: every part one surface with the
 ## material classes in its vertex colours and the kind's film material, the vendor's skin and
-## palette picks (`dress`, packed like a citizen's) and face tile (T10b, -1: none) as the instance
-## tint. False (nothing changed) at low quality or when the model or textures are not the film ones.
+## palette picks (`dress`, packed like a citizen's) and face tile (T10b, -1: none) as the material's
+## own (`wear`). False (nothing changed) at low quality or when the model or textures are not the film ones.
 static func dress_film(body: Node3D, t: String, skin: Color, dress: int, face: int = -1) -> bool:
 	if GameState.quality == "low" or not ResourceLoader.exists(TEX % [t, "albedo"]):
 		return false
@@ -503,8 +503,18 @@ static func dress_film(body: Node3D, t: String, skin: Color, dress: int, face: i
 		var mi: MeshInstance3D = mis[k]
 		mi.mesh = merged[k]
 		mi.material_override = mat
-		mi.set_instance_shader_parameter("tint_cd", cd)
+	mat.set_shader_parameter("tint_cd", cd)   # the vendor's own material
 	return true
+
+## The skin or fur, clothes and face of the person drawn by `mi`, packed like a citizen's (`cd`), on each of
+## the person's own materials (body and cards): nobody else may be drawn with them.
+static func wear(mi: MeshInstance3D, cd: Color) -> void:
+	for s in mi.mesh.get_surface_count():
+		(mi.get_active_material(s) as ShaderMaterial).set_shader_parameter("tint_cd", cd)
+
+## What the person drawn by `mi` wears (`wear`).
+static func worn(mi: MeshInstance3D) -> Color:
+	return (mi.get_active_material(0) as ShaderMaterial).get_shader_parameter("tint_cd")
 
 static func is_card(nm: String) -> bool:
 	for c in CARD_PREFIX:
@@ -726,7 +736,7 @@ func _skin(i: int) -> void:
 	else:
 		e = _new_skinned(t)
 	e["node"].visible = true
-	(e["mi"] as MeshInstance3D).set_instance_shader_parameter("tint_cd", p["cdf"])
+	wear(e["mi"], p["cdf"])
 	p["skin"] = 1
 	p["entry"] = e
 	p["sk"] = 0.0
@@ -812,9 +822,9 @@ func _new_skinned(t: String) -> Dictionary:
 	add_child(node)
 	var mi: MeshInstance3D = node.find_children("*", "MeshInstance3D", true, false)[0]
 	mi.mesh = src["mesh"]
-	mi.set_surface_override_material(0, src["mats"][0])
+	mi.set_surface_override_material(0, (src["mats"][0] as Material).duplicate())   # their own (wear)
 	if mi.mesh.get_surface_count() > 1:
-		mi.set_surface_override_material(1, src["mats"][1])
+		mi.set_surface_override_material(1, (src["mats"][1] as Material).duplicate())
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var sk: Skeleton3D = node.find_children("*", "Skeleton3D", true, false)[0]
 	var bones := {}

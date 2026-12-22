@@ -242,12 +242,8 @@ func _vendor(i: int, pos: Vector3, side: int) -> void:
 	add_child(bubble)
 	var tail: Node3D = body.find_child("Tail*", true, false) if body else null
 	if body:   # v4.8 P6: a draw per part that moves, not one per part and colour (40 a vendor at low quality)
-		var tint = _film_tint(body)
 		FlatBatch.merge(body, [body.find_child("Head*", true, false), body.find_child("UpperArm_R*", true, false),
 			body.find_child("Forearm_R*", true, false), tail])
-		if tint != null:
-			for mi in body.find_children("*", "MeshInstance3D", true, false):
-				mi.set_instance_shader_parameter("tint_cd", tint)
 	if tail:
 		tail.rotation.y = VENDOR_TAIL   # swept along the stall, out of the walkway behind it
 	var v := {"node": body, "label": bubble, "tag": tag, "at": pos, "lines": d[4], "i": 0, "data": d, "base_y": pos.y, "tail": tail,
@@ -259,13 +255,6 @@ func _vendor(i: int, pos: Vector3, side: int) -> void:
 	var opens_shop: bool = d.size() > 5 and d[5] == "shop"
 	var prompt := "E · %s의 노점 (%s)" % [d[0], "상점 열기" if opens_shop else "상인 이야기"]
 	world.interactables.append({"pos": pos + Vector3(-side * 2.6, 0, 0), "r": 3.0, "prompt": prompt, "action": func(): talk(idx)})
-
-## The skin, clothes and face of a vendor in the film look (Crowd.dress_film), null in the plain one.
-func _film_tint(body: Node3D):
-	for mi: MeshInstance3D in body.find_children("*", "MeshInstance3D", true, false):
-		if mi.material_override != null:
-			return mi.get_instance_shader_parameter("tint_cd")
-	return null
 
 ## v4: vendors wear clothes from their type's crowd palettes (Cloth, ClothB, Hair) so two
 ## colonist vendors do not look like twins; lips are a shade darker than the skin.

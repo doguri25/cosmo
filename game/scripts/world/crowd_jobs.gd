@@ -21,6 +21,8 @@ const MOST := 20               # marks at once
 const LIFT := 0.1              # m between the head and the plate
 const VENDOR_GROW := 1.4       # a vendor's mark grows less with the distance: the name stands above it
 const GROW := 1.8
+const LEAST := 0.2             # nearer than 5 m a mark shrinks with the distance, down to this share (v4.9: it
+                               # keeps its size on the screen; at 0.7 who stood beside the camera filled it)
 const VENDOR_PULL := 3.5       # m: a vendor's mark is not hidden by what is this near before it: the stall's own
 const HOLD := 1.0              # m: how much nearer a mark that is shown counts than one that is not
 const GAP := 0.1               # of a mark's height: free space around it
@@ -139,6 +141,10 @@ func choose(people: Array, eye: Vector3, rigs: Dictionary = {}, view = null) -> 
 		multimesh.set_instance_custom_data(k, Color(w[0], w[1], GROW, PULL) if i >= 0 else Color(w[0], w[1], VENDOR_GROW, VENDOR_PULL))
 		multimesh.set_instance_transform(k, Transform3D(Basis(), shown[k]["at"]))
 
+## m a pixel of the picture is `d` m away, as the shader draws it (it holds LEAST as a number).
+static func metre_at(d: float, grow: float) -> float:
+	return METRE * clampf(d / 5.0, LEAST, grow)
+
 func _word(people: Array, i: int) -> Array:
 	return _words[people[i]["job"] if i >= 0 else fixed[-1 - i]["job"]]
 
@@ -151,7 +157,7 @@ func _make_room(people: Array, eye: Vector3, view: Transform3D, had: Dictionary)
 	for s in shown:
 		var i: int = s["who"]
 		# (the size as the shader draws it)
-		var px := METRE * clampf(float(s["d"]) / 5.0, 0.7, GROW if i >= 0 else VENDOR_GROW)
+		var px := metre_at(float(s["d"]), GROW if i >= 0 else VENDOR_GROW)
 		var size := Vector2(float(_word(people, i)[1]), TILE.y) * px
 		all.append([float(s["d"]) - (HOLD if had.has(i) else 0.0), s, _place(view, s["at"] + view.basis.y * size.y * 0.5, size)])
 	for l in signs:
