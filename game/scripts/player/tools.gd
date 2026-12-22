@@ -131,8 +131,8 @@ func apply_tool_to(tool_id: String, c: Creature, dt: float) -> bool:
 			if c.receive_laser(rate("laser") * dt):
 				var bounty := BOUNTY + (120 if GameState.role_id == "mercenary" else 0)
 				if c.species["aggressive"]:
-					GameState.add_rewards(bounty, 0)
-					Events.notify("위험 생물 제압: %s (+%d CR)" % [c.species["name"], bounty])
+					var g := GameState.add_rewards(bounty, 0)   # (what the role is paid)
+					Events.notify("위험 생물 제압: %s (+%d CR)" % [c.species["name"], g.x])
 				return true
 	return false
 

@@ -218,3 +218,37 @@ func test_thin_ice_breaks_only_on_the_ice() -> void:
 	assert_near(GameState.suit, 100.0, 0.01, "nobody falls into methane on dry land")
 	assert_near(hd.exposure(w.player.global_position - Vector3(0, Player.CAPSULE_HALF_HEIGHT, 0), false)["slow"], 1.0, 0.001, "no careful steps on dry land")
 	await _free(w)
+
+# ------------------------------------------------------------------ rewards as they are paid
+## The toast of a downed hostile and of a finished chapter showed the plain reward, not what the role is
+## paid (commercial ×2 CR, researcher ×1.5 SP …): the wallet moved by another number.
+func test_toasts_show_the_reward_that_is_paid() -> void:
+	for role in ["commercial", "mercenary", "researcher"]:
+		GameState.reset()
+		GameState.role_id = role
+		_notes = []
+		var tools := ExplorerTools.new()
+		var c := Creature.new()
+		tree.root.add_child(c)
+		var hf := HeightField.load_planet("aether")
+		c.setup(load("res://data/species.gd").by_id("volt_mantis"), Vector3(0, hf.height_at(0, 0), 0), hf, hf.water_level, 0.0)
+		var before := GameState.credits
+		tools.apply_tool_to("laser", c, 1000.0)
+		var paid := GameState.credits - before
+		assert_true(_notes.any(func(t): return t.contains("제압") and t.contains("(+%d CR)" % paid)), "%s bounty: paid %d, said %s" % [role, paid, _notes])
+		c.queue_free()
+		tools.free()
+		# a chapter with a reward: the first core of Boreas
+		GameState.reset()
+		GameState.role_id = role
+		Progression.check()
+		Story._on_changed()
+		_notes = []
+		GameState.cores["aether"] = true
+		var cr := GameState.credits
+		var sp := GameState.science
+		Story._on_changed()
+		var want := "(+%d CR · +%d SP)" % [GameState.credits - cr, GameState.science - sp]
+		var said: Array = _notes.filter(func(t): return t.contains("완료"))
+		assert_true(said.size() == 1 and said[0].contains(want), "%s chapter: want %s, said %s" % [role, want, said])
+	await tree.process_frame
