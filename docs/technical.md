@@ -494,8 +494,12 @@ v4.2 최종 검토에서 미룬 것. 테스트는 `test_minors_v43.gd`.
 - 상인 셋(보·하나·이렌)은 동물형이다. 꼬리를 가판대 쪽으로 눕혀 뒤쪽 통로를 막지 않는다.
 - **직업표**(`crowd_jobs.gd`, v4.8 M2): 시민과 상인의 머리 위에 직업이 뜬다. 시민의 직업은 종류별 목록(`OF`)에서 실행 시드로 고른다.
   - 글자는 구운 그림 한 장(`textures/city/jobs.png`)이고 표 전체가 MultiMesh 하나라 그리기 호출은 한 번이다. 목록(`ALL`)을 고치면 `python3 tools/make_job_tags.py`로 그림을 다시 굽는다(`test_town_v48`이 어긋난 그림을 잡는다).
-  - 카메라에서 13 m 안의 사람만, 많아야 20명까지 고르고(`choose`, 군중의 거리 계산과 함께 몇 프레임마다) 매 프레임 따라간다(`follow`). 가까운 표가 먼 표 위에 그려진다. 크기는 5~9 m에서 화면 기준으로 유지된다.
+  - 카메라에서 13 m 안의 사람만, 많아야 20명까지 고르고(`choose`, 군중의 거리 계산과 함께 몇 프레임마다) 매 프레임 따라간다(`follow`). 가까운 표가 먼 표 위에 그려진다. 크기는 9 m 안쪽에서 화면 기준으로 유지된다(v4.9: 1 m까지. 전에는 3.5 m 안에서 다시 커져 화면을 덮었다).
   - 표끼리, 그리고 상인의 이름·말풍선과 화면에서 겹치면 가까운 것만 남긴다(`keep_apart`, v4.9). 보이고 있는 표는 1 m 더 가까운 것으로 쳐서(`HOLD`) 둘이 번갈아 깜박이지 않는다. 간판(`signs`)은 `Market`이 넣는다.
+  - **월드의 글자**(`world/legible.gd`, v4.9): `ModelLib.label3d`로 만든 이름표는 모두 읽을 수 있을 때만, 화면 안에 들어오는 크기로 나온다.
+    - 먼 쪽: 글자 높이가 3D 그림의 11픽셀(`MIN_PX`)보다 작아지는 거리를 `visibility_range_end`로 넣는다(`fit`). 만든 쪽이 정한 거리가 더 가까우면 그것을 따른다. 이름표가 들어올 때와 `RenderBudget`이 해상도를 바꿀 때만 계산한다.
+    - 가까운 쪽: 화면 너비의 62%(`NEAR_WIDE`)나 화면 높이의 3.4%인 글자(`NEAR_HIGH`)를 넘게 되는 거리부터 화면 크기를 유지한다(`follow`, `RenderBudget`이 매 프레임 부른다. 가까운 것만 추려 두고 추리는 일은 15프레임마다 한다). 줄을 나누는 말풍선은 세로 화면에서 한 줄을 65%로 줄인다(`UPRIGHT`).
+    - 거리에 따라 스스로 커지는 생물 이름은 `Legible.leave`로 빠지고 `Creature._size_name`이 가까운 쪽만 `Legible.near`를 쓴다.
   - 상인은 차양 뒤에 서 있으므로 깊이만 3.5 m 앞으로 당겨 자기 노점의 간판에 가리지 않게 한다. 이름과 말풍선은 차양 앞 모서리 위에 둔다(전에는 차양이 가렸다).
 
 ### 4.1 실행마다 무작위 (v3.1)
@@ -595,6 +599,7 @@ v4.2 최종 검토에서 미룬 것. 테스트는 `test_minors_v43.gd`.
   - 45 m 안에서 몸과 두 발 밑에 접촉 그림자(`crowd_contact.gdshader`).
 - **셰이더**: `crowd_film.gdshaderinc`(MultiMesh `crowd_film.gdshader`, 스킨드·NPC `crowd_film_skin.gdshader`)는 T5의 분류·팔레트 규칙 위에 피부 wrap 조명과 가장자리 투과광(가짜 SSS), 천 쉰, GGX 반사광을 쓴다. albedo의 sRGB는 셰이더에서 직접 푼다(일부 GL·WebGL 경로가 압축 sRGB를 그대로 읽어 어두운 부위가 하얗게 떴다). `crowd_card.gdshader`는 가닥 카드(alpha scissor, Kajiya-Kay 반사광). v4.9: 멀리 있어 한 픽셀이 팔다리의 큰 부분을 덮으면 법선이 픽셀마다 크게 달라 반사광과 테두리 빛이 흰 점으로 튀었다. 화면 미분으로 잰 법선의 퍼짐만큼 거칠기를 올리고 테두리 빛을 거둔다(`l_calm`). SwiftShader의 MSAA에서는 작은 삼각형의 윤곽에 흰 점과 검은 점이 따로 생긴다. MSAA를 끄거나 네이티브 OpenGL로 그리면 없으므로 웹 스크린샷에서 보고 게임 탓으로 여기지 않는다.
 - **낮음 품질**: 스킨드·텍스처·노멀맵 없이 먼 모델과 T5 `crowd.gdshader`.
+- **사람마다 다른 값은 재질의 유니폼이다(v4.9, `Crowd.wear`). `instance uniform`을 쓰지 않는다.** WebGL용 엔진 셰이더는 그 버퍼의 256줄까지만 읽고 한 물체가 16줄을 쓴다. 그래서 17번째 물체부터 값이 0이 되어 웹에서 피부가 검고 옷이 모두 첫 색이었다(네이티브에서는 멀쩡해서 놓쳤다). 스킨드 시민은 몸마다 재질을 복제한다. 혼자 그리는 사람(낮음의 NPC)은 `INSTANCE_CUSTOM`이 0이므로 `crowd.gdshader`가 재질의 `tint_cd`를 더한다. `test_film_citizens_v42b`가 셰이더 폴더 전체를 지킨다.
 - **NPC**(`world/city_npc.gd`, `CityNpc`): 엘레나(`city_elena.glb`, 17,685 삼각형)와 빅터(`city_victor.glb`, 18,396)는 같은 키트의 스킨드 모델이다. 숨쉬고, 깜박이고, `LOOK_RANGE`(6 m) 안의 플레이어를 보고, 손짓한다. 상호작용 위치·이름표·대피는 그대로다.
 - **프레임 비용**(`test_film_citizens_v42`가 출력, 헤드리스, 이 문서를 쓸 때 잰 값): 높음 1.81 ms 대 T5 1.22 ms(+0.59 ms, 예산 +1 ms, 스킨드 12명), 낮음 0.46 ms 대 0.45 ms.
 
@@ -1118,7 +1123,7 @@ v4.2 최종 검토에서 미룬 것. 테스트는 `test_minors_v43.gd`.
 - **v4.4 H**: `test_horrors_v44`(동물형 코스믹 호러 16개, §4.v44a; H2: 가죽 색과 같은 셰이더, 올빼미 기울임, 턱처럼 벌어지는 얼굴과 밀려 나오는 안쪽 얼굴). pytest `test_v44_horror_files`(새 소리).
 - **v4.6**: `test_free_mode_v46`(자유 탐사의 열린 항로·출발 행성·잠김 없는 워프와 임무 탭, 이야기 모드는 그대로, 관문 성소의 봉인, §4.v46a), `test_species_v46`(생물 두 배, §4.v46b).
 - **v4.7**: `test_horror_v47`(초기 행성 호러 10종·heed·snap·걷지 않는 식물·스캔·배치·동굴 수호자·노트·엔딩 그림, §4.v47a), `test_temper_v47`(별 수별 공격성, 지도의 별 수, 관문 행성, 부활, §4.v47a), `test_fixes_v47`(§4.v47b), `test_perf_v47`(인트로의 어두운 스틸 붙잡기·넘기기·품질별 붙잡기·둘레 시야 데우기, §5.v47).
-- **v4.9**: `test_labels_v49`(그림 크기와 상관없는 직업표, 겹치는 이름표, 탐사정 이름이 보이는 거리, §4.0), `test_budget_v49`(착륙 뒤의 해상도 조절기, §5.v49), `test_device_report_v49`(설정의 '기기 상태'). 웹 셸은 `node --test tools/web/*.test.mjs`(CI도 돌린다): `gl_state`(가짜 GL로 같은 호출 45만 개를 층이 있을 때와 없을 때 견줌), `gl_programs`, `gl_trying`, `viewport` 등. pytest `test_cover_scalp`(머리카락 밑 두피), `test_finish_web`의 셰이더 기록.
+- **v4.9**: `test_labels_v49`(그림 크기와 상관없는 직업표, 겹치는 이름표, 읽히는 거리와 화면 안에 드는 크기, 탐사정 이름이 보이는 거리, §4.0), `test_budget_v49`(착륙 뒤의 해상도 조절기, §5.v49), `test_device_report_v49`(설정의 '기기 상태'). 웹 셸은 `node --test tools/web/*.test.mjs`(CI도 돌린다): `gl_state`(가짜 GL로 같은 호출 45만 개를 층이 있을 때와 없을 때 견줌), `gl_programs`, `gl_trying`, `viewport` 등. pytest `test_cover_scalp`(머리카락 밑 두피), `test_finish_web`의 셰이더 기록.
 - **버그 사냥 도구**(`game/tools/bug_hunt.gd`, v4.4): 게임이 도는 그대로(로딩 화면·HUD·워밍업) 돌리며 엔진 오류·경고, NaN 위치, 땅 밑으로 빠짐, 물속 착륙·탐사정, 지도를 지운 뒤 남은 노드를 모은다. 한 지도에 한 줄 `HUNT {json}`.
   - `maps [행성[:지역],..|all] [초]`: 걷기, 재해마다 강제 경보·발생, 사망·부활. `HUNT_QUALITY=low`로 낮음.
   - `caves [행성,..|all] [초]`, `drops [지도,..|all] [횟수]`(무작위 자리에 떨어뜨리기), `deaths [행성,..|all] [초]`(바다·재해마다·호전 생물 옆에서 죽고 부활 지점을 지켜봄).
