@@ -291,3 +291,14 @@ func test_a_taken_core_is_gone_from_its_altar() -> void:
 	var signs := cw.find_children("*", "Label3D", true, false).filter(func(l): return l.visible and l.text == "봉인 코어")
 	assert_true(signs.is_empty(), "no sign over an empty altar")
 	await _free(cw)
+
+# ------------------------------------------------------------------ texts
+## The academy's glossary listed 쓰나미, 충돌구 and 수렴 진화 twice, each time with another text.
+func test_the_glossary_has_each_word_once() -> void:
+	var seen := {}
+	var twice := []
+	for e in load("res://data/education.gd").GLOSSARY:
+		if seen.has(e["term"]):
+			twice.append(e["term"])
+		seen[e["term"]] = true
+	assert_eq(twice, [], "every word once")
