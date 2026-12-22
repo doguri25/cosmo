@@ -23,6 +23,7 @@ body { color: #F1F5F9; background-color: #0B0F1A; overflow: hidden; touch-action
 	position: fixed; inset: 0; box-sizing: border-box; visibility: hidden; pointer-events: none;
 	padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
 }
+#safe-probe i { position: absolute; top: 0; left: 0; width: 1px; height: 100vh; height: 100lvh; }
 		</style>
 		$GODOT_HEAD_INCLUDE
 		<!-- filled in by tools/web/finish_web.py: build version and both packs (file, size) -->
@@ -32,7 +33,7 @@ body { color: #F1F5F9; background-color: #0B0F1A; overflow: hidden; touch-action
 		<!-- the game canvas stays first: Godot uses it -->
 		<canvas id="canvas">브라우저가 canvas를 지원하지 않습니다.</canvas>
 		<noscript>이 게임은 JavaScript가 필요합니다.</noscript>
-		<div id="safe-probe" aria-hidden="true"></div>
+		<div id="safe-probe" aria-hidden="true"><i></i></div>
 
 		<div id="shell">
 			<canvas id="shell-gl" aria-hidden="true"></canvas>

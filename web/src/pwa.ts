@@ -13,6 +13,8 @@ export interface BuildInfo {
   /** what has to be mounted, besides the core pack, to land on a planet and to warp */
   planets: Record<string, string[]>;
   ship: string[];
+  /** v4.9: the shader sources of a first visit (gl/recipes.ts), made into programs while the rest downloads */
+  shaders?: Record<"desktop" | "mobile", PackFile>;
 }
 
 export function readBuildInfo(): BuildInfo | null {

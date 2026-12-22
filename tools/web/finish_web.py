@@ -56,8 +56,24 @@ _LOADER = re.compile(r'<script src="index\.js(?:\?v=[^"]*)?"></script>')
 _WORKLET_PATH = re.compile(r"`\$\{loadPath\}(\.audio(?:\.position)?\.worklet)(?:\.[0-9a-f]{10})?\.js`")
 
 
+# v4.9 P2: Godot asks for "explicit swap control", which Emscripten's glue answers with a hidden back
+# buffer it copies to a canvas that keeps its picture (preserveDrawingBuffer): two copies of the whole
+# screen a frame and two questions the CPU waits on. Godot draws the whole screen anew in one task, so
+# the canvas's own back buffer does.
+_BACK_BUFFER = "if(contextAttributes.explicitSwapControl&&!contextAttributes.renderViaOffscreenBackBuffer){contextAttributes.renderViaOffscreenBackBuffer=true}"
+SHADERS = ROOT / "web" / "shaders"      # <kind>.json.gz: tools/web/record_shaders.mjs
+
+
 class BuildError(RuntimeError):
     pass
+
+
+def direct_canvas(js: str) -> str:
+    if js.count(_BACK_BUFFER) == 1:
+        return js.replace(_BACK_BUFFER, "/* v4.9: drawn straight to the canvas */")
+    if "/* v4.9: drawn straight to the canvas */" in js:
+        return js   # (a finished build, finished again)
+    raise BuildError("index.js does not set up its hidden back buffer as expected (a new Godot?)")
 
 
 def shell_files(worklets: list = WORKLETS) -> list:
@@ -94,6 +110,22 @@ def _gzip(src: pathlib.Path, web: pathlib.Path, plain: str) -> dict:
     return entry
 
 
+def _ship_shaders(web: pathlib.Path, shaders: pathlib.Path) -> dict:
+    """The recorded shader sources, under content names like the packs."""
+    out = {}
+    for kind in KINDS:
+        src = shaders / f"{kind}.json.gz"
+        if not src.is_file():
+            return {}
+        data = src.read_bytes()
+        plain = f"shaders/{kind}.json.gz"
+        name = check_packs.content_name(plain, check_packs.digest(src))
+        (web / name).parent.mkdir(exist_ok=True)
+        (web / name).write_bytes(data)
+        out[kind] = {"file": name, "size": len(gzip.decompress(data)), "gz": len(data)}
+    return out
+
+
 def _restore(web: pathlib.Path) -> None:
     """A finished build: back to the files Godot exported (idempotent)."""
     for plain in WORKLETS:
@@ -110,6 +142,8 @@ def _restore(web: pathlib.Path) -> None:
             whole = check_packs.open_shipped(web, info, kind, work)
             pck.create_pack(web / plain, [(e.path, whole.read(e)) for e in whole.entries], godot=whole.godot)
     (web / info["engine"]["file"]).unlink()
+    for f in info.get("shaders", {}).values():
+        (web / f["file"]).unlink(missing_ok=True)
     for kind in KINDS:
         for f in check_packs.pack_files(info, kind).values():
             (web / f["file"]).unlink(missing_ok=True)
@@ -142,7 +176,7 @@ def _ship(web: pathlib.Path, groups: dict) -> dict:
 
 
 def finish(web, pwa, imported, groups: dict, base_version: str, version: str | None = None,
-           mobile_budget_mb: float = check_packs.MOBILE_BUDGET_MB, core_budget_mb: dict = check_packs.CORE_BUDGET_MB) -> dict:
+           mobile_budget_mb: float = check_packs.MOBILE_BUDGET_MB, core_budget_mb: dict = check_packs.CORE_BUDGET_MB, shaders=SHADERS) -> dict:
     web, pwa = pathlib.Path(web), pathlib.Path(pwa)
     _restore(web)
     loader = web / "index.js"
@@ -150,6 +184,7 @@ def finish(web, pwa, imported, groups: dict, base_version: str, version: str | N
     for plain in WORKLETS:
         if js.count(_worklet_path(plain)) != 1:
             raise BuildError(f"index.js does not build the path of {plain} as {_worklet_path(plain)} (a new Godot?)")
+    js = direct_canvas(js)
     loader.write_text(js, encoding="utf-8")
     index = web / "index.html"
     html = index.read_text(encoding="utf-8")
@@ -163,7 +198,10 @@ def finish(web, pwa, imported, groups: dict, base_version: str, version: str | N
         mobile_pack.shrink(mobile, tmp)
         os.replace(tmp, mobile)
     ships = _ship(web, groups)
-    names = [ships["engine"]["file"]] + [f["file"] for kind in KINDS for f in check_packs.pack_files(ships, kind).values()]
+    recorded = _ship_shaders(web, pathlib.Path(shaders))
+    if recorded:
+        ships["shaders"] = recorded
+    names = [ships["engine"]["file"]] + [f["file"] for f in recorded.values()] + [f["file"] for kind in KINDS for f in check_packs.pack_files(ships, kind).values()]
     version = version or f"{base_version}-{_hash(web, html, pwa, names)}"
     info = {"version": version, **ships}
     html = _BUILD_TAG.sub(lambda m: m.group(1) + json.dumps(info, separators=(",", ":")) + m.group(3), html)

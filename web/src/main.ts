@@ -5,10 +5,15 @@
 // service worker for the shell files (pwa.ts).
 // v4.8: the pack is a small core one; the planets' add-on packs follow behind the game (addons.ts), and
 // every big file ships gzipped (files.ts).
+// v4.9: the game's WebGL context gets a layer that drops what changes nothing, and its shader programs
+// are made while the engine and the pack download (gl/).
 import { fileOf, startAddons } from "./addons";
 import { loadFonts } from "./fonts";
 import "./fonts/shell-ko.css";
 import "./style.css";
+import { frontCanvas, glMode, mayPrepare, prepared, type GlFront } from "./gl/front";
+import { prepareAll } from "./gl/programs";
+import { openRecipes, type RecipeFile } from "./gl/recipes";
 import { startNebula } from "./nebula";
 import { choosePack, deviceHints, isHandheld, probeTextures } from "./packs";
 import { offlineNeeds, readBuildInfo, startServiceWorker, usesServiceWorker } from "./pwa";
@@ -144,6 +149,46 @@ function fail(err: unknown) {
 }
 $<HTMLButtonElement>("shell-retry").addEventListener("click", () => window.location.reload());
 
+// v4.9 P1: how long the start waits for shader programs once everything has come down. What is not done by
+// then is made as the game wants it.
+const PREPARE_WAIT_MS = 12000;
+const memory = (() => { try { return window.localStorage; } catch { return null; } })();
+
+/** Makes the build's recorded shader programs; done when those of a first visit are (the others, of the
+    other planets, follow while the game runs, one at a time). Whatever goes wrong here costs nothing but
+    the time saved: the engine makes its own. */
+function prepareShaders(front: GlFront, file: Promise<Got>): Promise<void> {
+  if (!mayPrepare(memory)) return Promise.resolve();
+  const kept = () => prepared(memory);   // (a page that is closed or reloaded has not died of it)
+  window.addEventListener("pagehide", kept);
+  let lost = false;
+  front.gl.canvas.addEventListener("webglcontextlost", () => { lost = true; });
+  return new Promise((ready) => {
+    void (async () => {
+      try {
+        const got = await file;
+        const recorded = JSON.parse(new TextDecoder().decode(got.buffer!)) as RecipeFile;
+        const recipes = openRecipes(recorded, front.gl.getParameter(front.gl.MAX_UNIFORM_BLOCK_SIZE) as number);
+        got.buffer = null;
+        front.recipes = recipes.length;
+        await prepareAll(front.programs, recipes, {
+          stopped: () => lost,
+          inFlight: () => (st.state === "loading" ? 4 : 1),
+          onProgress: (n) => {
+            if (n >= recorded.first) ready();
+            else if (st.progress >= 1 && st.state === "loading") setStatus(`화면을 준비하는 중… ${Math.floor((n / recorded.first) * 10) * 10}%`);
+          },
+        });
+      } catch (e) {
+        console.warn("shaders:", e);
+      }
+      kept();
+      ready();
+      if (lost && st.state === "loading") reloadOnce();   // (the engine cannot start on a lost context)
+    })();
+  });
+}
+
 async function boot() {
   if (typeof Engine === "undefined") {
     fail(new Error("엔진 스크립트를 불러오지 못했습니다. 네트워크를 확인하고 다시 시도해 주세요."));
@@ -204,7 +249,8 @@ async function boot() {
   const storeOff = new URLSearchParams(window.location.search).get("store") === "0";
   const loader = startLoader(!storeOff, (url) => addons.onStored(url));
   const exe = String(cfg["executable"] || "index");
-  const core = [engineFile.url, coreFile.url];
+  const shaderFile = build.shaders ? fileOf(build.shaders[choice.kind]) : null;
+  const core = [engineFile.url, coreFile.url, ...(shaderFile ? [shaderFile.url] : [])];
   let engineIsUp: (e: any) => void = () => {};
   const addons = startAddons({ addons: pack.addons, planets: build.planets, ship: build.ship }, choice.kind, loader, core, new Promise((r) => (engineIsUp = r)));
   window.__exolens_packs = addons.api;
@@ -229,6 +275,8 @@ async function boot() {
       return got;
     });
   };
+  const front = frontCanvas($<HTMLCanvasElement>("canvas"), glMode(window.location.search));
+  const shaders = front && shaderFile && front.mode === "on" ? prepareShaders(front, bring(shaderFile)) : Promise.resolve();
   const wasm = bring(engineFile);
   const pck = bring(coreFile);
   Promise.all([wasm, pck]).then(() => addons.begin(), () => {});
@@ -254,6 +302,7 @@ async function boot() {
   const [, packData] = await Promise.all([engine.init(exe).then(() => engineIsUp(engine)), pck, wasm]);
   engine.preloadFile(packData.buffer, packPath);
   packData.buffer = null;
+  await Promise.race([shaders, new Promise((r) => window.setTimeout(r, PREPARE_WAIT_MS))]);
   const args = Array.isArray(cfg["args"]) ? (cfg["args"] as string[]) : [];
   await engine.start({ args: ["--main-pack", packPath, ...args], onExit });
   finish();

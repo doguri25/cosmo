@@ -1,0 +1,73 @@
+// Records the shader programs a first visit links, for web/shaders/<kind>.json.gz (finish_web.py ships it,
+// web/src/gl/ makes the programs while the game downloads).
+// Usage: node tools/web/record_shaders.mjs <mobile|desktop> [part] [out.json]
+//   part: visit (the intro, the title, the first landing and a minute there) or a planet's id (a landing
+//   there), with more of the page's query after a + (verdant+cave=1, novaterra+perf=warp)
+//   without parts: puts the parts recorded before (build/shaders/<kind>.*.json) together and writes the file
+// A phone's sources differ from a desktop's (quality, texture formats), not from one phone to the next: a
+// source that differs after all is made as before v4.9.
+import { spawn } from "node:child_process";
+import { createRequire } from "node:module";
+import fs from "node:fs";
+import path from "node:path";
+import zlib from "node:zlib";
+import { DEVICES, HIDE_S3TC } from "./pwa_checks.mjs";
+import { packRecipes } from "./shader_recipes.mjs";
+
+const { chromium } = createRequire(import.meta.url)("playwright");
+const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
+const [kind, part] = process.argv.slice(2);
+const dir = path.join(root, "build/shaders");
+if (!["mobile", "desktop"].includes(kind)) { console.error("usage: node tools/web/record_shaders.mjs <mobile|desktop> [part]"); process.exit(2); }
+fs.mkdirSync(dir, { recursive: true });
+
+if (!part) {
+  // the visit's programs in their order, then what the other parts link beyond them (each as often as one part does)
+  const files = fs.readdirSync(dir).filter((f) => f.startsWith(`${kind}.`)).sort((a, b) => Number(b.includes(".visit.")) - Number(a.includes(".visit.")));
+  const have = new Map(), list = [];
+  let first = 0;
+  for (const f of files) {
+    const seen = new Map();
+    for (const r of JSON.parse(fs.readFileSync(path.join(dir, f), "utf8"))) {
+      const k = JSON.stringify([r.vs, r.fs, r.tf, r.mode]);
+      seen.set(k, (seen.get(k) || 0) + 1);
+      if (seen.get(k) > (have.get(k) || 0)) { have.set(k, seen.get(k)); list.push(r); }
+    }
+    if (f.includes(".visit.")) first = list.length;
+    console.log(`${f}: ${list.length} programs so far`);
+  }
+  const out = path.join(root, `web/shaders/${kind}.json.gz`);
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  const text = JSON.stringify(packRecipes(list, first));
+  fs.writeFileSync(out, zlib.gzipSync(text, { level: 9 }));
+  console.log(`${path.relative(root, out)}: ${list.length} programs, ${(text.length / 1e6).toFixed(2)} MB, ${(fs.statSync(out).size / 1e3).toFixed(0)} KB zipped`);
+  process.exit(0);
+}
+
+const port = Number(process.env.PORT || 8931);
+// WEB_DIR: another build than build/web (a copy, while a new one is made)
+const web = path.resolve(process.env.WEB_DIR || path.join(root, "build/web"));
+const server = spawn("python3", ["-c", "import sys, pathlib; sys.path.insert(0, sys.argv[1]); import serve_web as s; s.Server(('', int(sys.argv[2])), s.make_handler(pathlib.Path(sys.argv[3]))).serve_forever()", path.join(root, "tools"), String(port), web], { stdio: "ignore" });
+process.on("exit", () => server.kill());
+await new Promise((r) => setTimeout(r, 1500));
+const browser = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--autoplay-policy=no-user-gesture-required"] });
+const ctx = await browser.newContext(kind === "mobile" ? DEVICES.iphone : DEVICES.desktop);
+if (kind === "mobile") await ctx.addInitScript(HIDE_S3TC);
+const page = await ctx.newPage();
+const scene = (s) => page.waitForFunction((s) => window.__exolens && window.__exolens.scene === s, s, { timeout: 420000, polling: 200 });
+const visit = part === "visit", [planet, extra] = part.split("+");
+// (the drawing itself is not needed, only what is linked: a tiny 3D picture is much faster)
+await page.goto(`http://localhost:${port}/index.html?sw=0&gl=record&seed=1234&scale=0.1${visit ? "" : `&planet=${planet}&skip_intro=1${extra ? `&${extra}` : ""}`}`);
+if (visit) {
+  await scene("title");
+  await page.waitForTimeout(10000);
+  for (let i = 0; i < 60 && (await page.evaluate(() => window.__exolens.scene)) === "title"; i++) { await page.keyboard.press("Enter"); await page.waitForTimeout(1000); }
+}
+await scene(/cave=1/.test(extra || "") ? "cave" : "world");
+await page.waitForTimeout(extra ? 25000 : 8000);
+for (const key of ["w", "d", "w", "a"]) { await page.keyboard.down(key); await page.waitForTimeout(4000); await page.keyboard.up(key); await page.waitForTimeout(1000); }
+const list = await page.evaluate(() => window.__exolens_gl_recorded());
+fs.writeFileSync(path.join(dir, `${kind}.${part.replace(/[^a-z0-9]+/g, "-")}.json`), JSON.stringify(list));
+console.log(`${kind} ${part}: ${list.length} programs; ${JSON.stringify(await page.evaluate(() => window.__exolens_gl()))}`);
+await browser.close();
+process.exit(0);

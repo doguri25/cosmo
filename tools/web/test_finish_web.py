@@ -33,6 +33,7 @@ ENGINE_JS = """// index.js
 		return `${loadPath}.js`;
 	}
 }
+if(contextAttributes.explicitSwapControl&&!contextAttributes.renderViaOffscreenBackBuffer){contextAttributes.renderViaOffscreenBackBuffer=true}
 """
 WORKLETS = ("index.audio.worklet.js", "index.audio.position.worklet.js")
 
@@ -86,7 +87,7 @@ def unzipped(web, entry, tmp_path):
 
 def test_finish_reduces_the_mobile_pack_and_writes_the_pwa_files(tmp_path):
     web, pwa, cache = setup(tmp_path)
-    finish_web.finish(web, pwa, cache, GROUPS, base_version="4.3.0", mobile_budget_mb=50.0)
+    finish_web.finish(web, pwa, cache, GROUPS, base_version="4.3.0", mobile_budget_mb=50.0, shaders=tmp_path / "none")
     info = build_info(web)
     assert unzipped(web, info["packs"]["mobile"], tmp_path).get(mobile_pack.MARKER) is not None
     assert re.fullmatch(r"4\.3\.0-[0-9a-f]{10}", info["version"])
@@ -113,32 +114,32 @@ def test_engine_loader_url_names_the_build(tmp_path):
     # a plain <script> runs before the page can wait for the new worker: a new URL per release keeps
     # memory caches, the HTTP cache (max-age=600) and the old worker from handing out the old loader
     web, pwa, cache = setup(tmp_path)
-    finish_web.finish(web, pwa, cache, GROUPS, base_version="4.3.0", mobile_budget_mb=50.0)
+    finish_web.finish(web, pwa, cache, GROUPS, base_version="4.3.0", mobile_budget_mb=50.0, shaders=tmp_path / "none")
     v = build_info(web)["version"]
     html = (web / "index.html").read_text(encoding="utf-8")
     assert f'<script src="index.js?v={v}"></script>' in html and 'src="index.js"' not in html
-    finish_web.finish(web, pwa, cache, GROUPS, base_version="4.3.0", version="4.3.0-other", mobile_budget_mb=50.0)
+    finish_web.finish(web, pwa, cache, GROUPS, base_version="4.3.0", version="4.3.0-other", mobile_budget_mb=50.0, shaders=tmp_path / "none")
     html = (web / "index.html").read_text(encoding="utf-8")
     assert html.count("index.js?v=") == 1 and 'src="index.js?v=4.3.0-other"' in html
 
 
 def test_finish_twice_changes_nothing(tmp_path):
     web, pwa, cache = setup(tmp_path)
-    finish_web.finish(web, pwa, cache, GROUPS, base_version="4.3.0", mobile_budget_mb=50.0)
+    finish_web.finish(web, pwa, cache, GROUPS, base_version="4.3.0", mobile_budget_mb=50.0, shaders=tmp_path / "none")
     first = {p.relative_to(web): p.read_bytes() for p in web.rglob("*") if p.is_file()}
-    finish_web.finish(web, pwa, cache, GROUPS, base_version="4.3.0", mobile_budget_mb=50.0)
+    finish_web.finish(web, pwa, cache, GROUPS, base_version="4.3.0", mobile_budget_mb=50.0, shaders=tmp_path / "none")
     assert {p.relative_to(web): p.read_bytes() for p in web.rglob("*") if p.is_file()} == first
 
 
 def test_version_follows_the_content_and_can_be_forced(tmp_path):
     web, pwa, cache = setup(tmp_path)
-    finish_web.finish(web, pwa, cache, GROUPS, base_version="4.3.0", mobile_budget_mb=50.0)
+    finish_web.finish(web, pwa, cache, GROUPS, base_version="4.3.0", mobile_budget_mb=50.0, shaders=tmp_path / "none")
     v1 = build_info(web)["version"]
     (web / "index.js").write_text(ENGINE_JS + "// changed engine")
-    finish_web.finish(web, pwa, cache, GROUPS, base_version="4.3.0", mobile_budget_mb=50.0)
+    finish_web.finish(web, pwa, cache, GROUPS, base_version="4.3.0", mobile_budget_mb=50.0, shaders=tmp_path / "none")
     v2 = build_info(web)["version"]
     assert v2 != v1 and v2.startswith("4.3.0-")
-    finish_web.finish(web, pwa, cache, GROUPS, base_version="4.3.0", version="4.3.0-test2", mobile_budget_mb=50.0)
+    finish_web.finish(web, pwa, cache, GROUPS, base_version="4.3.0", version="4.3.0-test2", mobile_budget_mb=50.0, shaders=tmp_path / "none")
     assert build_info(web)["version"] == "4.3.0-test2"
     assert 'const BUILD = "4.3.0-test2";' in (web / "sw.js").read_text()
 
@@ -147,7 +148,7 @@ def test_a_bad_pack_fails_the_build(tmp_path):
     web, pwa, cache = setup(tmp_path)
     (cache / "a.png-1.s3tc.ctex").write_bytes(vram(512, 512, fmt=17))      # desktop pack no longer matches the cache
     try:
-        finish_web.finish(web, pwa, cache, GROUPS, base_version="4.3.0", mobile_budget_mb=50.0)
+        finish_web.finish(web, pwa, cache, GROUPS, base_version="4.3.0", mobile_budget_mb=50.0, shaders=tmp_path / "none")
     except finish_web.BuildError as e:
         assert "desktop" in str(e)
     else:
@@ -163,7 +164,7 @@ def test_large_files_ship_under_content_names(tmp_path):
     # v4.4 #6: the page asks only for the files its index.html names, so a stale HTTP cache (GitHub
     # Pages max-age=600) cannot mix builds, and an unchanged file keeps its name (and its stored copy)
     web, pwa, cache = setup(tmp_path)
-    finish_web.finish(web, pwa, cache, GROUPS, base_version="4.4.0", mobile_budget_mb=50.0)
+    finish_web.finish(web, pwa, cache, GROUPS, base_version="4.4.0", mobile_budget_mb=50.0, shaders=tmp_path / "none")
     info = build_info(web)
     for plain in ("index.wasm", "index.pck", "index.mobile.pck"):
         assert not (web / plain).exists(), f"{plain} still ships under its plain name"
@@ -175,14 +176,14 @@ def test_large_files_ship_under_content_names(tmp_path):
     assert gzip.decompress((web / files[0]).read_bytes()) == b"\0asm" + b"\0" * 100
     # a new release with the same engine and packs (only index.js changed): same names
     (web / "index.js").write_text(ENGINE_JS + "// changed loader")
-    finish_web.finish(web, pwa, cache, GROUPS, base_version="4.4.0", mobile_budget_mb=50.0)
+    finish_web.finish(web, pwa, cache, GROUPS, base_version="4.4.0", mobile_budget_mb=50.0, shaders=tmp_path / "none")
     info2 = build_info(web)
     assert info2["version"] != info["version"]
     assert [info2["engine"]["file"], info2["packs"]["desktop"]["file"], info2["packs"]["mobile"]["file"]] == files
     assert sorted(p.name for p in web.glob("index*.pck*")) == sorted(files[1:]), "one file per pack"
     # a changed engine gets a new name
     (web / files[0]).write_bytes(gzip.compress(b"\0asm" + b"\1" * 100))
-    finish_web.finish(web, pwa, cache, GROUPS, base_version="4.4.0", mobile_budget_mb=50.0)
+    finish_web.finish(web, pwa, cache, GROUPS, base_version="4.4.0", mobile_budget_mb=50.0, shaders=tmp_path / "none")
     info3 = build_info(web)
     assert info3["engine"]["file"] != files[0] and (web / info3["engine"]["file"]).is_file()
     assert len(list(web.glob("index*.wasm*"))) == 1
@@ -192,7 +193,7 @@ def test_audio_worklets_ship_under_content_names(tmp_path):
     # v4.5 (v4.4 #4): the engine loader (index.js?v=<version>) names this build's worklets, so no HTTP
     # cache (max-age=600) can hand a new engine an old worklet
     web, pwa, cache = setup(tmp_path)
-    finish_web.finish(web, pwa, cache, GROUPS, base_version="4.5.0", mobile_budget_mb=50.0)
+    finish_web.finish(web, pwa, cache, GROUPS, base_version="4.5.0", mobile_budget_mb=50.0, shaders=tmp_path / "none")
     js = (web / "index.js").read_text()
     shell = json.loads(re.search(r"const SHELL = (\[.*?\]);", (web / "sw.js").read_text()).group(1))
     shipped = []
@@ -206,7 +207,7 @@ def test_audio_worklets_ship_under_content_names(tmp_path):
     assert "`${loadPath}.js`" in js, "the loader's other paths are left alone"
     # a changed worklet gets a new name, and only one file per worklet ships
     (web / shipped[0]).write_text("// a new worklet")
-    finish_web.finish(web, pwa, cache, GROUPS, base_version="4.5.0", mobile_budget_mb=50.0)
+    finish_web.finish(web, pwa, cache, GROUPS, base_version="4.5.0", mobile_budget_mb=50.0, shaders=tmp_path / "none")
     name = finish_web.check_packs.content_name(WORKLETS[0], _sha10_text("// a new worklet"))
     assert name != shipped[0] and (web / name).is_file()
     assert len(list(web.glob("index.audio.worklet.*.js"))) == 1
@@ -219,7 +220,7 @@ def test_an_engine_loader_without_the_worklet_paths_fails_the_build(tmp_path):
     web, pwa, cache = setup(tmp_path)
     (web / "index.js").write_text("// a loader with other paths")
     try:
-        finish_web.finish(web, pwa, cache, GROUPS, base_version="4.5.0", mobile_budget_mb=50.0)
+        finish_web.finish(web, pwa, cache, GROUPS, base_version="4.5.0", mobile_budget_mb=50.0, shaders=tmp_path / "none")
     except finish_web.BuildError as e:
         assert "worklet" in str(e)
     else:
@@ -234,7 +235,7 @@ def _sha10_text(t):
 def test_add_ons_ship_apart_from_the_core_pack(tmp_path):
     # v4.8: the game starts on the core pack; what a planet needs is listed for the loader
     web, pwa, cache = setup(tmp_path)
-    finish_web.finish(web, pwa, cache, GROUPS, base_version="4.8.0", mobile_budget_mb=50.0)
+    finish_web.finish(web, pwa, cache, GROUPS, base_version="4.8.0", mobile_budget_mb=50.0, shaders=tmp_path / "none")
     info = build_info(web)
     assert info["planets"] == GROUPS["planets"] and info["ship"] == []
     d, m = info["packs"]["desktop"], info["packs"]["mobile"]
@@ -252,7 +253,7 @@ def test_a_planet_without_all_it_needs_fails_the_build(tmp_path):
     web, pwa, cache = setup(tmp_path)
     short = {**GROUPS, "planets": {"pyro": ["planet.pyro"]}}
     try:
-        finish_web.finish(web, pwa, cache, short, base_version="4.8.0", mobile_budget_mb=50.0)
+        finish_web.finish(web, pwa, cache, short, base_version="4.8.0", mobile_budget_mb=50.0, shaders=tmp_path / "none")
     except finish_web.BuildError as e:
         assert "pyro needs b.png" in str(e)
     else:
@@ -261,7 +262,7 @@ def test_a_planet_without_all_it_needs_fails_the_build(tmp_path):
 
 def test_the_shipped_files_are_checked_against_the_page(tmp_path):
     web, pwa, cache = setup(tmp_path)
-    finish_web.finish(web, pwa, cache, GROUPS, base_version="4.8.0", mobile_budget_mb=50.0)
+    finish_web.finish(web, pwa, cache, GROUPS, base_version="4.8.0", mobile_budget_mb=50.0, shaders=tmp_path / "none")
     check = lambda **kw: finish_web.check_packs.check(web, cache, **{"mobile_budget_mb": 50.0, **kw})  # noqa: E731
     found, summary = check()
     assert found == [] and summary["mobile_core_gz_mb"] > 0
@@ -275,3 +276,40 @@ def test_the_shipped_files_are_checked_against_the_page(tmp_path):
     assert any("not named after its content" in f for f in check()[0])
     moth.unlink()
     assert any("missing" in f for f in check()[0])
+
+
+# v4.9 P2: the engine draws straight to the canvas: no hidden back buffer to copy each frame
+def test_the_engine_draws_straight_to_the_canvas(tmp_path):
+    web, pwa, cache = setup(tmp_path)
+    finish_web.finish(web, pwa, cache, GROUPS, base_version="4.9.0", mobile_budget_mb=50.0, shaders=tmp_path / "none")
+    assert "renderViaOffscreenBackBuffer=true" not in (web / "index.js").read_text()
+    for other in (ENGINE_JS.replace("explicitSwapControl", "somethingElse"), ENGINE_JS + ENGINE_JS):
+        try:
+            finish_web.direct_canvas(other)
+        except finish_web.BuildError as e:
+            assert "back buffer" in str(e)
+        else:
+            raise AssertionError("another Godot must not pass unseen")
+
+
+# v4.9 P1: the recorded shader sources ship like the packs, named after their content
+def test_recorded_shaders_ship_under_content_names(tmp_path):
+    web, pwa, cache = setup(tmp_path)
+    rec = tmp_path / "shaders"
+    rec.mkdir()
+    for kind in ("desktop", "mobile"):
+        (rec / f"{kind}.json.gz").write_bytes(gzip.compress(b'{"format":1,"kind":"' + kind.encode() + b'"}', mtime=0))
+    finish_web.finish(web, pwa, cache, GROUPS, base_version="4.9.0", mobile_budget_mb=50.0, shaders=rec)
+    info = build_info(web)
+    for kind in ("desktop", "mobile"):
+        f = info["shaders"][kind]
+        assert re.fullmatch(rf"shaders/{kind}\.[0-9a-f]{{10}}\.json\.gz", f["file"]), f["file"]
+        raw = gzip.decompress((web / f["file"]).read_bytes())
+        assert f["size"] == len(raw) and f["gz"] == (web / f["file"]).stat().st_size and kind.encode() in raw
+    # another recording: the old files go
+    (rec / "mobile.json.gz").write_bytes(gzip.compress(b'{"format":1}', mtime=0))
+    finish_web.finish(web, pwa, cache, GROUPS, base_version="4.9.0", mobile_budget_mb=50.0, shaders=rec)
+    assert len(list((web / "shaders").iterdir())) == 2
+    # a build without a recording says nothing about one
+    finish_web.finish(web, pwa, cache, GROUPS, base_version="4.9.0", mobile_budget_mb=50.0, shaders=tmp_path / "none")
+    assert "shaders" not in build_info(web) and not list((web / "shaders").iterdir())
