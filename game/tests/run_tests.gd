@@ -36,6 +36,7 @@ func _initialize() -> void:
 		gs.forced_time = ""
 		gs.hud_mode = "full"
 		gs.perf_step = 0
+		gs.pending_quiz = []   # (a waiting quiz shows its notice on the next file's HUD)
 		var script: GDScript = load("res://tests/" + f)
 		if script == null or not script.can_instantiate():
 			print("LOAD FAIL ", f)

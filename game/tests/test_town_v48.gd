@@ -5,6 +5,7 @@ extends "res://tests/test_case.gd"
 const P = preload("res://tests/ui_probe.gd")
 const StubWorld = preload("res://tests/stub_ui_world.gd")
 const TerminalScript = preload("res://scripts/ui/terminal.gd")
+const Planets = preload("res://data/planets.gd")
 const LAPTOP := 9
 
 var _vp: SubViewport
@@ -81,6 +82,22 @@ func test_elsewhere_a_warp_starts_beside_the_ship() -> void:
 		assert_true(w.can_warp(), "%s: beside the ship" % [at])
 		w.player.global_position = w.pod_position() + Vector3(60, 0, 50)
 		assert_false(w.can_warp(), "%s: not from afar" % [at])
+		await _free(w)
+
+## The mission on another planet: in the town nobody has to walk to the ship for it. The mission says how.
+func test_the_mission_does_not_send_to_the_ship_in_the_town() -> void:
+	for at in [["novaterra", "main"], ["novaterra", "outskirts"]]:
+		var w = await _world(at[0], at[1])
+		GameState.items["o2_tank_2"] = {"lv": 1, "dur": 100.0}   # chapter 1 done: off to the first sector
+		var to: String = Planets.ALL[Objective.planet()]["name"]
+		if at[1] == "main":
+			assert_eq(Objective.of(w), {}, "no place here to go to")
+			assert_true(w.quest_text().ends_with("터미널의 워프에서 %s 떠나요." % UIKit.to_word(to)), "how to leave: %s" % w.quest_text())
+		else:
+			assert_eq(Objective.of(w).get("name"), "탐사정", "outside the town: to the ship")
+			assert_false(w.quest_text().contains("워프에서"), "and not from here")
+		GameState.items.erase("o2_tank_2")
+		assert_false(w.quest_text().contains("워프에서"), "the workshop comes first")
 		await _free(w)
 
 func test_the_warp_tab_in_the_town() -> void:

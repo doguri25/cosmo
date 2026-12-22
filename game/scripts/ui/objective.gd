@@ -3,7 +3,7 @@ extends RefCounted
 ## v4.8 U3: where the current mission is on this map — one place the compass, the radar and the map mark
 ## with its distance. Worked out from the mission's chapter (Progression) and the map: the workshop at
 ## Nova Terra, the cave with a core still in it (an obelisk while the temple is hidden), or the pod when
-## the mission is on another planet.
+## the mission is on another planet (in the town: no place, a warp starts from anywhere there).
 
 const NEAR := 6.0   # m: here (no distance any more)
 
@@ -23,7 +23,11 @@ static func of(world: Node) -> Dictionary:
 					return {"name": "정비소", "pos": it["pos"]}
 			return _pod(world)
 		"core", "gate":
-			return _core(world, ch) if _core_here(world, ch) else _pod(world)
+			if _core_here(world, ch):
+				return _core(world, ch)
+			if world.has_method("in_town") and world.in_town():   # a warp starts from anywhere here (v4.8 M1)
+				return {}
+			return _pod(world)
 	return {}   # a signal to wait for, or everything done
 
 static func _pod(world: Node) -> Dictionary:

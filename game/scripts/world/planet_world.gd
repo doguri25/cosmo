@@ -338,7 +338,10 @@ func near_pod() -> bool:
 ## v4.8 M1: a warp (or a flight to another region) starts beside the ship, in the town from anywhere: its
 ## landing pad sends the ship.
 func can_warp() -> bool:
-	return near_pod() or (planet.get("is_hub", false) and region_id == "main")
+	return near_pod() or in_town()
+
+func in_town() -> bool:
+	return planet.get("is_hub", false) and region_id == "main"
 
 ## Leave this planet (or this region) through the warp scene (scenes/warp.tscn); another region
 ## of the same planet is a short flight from the pod.
@@ -949,7 +952,11 @@ func active_hazard_text() -> String:
 	return hazard_status
 
 func quest_text() -> String:
-	return Progression.quest_line()
+	var q := Progression.quest_line()
+	var to := Objective.planet() if in_town() else ""
+	if to != "" and to != planet_id:   # v4.8 M1: from the town at once, no walk to the ship
+		q += "\n터미널의 워프에서 %s 떠나요." % UIKit.to_word(Planets.ALL[to]["name"])
+	return q
 
 func compass_markers() -> Array:
 	var out := []
