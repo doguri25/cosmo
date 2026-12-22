@@ -16,13 +16,15 @@ func after_each(_t) -> void:
 	Warmup.cut_planet = ""
 	Warmup.release()
 
-## A landing on the start planet with nothing warmed yet, and no idle step taken.
+## A landing on the start planet with nothing warmed yet, and no idle step taken, by somebody who has been
+## there (v4.8.1: the very first landing looks at the whole town, and leaves nothing all round to draw).
 func _land(quality: String, after_intro: bool) -> Node:
 	expect_error("material_get_instance_shader_parameters")   # dummy renderer noise
 	expect_error("Parameter \"material\" is null")
 	WarmupIdle.start_delay_ms = 1000000
 	GameState.reset()
 	GameState.quality = quality
+	GameState.visited["novaterra"] = true
 	Warmup.release()
 	Warmup.cut_planet = "novaterra" if after_intro else ""
 	var w = load("res://scripts/world/planet_world.gd").new()
@@ -68,13 +70,13 @@ func test_the_idle_warmup_takes_what_is_at_hand_then_the_first_view_then_all_rou
 
 # ------------------------------------------------------------------ what the loading screen draws
 ## World draws (not the creatures', which move) this landing drew that its first view does not show and the
-## explorer does not carry.
+## explorer does not carry (v4.8.1: nor the town's people at high, drawn there wherever they stand).
 func _drawn_out_of_view(w: Node) -> Array:
 	var draws: Array = Warmup.draws(w, w.warm_context())
 	var seen: Dictionary = Warmup.seen(w.player.camera, draws, w.sky.sun)
 	var out := []
 	for e in draws:
-		if seen.has(e["sig"]) or Warmup.under_any(e, [w.tools.fx, w.player]) or Warmup.under_any(e, w.creatures):
+		if seen.has(e["sig"]) or Warmup.under_any(e, w.warm_roots()) or Warmup.under_any(e, w.creatures):
 			continue
 		for st in Warmup.STATES + ["shadow"]:
 			if Warmup.drawn_in(e["sig"], st):
