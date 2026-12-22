@@ -16,7 +16,7 @@ extends RefCounted
 ##
 ## The packs:
 ##   core            everything not named below
-##   planet.<id>     the planet's height and biome maps (every region), its ambience and cave ambience
+##   planet.<id>     the planet's height, biome and shading maps (every region), its ambience and cave ambience
 ##   fauna.<...>     creature models, grouped by who hosts them: models with the same set of planets share
 ##                   a pack (fauna.<planet> for the ones a single planet hosts besides the gate world,
 ##                   which hosts every planet's animals; fauna.<first model> otherwise), so no planet
@@ -36,7 +36,8 @@ const AudioNode = preload("res://autoload/audio.gd")
 const CITY := "city"
 const SHIP := "ship"
 const CREATURES := "res://assets/models/creatures/"
-const TERRAIN := ["res://assets/terrain/%s_h.bin", "res://assets/terrain/%s_biome.bin", "res://assets/terrain/%s_meta.json"]
+const TERRAIN := ["res://assets/terrain/%s_h.bin", "res://assets/terrain/%s_biome.bin", "res://assets/terrain/%s_meta.json",
+	"res://assets/terrain/%s_ao.bin"]
 const MURMUR := AudioNode.PATH % "market_murmur"
 const EVERYWHERE := ["res://assets/thirdparty/beacon.glb"]   # in a city folder, yet every pod has one (planet_world)
 

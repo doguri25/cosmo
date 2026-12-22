@@ -107,7 +107,7 @@ const QUARTER_RATE_R := 140.0
 
 const MAX_WAIT := 0.1   # nobody waits this long (s): at ten frames a second every animal moves in each
 var _big := 1.0         # how much bigger than an ordinary animal (HALF_RATE_R goes with it)
-var _turn := 0          # frames so far (the animals take turns)
+var _beat := 0          # frames so far (the animals take turns)
 var _waited := 0.0      # time of the frames left out
 
 func setup(sp: Dictionary, pos: Vector3, field, wl: float, phase: float) -> void:
@@ -115,7 +115,7 @@ func setup(sp: Dictionary, pos: Vector3, field, wl: float, phase: float) -> void
 	_big = maxf(1.0, float(sp.get("scale", 1.0)) / 1.5)
 	if sp.get("horror", "") == "unison":
 		_big = INF   # a herd that moves as one body: no member may be a frame behind the others
-	_turn = int(fposmod(phase * 0.71, 1.0) * 4.0)
+	_beat = int(fposmod(phase * 0.71, 1.0) * 4.0)
 	speed_mult = float(sp.get("speed_mult", 1.0))
 	anim_range = anim_range_for(sp, GameState.quality)
 	home = pos
@@ -337,7 +337,6 @@ func _process(dt: float) -> void:
 	if not visible:
 		return
 	_t += dt
-	_turn = 1.0 - pow(1.0 - TURN_60, dt * 60.0)
 	var dist_p := 9999.0
 	if player:
 		dist_p = global_position.distance_to(player.global_position)
@@ -345,11 +344,12 @@ func _process(dt: float) -> void:
 			_waited = 0.0
 			return   # far away: skip animation (giants stay alive on the horizon)
 		dt += _waited
-		_turn += 1
-		if dist_p > HALF_RATE_R * _big and dt < MAX_WAIT and _turn % (4 if dist_p > QUARTER_RATE_R * _big else 2) != 0:
+		_beat += 1
+		if dist_p > HALF_RATE_R * _big and dt < MAX_WAIT and _beat % (4 if dist_p > QUARTER_RATE_R * _big else 2) != 0:
 			_waited = dt
 			return
 	_waited = 0.0
+	_turn = 1.0 - pow(1.0 - TURN_60, dt * 60.0)   # (after the frames left out are in dt)
 	_call_cd -= dt
 	_absorb_note -= dt
 	if _call_cd <= 0.0:
