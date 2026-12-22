@@ -26,7 +26,7 @@ const FAR_LOW := 1000.0             # v1 §4.11 'low': shorter draw distance…
 const SKY_SHARE := 0.72
 const FILL_DAY := 0.11
 const FILL_NIGHT := 0.032
-const SUN_SCATTER := 0.07           # the haze toward the sun takes its colour
+const SUN_SCATTER := 0.07           # the haze toward the sun takes its colour (high only: worked out for every pixel, 6 % of a phone's frame)
 const FOG_LOW_MULT := 1.8           # …hidden by denser fog (shorter fog distance)
 
 var planet: Dictionary
@@ -264,7 +264,7 @@ func setup(p: Dictionary, quality: String) -> void:
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.fog_enabled = true
 	env.fog_sky_affect = 0.35
-	env.fog_sun_scatter = SUN_SCATTER
+	env.fog_sun_scatter = SUN_SCATTER if quality == "high" else 0.0
 	env.ambient_light_sky_contribution = SKY_SHARE
 	env.glow_enabled = quality == "high"
 	env.glow_intensity = 0.6

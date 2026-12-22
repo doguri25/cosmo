@@ -59,7 +59,10 @@ func test_the_fill_is_on_at_both_qualities_without_a_post_pass() -> void:
 		var w = await _world("pyro", q)
 		var env: Environment = w.sky.env
 		assert_near(env.ambient_light_sky_contribution, SkyWeather.SKY_SHARE, 0.001, q + ": part of the ambient light is the fill")
-		assert_true(env.fog_sun_scatter > 0.0 and env.fog_sun_scatter < 0.2, q + ": the haze takes the sun's colour a little")
+		if q == "high":
+			assert_true(env.fog_sun_scatter > 0.0 and env.fog_sun_scatter < 0.2, "high: the haze takes the sun's colour a little")
+		else:   # (worked out for every pixel: 6 % of a phone's frame)
+			assert_near(env.fog_sun_scatter, 0.0, 0.0001, "low: plain haze")
 		w.sky.set_time("noon")
 		var day := env.ambient_light_color
 		w.sky.set_time("night")
