@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { sourcesHash } from "./sources.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const src = path.join(here, "..", "dist", "index.html");
@@ -17,5 +18,9 @@ if (/<script[^>]+src="\.?\/?assets\//.test(html) || /<link[^>]+href="\.?\/?asset
   console.error("built shell still references external assets — expected a single file");
   process.exit(1);
 }
-fs.writeFileSync(dst, html);
+if (!html.includes("</head>")) {
+  console.error("built shell has no </head>");
+  process.exit(1);
+}
+fs.writeFileSync(dst, html.replace("</head>", () => `<meta name="exo-shell-sources" content="${sourcesHash()}">\n</head>`));
 console.log(`wrote ${path.relative(process.cwd(), dst)} (${(html.length / 1024).toFixed(1)} KiB)`);

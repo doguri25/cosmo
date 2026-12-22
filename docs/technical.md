@@ -1138,6 +1138,7 @@ v4.2 최종 검토에서 미룬 것. 테스트는 `test_minors_v43.gd`.
 
 ## 11. 빌드·CI·릴리스
 - `tools/build_web.sh`: 가져오기 → 웹 내보내기 두 번(`build/web/`, 아래 v4.3) → `tools/web/finish_web.py`. 로컬 실행 `python3 tools/serve_web.py`.
+  - 셸은 여기서 만들지 않는다. `web/src`를 고치면 `cd web && npm run build`로 `game/web_shell.html`을 다시 만들어 함께 커밋한다(CI도 커밋된 것을 싣는다). `tools/web/shell_fresh.test.mjs`가 셸에 적힌 소스 해시(`exo-shell-sources`)를 견주어 빠뜨린 것을 잡는다.
 - GitHub Actions(`.github/workflows/web.yml`): 모든 푸시에서 Godot 테스트 → pytest → 웹 빌드 → 셸 스모크 → 아티팩트. `main`이면 GitHub Pages 배포와 **릴리스**(`tools/release.sh`: `VERSION`의 버전에 릴리스가 없으면 태그·릴리스 생성, 웹 빌드 zip 첨부, 노트는 `docs/releases/v<버전>.md`).
 
 ### 11.v43 웹 파이프라인과 PWA (v4.3)
