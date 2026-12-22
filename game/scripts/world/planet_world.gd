@@ -1058,6 +1058,23 @@ var warm_counts := {}
 func warm_context() -> String:
 	return Warmup.world_context(GameState.quality)
 
+## What only its own frames put in place, placed as the first frame will draw it, so the warm-up's lists see
+## it: the grass, pebbles and shards round the landing spot, and (v4.8.1) the town's people.
+func settle_view() -> void:
+	if ground_cover != null:
+		ground_cover.update(player.global_position, 0.0)
+	for c in get_tree().get_nodes_in_group(Crowd.GROUP):
+		if is_ancestor_of(c):
+			c.settle()
+
+## The nodes whose draws the loading screen warms wherever they stand: what the explorer has at hand, and
+## at high (v4.8.1) the town's people, whose near bodies are draws of their own.
+func warm_roots() -> Array:
+	var out := [tools.fx, player]
+	if GameState.quality != "low":
+		out.append_array(get_tree().get_nodes_in_group(Crowd.GROUP).filter(is_ancestor_of))
+	return out
+
 func _warm_up(term: Node) -> void:
 	get_viewport().disable_3d = false
 	for l in Warmup.lights_under(self):   # the world's lights never reach a warm-up proxy (Warmup.PROXY_LAYER)
@@ -1065,8 +1082,7 @@ func _warm_up(term: Node) -> void:
 	for c in creatures:   # a capture's dissolve sprite, per species colour, made now (none on first use)
 		if not (c is Colossus):
 			ToolFX.dissolve_quad(Color(c.species["color"]))
-	if ground_cover != null:   # its grass, pebbles and shards placed around the landing spot (the first frame draws them)
-		ground_cover.update(player.global_position, 0.0)
+	settle_view()
 	var draws := Warmup.draws(self, warm_context())
 	Warmup.begin_landing()
 	if term != null and term.has_method("warm_up"):
@@ -1077,7 +1093,7 @@ func _warm_up(term: Node) -> void:
 	for sig in Warmup.seen(player.camera, draws, sky.sun):
 		first[sig] = true
 	var groups := first_frame_draws(draws)
-	var at_hand := [tools.fx, player]
+	var at_hand := warm_roots()
 	# (a phone: the light states the lights near the landing give; the tool lights add theirs elsewhere)
 	# (at high the steady lights give one state, whatever the tools light: SteadyLights)
 	var hand_states := Warmup.states_near(player.global_position, ExplorerTools.RANGE["laser"], Warmup.lights_under(self))

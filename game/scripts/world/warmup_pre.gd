@@ -21,7 +21,11 @@ const INPUT_REST_MS := 1000 # ms of rest after a key, a button, a touch or the p
 ## then a wait in proportion, a rest after input). NONE: not now (the intro's stills move: a compile
 ## would show as a stall in the zoom and the captions). BURST: every frame, a batch of up to CUT_BATCH
 ## proxies of one light state (the intro held black between two stills: nothing on screen moves).
-enum { PACED, NONE, BURST }
+## QUICK (v4.8.1): the first screen of a player who comes back: PACED with a shorter wait (QUICK_GAP_MS,
+## QUICK_DUTY) — nothing on it moves that a warm frame could stall, and `이어하기` is all it waits for.
+enum { PACED, NONE, BURST, QUICK }
+const QUICK_GAP_MS := 120
+const QUICK_DUTY := 0.75
 ## 16 a batch, as the loading screen draws them (planet_world.WARM_PER_FRAME): a software renderer (no
 ## GPU, as measured) draws one batch per held cut, and the title rests after the intro's cuts, so the
 ## landing is left no more to warm than before v4.6.
@@ -47,7 +51,7 @@ static var hold_ms := CUT_HOLD_MS
 static var hold_low_ms := CUT_HOLD_LOW_MS
 static var frame_target_ms := CUT_FRAME_MS
 static var first_batch := CUT_FIRST
-var gate: Callable          # -> PACED / NONE / BURST (unset: PACED)
+var gate: Callable          # -> PACED / NONE / BURST / QUICK (unset: PACED)
 
 var planet := ""            # the start planet the queue was built for
 var quality := ""
@@ -74,6 +78,7 @@ var _warm_frame := false
 var _batch_next := first_batch   # the size of the next held cut's batch
 var _batch_last := 0           # proxies the last held cut's frame drew (0: none waiting to be timed)
 var _cooldown := 0
+var _quick := false
 var _rest_until := 0
 var _last_warm_ms := -100000
 var _warp_waits := ""       # v4.8 P: the warp's ctx, its turn passed before the ship's pack was here
@@ -267,7 +272,7 @@ func _process(_dt: float) -> void:
 			_batch_last = 0
 		_last_warm_ms = Time.get_ticks_msec()   # the warm frame is drawn (and compiled): the gap starts now
 		var base := _median()
-		_cooldown = clampi(int(ceil(maxf(frame_ms - base, 0.0) / maxf(base, 1.0) * DUTY)), 2, MAX_WAIT)
+		_cooldown = clampi(int(ceil(maxf(frame_ms - base, 0.0) / maxf(base, 1.0) * (QUICK_DUTY if _quick else DUTY))), 2, MAX_WAIT)
 	elif frame_ms > 0.0:
 		_frames.append(frame_ms)
 		if _frames.size() > 30:
@@ -290,6 +295,7 @@ func _process(_dt: float) -> void:
 	if SceneCover.of(get_tree()) != null:
 		return   # v4.5: the game is starting (its cover is coming up): no warm frame now
 	var mode: int = gate.call() if gate.is_valid() else PACED
+	_quick = mode == QUICK
 	if mode == NONE:
 		return
 	if mode == BURST:   # v4.6 P: nothing on screen moves: a batch now, and again next frame
@@ -306,7 +312,7 @@ func _process(_dt: float) -> void:
 	if _frames.size() < 5:
 		return   # the screen's own frame time first: the wait after a warm frame is measured against it
 	var now_ms := Time.get_ticks_msec()
-	if now_ms < _rest_until or now_ms - _last_warm_ms < MIN_GAP_MS:
+	if now_ms < _rest_until or now_ms - _last_warm_ms < (QUICK_GAP_MS if _quick else MIN_GAP_MS):
 		return   # the explorer just acted, or a warm frame was a moment ago
 	if _step():
 		_warm_frame = true

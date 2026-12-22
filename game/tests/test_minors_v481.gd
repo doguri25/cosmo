@@ -191,3 +191,41 @@ func test_the_town_is_in_sight_on_arrival() -> void:
 	to_pod = w.pod_position() - pl.global_position
 	assert_true(Vector2(look.x, look.z).normalized().dot(Vector2(to_pod.x, to_pod.z).normalized()) < 0.0, "elsewhere still out over the land")
 	await _free(w)
+
+# ------------------------------------------------------------------ P2: a stall on first seeing the town
+## The loading screen lists what to compile before anything runs: the townspeople stood nowhere yet, so the
+## far bodies and the discs under their feet counted as absent and compiled on the frame that first showed
+## the town (1.7 s of one frame, measured on a computer's first visit).
+func test_the_townspeople_stand_in_place_for_the_warm_up() -> void:
+	var w = await _world("novaterra")
+	var crowd = w.find_children("Crowd", "", true, false)[0]
+	w.settle_view()
+	var far := 0
+	var placed := 0
+	for i in crowd.people.size():
+		var p: Dictionary = crowd.people[i]
+		var d: float = p["pos"].distance_to(w.player.camera.global_position)
+		placed += int(absf(float(p.get("cam", -1.0)) - d) < 0.5)
+		if int(p["skin"]) < 0 and d > crowd.LOD_NEAR + crowd.LOD_HYST:
+			far += 1
+			assert_eq(p["lod"], 1, "%.0f m away: the light body" % d)
+	assert_eq(placed, crowd.people.size(), "everybody is measured from the explorer's eye")
+	assert_true(far > 10, "most of the town is far (%d)" % far)
+	var shown := 0
+	for t in crowd._sets:
+		for part in crowd._sets[t][1]:
+			shown = maxi(shown, crowd._sets[t][1][part].visible_instance_count)
+	assert_true(shown > 0, "the far bodies are there to be listed")
+	await _free(w)
+
+## At high the near bodies are other draws: walking up to the town they compiled in place too.
+func test_the_near_bodies_are_prepared_at_high() -> void:
+	var w = await _world("novaterra")
+	var crowd: Node = w.find_children("Crowd", "", true, false)[0]
+	assert_true(w.warm_roots().has(crowd), "high: with what is at hand")
+	await _free(w)
+	GameState.quality = "low"
+	w = await _world("novaterra")
+	assert_eq(w.warm_roots(), [w.tools.fx, w.player], "a phone draws one body only, in view already")
+	await _free(w)
+	GameState.quality = "high"

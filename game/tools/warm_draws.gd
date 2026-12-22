@@ -30,6 +30,8 @@ func _initialize() -> void:
 			await w.load_planet(id)
 			await process_frame   # (multimesh bounds)
 			var eye: Vector3 = w.player.camera.global_position
+			w.settle_view()
+			await process_frame   # (their bounds)
 			var draws: Array = wu.draws(w, wu.world_context(q))
 			var first: Dictionary = w.first_frame_draws(draws)
 			var around: Dictionary = w.around_draws(draws, [first])   # v4.7 P: the view all round the landing spot

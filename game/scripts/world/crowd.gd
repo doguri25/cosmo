@@ -39,6 +39,7 @@ const TYPE_WEIGHT := [0.25, 0.2, 0.14, 0.11, 0.11, 0.1, 0.09]   # v3.2 §5.3: ab
 const SPEED := {"porter": 0.8, "alien": 1.15, "raccoon": 0.85, "rabbit": 1.1}
 const PARTS := ["Body", "Head", "Thigh_L", "Thigh_R", "Shin_L", "Shin_R", "UpperArm_L", "UpperArm_R",
 	"Forearm_L", "Forearm_R", "Tail"]
+const GROUP := "crowd"            # (planet_world.settle_view, warm_roots)
 const MODEL := "res://assets/models/citizens/citizen_%s.glb"
 const MODEL_LOD := "res://assets/models/citizens/citizen_%s_lod.glb"
 const MODEL_FILM := "res://assets/models/citizens/citizen_%s_film.glb"
@@ -310,6 +311,7 @@ func setup(loops: Array, n: int, field, pl: Node3D, stops: Array = [], seed_valu
 	_plan = plan
 	_seed = seed_value
 	_sched = plan.has("spots") and not (plan["spots"] as Array).is_empty()
+	add_to_group(GROUP)
 	_lod_only = GameState.quality == "low"
 	_film = film_enabled and not _lod_only
 	_area = Rect2(paths[0][0], Vector2.ZERO) if not paths.is_empty() else Rect2()
@@ -1807,6 +1809,10 @@ func _free_dodge(line: Vector2, nrm: Vector2, dir: Vector2, lat_p: float, ahead:
 		if absf(t) <= lim and (t == away or ahead > CLEAR) and is_free(abreast + nrm * t) and is_free(abreast + nrm * t * 0.5):
 			return t
 	return side
+
+## Everybody where the next frame draws them, with the body that goes with their distance (v4.8.1).
+func settle() -> void:
+	_process(0.0, true)
 
 func _process(dt: float, force: bool = false) -> void:
 	if _pending:
