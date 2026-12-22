@@ -110,8 +110,14 @@ function pageProbe() {
   watch("__shell", (s) => (s ? `shell:${s.state}` : ""));
   watch("__exolens", (e) => (e ? `${e.scene}:${e.detail || ""}` : ""));
   watch("__exolens_cover", (c) => (c ? `${c.on ? "on" : "off"}:${c.why || ""}` : ""));
+  // (v4.9: from the engine's first frame on its own frames count: one held up for a GPU that is behind is none)
+  let next = null, engine = false;
+  Object.defineProperty(window, "__exolens_raf", {
+    configurable: true, get: () => next,
+    set: (f) => { next = f && ((frame) => f((t) => { engine = true; F.frames.push(t); frame(t); })); },
+  });
   const tick = (t) => {
-    F.frames.push(t);
+    if (!engine) F.frames.push(t);
     requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);

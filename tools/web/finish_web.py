@@ -68,6 +68,19 @@ class BuildError(RuntimeError):
     pass
 
 
+# v4.9 P5: the engine's next frame waits while the GPU is some frames behind (web/src/gl/pace.ts)
+_NEXT_FRAME = "function MainLoop_scheduler_rAF(){MainLoop.requestAnimationFrame(MainLoop.runner)}"
+_PACED = "function MainLoop_scheduler_rAF(){(globalThis.__exolens_raf||MainLoop.requestAnimationFrame)(MainLoop.runner)}"
+
+
+def paced_frames(js: str) -> str:
+    if js.count(_NEXT_FRAME) == 1:
+        return js.replace(_NEXT_FRAME, _PACED)
+    if js.count(_PACED) == 1:
+        return js   # (a finished build, finished again)
+    raise BuildError("index.js does not ask for its next frame as expected (a new Godot?)")
+
+
 def direct_canvas(js: str) -> str:
     if js.count(_BACK_BUFFER) == 1:
         return js.replace(_BACK_BUFFER, "/* v4.9: drawn straight to the canvas */")
@@ -184,7 +197,7 @@ def finish(web, pwa, imported, groups: dict, base_version: str, version: str | N
     for plain in WORKLETS:
         if js.count(_worklet_path(plain)) != 1:
             raise BuildError(f"index.js does not build the path of {plain} as {_worklet_path(plain)} (a new Godot?)")
-    js = direct_canvas(js)
+    js = paced_frames(direct_canvas(js))
     loader.write_text(js, encoding="utf-8")
     index = web / "index.html"
     html = index.read_text(encoding="utf-8")

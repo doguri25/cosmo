@@ -6,6 +6,7 @@
 //   ?gl=record  keeps the sources of all the engine links (tools/web/record_shaders.mjs)
 
 import { frontPrograms, type ProgramFront, type Recipe } from "./programs";
+import { pace } from "./pace";
 import { filterState, type GlStats } from "./state";
 
 export type GlMode = "on" | "plain" | "nopre" | "record";
@@ -27,6 +28,8 @@ export interface GlNumbers {
   draws: number;
   calls: number;
   dropped: number;
+  /** animation frames let go by because the GPU was behind (pace.ts) */
+  held: number;
   /** the longest frames since the game is on the screen: ms, scene, programs made in it */
   long: [number, string, number][];
   attributes: string;
@@ -50,6 +53,8 @@ declare global {
   interface Window {
     __exolens_gl?: () => GlNumbers;
     __exolens_gl_recorded?: () => Recipe[];
+    /** what the engine asks for its next frame (tools/web/finish_web.py) */
+    __exolens_raf?: (frame: FrameRequestCallback) => number;
     __exolens?: { scene: string; detail?: string };
   }
 }
@@ -58,6 +63,7 @@ export function frontCanvas(canvas: HTMLCanvasElement, mode: GlMode): GlFront | 
   if (mode === "plain") return null;
   const gl = canvas.getContext("webgl2", ENGINE_CONTEXT) as WebGL2RenderingContext | null;
   if (!gl) return null;   // (the engine says so itself)
+  const paced = pace(gl, (f) => window.requestAnimationFrame(f), navigator.vendor.startsWith("Apple"), (now) => tick(now));
   const state = filterState(gl);
   const programs = frontPrograms(gl, state, mode === "record");
   let attributes = "";
@@ -67,11 +73,10 @@ export function frontCanvas(canvas: HTMLCanvasElement, mode: GlMode): GlFront | 
     return getContext(type, o);
   }) as typeof canvas.getContext;
 
-  let last = 0, since = 0, frames = 0, sent = 0, draws = 0, dropped = 0, made = 0;
-  const second = { fps: 0, draws: 0, calls: 0, dropped: 0 };
+  let last = 0, since = 0, frames = 0, sent = 0, draws = 0, dropped = 0, held = 0, made = 0;
+  const second = { fps: 0, draws: 0, calls: 0, dropped: 0, held: 0 };
   const long: [number, string, number][] = [];
-  const tick = (now: number) => {
-    window.requestAnimationFrame(tick);
+  const tick = (now: number) => {   // (before each frame of the engine)
     state.frame++;
     frames++;
     const p = programs.stats, all = p.made + p.late;
@@ -83,11 +88,11 @@ export function frontCanvas(canvas: HTMLCanvasElement, mode: GlMode): GlFront | 
     made = all;
     last = now;
     if (now - since >= 1000) {
-      Object.assign(second, { fps: Math.round((frames * 1000) / (now - since)), draws: Math.round((state.draws - draws) / frames), calls: Math.round((state.sent - sent) / frames), dropped: Math.round((state.dropped - dropped) / frames) });
-      since = now; frames = 0; sent = state.sent; draws = state.draws; dropped = state.dropped;
+      Object.assign(second, { fps: Math.round((frames * 1000) / (now - since)), draws: Math.round((state.draws - draws) / frames), calls: Math.round((state.sent - sent) / frames), dropped: Math.round((state.dropped - dropped) / frames), held: paced.stats.held - held });
+      since = now; frames = 0; sent = state.sent; draws = state.draws; dropped = state.dropped; held = paced.stats.held;
     }
   };
-  window.requestAnimationFrame(tick);
+  window.__exolens_raf = paced.next;
   document.addEventListener("visibilitychange", () => { last = 0; });
 
   const front: GlFront = {

@@ -37,6 +37,7 @@ ENGINE_JS = """// index.js
 	}
 }
 if(contextAttributes.explicitSwapControl&&!contextAttributes.renderViaOffscreenBackBuffer){contextAttributes.renderViaOffscreenBackBuffer=true}
+MainLoop.scheduler=function MainLoop_scheduler_rAF(){MainLoop.requestAnimationFrame(MainLoop.runner)};MainLoop.method="rAF";
 """
 WORKLETS = ("index.audio.worklet.js", "index.audio.position.worklet.js")
 
@@ -293,6 +294,21 @@ def test_the_engine_draws_straight_to_the_canvas(tmp_path):
             assert "back buffer" in str(e)
         else:
             raise AssertionError("another Godot must not pass unseen")
+
+
+# v4.9 P5: the engine asks the shell for its next frame, which waits for a GPU that is behind
+def test_the_engine_asks_the_shell_for_its_next_frame(tmp_path):
+    web, pwa, cache = setup(tmp_path)
+    finish_web.finish(web, pwa, cache, GROUPS, base_version="4.9.0", mobile_budget_mb=50.0, shaders=tmp_path / "none")
+    done = (web / "index.js").read_text()
+    assert "(globalThis.__exolens_raf||MainLoop.requestAnimationFrame)(MainLoop.runner)" in done
+    assert finish_web.paced_frames(done) == done
+    try:
+        finish_web.paced_frames(ENGINE_JS.replace("MainLoop_scheduler_rAF", "somethingElse"))
+    except finish_web.BuildError as e:
+        assert "next frame" in str(e)
+    else:
+        raise AssertionError("another Godot must not pass unseen")
 
 
 # v4.9 P1: the recorded shader sources ship like the packs, named after their content
