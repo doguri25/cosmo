@@ -565,12 +565,14 @@ func test_the_name_of_a_far_animal_stays_readable() -> void:
 		c.setup(load("res://data/species.gd").by_id(id), Vector3(0, w.hf.height_at(0, 0), 0), w.hf, w.hf.water_level, 0.0)
 		c.set_process(false)
 		var size := {}
-		for d in [5.0, 14.0, 30.0]:
+		for d in [2.0, 5.0, 14.0, 30.0]:
 			pl.global_position = c.global_position + Vector3(0, 0, d)
 			c._process(0.001)
 			size[d] = c._label.scale.y * c._label.font_size * c._label.pixel_size / c.global_position.distance_to(pl.global_position)
 		assert_near(size[30.0], size[14.0], size[14.0] * 0.1, id + ": as big on the screen at 30 m as at 14 m")
-		assert_true(size[5.0] > size[14.0] * 2.0, id + ": and bigger close by")
+		assert_true(size[5.0] > size[14.0] * 1.5, id + ": and bigger close by")
+		var share: float = size[2.0] / (0.36 * 2.0 * tan(deg_to_rad(37.0))) * Legible.size_of(c._label).x   # (a square window)
+		assert_true(share < 0.8, id + ": v4.9: but not wider than the screen at 2 m (%.0f %%)" % (share * 100.0))
 		assert_true((c._label.font as FontFile).generate_mipmaps, id + ": letters with mipmaps")
 		c.queue_free()
 		pl.queue_free()

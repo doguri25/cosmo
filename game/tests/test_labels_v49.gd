@@ -92,7 +92,7 @@ func test_the_market_hands_over_its_words() -> void:
 	var c: Crowd = w.find_child("Crowd", true, false)
 	for v in m.vendors:
 		assert_true(v["tag"] in c.jobs.signs and v["label"] in c.jobs.signs, "%s's name and words" % v["data"][0])
-		var name_top: float = v["tag"].position.y + c.jobs._sign_size(v["tag"]).y * 0.5
+		var name_top: float = v["tag"].position.y + Legible.size_of(v["tag"]).y * 0.5
 		assert_true(v["label"].position.y >= name_top, "%s's words begin above the name (%.2f, %.2f)" % [v["data"][0], v["label"].position.y, name_top])
 		assert_eq(v["label"].vertical_alignment, VERTICAL_ALIGNMENT_BOTTOM, "and grow upwards")
 	w.queue_free()
@@ -190,3 +190,50 @@ func test_a_plate_near_by_is_no_larger_than_one_a_few_steps_away() -> void:
 	assert_true(CrowdJobs.metre_at(0.2, CrowdJobs.GROW) > 0.0, "never nothing")
 	assert_near(CrowdJobs.metre_at(12.0, CrowdJobs.GROW), CrowdJobs.METRE * CrowdJobs.GROW, 0.00001, "and it grows no further than before with the distance")
 	assert_true(FileAccess.get_file_as_string("res://shaders/crowd_jobs.gdshader").contains("clamp(d / 5.0, %s, INSTANCE_CUSTOM.z)" % CrowdJobs.LEAST), "the shader draws what choose() reckons with")
+
+## A phone held upright is half as wide as it is high: from 3 m a name was wider than the screen ("...na, mis...").
+func test_a_name_close_by_fits_a_phones_screen() -> void:
+	var wide := 0.49
+	var half := tan(deg_to_rad(37.0))
+	for d in [1.0, 3.0, 6.0]:
+		var k := Legible.near_scale(Vector2(4.4, 0.5), 0.4, d, half, wide)
+		assert_true(4.4 * k <= Legible.NEAR_WIDE * 2.0 * d * half * wide + 0.001, "at %.0f m it is within the screen (x %.2f)" % [d, k])
+	assert_near(Legible.near_scale(Vector2(4.4, 0.5), 0.4, 1.0, half, wide) * 6.0, Legible.near_scale(Vector2(4.4, 0.5), 0.4, 6.0, half, wide), 0.001, "as large on the screen at 1 m as at 6")
+	assert_near(Legible.near_scale(Vector2(4.4, 0.5), 0.4, 30.0, half, wide), 1.0, 0.001, "far away: its own size")
+	assert_near(Legible.near_scale(Vector2(1.2, 0.5), 0.4, 3.0, half, 1.78), Legible.NEAR_HIGH * 2.0 * 3.0 * half / 0.4, 0.001, "a short one on a wide screen: its letters are no larger than they need be")
+
+func test_words_close_by_keep_their_size_on_the_screen() -> void:
+	var vp := SubViewport.new()
+	vp.size = Vector2i(440, 894)
+	tree.root.add_child(vp)
+	var cam := Camera3D.new()
+	cam.fov = 74.0
+	vp.add_child(cam)
+	cam.make_current()
+	var l := ModelLib.label3d("엘레나 국장 · 임무", 40)
+	vp.add_child(l)
+	l.position = Vector3(0, 0, -3)
+	var talk := ModelLib.label3d("에테르 수정은 압력을 받으면 빛나요. 이런 성질을 압전 효과라고 해요.", 24)
+	talk.width = 520.0
+	talk.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vp.add_child(talk)
+	talk.position = Vector3(0, 1, -6)
+	await tree.process_frame
+	await tree.process_frame
+	var words := Legible.new()
+	words.follow(cam)
+	for x: Label3D in [l, talk]:
+		var share := Legible.size_of(x).x * x.scale.x / (2.0 * -x.position.z * tan(deg_to_rad(37.0)) * 440.0 / 894.0)
+		assert_true(share < 0.7 and share > 0.3, "%s...: %.0f %% of the screen's width" % [x.text.left(6), share * 100.0])
+	assert_true(talk.width < 400.0, "what they say is broken into shorter lines on an upright screen")
+	var high := 0.24 * talk.scale.x / (2.0 * 6.0 * tan(deg_to_rad(37.0))) * 894.0
+	assert_true(high > 13.0, "and its letters stay readable (%.0f points)" % high)
+	l.position.z = -40.0
+	for k in Legible.LOOK + 1:
+		words.follow(cam)
+	assert_near(l.scale.x, 1.0, 0.001, "farther away it has its own size again")
+	vp.size = Vector2i(894, 440)
+	Legible.fit_all(tree)
+	assert_near(talk.width, 520.0, 0.001, "turned on its side: the lines as written")
+	vp.free()
+

@@ -55,7 +55,6 @@ var fixed: Array = []          # {job, pos}: who never walks (the vendors)
 var shown: Array = []          # {who (index in the crowd, -1 - k: fixed[k]), d (m), at}, farthest first
 var signs: Array[Label3D] = [] # the vendors' names and words: hidden while a nearer mark is before them
 var _words := {}               # job -> [tile, plate width in px]
-var _signs_size := {}          # label -> [text, size (m)]
 
 ## The job of citizen i of kind t: from its own seeded generator, so the crowd's other random picks stay
 ## as they were.
@@ -168,7 +167,7 @@ func _make_room(people: Array, eye: Vector3, view: Transform3D, had: Dictionary)
 		if l.visibility_range_end > 0.0 and d > l.visibility_range_end:
 			l.visible = true
 			continue
-		var size := _sign_size(l)
+		var size := Legible.size_of(l) * l.scale.x   # (Legible: smaller close by)
 		var up := 0.5 if l.vertical_alignment == VERTICAL_ALIGNMENT_BOTTOM else 0.0
 		all.append([d - (HOLD if l.visible else 0.0), l, _place(view, at + view.basis.y * size.y * up, size)])
 	all.sort_custom(func(a, b): return a[0] < b[0])
@@ -188,14 +187,6 @@ static func _place(view: Transform3D, at: Vector3, size: Vector2) -> Rect2:
 		return Rect2()
 	var s := size / -v.z
 	return Rect2(Vector2(v.x, v.y) / -v.z - s * 0.5, s).grow(s.y * GAP)
-
-func _sign_size(l: Label3D) -> Vector2:
-	var had: Array = _signs_size.get(l, ["", Vector2.ZERO])
-	if had[0] != l.text:
-		var wide := l.width if l.autowrap_mode != TextServer.AUTOWRAP_OFF else -1.0
-		had = [l.text, l.font.get_multiline_string_size(l.text, HORIZONTAL_ALIGNMENT_CENTER, wide, l.font_size) * l.pixel_size]
-		_signs_size[l] = had
-	return had[1]
 
 ## Every frame: the marks go with their people. `rigs`: Crowd._rig ("top": the head over the feet).
 func follow(people: Array, rigs: Dictionary) -> void:

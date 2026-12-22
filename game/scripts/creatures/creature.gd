@@ -239,7 +239,8 @@ static func _model_top(model: Node3D, kind: String) -> float:
 func _size_name(dist_p: float) -> void:
 	if dist_p > NAME_RANGE + 8.0:
 		return   # (not drawn)
-	var k := maxf(1.0, Vector2(dist_p, _name_y).length() / NAME_KEEPS)   # (a giant's name hangs high)
+	var d := Vector2(dist_p, _name_y).length()   # (a giant's name hangs high)
+	var k := d / NAME_KEEPS if d > NAME_KEEPS else Legible.near(_label, d)   # (v4.9: close by, within the screen)
 	_label.scale = Vector3.ONE * k
 	_label.position.y = _name_y + 0.18 * (k - 1.0)   # its lower edge stays over the body
 

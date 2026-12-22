@@ -51,6 +51,7 @@ const MAX_STEP := 3
 
 static var mobile_override := -1   # tests: 1 a phone, 0 not, -1 ask the device
 
+var _words := Legible.new()   # the names and signs close to the camera keep within the screen
 var world: Node = null
 var scale := 1.0              # the 3D scale now
 var base := 1.0               # the scale the budget allows (the governor's ceiling)
@@ -175,6 +176,7 @@ func frozen() -> bool:
 	return bool(world.get("ui_open")) or get_tree().paused
 
 func _process(_dt: float) -> void:
+	_words.follow(get_viewport().get_camera_3d())
 	var now := Time.get_ticks_usec()
 	var ms := (now - _last_us) / 1000.0 if _last_us > 0 else 0.0
 	_last_us = now
