@@ -37,7 +37,7 @@ const CITY := "city"
 const SHIP := "ship"
 const CREATURES := "res://assets/models/creatures/"
 const TERRAIN := ["res://assets/terrain/%s_h.bin", "res://assets/terrain/%s_biome.bin", "res://assets/terrain/%s_meta.json",
-	"res://assets/terrain/%s_ao.bin"]
+	"res://assets/terrain/%s_ao.bin", "res://assets/terrain/%s_blend.png"]
 const MURMUR := AudioNode.PATH % "market_murmur"
 const EVERYWHERE := ["res://assets/thirdparty/beacon.glb"]   # in a city folder, yet every pod has one (planet_world)
 
