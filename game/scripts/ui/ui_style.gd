@@ -250,6 +250,7 @@ static func card(fill: Color, border: Color, bw: int = 2, margin_h: float = 20.0
 const STAGGER := 0.05   # cards appear 0.05 s apart (spec v2 §5)
 
 static func style_button(b: Button, col: Color = PRIMARY, size: int = FS_BODY) -> Button:
+	b.language = WHOLE_WORDS
 	b.add_theme_stylebox_override("normal", slant(Color(col, 0.14), Color(col, 0.75)))
 	b.add_theme_stylebox_override("hover", slant(Color(col, 0.32), col))
 	b.add_theme_stylebox_override("pressed", slant(col, col))
@@ -288,9 +289,13 @@ static func cta_button(b: Button, col: Color = ACCENT, size: int = 26) -> Button
 	b.custom_minimum_size = b.custom_minimum_size.max(Vector2(finger_size().x, maxf(64.0, finger)))
 	return b
 
+## v4.8 U: Korean lines break between words, not inside one ("보세 / 요."): the line breaker's phrase mode.
+const WHOLE_WORDS := "ko-u-lw-phrase"
+
 static func label(text: String, size: int = FS_BODY, col: Color = TEXT, kind: String = "body") -> Label:
 	var l := Label.new()
 	l.text = text
+	l.language = WHOLE_WORDS
 	l.add_theme_font_override("font", font(kind))
 	l.set_meta("fs", maxi(size, FS_LABEL))
 	l.add_theme_font_size_override("font_size", fs(size))

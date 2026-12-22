@@ -45,6 +45,8 @@ const CARD_FRAC := 0.45        # wide screens: the banner is at most this share 
 const THUMB := Vector2(96, 60) # the banner's picture
 const NOTICE_W := 320.0
 const MAX_NOTICES := 2
+const QUIZ_AFTER := 60.0       # v4.8 U3: s after a landing before the quiz notice comes up
+const NOTICE_GAP_CSS := 16.0   # v4.8 U3: in landscape the notices keep this clear of the touch buttons (CSS px)
 const BANNER_LINES := 8        # the banner's text after 자세히 (no picture card)
 ## Danger values shown as warning chips (the details keep every reading).
 const DANGER_HOT := 45.0
@@ -92,7 +94,6 @@ var _info_left := 0.0          # seconds the picture card stays (tick_cards)
 var _note_left := 0.0          # seconds the science note stays (tick_cards)
 var _card_x := 0.0             # the education card's column (apply_layout)
 var _card_w := 480.0
-var _quiz_token := 0
 var hotbar: HBoxContainer
 var minimap: Control
 var compass: Control
@@ -162,6 +163,13 @@ var _capture_token := 0
 var _target_on := false
 var _target_prog := 0.0
 var _bar_fills := {}
+var coach: Coach                  # v4.8 U3: the first landing's guide
+var landed_sec := INF             # s since the landing on this planet (INF: no landing to wait after)
+var goal := {}                    # v4.8 U3: the mission's place on this map (Objective)
+var _coach_due := false
+var _lens_held := false           # a lens line came while the guide was up: it shows after it
+var _quiz_waiting := false        # a quiz came that may not show yet (tick_quiz)
+var _quiz_left := 0.0
 var _dialogue_hidden: Array = []   # [control, was visible] tucked away under a story dialogue
 ## v4.4: the touch controls once they are on screen (attach_touch): the HUD places their buttons clear
 ## of its panels and makes its own buttons finger-sized.
@@ -194,6 +202,7 @@ func _ready() -> void:
 	Events.science_note.connect(_on_note)
 	Events.screen_flash.connect(_on_flash)
 	Events.sky_flash.connect(_on_flash)   # same soft full-screen flicker, without the post-FX hit glow
+	Events.planet_loaded.connect(func(_id): _coach_due = GameState.coach_pending and not GameState.coach_done)
 	Events.hud_glitch.connect(func(a): _glitch = a; minimap.glitch = a; compass.glitch = a)
 	GameState.died.connect(_on_died)
 	get_viewport().size_changed.connect(func(): apply_layout(get_viewport().get_visible_rect().size))
@@ -308,6 +317,7 @@ func _size_for_touch(sz: Vector2) -> void:
 		b.size = b.size.max(b.custom_minimum_size)
 	var iw := mw
 	for id in _menu_items:
+		(_menu_items[id] as Button).custom_minimum_size = Vector2.ZERO   # what its words need now (not what they needed with a key)
 		iw = maxf(iw, (_menu_items[id] as Button).get_combined_minimum_size().x)
 	for id in _menu_items:
 		(_menu_items[id] as Button).custom_minimum_size = Vector2(iw, h)
@@ -519,6 +529,8 @@ static func card_span(sz: Vector2, mode: String, left_w: float = LEFT_W, right_w
 
 ## The open education card (science note banner or picture card; never both), or null.
 func edu_card() -> Control:
+	if coach.visible:   # (nothing else comes up while it is there: cards_on)
+		return coach
 	if science_card.visible:
 		return science_card
 	return info_card if info_card.visible else null
@@ -532,6 +544,8 @@ func _place_edu_card(sz: Vector2) -> float:
 	var card := edu_card()
 	if card == null:
 		return 0.0
+	if card == coach:
+		return _place_coach(sz)
 	var top := 16.0
 	if _mode == "portrait" and warn_band.visible and _band_on_top:
 		top = warn_band.position.y + warn_band.size.y + 8.0
@@ -552,6 +566,33 @@ func _place_edu_card(sz: Vector2) -> float:
 	card.position = Vector2(_card_x, top)
 	card.size = Vector2(_card_w, ch)
 	return top + ch + CARD_GAP
+
+## The guide of the first landing stays longer than a banner, so it covers nothing: wide screens have it
+## under the compass; elsewhere it takes the left column's place beside the radar (the mission waits for
+## its end, and the status panel too where there is no room under it — not when the vitals are low).
+func _place_coach(sz: Vector2) -> float:
+	var x := _card_x
+	var w := _card_w
+	var top := compass.offset_bottom + 4.0 if compass.visible else 16.0
+	if _mode != "wide":
+		x = 16.0
+		var side := maxf(_radar.get_combined_minimum_size().x, _radar_info.size.x)
+		if touch != null:
+			side = maxf(side, menu_button.get_combined_minimum_size().x)
+		w = sz.x - 16.0 - side - CARD_GAP - x
+	quest_panel.visible = false
+	_fit_coach(w)
+	var h := coach.get_combined_minimum_size().y
+	if _mode != "wide":
+		_show_vitals()
+		var under := _left.position.y + _left.get_combined_minimum_size().y + 8.0
+		if under + h > sz.y * 0.25 and GameState.oxygen >= 25.0 and GameState.suit >= 25.0:
+			status_panel.visible = false
+			under = _left.position.y + _left.get_combined_minimum_size().y + 8.0 if alert_panel.visible else 16.0
+		top = under
+	coach.position = Vector2(x, top)
+	coach.size = Vector2(w, h)
+	return top + h + CARD_GAP
 
 ## The bottom of the vitals in the status panel (the O₂ and suit rows, the fuel row when it shows).
 func _vitals_bottom() -> float:
@@ -624,13 +665,14 @@ func _place_notices(sz: Vector2, dt: float) -> void:
 	var b: Rect2 = touch_rects.get("bounds", Rect2()) if touch != null else Rect2()
 	var prompt := interact_label.get_global_rect() if interact_label.is_visible_in_tree() else Rect2()
 	var slot_top := _hot_rect.position.y - 8.0 - _prompt_h   # the prompt's row
+	var gap := 12.0 if _mode == "portrait" else maxf(12.0, NOTICE_GAP_CSS / maxf(_css, 0.01))
 	var x1 := sz.x - 16.0
 	var bottom := sz.y - 12.0
 	var w := want
 	if _mode == "portrait":
 		bottom = slot_top - 8.0
 		if b.has_area() and b.position.y < bottom:
-			x1 = b.position.x - 12.0
+			x1 = b.position.x - gap
 		w = minf(want, x1 - 16.0)
 		x1 = 16.0 + w
 		# a near-square screen: above the prompt they would reach into the middle of the view — beside
@@ -644,7 +686,7 @@ func _place_notices(sz: Vector2, dt: float) -> void:
 				bottom = minf(bottom, b.position.y - 12.0)
 	else:
 		if b.has_area():
-			x1 = b.position.x - 12.0
+			x1 = b.position.x - gap
 		w = minf(want, x1 - (_hot_rect.end.x + 12.0))
 		var h := _stack_height(items, w)
 		if prompt.has_area() and prompt.intersects(Rect2(x1 - w, bottom - h, w, h)):
@@ -749,12 +791,16 @@ func _place_menu(sz: Vector2) -> void:
 	var keep := [status, _radar.get_global_rect(), _radar_info.get_global_rect(), _hot_rect]
 	var slots := _band_slots(sz)
 	keep.append_array(slots)
-	for c in [warn_band, science_card, info_card, quiz_toast, capture_card, interact_label]:
+	for c in [warn_band, coach, science_card, info_card]:
 		if c.is_visible_in_tree():
 			keep.append(c.get_global_rect())
+	var brief := []   # what comes and goes by itself at the bottom: the first to give way
+	for c in [quiz_toast, capture_card, interact_label]:
+		if c.is_visible_in_tree():
+			brief.append(c.get_global_rect())
 	for t in toast_box.get_children():
 		if t.visible:
-			keep.append(Rect2(t.global_position, t.size))
+			brief.append(Rect2(t.global_position, t.size))
 	var grid := func(cols: int) -> Vector2:
 		var rows := ceili(5.0 / cols)
 		return Vector2(cols * item.x + (cols - 1) * 8.0, rows * item.y + (rows - 1) * 8.0) + pad
@@ -784,14 +830,16 @@ func _place_menu(sz: Vector2) -> void:
 		tries.append([cols, Rect2(Vector2(16.0, sz.y - 16.0 - s.y), s)])
 	var pick: Array = tries[0]
 	var found := false
-	for pass_n in 3:   # clear of all that; then of the status column; then of the middle and the buttons
+	for pass_n in 4:   # clear of all that; of all but the brief notices; of the status column; of the middle and the buttons
 		for t in tries:
 			var r: Rect2 = t[1]
 			if not screen.encloses(r) or avoid.any(func(a): return (a as Rect2).intersects(r)):
 				continue
-			if pass_n == 0 and keep.any(func(a): return (a as Rect2).grow(8.0).intersects(r)):
+			if pass_n == 0 and brief.any(func(a): return (a as Rect2).grow(8.0).intersects(r)):
 				continue
-			if pass_n == 1 and r.intersects(status):
+			if pass_n <= 1 and keep.any(func(a): return (a as Rect2).grow(8.0 if pass_n == 0 else 0.0).intersects(r)):
+				continue
+			if pass_n == 2 and r.intersects(status):
 				continue
 			pick = t
 			found = true
@@ -843,7 +891,7 @@ func dialogue_mode(on: bool) -> void:
 	if on:
 		if not _dialogue_hidden.is_empty():
 			return
-		for c in [hotbar, interact_label, toast_box, quiz_toast, capture_card, info_card, science_card, warn_band, lens_label, reticle, _target_box, touch, menu_button, menu_drawer]:   # (v4.4: the touch buttons too)
+		for c in [hotbar, interact_label, toast_box, quiz_toast, capture_card, info_card, science_card, coach, warn_band, lens_label, reticle, _target_box, touch, menu_button, menu_drawer]:   # (v4.4: the touch buttons too)
 			if c != null:
 				_dialogue_hidden.append([c, c.visible])
 				c.visible = false
@@ -860,6 +908,8 @@ func panels_bottom() -> float:
 
 func bind(w: Node) -> void:
 	world = w
+	if w != null and w.get("first_landing") != null:   # a planet: the quiz lets the explorer look around first
+		landed_sec = 0.0
 	minimap.world = w
 	compass.world = w
 
@@ -899,7 +949,8 @@ func _show_mission(on: bool) -> void:
 ## band's own words; on a phone in portrait the longer column pushed the band into the view, final review #4).
 func _on_lens(t: String) -> void:
 	lens_label.text = "렌즈 · " + t
-	if not warn_band.visible:
+	_lens_held = GameState.coach_pending or coach.active()   # one thing at a time: after the guide
+	if not warn_band.visible and not _lens_held:
 		unfold_mission()
 
 ## Counts the folds down (every frame; tests drive it): details, mission, the touch menu, the tool name.
@@ -1496,6 +1547,8 @@ func _process(dt: float) -> void:
 	_update_reticle(cur, dt)
 	update_threat(dt)
 	tick_cards(dt)
+	tick_coach(dt)
+	tick_quiz(dt)
 	_layout_dynamic(dt)
 
 ## The radar's info line. v4.5.2 (D1): in portrait three lines (도감 / 코어 / CR) inside the radar column
@@ -1529,6 +1582,9 @@ func _refresh_texts() -> void:
 	if alert != hazard_icons.text:
 		hazard_icons.text = alert
 		_fit_alert()
+	goal = Objective.of(world)
+	minimap.goal = goal
+	compass.goal = goal
 	var q: String = world.quest_text() + Story.hud_line()   # story mode: the role mission line
 	if q != quest_label.text:
 		quest_label.text = q
@@ -1662,6 +1718,7 @@ func pieces() -> Array:
 		add.call("menu_drawer", menu_drawer)
 	add.call("compass", compass)
 	add.call("band", warn_band)
+	add.call("coach", coach)
 	add.call("banner", science_card)
 	add.call("picture", info_card)
 	add.call("quiz", quiz_toast)
@@ -1765,6 +1822,13 @@ func _build_info_cards() -> void:
 	qb.pressed.connect(_open_quiz)
 	row.add_child(qb)
 	_finger_buttons.append(qb)
+	coach = Coach.new()
+	coach.add_theme_stylebox_override("panel", slim_panel(0.95, UIStyle.HIGHLIGHT))
+	coach.set_anchors_preset(Control.PRESET_TOP_LEFT)   # placed by _place_edu_card
+	root.add_child(coach)
+	_tight(coach.skip_button, 12.0)
+	_finger_buttons.append(coach.skip_button)
+	coach.finished.connect(_after_coach)
 	Events.info_card.connect(_on_info_card)
 	Events.quiz_ready.connect(_on_quiz_ready)
 
@@ -1792,14 +1856,75 @@ func _close_info() -> void:
 		var c: Array = _info_pending.pop_front()
 		_on_info_card(c[0], c[1], c[2])
 
+## v4.8 U3: the notice of a waiting quiz comes up QUIZ_AFTER seconds after the landing at the earliest,
+## and never while an animal is after the explorer or the guide is up; one that came too soon waits.
 func _on_quiz_ready() -> void:
+	if quiz_time():
+		_show_quiz()
+	else:
+		_quiz_waiting = true
+
+func quiz_time() -> bool:
+	return landed_sec >= QUIZ_AFTER and not threat_mark.visible and not coach_on()
+
+func _show_quiz() -> void:
+	_quiz_waiting = false
+	_quiz_left = NOTE_SEC
 	quiz_toast.visible = true
-	_quiz_token += 1
-	var token := _quiz_token
-	get_tree().create_timer(10.0).timeout.connect(func(): if token == _quiz_token: quiz_toast.visible = false)
+
+func tick_quiz(dt: float) -> void:
+	landed_sec += dt
+	if quiz_toast.visible:
+		_quiz_left -= dt
+		if threat_mark.visible:   # fighting now: later
+			quiz_toast.visible = false
+			_quiz_waiting = true
+		elif _quiz_left <= 0.0:
+			quiz_toast.visible = false
+	elif _quiz_waiting and quiz_time():
+		_quiz_waiting = false
+		if not GameState.pending_quiz.is_empty():   # (answered in the academy meanwhile: nothing to tell)
+			_show_quiz()
+
+# ------------------------------------------------------------------ the first landing's guide
+func coach_on() -> bool:
+	return coach.active() or _coach_due
+
+## Starts the guide once the landing is over and nothing covers the game (a menu, a story scene), and
+## tells it what the player did. Hidden behind a hazard band's warning, a menu or the death screen it waits.
+func tick_coach(dt: float) -> void:
+	if not coach_on():
+		return
+	var busy: bool = GameState.dead or not _dialogue_hidden.is_empty() or (world != null and world.get("ui_open") == true)
+	if _coach_due:
+		if busy:
+			return
+		_coach_due = false
+		GameState.coach_pending = false
+		_shelve_cards()
+		coach.start(touch != null)
+		return
+	coach.visible = not busy and not warn_band.visible
+	if coach.visible:
+		coach.watch(world, dt)
+	elif quest_panel.visible != (hud_mode == "full"):   # (what gave way to it is back meanwhile)
+		_apply_mode()
+
+func _after_coach() -> void:
+	_apply_mode()   # the panels that gave way, the waiting cards
+	if _lens_held:
+		_lens_held = false
+		unfold_mission()
+
+## The guide's words take what the icon and the button leave of a place `w` wide.
+func _fit_coach(w: float) -> void:
+	var sb: StyleBox = coach.get_theme_stylebox("panel")
+	var skip := coach.skip_button.get_combined_minimum_size().x + 12.0 if coach.skip_button.visible else 0.0
+	coach.text_label.custom_minimum_size.x = maxf(80.0, w - sb.get_minimum_size().x - 34.0 - 12.0 - skip - 1.0)
 
 func _open_quiz() -> void:
 	quiz_toast.visible = false
+	_quiz_waiting = false
 	Events.open_terminal.emit("academy:quiz")
 
 ## A toast: one small line (two when long) in the notices; it slides in and fades after 3.4 s.
@@ -1976,7 +2101,7 @@ func _show_thumb() -> bool:
 ## Education cards (the note banner, the picture card) can show now: the full HUD, not the death screen.
 ## Otherwise they wait in their queues — never used up unseen (final review #3).
 func cards_on() -> bool:
-	return hud_mode == "full" and not GameState.dead
+	return hud_mode == "full" and not GameState.dead and not (coach != null and coach_on())
 
 ## Puts the cards on screen back at the head of their queues (the HUD went minimal, the explorer died).
 func _shelve_cards() -> void:

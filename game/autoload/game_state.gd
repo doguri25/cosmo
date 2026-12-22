@@ -77,6 +77,8 @@ var look_mouse := 1.0
 var look_touch := 1.0
 var look_invert := false
 var text_size := "normal"
+var coach_done := false        # v4.8 U3: the first landing's guide (Coach) was finished or skipped (settings.json)
+var coach_pending := false     # a new game was just started: its first landing shows the guide (not saved)
 var level_choice := ""
 ## Sound settings (spec v3.2 §3.3): slider values 0..1 and mute. Kept by reset(). Since v4.1 they
 ## live in their own file (settings_path(), user://settings.json), shared by the free and the
@@ -149,6 +151,7 @@ func _take_settings(d: Dictionary) -> void:
 	look_touch = _look_or(d.get("look_touch"))
 	look_invert = d.get("look_invert") is bool and d["look_invert"]
 	text_size = d["text_size"] if d.get("text_size") is String and d["text_size"] in TEXT_SIZES else "normal"
+	coach_done = d.get("coach_done") is bool and d["coach_done"]
 	level_choice = d["edu_level"] if d.get("edu_level") is String and d["edu_level"] in EDU_LEVELS else ""
 	UIStyle.text_scale = UIStyle.LARGE_TEXT if text_size == "large" else 1.0
 	if d.has("quality_mode"):
@@ -199,6 +202,12 @@ func set_text_size(m: String) -> void:
 	UIStyle.text_scale = UIStyle.LARGE_TEXT if text_size == "large" else 1.0
 	save_settings()
 	text_size_changed.emit()
+
+## The guide of the first landing is over, for good.
+func finish_coach() -> void:
+	coach_done = true
+	coach_pending = false
+	save_settings()
 
 ## The learning level picked in the settings: for this game and every later one.
 func choose_edu_level(lv: String) -> void:
@@ -454,7 +463,7 @@ func save_settings() -> bool:
 	var had = read_settings()
 	var d: Dictionary = had if had is Dictionary else {}
 	d.merge({"audio": audio, "hud_mode": hud_mode, "quality_mode": quality_mode, "look_mouse": look_mouse, \
-			"look_touch": look_touch, "look_invert": look_invert, "text_size": text_size}, true)
+			"look_touch": look_touch, "look_invert": look_invert, "text_size": text_size, "coach_done": coach_done}, true)
 	if level_choice != "":
 		d["edu_level"] = level_choice
 	var text := JSON.stringify(d)

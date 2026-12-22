@@ -218,13 +218,14 @@ func load_planet(id: String, region: String = "main") -> void:
 		await _stage("ui", 0.95, "탐사 장비 준비 중…")
 		await _warm_up(term)
 		_hide_loading()
-		Events.say(arrival_text(first_landing, first_region))
+		if first_landing or first_region:   # v4.8 U3: a place known already needs no words
+			Events.say(arrival_text(first_landing, first_region))
 		if first_landing:
 			GameState.queue_quiz("planet:" + id)
 			FieldCards.trigger("planet:" + id)   # v4.5 §3: its picture cards wait
-		if not GameState.seen_notes.has("help_hint") and not DisplayServer.is_touchscreen_available():   # touch screens have no H key
+		if not GameState.seen_notes.has("help_hint") and not DisplayServer.is_touchscreen_available() and not GameState.coach_pending:   # touch screens have no H key; v4.8: the guide comes first
 			GameState.seen_notes["help_hint"] = true
-			Events.notify("H 키 또는 '조작' 버튼: 조작법 보기 · 화살표 키로 둘러보기")
+			Events.notify("H 키를 누르면 조작법을 볼 수 있어요.")
 		show_landing_notes()
 		if TimeOfDay.is_night(sky.time_slot) and not GameState.seen_notes.has("day_night"):
 			GameState.seen_notes["day_night"] = true   # spec v3.1 §3.5: the first night landing

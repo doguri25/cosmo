@@ -847,6 +847,7 @@ func new_game() -> void:
 		GameState.current_planet = "novaterra"
 		GameState.current_region = "main"
 	Story.director.reset_runtime()
+	GameState.coach_pending = not GameState.coach_done   # v4.8 U3: its first landing shows the guide, once
 	GameState.save_game()
 	_go(GameState.current_planet, GameState.current_region)
 
