@@ -51,7 +51,7 @@ jobs:
 
       - name: Python tool tests (terrain baker, web packs, dev server)
         run: |
-          python3 -m pip install --quiet numpy scipy pytest
+          python3 -m pip install --quiet numpy scipy pillow pytest
           python3 -m pytest -q tools/terrain tools/web tools/test_serve_web.py
 
       # two kinds of packs, desktop textures and phone textures (large ones one mip level smaller), each
