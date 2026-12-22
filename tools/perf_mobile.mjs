@@ -13,12 +13,14 @@
 //   0-15 s walk ahead, 15-30 s walk and turn right, 30-45 s stand and look around, 45-60 s walk and turn left.
 // Recorded over that minute: requestAnimationFrame gaps (median, p95, p99, max, how many over 50, 100 and
 // 250 ms), the canvas size and the 3D pixels (window.__exolens_render when the build reports it, else the
-// canvas × the v4.2 low-quality 3D scale 0.75²), the JS heap and the wasm memory, the bytes downloaded.
+// canvas × the v4.2 low-quality 3D scale 0.75²), the JS heap and the wasm memory, the bytes downloaded
+// (v4.8: by the landing, what the title and the landing need of them, the packs in memory).
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { packNeeds, trackTraffic } from "./web/traffic.mjs";
 
 const require = createRequire(import.meta.url);
 let chromium;
@@ -58,8 +60,7 @@ for (const planet of planetsArg.split(",")) {
   const page = await ctx.newPage();
   const cdp = await ctx.newCDPSession(page);
   await cdp.send("Emulation.setCPUThrottlingRate", { rate: CPU });
-  let downloaded = 0;
-  page.on("response", async (r) => { const n = Number(r.headers()["content-length"] || 0); downloaded += n; });
+  const traffic = trackTraffic(page);
   await page.addInitScript(() => {
     window.__frames = [];
     const tick = (t) => { window.__frames.push(t); requestAnimationFrame(tick); };
@@ -85,6 +86,7 @@ for (const planet of planetsArg.split(",")) {
   await page.goto(`${BASE}?${q}`);
   await page.waitForFunction(() => window.__exolens && window.__exolens.scene === "world", null, { timeout: 1800000, polling: 250 });
   const bootMs = Date.now() - t0;
+  const landedAt = Date.now();
   await sleep(5000);   // settle (the loading screen fades, ground cover fills in)
 
   // scripted touch play: finger 1 on the move pad (left half), finger 2 dragging to look (right half)
@@ -152,7 +154,7 @@ for (const planet of planetsArg.split(",")) {
     ...st, canvas: res.canvas, render: res.render, px3d, px3d_estimated: !(res.render && res.render.px),
     warm_steps_in_play: res.render && render0 && res.render.warm != null ? res.render.warm - render0.warm : null,
     js_heap_mb: res.heap ? +(res.heap / 1048576).toFixed(1) : null, wasm_mb: res.wasm ? +(res.wasm / 1048576).toFixed(1) : null,
-    downloaded_mb: +(downloaded / 1048576).toFixed(1), errors, load_avg: os.loadavg().map((x) => x.toFixed(2)).join(" "),
+    downloaded_mb: traffic.mbBy(Infinity), landing_mb: traffic.mbBy(landedAt), ...(await page.evaluate(packNeeds, planet).catch(() => null)), errors, load_avg: os.loadavg().map((x) => x.toFixed(2)).join(" "),
     gaps_ms: res.gaps.map((v) => Math.round(v)) };
   console.log("PERF_MOBILE", JSON.stringify(row));
   fs.appendFileSync(out, JSON.stringify(row) + "\n");

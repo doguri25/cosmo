@@ -18,6 +18,9 @@ class FakePage extends RefCounted:
 	var bad := {}             # packs that do not mount
 	var noted := ""
 	var started := ""
+	var gates := []           # what the gate told the page
+	func gate(state: String) -> void:
+		gates.append(state)
 	func packs_of(id: String) -> Array:
 		return need.get(id, [])
 	func request(packs: Array) -> void:
@@ -30,6 +33,9 @@ class FakePage extends RefCounted:
 		started = planet
 	func note(planet: String) -> void:
 		noted = planet
+	var kept := []
+	func let_go(keep: Array) -> void:
+		kept = keep
 	func status(packs: Array) -> Dictionary:
 		var err := ""
 		for p in packs:
@@ -150,6 +156,7 @@ func test_the_first_planet_and_every_landing_are_told_to_the_page() -> void:
 	PlanetPacks.arrive("pyro")
 	assert_eq(page.noted, "pyro")
 	assert_eq(page.wanted[0], "planet.pyro")
+	assert_eq(page.kept, ["planet.pyro", "sky.boreas", "ship"], "what came for another planet leaves the memory")
 
 # ------------------------------------------------------------------ the gate on the cover
 func _cover_to(path: String, changes: Array) -> SceneCover:
@@ -204,6 +211,7 @@ func test_a_failed_wait_shows_the_card_and_retry_goes_on() -> void:
 	assert_true(g.retry_button.is_visible_in_tree() and g.back_button.is_visible_in_tree(), "retry and a way back")
 	assert_false(g.reload_button.visible, "no reload for a bad link")
 	assert_eq(changes, [], "never a planet with parts missing")
+	assert_eq(page.gates, ["pyro waits", "pyro network"], "the page can tell")
 	g.retry_button.pressed.emit()
 	assert_eq(page.asked.size(), 2)
 	await _frames(2)
@@ -232,6 +240,7 @@ func test_turning_round_leaves_the_scene_as_it_was() -> void:
 	assert_false(tree.paused)
 	assert_true(await _until(func(): return SceneCover.of(tree) == null), "the cover goes")
 	assert_eq(changes, [], "no scene change")
+	assert_eq(page.gates[-1], "", "no gate")
 
 func test_turning_round_at_the_end_of_a_warp_goes_home() -> void:
 	PlanetPacks.bridge = page

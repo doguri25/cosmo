@@ -23,12 +23,14 @@ var retry_button: Button
 var back_button: Button
 var reload_button: Button
 var status: Label
+var head: Label
 var _wait: VBoxContainer
 var _bar: ProgressBar
 var _wait_back: Button
 var _card: PanelContainer
 var _reason: Label
 var _since := 0
+var _told := ""
 
 signal back                   # the explorer turns round
 
@@ -80,9 +82,8 @@ func _init() -> void:
 	add_child(center)
 	_wait = VBoxContainer.new()
 	_wait.add_theme_constant_override("separation", 18)
-	_wait.custom_minimum_size = Vector2(300, 0)
 	center.add_child(_wait)
-	status = UIStyle.label("", 20, Color.WHITE)
+	status = UIStyle.para("", 20, Color.WHITE)
 	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_wait.add_child(status)
 	_bar = UIStyle.bar(UIStyle.PRIMARY, 8.0)
@@ -103,10 +104,11 @@ func _init() -> void:
 	var kicker := UIStyle.kicker("SIGNAL LOST", UIStyle.ACCENT)
 	kicker.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(kicker)
-	var head := UIStyle.label("행성 데이터를 받지 못했어요", 26, UIStyle.TEXT, "heavy")
+	head = UIStyle.para("행성 데이터를 받지 못했어요", 26)
+	head.add_theme_font_override("font", UIStyle.font("heavy"))
 	head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(head)
-	_reason = UIStyle.label("", 18, UIStyle.TEXT)
+	_reason = UIStyle.para("", 18)
 	_reason.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_reason)
 	var row := HFlowContainer.new()
@@ -132,6 +134,14 @@ static func _button(text: String, col: Color) -> Button:
 
 func _ready() -> void:
 	UIStyle.fit_tree(self)   # finger-sized on a phone
+	resized.connect(_fit)
+	_fit()
+
+## As wide as its longest line on a computer, inside the screen's edges on a phone held upright.
+func _fit() -> void:
+	var w := clampf(size.x - 96.0, 200.0, 540.0)
+	for l in [status, head, _reason]:
+		l.custom_minimum_size.x = w
 
 ## Fetches `what` and shows how it goes.
 func open(what: String) -> void:
@@ -158,6 +168,10 @@ func _refresh() -> void:
 			_show_failure()
 	_card.visible = failed != ""
 	_wait.visible = failed == ""
+	var state := "%s %s" % [id, failed if failed != "" else "waits"]
+	if state != _told:
+		_told = state
+		PlanetPacks.tell_gate(state)
 	if failed != "":
 		return
 	var got := PlanetPacks.progress(id)

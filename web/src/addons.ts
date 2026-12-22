@@ -177,6 +177,9 @@ export function startAddons(manifest: AddonManifest, kind: string, loader: Loade
     kind,
     manifest,
     state: entries,
+    /** What the game's gate shows: "", "<planet> waits", or "<planet> offline | gone | network" (the
+     *  browser tests read it). */
+    gate: "",
     /** Fetches a pack into the engine's file system; rejects when it cannot. */
     fetch: fetchPack,
     /** The same for the game (a comma-separated list): starts, and the game reads status(). */
@@ -206,6 +209,15 @@ export function startAddons(manifest: AddonManifest, kind: string, loader: Loade
     path,
     mounted(name: string): void {
       if (entries[name]) entries[name].state = "mounted";
+    },
+    /** The player landed: packs that came for a planet not chosen after all ("ready", never mounted, not
+     *  in `names`), as a comma-separated list. They are not here any more: the game deletes the files (a
+     *  phone needs the memory; Cache Storage still has them). */
+    spare(names: string): string {
+      const keep = names.split(",");
+      const out = Object.keys(entries).filter((n) => entries[n].state === "ready" && !keep.includes(n));
+      for (const n of out) [entries[n].state, entries[n].loaded] = ["idle", 0];
+      return out.join(",");
     },
     /** The game knows its first planet (the save's, the one asked for): right, whatever was guessed. */
     start(planet: string): void {

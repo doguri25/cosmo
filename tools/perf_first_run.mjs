@@ -29,13 +29,15 @@
 // intro held black at a cut) counts apart. hitch_*: a frame over the phase median by more than 100 /
 // 250 ms; stall_*: over the median of the LOCAL frames before and after it (software GL draws a busier
 // view slower for seconds: only a stall is a stutter there). Cache Storage entries of exolens-files are
-// sampled every 2 s. TRACE=1 (a build with ?warm_trace=1): the warm-up steps in each long frame;
+// sampled every 2 s. "traffic" (v4.8): the MB the title and the first landing need, the MB that had come by
+// then (what is fetched ahead counts), and the packs in the engine's memory at the end. TRACE=1 (a build with ?warm_trace=1): the warm-up steps in each long frame;
 // TRACE_ALL=1 too: every trace line and GL link of the run on the page clock (v4.7).
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { packNeeds, trackTraffic } from "./web/traffic.mjs";
 
 const require = createRequire(import.meta.url);
 let chromium;
@@ -234,6 +236,7 @@ async function visit(name) {
   await page.addInitScript(pageProbe);
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
+  const traffic = trackTraffic(page);
   // TRACE=1 (a build with ?warm_trace=1, v4.6): the warm-up's steps, stamped in unix ms, from the console
   const trace = [];
   if (TRACE) page.on("console", (m) => { const s = m.text(); if (/^(WARM_P|PROBE_T) /.test(s)) trace.push(s); });
@@ -268,6 +271,8 @@ async function visit(name) {
   const res = await page.evaluate(() => ({ frames: window.__fr.frames, marks: window.__fr.marks, links: window.__fr.links, cache: window.__fr.cache,
     covers: window.__fr.covers, shell: window.__shell || null, perf: window.__exolens_perf || null, render: window.__exolens_render || null,
     origin: performance.timeOrigin }));
+  const landedOn = (res.marks.find((m) => m[1].startsWith("world:")) || [0, "world:"])[1].slice(6);
+  const needs = await page.evaluate(packNeeds, landedOn).catch(() => null);
   await ctx.close();
   // the trace lines on the page clock: [t, text]
   const traced = trace.map((s) => {
@@ -374,6 +379,7 @@ async function visit(name) {
     covers: coverSpans.slice(0, 200).map(([a, b2, w]) => [Math.round(a), Number.isFinite(b2) ? Math.round(b2) : null, w]),
     cache_entries_last_change: cacheFull ? { at_s: +(cacheFull[0] / 1000).toFixed(1), entries: cacheFull[1] } : null,
     render: res.render, errors: errors.slice(0, 5),
+    traffic: { came_by_title_mb: traffic.mbBy(res.origin + titleAt), came_by_landing_mb: traffic.mbBy(res.origin + worldAt), came_in_all_mb: traffic.mbBy(Infinity), landed_on: landedOn, ...needs },
     // TRACE_ALL=1 (with TRACE=1): every trace line and GL link on the page clock, for offline analysis
     ...(TRACE && process.env.TRACE_ALL === "1" ? { trace_all: trace.map((s) => { const p = s.split(" ");
       return [Math.round(Number(p[p[0] === "WARM_P" ? 1 : 2]) - res.origin), s]; }), links_all: res.links.map((l) => [Math.round(l[0]), Math.round(l[1])]),
@@ -383,6 +389,8 @@ async function visit(name) {
   const fmt = (p) => (p ? `${(p.dur_ms / 1000).toFixed(1)}s ${p.frames}f p50 ${p.p50_ms} max ${p.max_ms} >100:${p.over_100} >250:${p.over_250}` +
     ` hitch>100:${p.hitch_100} >250:${p.hitch_250} max+${p.max_hitch_ms} stall>100:${p.stall_100} >250:${p.stall_250} max+${p.max_stall_ms} links ${p.links}` +
     (p.covered ? ` (covered ${p.covered.frames}f ${(p.covered.ms / 1000).toFixed(1)}s, links ${p.links_covered})` : "") : "-");
+  const tr = row.traffic;
+  console.log(`  ${name.padEnd(5)} traffic  title: needs ${tr.need_title_mb} MB, ${tr.came_by_title_mb} came; landing: needs ${tr.need_landing_mb} MB, ${tr.came_by_landing_mb} came; packs in memory ${tr.memfs_mb} MB`);
   for (const ph of PHASES) console.log(`  ${name.padEnd(5)} ${ph.padEnd(8)} ${fmt(phases[ph])}`);
   console.log(`  ${name.padEnd(5)} outside  >100:${outside.over_100} >250:${outside.over_250} max ${outside.max_ms} hitch>100:${outside.hitch_100}` +
     ` >250:${outside.hitch_250} max+${outside.max_hitch_ms} stall>100:${outside.stall_100} >250:${outside.stall_250} max+${outside.max_stall_ms} links ${outside.links}  (load ${load0.toFixed(2)} → ${load1.toFixed(2)})`);

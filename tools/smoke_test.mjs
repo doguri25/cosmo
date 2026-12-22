@@ -8,12 +8,14 @@
 // v4.3 (tools/web/pwa_checks.mjs, also with --shell-only): the pack each device downloads, the game
 // on the phone pack inside the safe area, the manifest, the service worker, an offline start, a new
 // release after one reload and one pack in Cache Storage. The server sends max-age=600 like GitHub
-// Pages. SMOKE_PORT picks another port (default 8765).
+// Pages. SMOKE_PORT picks another port (default 8765; the next one is used too).
+// v4.8 (tools/web/pack_checks.mjs, also with --shell-only, or alone with --packs-only): the add-on packs.
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { packChecks } from "./web/pack_checks.mjs";
 import { pwaChecks } from "./web/pwa_checks.mjs";
 
 const require = createRequire(import.meta.url);
@@ -22,6 +24,7 @@ try { ({ chromium } = require("playwright")); } catch { ({ chromium } = require(
 
 const outDir = process.argv.slice(2).find((a) => !a.startsWith("--")) || "smoke-shots";
 const SHELL_ONLY = process.argv.includes("--shell-only");
+const PACKS_ONLY = process.argv.includes("--packs-only");
 fs.mkdirSync(outDir, { recursive: true });
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 const PORT = Number(process.env.SMOKE_PORT || 8765);
@@ -130,9 +133,13 @@ async function shellChecks(browser) {
 
 const browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--autoplay-policy=no-user-gesture-required"] });
 try {
-  await shellChecks(browser);
-  await pwaChecks(browser, { base: BASE, outDir, failures, overlay, benign: BENIGN, webDir: path.join(root, "build", "web") });
-  if (!SHELL_ONLY) await mainChecks(browser);
+  const webDir = path.join(root, "build", "web");
+  if (!PACKS_ONLY) {
+    await shellChecks(browser);
+    await pwaChecks(browser, { base: BASE, outDir, failures, overlay, benign: BENIGN, webDir });
+  }
+  await packChecks(browser, { base: BASE, port: PORT, outDir, failures, benign: BENIGN, webDir, root });
+  if (!SHELL_ONLY && !PACKS_ONLY) await mainChecks(browser);
 } finally {
   await browser.close();
   server.kill();

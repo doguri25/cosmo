@@ -171,6 +171,7 @@ func _close_gate() -> void:
 		return
 	_gate.queue_free()
 	_gate = null
+	PlanetPacks.tell_gate("")
 	_label.visible = true
 	get_tree().paused = _was_paused
 

@@ -66,6 +66,14 @@ class Page extends RefCounted:
 	func note(planet: String) -> void:
 		_js.note(planet)
 
+	## Deletes packs that arrived and are not among these, mounted or not needed now.
+	func let_go(keep: Array) -> void:
+		for n in str(_js.spare(",".join(keep))).split(",", false):
+			DirAccess.remove_absolute(str(_js.path(n)))
+
+	func gate(state: String) -> void:
+		_js.gate = state
+
 static func _page() -> Object:
 	if bridge != null:
 		return bridge
@@ -180,16 +188,22 @@ static func begin(planet: String) -> void:
 	_page().start(planet)
 	look_ahead(planet)
 
-## A landing: the page notes the planet (its next visit starts with it) and the planets the explorer can
-## warp to from here come next.
+## A landing: the page notes the planet (its next visit starts with it), what came for a planet that was
+## not chosen after all leaves the memory, and the planets the explorer can warp to from here come next.
 static func arrive(planet: String) -> void:
 	if _page() == null:
 		return
 	_page().note(planet)
+	_page().let_go(_page().packs_of(planet) + _page().packs_of(SHIP))
 	look_ahead(planet)
 
 static func look_ahead(planet: String) -> void:
 	want([planet] + Sectors.open_planets().filter(func(p): return p != planet))
+
+## What the gate shows ("" when none is up), for the browser tests.
+static func tell_gate(state: String) -> void:
+	if _page() != null:
+		_page().gate(state)
 
 ## Tests: forgets what is mounted and the stand-in page.
 static func reset() -> void:

@@ -1,8 +1,11 @@
-"""Serve build/web locally: python3 tools/serve_web.py [port] [--overlay DIR] [--max-age S]  -> http://localhost:8060
+"""Serve build/web locally: python3 tools/serve_web.py [port] [--overlay DIR] [--max-age S] [--gz-encoding]
+-> http://localhost:8060
 
 --overlay DIR  files in DIR are served instead of the build's (the smoke test publishes a "new
                release" of index.html and sw.js this way, on the same origin)
 --max-age S    send Cache-Control: max-age=S like GitHub Pages (600) does
+--gz-encoding  send *.gz with Content-Encoding: gzip, as some hosts do: the browser hands the page the
+               decoded file, which the loader must take as it is
 A file "<name>.stall" in the overlay (its text: seconds) makes <name> answer at once and then hold the
 rest of its body that long (a link that stalls mid-download; the smoke test's worker time limit).
 """
@@ -15,7 +18,7 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parents[1] / "build" / "web"
 
 
-def make_handler(root, overlay=None, max_age=None):
+def make_handler(root, overlay=None, max_age=None, gz_encoding=False):
     root = pathlib.Path(root)
     overlay = pathlib.Path(overlay) if overlay else None
 
@@ -62,7 +65,13 @@ def make_handler(root, overlay=None, max_age=None):
             time.sleep(stall)
             return super().copyfile(source, outputfile)
 
+        def send_response(self, code, message=None):
+            self._code = code
+            super().send_response(code, message)
+
         def end_headers(self):
+            if gz_encoding and self._code == 200 and self.path.split("?")[0].endswith(".gz"):
+                self.send_header("Content-Encoding", "gzip")
             if max_age is not None:
                 self.send_header("Cache-Control", f"max-age={max_age}")
             super().end_headers()
@@ -84,6 +93,8 @@ class Server(http.server.ThreadingHTTPServer):
 if __name__ == "__main__":
     args = sys.argv[1:]
     opts = {}
+    gz_encoding = "--gz-encoding" in args
+    args = [a for a in args if a != "--gz-encoding"]
     for flag in ("--overlay", "--max-age"):
         if flag in args:
             i = args.index(flag)
@@ -92,4 +103,4 @@ if __name__ == "__main__":
     port = int(args[0]) if args else 8060
     max_age = int(opts["--max-age"]) if "--max-age" in opts else None
     print(f"serving {ROOT} on http://localhost:{port}", flush=True)
-    Server(("", port), make_handler(ROOT, opts.get("--overlay"), max_age)).serve_forever()
+    Server(("", port), make_handler(ROOT, opts.get("--overlay"), max_age, gz_encoding)).serve_forever()
