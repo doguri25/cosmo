@@ -214,7 +214,11 @@ export async function pwaChecks(browser, { base, outDir, failures, overlay, beni
     return { big, cacheList, until, waitCached, waitController, storedShell, userFiles, userSavedAt };
   };
   // where the shell says the engine and the desktop pack came from (store.ts): "cache" or "network"
-  const sameSources = (got, where, pack = DESKTOP) => !!got && Object.keys(got).sort().join() === [pack, ENGINE].sort().join() && got[pack] === where && got[ENGINE] === where;
+  // (v4.9: and the shaders' sources, in a file of its own)
+  const sameSources = (got, where, pack = DESKTOP) => {
+    const want = [pack, ENGINE, info.shaders[pack === DESKTOP ? "desktop" : "mobile"].file].sort();
+    return !!got && Object.keys(got).sort().join() === want.join() && want.every((f) => got[f] === where);
+  };
   // the big downloads since `from` must never be answered by a service worker: Chrome ends a worker's
   // event after 5 minutes, which kills a slow pack download that a worker is streaming (and storing)
   const noWorkerDownloads = (big, from, what) => {

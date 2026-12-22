@@ -282,10 +282,12 @@ async function boot() {
   if (usesServiceWorker()) navigator.serviceWorker.addEventListener("controllerchange", tidied);   // (the new worker has taken over)
   await Promise.race([tidied(), new Promise((r) => window.setTimeout(r, 3000))]);
   // the engine and the core pack: one download each, stored on the way, or Cache Storage
-  const bring = (f: typeof engineFile): Promise<Got> => {
-    totals[f.name] = f.gz;
-    return loader.get(f, { deliver: true, protect: core, onProgress: (n, t) => onFileProgress(f.name, n, t) }).then((got) => {
-      onFileProgress(f.name, totals[f.name], totals[f.name]);
+  // (`shown`: its bytes move the bar. Not the small shader file's: it is there first, and a download that
+  // goes on where it broke off would begin at 0 % again)
+  const bring = (f: typeof engineFile, shown = true): Promise<Got> => {
+    if (shown) totals[f.name] = f.gz;
+    return loader.get(f, { deliver: true, protect: core, onProgress: shown ? (n, t) => onFileProgress(f.name, n, t) : undefined }).then((got) => {
+      if (shown) onFileProgress(f.name, totals[f.name], totals[f.name]);
       meta.sources![f.name] = got.source;
       meta.net![f.name] = got.net;
       publish();
@@ -293,7 +295,7 @@ async function boot() {
     });
   };
   const front = frontCanvas($<HTMLCanvasElement>("canvas"), glMode(window.location.search));
-  const shaders = front && shaderFile && front.mode === "on" ? prepareShaders(front, bring(shaderFile)) : Promise.resolve();
+  const shaders = front && shaderFile && front.mode === "on" ? prepareShaders(front, bring(shaderFile, false)) : Promise.resolve();
   const wasm = bring(engineFile);
   const pck = bring(coreFile);
   Promise.all([wasm, pck]).then(() => addons.begin(), () => {});

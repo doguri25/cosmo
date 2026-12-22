@@ -285,7 +285,7 @@ export async function packChecks(browser, { base, port, outDir, failures, benign
     }, [FILES, old]);
     await page.goto(`${base}?title=1`);
     await scene(page, "title");
-    const mine = new Set([info.engine.file, info.packs.mobile.file, ...Object.values(info.packs.mobile.addons).map((f) => f.file)]);
+    const mine = new Set([info.engine.file, info.packs.mobile.file, ...Object.values(info.packs.mobile.addons).map((f) => f.file), info.shaders.mobile.file]);
     const left = (await page.evaluate(async (files) => (await (await caches.open(files)).keys()).filter((r) => !new URL(r.url).search).map((r) => r.url), FILES))
       .map((u) => u.slice(new URL(".", base).href.length)).filter((n) => !mine.has(n)).sort();
     const want = [old.engine.file, old.packs.mobile.file, old.packs.mobile.addons.ship.file].sort();
