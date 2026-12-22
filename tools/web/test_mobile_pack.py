@@ -92,3 +92,28 @@ def test_shrinking_twice_is_refused(tmp_path):
         pass
     else:
         raise AssertionError("a pack that was already reduced must not lose another level")
+
+
+def _import(target):
+    return b'[remap]\n\ntype="CompressedTexture2DArray"\npath="res://' + target.encode() + b'"\nmetadata={\n"vram_texture": false\n}\n'
+
+
+def test_a_texture_as_small_as_its_low_twin_ships_once(tmp_path):
+    # v4.8 P: one level down, the 1024 px ground is as large as the 512 px one made for low quality:
+    # a phone gets that one under both names
+    files = [
+        ("g.png.import", _import(".godot/imported/g.png-1.ctexarray")), (".godot/imported/g.png-1.ctexarray", webp_array(64)),
+        ("g_low.png.import", _import(".godot/imported/g_low.png-2.ctexarray")), (".godot/imported/g_low.png-2.ctexarray", webp_array(32)),
+        # a low twin that is really smaller stays a second file
+        ("p.png.import", _import(".godot/imported/p.png-3.ctex")), (".godot/imported/p.png-3.ctex", vram(128, 64, mipmapped=False)),
+        ("p_low.png.import", _import(".godot/imported/p_low.png-4.ctex")), (".godot/imported/p_low.png-4.ctex", vram(64, 32, mipmapped=False)),
+    ]
+    src = pck.create_pack(tmp_path / "in.pck", files)
+    report = mobile_pack.shrink(src.path, tmp_path / "out.pck", min_side=64)
+    out = pck.read_pack(tmp_path / "out.pck")
+    names = {e.path for e in out.entries}
+    assert ".godot/imported/g.png-1.ctexarray" not in names and ".godot/imported/g_low.png-2.ctexarray" in names
+    assert out.read(out.get("g.png.import")) == _import(".godot/imported/g_low.png-2.ctexarray")
+    assert out.read(out.get("g_low.png.import")) == files[2][1]
+    assert out.read(out.get("p.png.import")) == files[4][1] and ".godot/imported/p.png-3.ctex" in names
+    assert [r["path"] for r in report if r.get("same_as")] == [".godot/imported/g.png-1.ctexarray"]
