@@ -50,6 +50,23 @@ static func _core(world: Node, ch: Dictionary) -> Dictionary:
 			best = {"name": "비석", "pos": it["pos"]}
 	return best
 
+## The planet the mission asks for next: the hub to gear up, the easiest open world of the chapter's
+## sector whose core is still there, or the gate world. "" when there is none.
+static func planet() -> String:
+	var ch := Progression.current_chapter()
+	match ch.get("kind", ""):
+		"ready":
+			return "novaterra"
+		"core":
+			var all: Dictionary = load("res://data/planets.gd").ALL
+			var left: Array = Sectors.core_planets(ch["sector"]).filter(func(id): return not GameState.cores.has(id) and Travel.can_go(id))
+			left.sort_custom(func(a, b): return int(all[a]["difficulty"]) < int(all[b]["difficulty"]))
+			return left[0] if not left.is_empty() else ""
+		"gate":
+			var g := Sectors.gate_of(ch["sector"])
+			return g if Travel.can_go(g) else ""
+	return ""
+
 ## The way there over the ground (m).
 static func distance(goal: Dictionary, from: Vector3) -> float:
 	var p: Vector3 = goal["pos"]

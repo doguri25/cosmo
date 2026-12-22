@@ -117,16 +117,13 @@ func test_the_warp_that_breaks_the_drive_is_still_short() -> void:
 			tree.remove_meta(m)
 
 # ------------------------------------------------------------------ B4 recommended gear
-## The labels of the warp tab's card for a planet (found by its name).
+## The labels of the warp tab's card for a planet (v4.8: unfolded first, only the chosen card shows them).
 func _warp_card_texts(term, pid: String) -> Array:
-	var pname: String = load("res://data/planets.gd").ALL[pid]["name"]
-	for pc in term._content.find_children("*", "PanelContainer", true, false):
-		var texts := []
-		for l in pc.find_children("*", "Label", true, false):
-			texts.append(l.text)
-		if texts.has(pname):
-			return texts
-	return []
+	var card: Node = term._content.find_child("warp_" + pid, true, false)
+	if card == null:
+		return []
+	card.set_open(true)
+	return card.find_children("*", "Label", true, false).map(func(l): return l.text)
 
 ## B4: the warp tab's "권장 장비 없음" counts a broken recommended item as missing, and says it is broken
 ## rather than not owned.
@@ -177,18 +174,36 @@ func test_nano_mend_and_repair_texts_read_naturally() -> void:
 	var texts := []
 	for l in card.find_children("*", "Label", true, false):
 		texts.append(l.text)
-	assert_true(texts.has("수리할 필요가 없습니다"), "a whole item: no repair needed: %s" % [texts])
+	assert_true(texts.has("수리할 필요가 없어요"), "a whole item: no repair needed: %s" % [texts])
 	assert_false(texts.any(func(t): return String(t).contains("수리할 곳")), "no 'place to repair'")
 	assert_true(texts.has("현재 · 슈트를 초당 0.35%씩 회복"), "the card's effect line: %s" % [texts])
 	term.queue_free()
 
 # ------------------------------------------------------------------ B6 the codex over frames
-## The codex tab's grid of species cards.
-func _codex_grid(term) -> GridContainer:
-	for c in term._content.get_children():
-		if c is GridContainer:
-			return c
-	return null
+## v4.8: the codex is one list a planet; these tests open them all, so it is as long as it was.
+func _open_codex(term) -> void:
+	for pid in load("res://data/planets.gd").ORDER:
+		term._codex_unfolded[pid] = true
+	term.open("codex")
+
+## The species cards built so far, in reading order.
+func _codex_cards(term) -> Array:
+	var out := []
+	for f in term._codex_folds.values():
+		if is_instance_valid(f):
+			for g in f.body.get_children():
+				out.append_array(g.get_children())
+	return out
+
+## The names in reading order: this planet's first, then planet by planet.
+func _codex_order() -> Array:
+	var order: Array = load("res://data/planets.gd").ORDER.duplicate()
+	order.erase(GameState.current_planet)
+	order.push_front(GameState.current_planet)
+	var out := []
+	for pid in order:
+		out.append_array(Species.codex().filter(func(s): return s["planet"] == pid).map(func(s): return String(s["name"])))
+	return out
 
 func _content_texts(term) -> Array:
 	var out := []
@@ -197,7 +212,7 @@ func _content_texts(term) -> Array:
 	return out
 
 ## B6: opening the codex builds at most CODEX_FIRST cards on that frame (the top of the list: what the
-## screen shows) and the rest CODEX_PER_FRAME a frame after it, in the codex order; the page around the
+## screen shows) and the rest CODEX_PER_FRAME a frame after it, in reading order; the page around the
 ## cards (the count, the hazard notes) is built at once (v4.7.1: the notes are shown once the last card is
 ## in, test_the_codex_notes_wait_for_the_cards), and the scrolled page grows to the whole list.
 func test_the_codex_builds_its_cards_over_frames() -> void:
@@ -210,31 +225,31 @@ func test_the_codex_builds_its_cards_over_frames() -> void:
 	var step: int = term.CODEX_PER_FRAME
 	assert_true(first >= 12 and first * 4 <= codex.size(), "a first frame of a screenful or two, well under all %d (%d)" % [codex.size(), first])
 	assert_true(step >= 1 and step <= first, "a few a frame after (%d)" % step)
-	term.open("codex")
-	var g := _codex_grid(term)
-	assert_true(g != null, "the codex grid")
-	assert_eq(g.get_child_count(), first, "the frame the codex opens builds the first %d cards" % first)
+	_open_codex(term)
+	assert_eq(_codex_cards(term).size(), first, "the frame the codex opens builds the first %d cards" % first)
 	var texts := _content_texts(term)
-	assert_true(texts.has("생물 도감 %d / %d" % [codex.size(), codex.size()]), "the count is there at once")
-	assert_true(texts.has("위험 도감 · 과학 노트"), "the hazard notes are there at once")
+	assert_true(texts.has("생물 도감 · 발견 %d/%d" % [codex.size(), codex.size()]), "the count is there at once")
+	assert_true(texts.any(func(t): return t.begins_with("위험 도감 · 과학 노트")), "the hazard notes are there at once")
 	await tree.process_frame
 	var h0: float = term._content.get_combined_minimum_size().y
-	var prev := g.get_child_count()
+	var prev := _codex_cards(term).size()
 	var frames := 0
-	while g.get_child_count() < codex.size() and frames < 300:
+	while _codex_cards(term).size() < codex.size() and frames < 300:
 		await tree.process_frame
 		frames += 1
-		var n := g.get_child_count()
+		var n := _codex_cards(term).size()
 		assert_true(n - prev <= step, "frame %d built %d cards (at most %d)" % [frames, n - prev, step])
 		prev = n
-	assert_eq(g.get_child_count(), codex.size(), "every species gets its card (%d frames)" % frames)
+	var cards := _codex_cards(term)
+	assert_eq(cards.size(), codex.size(), "every species gets its card (%d frames)" % frames)
+	var names := _codex_order()
 	for i in codex.size():
-		var l := g.get_child(i).find_children("*", "Label", true, false)[0] as Label
-		if l.text != String(codex[i]["name"]):
-			assert_eq(l.text, codex[i]["name"], "card %d in the codex order" % i)
+		var l := cards[i].find_children("*", "Label", true, false)[0] as Label
+		if l.text != names[i]:
+			assert_eq(l.text, names[i], "card %d in reading order" % i)
 			break
 	for i in [0, first, codex.size() - 1]:   # a finger on a late card scrolls the page too (v4.5.2 rule)
-		assert_eq((g.get_child(i) as Control).mouse_filter, Control.MOUSE_FILTER_PASS, "card %d passes the drag to the scroll" % i)
+		assert_eq((cards[i] as Control).mouse_filter, Control.MOUSE_FILTER_PASS, "card %d passes the drag to the scroll" % i)
 	await tree.process_frame
 	assert_true(term._content.get_combined_minimum_size().y > h0 * 3.0, "the page grows to the whole list (%.0f → %.0f px)" % [h0, term._content.get_combined_minimum_size().y])
 	assert_false(term.is_processing(), "nothing left to build: the terminal stops its frame work")
@@ -247,27 +262,25 @@ func test_a_codex_left_mid_build_stops_building() -> void:
 	var term = load("res://scripts/ui/terminal.gd").new()
 	tree.root.add_child(term)
 	var first: int = term.CODEX_FIRST
-	term.open("codex")
+	_open_codex(term)
 	term.show_tab("shop")
 	for i in 5:
 		await tree.process_frame
-	assert_true(_codex_grid(term) == null or not _content_texts(term).has("??? 미확인 생물"), "the shop page has no codex cards")
+	assert_true(_codex_cards(term).is_empty() and term._content.find_children("hint", "Label", true, false).is_empty(), "the shop page has no codex cards")
 	term.open("codex")
-	var g := _codex_grid(term)
 	await tree.process_frame
 	term.close_terminal()
-	var n := g.get_child_count()
+	var n := _codex_cards(term).size()
 	for i in 5:
 		await tree.process_frame
-	assert_eq(g.get_child_count(), n, "a closed terminal builds nothing")
+	assert_eq(_codex_cards(term).size(), n, "a closed terminal builds nothing")
 	term.open("codex")
-	g = _codex_grid(term)
-	assert_eq(g.get_child_count(), first, "opened again: the first cards at once")
+	assert_eq(_codex_cards(term).size(), first, "opened again: the first cards at once")
 	var frames := 0
-	while g.get_child_count() < codex.size() and frames < 300:
+	while _codex_cards(term).size() < codex.size() and frames < 300:
 		await tree.process_frame
 		frames += 1
-	assert_eq(g.get_child_count(), codex.size(), "and the rest after")
+	assert_eq(_codex_cards(term).size(), codex.size(), "and the rest after")
 	term.queue_free()
 
 # ------------------------------------------------------------------ found on the way

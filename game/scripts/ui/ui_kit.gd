@@ -30,6 +30,12 @@ static func close_button(on_press: Callable, text: String = "닫기") -> Button:
 	b.pressed.connect(on_press)
 	return b
 
+## "파이로로", "불의 땅으로": where to, with the right ending after a final consonant (ㄹ keeps 로).
+static func to_word(name: String) -> String:
+	var c := name.unicode_at(name.length() - 1) if name != "" else 0
+	var last := (c - 0xAC00) % 28 if c >= 0xAC00 and c <= 0xD7A3 else 0
+	return name + ("으로" if last != 0 and last != 8 else "로")
+
 # ------------------------------------------------------------------ steps
 ## "1 방식 — 2 역할 — 3 출발 행성": where a flow in steps stands. Done steps show a check.
 class Steps extends HBoxContainer:

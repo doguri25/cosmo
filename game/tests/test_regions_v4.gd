@@ -347,7 +347,14 @@ func test_terminal_warp_tab_region_choice() -> void:
 	tree.root.add_child(term)
 	await tree.process_frame
 	term.open("warp")
-	var txt := _texts(term)
+	var txt := ""
+	for pid in ["aether", "pyro"]:   # v4.8: only the chosen planet's card shows its regions
+		term._warp_cards[pid].set_open(true)
+		txt += _texts(term)
+	term.select_warp_region("aether", "highland")
+	term._warp_cards["aether"].set_open(true)
+	txt += _texts(term)
+	term.select_warp_region("aether", "main")
 	for want in ["조석 평원", "폭풍 고원", "칼데라", "화산재 들판", "지역 이동"]:
 		assert_true(txt.contains(want), "warp tab shows '%s'" % want)
 	assert_eq(term.warp_region("pyro"), "main", "a planet starts on its main region")

@@ -162,13 +162,14 @@ func test_off_the_hub_only_use_works() -> void:
 	GameState.consumables = {"repair_kit": 2, "o2_capsule": 1}
 	GameState.oxygen = 50.0
 	_open()
+	term.find_child("catalogue", true, false).set_open(true)   # (v4.8: folded away from the hub)
 	for b in term.find_children("*", "Button", true, false):
 		if b.name in ["buy", "upgrade", "repair"]:
 			assert_true(b.disabled, "%s shut off the hub (%s)" % [b.name, b.get_parent().get_parent().get_parent().name])
 	assert_true(_texts(_card("heat_coat")).contains("40%"), "the card still shows the durability")
 	assert_false(_btn(_bag("repair_kit"), "use").disabled, "a repair kit works anywhere")
 	assert_false(_btn(_bag("o2_capsule"), "use").disabled, "an O2 capsule works anywhere")
-	assert_true(_btn(_bag("suit_patch"), "use").disabled, "no patch in the bag (and the suit is whole)")
+	assert_true(_bag("suit_patch") == null, "no patch in the bag: v4.8 shows only what is there")
 	_btn(_bag("repair_kit"), "use").pressed.emit()
 	assert_near(GameState.durability("heat_coat"), 65.0, 0.01, "the kit mended the coat (+50 % ÷ Lv2)")
 	assert_eq(int(GameState.consumables["repair_kit"]), 1, "one kit used")
@@ -176,7 +177,7 @@ func test_off_the_hub_only_use_works() -> void:
 	_btn(_bag("o2_capsule"), "use").pressed.emit()
 	assert_near(GameState.oxygen, 90.0, 0.01, "the capsule gave 40 oxygen")
 	assert_false(GameState.consumables.has("o2_capsule"), "the last capsule is gone")
-	assert_true(_btn(_bag("o2_capsule"), "use").disabled, "none left to use")
+	assert_true(_bag("o2_capsule") == null, "none left to use")
 
 func test_the_bag_buys_up_to_five_at_the_hub() -> void:
 	GameState.consumables = {"o2_capsule": 4}
