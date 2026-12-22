@@ -614,3 +614,10 @@ func test_people_look_the_explorer_in_the_eyes() -> void:
 			assert_true(absf(p["gz"].y) < 0.2, "a %s of about the explorer's height looks straight ahead (%.2f rad)" % [p["type"], p["gz"].y])
 	assert_true(met > 0, "met %d people" % met)
 	await _free(w)
+
+## In the volcano picture "분화구" (마그마가 나오는 구멍) pointed deep under the ground, at the foot of the
+## conduit beside the magma chamber.
+func test_the_crater_label_points_at_the_top_of_the_volcano() -> void:
+	var a: Dictionary = load("res://data/illustrations.gd").anchors("volcanoes")
+	assert_true(a["vent"].y < a["lava"].y, "the crater is above the lava running down (%.2f, %.2f)" % [a["vent"].y, a["lava"].y])
+	assert_true(a["vent"].y > a["ash"].y, "and under the ash cloud")
