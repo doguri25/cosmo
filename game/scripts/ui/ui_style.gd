@@ -99,7 +99,7 @@ const TEXT_CSS := 11.0
 
 ## Font size in logical px for `design` px text on a screen of `css` CSS px per logical px.
 static func text_px(design: int, css: float) -> int:
-	return maxi(design, ceili(TEXT_CSS / maxf(css, 0.01) - 0.001))
+	return roundi(maxi(design, ceili(TEXT_CSS / maxf(css, 0.01) - 0.001)) * text_scale)
 
 ## v4.8 U5: text on the menu screens (everything built by label() and style_button()) is at least
 ## MENU_TEXT_CSS CSS px on a phone or tablet: a 17 px line was about 9 CSS px on a phone. The HUD keeps

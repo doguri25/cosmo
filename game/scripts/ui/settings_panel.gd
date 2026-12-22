@@ -5,16 +5,25 @@ extends Control
 ## confirm. Modal: keys and fingers stay here while it is open; Esc or `닫기` leaves.
 
 signal closed
+signal hud_mode_picked(id: String)
 
 const LEVELS := [["elementary", "초등"], ["middle", "중등"], ["high", "고등"]]
 const HUD_MODES := [["full", "기본"], ["minimal", "최소"], ["hidden", "숨김"]]
+const QUALITY := [["auto", "자동"], ["high", "높음"], ["low", "낮음"]]
+const TEXT_SIZE := [["normal", "보통"], ["large", "크게"]]
+const TURN := [["off", "보통"], ["on", "뒤집기"]]
+## How fast the view turns, as factors of the speed the game was made with.
+const SPEEDS := [["0.5", "아주 느림"], ["0.75", "느림"], ["1.0", "보통"], ["1.4", "빠름"], ["2.0", "아주 빠름"]]
 
 var choices := {}                  # setting -> UIKit.Segmented
 var level_buttons := {}
 var sound_button: Button
 var intro_button: Button
 var close_button: Button
+var reset_button: Button           # "그래픽 자동 조절 초기화": only while the automatic step has lowered it
 var on_title := true               # opened from the title (the intro can be watched again from there)
+var with_mouse := not InputMode.is_mobile_device()   # a phone has no mouse to set
+var with_touch := InputMode.is_mobile_device() or DisplayServer.is_touchscreen_available()
 var _rows: VBoxContainer
 var _scroll: ScrollContainer
 var _sound: SoundPanel
@@ -28,9 +37,12 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_build()
 	get_viewport().size_changed.connect(_build)
+	GameState.text_size_changed.connect(_build)
 	Audio.play("ui_open", -14.0)
 
 func _build() -> void:
+	if not is_inside_tree():
+		return
 	var at := _scroll.scroll_vertical if is_instance_valid(_scroll) else 0
 	for c in get_children():
 		if c is SoundPanel:
@@ -87,17 +99,45 @@ func _build() -> void:
 		move_child(_sound, -1)
 
 func _fill() -> void:
-	_choice("quality", "그래픽", "낮음으로 하면 느린 기기에서도 부드러워요.", [["high", "높음"], ["low", "낮음"]], GameState.quality,
-		func(id): GameState.quality = id)
+	_choice("quality", "그래픽", "자동은 기기에 맞춰 골라요. 느리면 낮음으로 바꿔 보세요." if on_title
+			else "바꾼 그래픽은 다음에 착륙할 때부터 보여요.", QUALITY, GameState.quality_mode, func(id): GameState.set_quality_mode(id))
+	reset_button = null
+	if int(GameState.get("perf_step") if GameState.get("perf_step") != null else 0) > 0:
+		reset_button = UIKit.button("그래픽 자동 조절 초기화", "gear", UIStyle.VIOLET, false, 18)
+		reset_button.pressed.connect(func(): GameState.call("reset_perf_step"); _build.call_deferred())
+		_row("자동 조절", "게임이 느려서 그래픽을 낮췄어요. 처음 상태로 되돌릴 수 있어요.", reset_button)
+	if with_touch:
+		_choice("look_touch", "손가락으로 둘러보기", "화면을 밀 때 시점이 도는 빠르기예요.", SPEEDS, _speed_id(GameState.look_touch),
+			func(id): GameState.set_look("look_touch", float(id)))
+	if with_mouse:
+		_choice("look_mouse", "마우스로 둘러보기", "마우스를 움직일 때 시점이 도는 빠르기예요.", SPEEDS, _speed_id(GameState.look_mouse),
+			func(id): GameState.set_look("look_mouse", float(id)))
+	_choice("invert", "위아래 뒤집기", "뒤집으면 위로 밀 때 아래를 봐요.", TURN, "on" if GameState.look_invert else "off",
+		func(id): GameState.set_look("look_invert", id == "on"))
+	_choice("text", "글자 크기", "글자가 작게 느껴지면 크게로 바꾸세요.", TEXT_SIZE, GameState.text_size, func(id): GameState.set_text_size.call_deferred(id))
 	sound_button = UIKit.button("소리 조절", "mute" if GameState.audio["muted"] else "sound", UIStyle.PRIMARY, false, 18)
 	sound_button.pressed.connect(open_sound)
-	_row("소리", "전체·효과음·배경음·음악 크기와 음소거예요.", sound_button)
-	_choice("hud", "화면 정보", "탐사 중에 보이는 글자와 그림의 양이에요.", HUD_MODES, GameState.hud_mode, func(id): GameState.set_hud_mode(id))
+	_row("소리", "전체·효과음·배경음·음악 크기를 바꿔요.", sound_button)
+	_choice("hud", "화면 정보", "탐사할 때 화면에 보이는 정보의 양이에요.", HUD_MODES, GameState.hud_mode, _set_hud)
 	level_buttons = _choice("level", "학습 수준", "설명과 퀴즈가 이 수준에 맞춰 나와요.", LEVELS, GameState.edu_level, select_level).buttons
+	intro_button = null
 	if on_title:
 		intro_button = UIKit.button("인트로 다시 보기", "film", UIStyle.VIOLET, false, 18)
 		intro_button.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/intro.tscn"))
 		_row("이야기", "처음에 나온 장면을 다시 볼 수 있어요.", intro_button)
+
+## The step nearest to a kept factor (a settings file may hold any number).
+static func _speed_id(v: float) -> String:
+	var best := "1.0"
+	for s in SPEEDS:
+		if absf(float(s[0]) - v) < absf(float(best) - v):
+			best = s[0]
+	return best
+
+## The HUD on screen takes the mode at once (it reads the setting only when it is made).
+func _set_hud(id: String) -> void:
+	GameState.set_hud_mode(id)
+	hud_mode_picked.emit(id)
 
 ## One setting: its name and one plain sentence, and what it can be. Side by side on a wide screen.
 func _row(title: String, hint: String, what: Control) -> void:
@@ -128,7 +168,7 @@ func _choice(id: String, title: String, hint: String, options: Array, now: Strin
 	return seg
 
 func select_level(id: String) -> void:
-	GameState.set_edu_level(id)
+	GameState.choose_edu_level(id)
 
 func open_sound() -> void:
 	if is_instance_valid(_sound):

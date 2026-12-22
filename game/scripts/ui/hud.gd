@@ -6,7 +6,7 @@ extends CanvasLayer
 ##   DETAILS_SEC on the info key, a click or a tap), the mission on one line (it unfolds for MISSION_SEC
 ##   when it changes or the lens speaks) and the alerts (hazards, danger values as warning chips).
 ## - Right column: a small radar with one info line under it (도감 · 코어 · 크레딧); with touch, one
-##   "메뉴" button that opens 지도 · 터미널 · 손전등 · 조작 and the HUD mode (desktop: the keys).
+##   "메뉴" button that opens 지도 · 터미널 · 손전등 · 조작법 · 설정 (desktop: the keys).
 ## - Top: the compass (wide screens), the slim hazard band, the science-note banner.
 ## - Bottom: a small tool bar, the interact prompt, at most MAX_NOTICES notices at the bottom right.
 ## - HUD modes: full → minimal (bars, reticle, alerts) → hidden (alerts only), the U key / the menu,
@@ -51,7 +51,8 @@ const DANGER_HOT := 45.0
 const DANGER_COLD := -40.0
 const DANGER_RAD := 2.0
 const MODE_NAMES := {"full": "기본", "minimal": "최소", "hidden": "숨김"}
-const MENU_ITEMS := [["지도", "M", "map"], ["터미널", "T", "terminal"], ["손전등", "F", "flashlight"], ["조작", "H", "help"]]
+const MENU_ITEMS := [["지도", "M", "map"], ["터미널", "T", "terminal"], ["손전등", "F", "flashlight"], ["조작법", "H", "help"],
+	["설정", "O", "settings"]]   # v4.8 U2: 설정 took the HUD mode's place (it is one of them, and the U key)
 
 var world: Node = null
 var root: Control
@@ -113,7 +114,7 @@ var note_token := 0
 var menu_button: Button
 var menu_drawer: PanelContainer
 var _menu_grid: GridContainer
-var _menu_items := {}             # id -> Button (map, terminal, flashlight, help, hud_mode)
+var _menu_items := {}             # id -> Button (map, terminal, flashlight, help, settings)
 var _warn_time := 0.0
 var _band_on_top := false   # portrait: the band at the top between the columns (no room under the panels)
 var _glitch := false
@@ -196,6 +197,7 @@ func _ready() -> void:
 	Events.hud_glitch.connect(func(a): _glitch = a; minimap.glitch = a; compass.glitch = a)
 	GameState.died.connect(_on_died)
 	get_viewport().size_changed.connect(func(): apply_layout(get_viewport().get_visible_rect().size))
+	GameState.text_size_changed.connect(func(): apply_layout(get_viewport().get_visible_rect().size))
 	apply_layout(get_viewport().get_visible_rect().size)
 	UIStyle.slide_in(_left, 0.05)
 	UIStyle.slide_in(_radar, 0.08, Vector2(48, 0))
@@ -350,8 +352,6 @@ func _apply_mode() -> void:
 	quest_panel.visible = full
 	details.visible = full and _details_left > 0.0
 	_show_vitals()
-	if _menu_items.has("hud_mode"):
-		(_menu_items["hud_mode"] as Button).text = button_text("HUD " + MODE_NAMES[hud_mode], "U", touch != null or DisplayServer.is_touchscreen_available())
 
 func _show_vitals() -> void:
 	var low := GameState.oxygen < 25.0 or GameState.suit < 25.0
@@ -832,7 +832,7 @@ func _was_tap() -> bool:
 	_item_down = {}
 	return d.is_empty() or (not d["moved"] and Time.get_ticks_msec() - int(d["ms"]) <= int(TAP_SEC * 1000.0))
 
-## A touch menu item: "map", "terminal", "flashlight", "help", "hud_mode".
+## A touch menu item: "map", "terminal", "flashlight", "help", "settings".
 func menu_item(id: String) -> Button:
 	return _menu_items.get(id)
 
@@ -1355,7 +1355,7 @@ func _build_menu() -> void:
 	_menu_grid.add_theme_constant_override("h_separation", 8)
 	_menu_grid.add_theme_constant_override("v_separation", 8)
 	menu_drawer.add_child(_menu_grid)
-	for spec in MENU_ITEMS + [["HUD", "U", "hud_mode"]]:   # keys shown (spec v3.1 §5): _key_labels
+	for spec in MENU_ITEMS:   # keys shown (spec v3.1 §5): _key_labels
 		var b := UIStyle.style_button(Button.new(), UIStyle.PRIMARY, 16)
 		b.text = button_text(spec[0], spec[1], touch_screen)
 		_tight(b, 10.0)
@@ -1366,10 +1366,7 @@ func _build_menu() -> void:
 			if not _was_tap():
 				return
 			open_menu(false)
-			if act == "hud_mode":
-				cycle_hud_mode()
-			else:
-				_press_action(act))
+			_press_action(act))
 		_menu_grid.add_child(b)
 		_menu_items[act] = b
 
@@ -1411,6 +1408,7 @@ func _press_action(act: String) -> void:
 			if world and world.get("player") != null:
 				world.player.toggle_flashlight()
 		"help": Events.open_help.emit()
+		"settings": Events.open_terminal.emit("settings")
 
 # ------------------------------------------------------------------ input
 func _unhandled_input(event: InputEvent) -> void:
@@ -1427,6 +1425,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 	elif _is_action(event, "hud_mode"):
 		cycle_hud_mode()
+		get_viewport().set_input_as_handled()
+	elif _is_action(event, "settings"):
+		_press_action("settings")
 		get_viewport().set_input_as_handled()
 	elif _is_action(event, "hud_info"):
 		_toggle_details()

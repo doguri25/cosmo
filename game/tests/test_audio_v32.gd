@@ -317,8 +317,9 @@ func test_title_and_terminal_open_the_sound_panel() -> void:
 	title.queue_free()
 	var term = load("res://scripts/ui/terminal.gd").new()
 	tree.root.add_child(term)
-	assert_true(term.sound_button != null, "terminal has a sound button")
-	term.sound_button.pressed.emit()
+	assert_true(term.settings_button != null, "terminal has the settings")
+	term.settings_button.pressed.emit()
+	term.settings_panel().sound_button.pressed.emit()
 	assert_eq(_panels(term), 1, "it opens the panel")
 	term.queue_free()
 	await tree.process_frame

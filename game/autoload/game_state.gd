@@ -6,6 +6,7 @@ const Education = preload("res://data/education.gd")
 signal changed
 signal died(cause: String)
 signal audio_changed      # sound settings changed (Audio applies them to its buses)
+signal text_size_changed  # v4.8 U2: open screens lay themselves out again
 
 const Species = preload("res://data/species.gd")
 const Planets = preload("res://data/planets.gd")
@@ -45,6 +46,7 @@ var claimed := {}         # chapter_id -> true (reward paid)
 var journal: Array = []   # [{title, body, planet}]
 var seen_notes := {}      # science note id -> true
 var experiments := {}     # planet_id -> {"t": fall time s, "g": measured m/s²} (gravity lab)
+const EDU_LEVELS := ["elementary", "middle", "high"]
 var edu_level := "middle" # elementary | middle | high (spec v3 §10)
 var quiz_done := {}       # quiz id -> true (answered correctly)
 var quiz_tried := {}      # quiz id -> true (answered wrong once: the solution was shown, no reward later)
@@ -59,7 +61,23 @@ var current_planet := "novaterra"
 ## ("<planet>:<region>" -> true). Saves from before v4 land in "main" (from_dict).
 var current_region := "main"
 var visited_regions := {}
-var quality := "high"
+var quality := "high"      # what the world reads: "high" | "low" (quality_mode decides it)
+## v4.8 U2 (settings.json; a missing or odd value is the default):
+## - quality_mode "auto" follows the device (auto_quality), "high" / "low" are the player's own choice;
+## - look_*: how fast the view turns with the mouse and with a finger (1 = as made), and up/down swapped
+##   for both (the arrow keys keep the way they point);
+## - text_size "large" makes every word UIStyle.LARGE_TEXT times bigger;
+## - level_choice: the learning level picked in the settings, for every game ("": each save has its own).
+const QUALITY_MODES := ["auto", "high", "low"]
+const TEXT_SIZES := ["normal", "large"]
+const LOOK_MIN := 0.4
+const LOOK_MAX := 2.5
+var quality_mode := "auto"
+var look_mouse := 1.0
+var look_touch := 1.0
+var look_invert := false
+var text_size := "normal"
+var level_choice := ""
 ## Sound settings (spec v3.2 §3.3): slider values 0..1 and mute. Kept by reset(). Since v4.1 they
 ## live in their own file (settings_path(), user://settings.json), shared by the free and the
 ## story slot: every change is written there at once, a load reads them from there, and a save
@@ -120,9 +138,75 @@ func _ready() -> void:
 	if run_seed == 0:
 		run_seed = (randi() & 0x7fffffff) | 1
 	var saved = read_settings()
-	if saved is Dictionary:
-		audio = parse_audio(saved.get("audio"))
-		hud_mode = parse_hud_mode(saved.get("hud_mode"))
+	_take_settings(saved if saved is Dictionary else {})
+
+## The settings file's values, each cleaned; what it does not have is the default. The graphics choice
+## stays as it is without one: a save from before v4.8 may still tell it (from_dict).
+func _take_settings(d: Dictionary) -> void:
+	audio = parse_audio(d.get("audio")) if d.has("audio") else audio
+	hud_mode = parse_hud_mode(d.get("hud_mode"))
+	look_mouse = _look_or(d.get("look_mouse"))
+	look_touch = _look_or(d.get("look_touch"))
+	look_invert = d.get("look_invert") is bool and d["look_invert"]
+	text_size = d["text_size"] if d.get("text_size") is String and d["text_size"] in TEXT_SIZES else "normal"
+	level_choice = d["edu_level"] if d.get("edu_level") is String and d["edu_level"] in EDU_LEVELS else ""
+	UIStyle.text_scale = UIStyle.LARGE_TEXT if text_size == "large" else 1.0
+	if d.has("quality_mode"):
+		quality_mode = _mode_or_auto(d["quality_mode"])
+		quality = quality_for(quality_mode)
+
+static func _look_or(v) -> float:
+	return clampf(float(v), LOOK_MIN, LOOK_MAX) if (v is float or v is int) and is_finite(float(v)) else 1.0
+
+static func _mode_or_auto(v) -> String:
+	return v if v is String and v in QUALITY_MODES else "auto"
+
+## v4.8 U2: the graphics as the player wants them: "auto" (the device decides), "high" or "low". Kept in
+## the settings file. The world reads `quality`: what is already built keeps its look until the next landing.
+func set_quality_mode(m: String) -> void:
+	quality_mode = _mode_or_auto(m)
+	quality = quality_for(quality_mode)
+	save_settings()
+
+func quality_for(m: String) -> String:
+	return auto_quality() if m == "auto" else m
+
+## What "auto" means on this device: its default (boot.gd).
+func auto_quality() -> String:
+	return device_quality()
+
+func device_quality() -> String:
+	return load("res://scripts/boot.gd").default_quality()
+
+## One of the look settings ("look_mouse", "look_touch": a factor; "look_invert": bool), kept at once.
+func set_look(key: String, v) -> void:
+	match key:
+		"look_mouse":
+			look_mouse = _look_or(v)
+		"look_touch":
+			look_touch = _look_or(v)
+		"look_invert":
+			look_invert = v == true
+	save_settings()
+
+## How far a slide of the mouse / finger (radians before the settings) turns the view.
+func look_by(d: Vector2, finger: bool) -> Vector2:
+	d *= look_touch if finger else look_mouse
+	return Vector2(d.x, -d.y) if look_invert else d
+
+func set_text_size(m: String) -> void:
+	text_size = m if m in TEXT_SIZES else "normal"
+	UIStyle.text_scale = UIStyle.LARGE_TEXT if text_size == "large" else 1.0
+	save_settings()
+	text_size_changed.emit()
+
+## The learning level picked in the settings: for this game and every later one.
+func choose_edu_level(lv: String) -> void:
+	if not lv in EDU_LEVELS:
+		return
+	level_choice = lv
+	set_edu_level(lv)
+	save_settings()
 
 ## Seed for one purpose of one planet in this run, e.g. seed_for("aether:props").
 func seed_for(key: String) -> int:
@@ -140,7 +224,7 @@ func reset() -> void:
 	claimed = {}; journal = []; seen_notes = {}; current_planet = "novaterra"
 	current_region = "main"; visited_regions = {}
 	experiments = {}
-	edu_level = "middle"; quiz_done = {}; quiz_tried = {}; quiz_correct = {}; pending_quiz = []; facts = {}
+	edu_level = level_choice if level_choice != "" else "middle"; quiz_done = {}; quiz_tried = {}; quiz_correct = {}; pending_quiz = []; facts = {}
 	cards_seen = {}
 	intro_seen = false; dead = false; _held_blows.clear(); menu_open = false
 	mode = "free"; story = {}; saved_at = 0.0
@@ -365,8 +449,15 @@ func read_settings():
 		return null
 	return j.data
 
+## Everything that is a setting, over what the file already has (a key this version does not know stays).
 func save_settings() -> bool:
-	var text := JSON.stringify({"audio": audio, "hud_mode": hud_mode})
+	var had = read_settings()
+	var d: Dictionary = had if had is Dictionary else {}
+	d.merge({"audio": audio, "hud_mode": hud_mode, "quality_mode": quality_mode, "look_mouse": look_mouse, \
+			"look_touch": look_touch, "look_invert": look_invert, "text_size": text_size}, true)
+	if level_choice != "":
+		d["edu_level"] = level_choice
+	var text := JSON.stringify(d)
 	if text == _settings_written and FileAccess.file_exists(settings_path()):
 		return true
 	var f := FileAccess.open(settings_path(), FileAccess.WRITE)
@@ -418,7 +509,7 @@ func to_dict() -> Dictionary:
 		"claimed": claimed.keys(),
 		"journal": journal, "seen_notes": seen_notes.keys(), "current_planet": current_planet,
 		"current_region": current_region, "visited_regions": visited_regions.keys(),
-		"quality": quality, "audio": audio.duplicate(), "intro_seen": intro_seen, "experiments": experiments,
+		"quality": quality_for(quality_mode), "audio": audio.duplicate(), "intro_seen": intro_seen, "experiments": experiments,
 		"edu_level": edu_level, "quiz_done": quiz_done.keys(), "quiz_tried": quiz_tried.keys(), "facts": facts.keys(), "quiz_correct": quiz_correct, "pending_quiz": pending_quiz,
 		"cards_seen": cards_seen.keys(),
 		"mode": mode, "saved_at": saved_at,
@@ -478,22 +569,24 @@ func from_dict(d: Dictionary) -> void:
 	if not d.has("visited_regions"):
 		for pid in visited:
 			visited_regions[Regions.key(pid, "main")] = true
-	var q = d.get("quality")
-	if q is String and q in ["high", "low"]:
-		quality = q
 	intro_seen = d.get("intro_seen") == true
 	# v4.1: sound settings come from the shared settings file, not from the slot; a save from
 	# before hands its settings over once, while the file does not exist yet
 	var shared = read_settings()
+	if not (shared is Dictionary and shared.has("quality_mode")):
+		# v4.8: before the setting, the graphics chosen on the title were in the save. Other than the
+		# device's own means they were picked; the settings file takes them over at its next writing.
+		var q = d.get("quality")
+		quality_mode = q if q is String and q in ["high", "low"] and q != device_quality() else "auto"
+		quality = quality_for(quality_mode)
 	if shared is Dictionary:
-		audio = parse_audio(shared.get("audio"))
-		hud_mode = parse_hud_mode(shared.get("hud_mode"))
+		_take_settings(shared)
 		audio_changed.emit()
 	elif d.has("audio"):
 		audio = parse_audio(d["audio"])
 		audio_changed.emit()   # writes the settings file (save_settings)
 	var lv = d.get("edu_level")
-	if lv is String and lv in ["elementary", "middle", "high"]:
+	if lv is String and lv in EDU_LEVELS and level_choice == "":
 		edu_level = lv
 	quiz_done = _id_set(d.get("quiz_done"), func(id): return not Education.question(id).is_empty())
 	quiz_tried = _id_set(d.get("quiz_tried"), func(id): return not Education.question(id).is_empty())

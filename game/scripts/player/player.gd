@@ -286,7 +286,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	# mouse look: with the pointer locked (C), or while dragging with the right button
 	if event is InputEventMouseMotion and (Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or (event.button_mask & MOUSE_BUTTON_MASK_RIGHT) != 0):
-		add_look(event.relative.x * mouse_sensitivity, event.relative.y * mouse_sensitivity)
+		var d := GameState.look_by(event.relative * mouse_sensitivity, false)   # v4.8 U2: the settings
+		add_look(d.x, d.y)
 
 func _physics_process(dt: float) -> void:
 	var mv := Vector2.ZERO

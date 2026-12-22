@@ -185,7 +185,8 @@ func _aim(event: InputEvent) -> void:
 		var d: Vector2 = at - _use_fingers[event.index]
 		_use_fingers[event.index] = at
 		if event.index == _use_fingers.keys().back() and _held.get("use", false) and _can_steer():
-			world.player.add_look(d.x * LOOK, d.y * LOOK)
+			var turn := GameState.look_by(d * LOOK, true)   # v4.8 U2: the settings
+			world.player.add_look(turn.x, turn.y)
 
 ## A finger on 사용 lifted (or came down somewhere else: its lift was lost). The last one lets go of
 ## 사용 once the button itself is up (the button's own release comes before or after this one).
@@ -265,7 +266,8 @@ func _input(event: InputEvent) -> void:
 			var dl: Vector2 = event.position - _last_look
 			_last_look = event.position
 			if _can_steer():
-				world.player.add_look(dl.x * LOOK, dl.y * LOOK)
+				var turn := GameState.look_by(dl * LOOK, true)
+				world.player.add_look(turn.x, turn.y)
 
 ## A touch that no control took: the joystick on the left half, the view on the right half.
 func _unhandled_input(event: InputEvent) -> void:

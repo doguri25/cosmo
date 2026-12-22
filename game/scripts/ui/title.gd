@@ -866,12 +866,10 @@ func _ask_overwrite() -> void:
 func continue_game(m: String = selected_mode) -> void:
 	selected_mode = m
 	var q := GameState.quality
-	var lv := GameState.edu_level   # the level picked on this screen wins over the save
 	GameState.mode = selected_mode
 	GameState.load_game()
 	Story.director.reset_runtime()
-	GameState.quality = q
-	GameState.edu_level = lv
+	GameState.quality = q   # (?quality= holds for the visit)
 	GameState.save_game()
 	_go(GameState.current_planet, GameState.current_region)
 
