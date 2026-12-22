@@ -16,6 +16,11 @@
 // When the space runs out: a file the player needs now pushes out add-ons of other planets; a file
 // fetched ahead gives up. Either way the parts written so far are removed at once: they would hold the
 // space the game's saves (IndexedDB, the same quota) need.
+// v4.8.1: a download that is cut off (the link, a file called off, a page that went away) keeps its whole
+// parts, and the rest is asked for with a Range request: from the byte reached in the same visit, from the
+// last whole part in a later one. The names say what is in a file, so parts of it never belong to another
+// version; an answer that does not go on exactly there (a server without Range sends the whole file)
+// starts the file over: two answers that do not fit are never put together.
 
 export interface FileSpec {
   name: string;   // for messages and progress
@@ -33,7 +38,7 @@ export interface GetOptions {
   deliver: boolean;             // hand over the raw bytes (false: only see to it that the file is stored)
   protect?: string[];           // URLs that must stay when space runs out
   onProgress?: (loaded: number, total: number) => void;
-  signal?: AbortSignal;         // stops it: the promise rejects ("cancelled") and nothing of it stays
+  signal?: AbortSignal;         // stops it: the promise rejects ("cancelled"), its whole parts stay
 }
 export interface Env {
   caches: CacheStorage | null;
@@ -54,6 +59,26 @@ interface InCache {
   index: boolean;
   parts: Set<string>;   // "?part=0" ...
 }
+/** The whole parts of a file that is not complete. */
+interface Begun {
+  parts: number;
+  bytes: number;
+}
+interface Link {
+  res: Response;
+  stop: AbortController;
+}
+/** The link broke: what has come so far is good. */
+class Cut extends Error {}
+/** The server's answer cannot follow what is here: the file starts over (with `link`, when that is the
+ *  whole file from its first byte). */
+class StartOver extends Error {
+  link: Link | null;
+  constructor(message: string, link: Link | null = null) {
+    super(message);
+    this.link = link;
+  }
+}
 
 const PART = 8 * 1024 * 1024;
 const MAX_PENDING = 3;          // parts waiting for Cache Storage before the download waits for it
@@ -62,6 +87,7 @@ const STORE_WAIT_MS = 15000;    // Cache Storage gets this long to take a part, 
 const STALL_MS = 30000;         // a connection that sends nothing for this long is dropped and tried again
 const HEADROOM = 40 * 1024 * 1024;   // left free by what is fetched ahead: the saves share the quota
 const CANCELLED = "cancelled";
+const NOTHING: Begun = { parts: 0, bytes: 0 };
 const INDEX_TYPE = "application/x-exolens-parts+json";
 const BIG = /\.(wasm|pck)(\.gz)?$/;
 
@@ -70,9 +96,11 @@ const partUrl = (url: string, i: number) => `${url}?part=${i}`;
 const pathOf = (url: string) => new URL(url).pathname;
 const isGzip = (b: Uint8Array) => b.length >= 2 && b[0] === 0x1f && b[1] === 0x8b;
 const isMissing = (e: unknown) => /HTTP 404/.test(String(e));
+const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export function createFiles(env: Env, cacheName: string) {
   const PART_BYTES = env.part || PART;
+  const STEP = PART_BYTES / 8;   // a try that brings a file this much further is no failed one
   const storeWait = env.storeWaitMs ?? STORE_WAIT_MS;
   const stallMs = env.stallMs ?? STALL_MS;
   const warn = env.warn || (() => {});
@@ -107,6 +135,12 @@ export function createFiles(env: Env, cacheName: string) {
     });
   }
 
+  /** The bytes the browser says are free here (no answer: plenty). */
+  async function room(): Promise<number> {
+    const e = await Promise.race([env.estimate?.().catch(() => null), sleep(storeWait)]);
+    return e?.quota ? e.quota - (e.usage || 0) : Infinity;
+  }
+
   /** Removes a file (its index entry first, then every part). */
   async function forget(cache: Cache, url: string): Promise<void> {
     await cache.delete(url);
@@ -134,6 +168,20 @@ export function createFiles(env: Env, cacheName: string) {
   }
   const allThere = (e: InCache | undefined, parts: number) =>
     parts === 0 || (e !== undefined && Array.from({ length: parts }, (_, i) => e.parts.has(`?part=${i}`)).every(Boolean));
+
+  /** What an unfinished download left of a file: its whole parts from the first one on, when they are the
+   *  file as shipped (a host may have undone the gzip: no Range request can go on from that). */
+  async function begun(cache: Cache, spec: FileSpec): Promise<Begun> {
+    let [parts, bytes] = [0, 0];
+    for (;; parts++) {
+      const part = await cache.match(partUrl(spec.url, parts));
+      if (!part) break;
+      const data = await part.blob();
+      if (parts === 0 && !isGzip(new Uint8Array(await data.slice(0, 2).arrayBuffer()))) return NOTHING;
+      bytes += data.size;
+    }
+    return bytes <= spec.gz ? { parts, bytes } : NOTHING;
+  }
 
   async function* storedChunks(cache: Cache, spec: FileSpec, parts: number): AsyncGenerator<Uint8Array> {
     for (let i = 0; i < parts; i++) {
@@ -211,32 +259,39 @@ export function createFiles(env: Env, cacheName: string) {
 
   let mine: Set<string> | null = null;   // this build's files, once the page has said (keep, prune)
 
-  /** Makes room by dropping one stored file that is not protected, an older build's first; false when
-   *  there is none left. For a file nobody waits for (`needed` false) only an older build's goes. */
+  /** Makes room by dropping something that is not protected: parts of an unfinished file first, then an
+   *  older build's file, then one of this build's; false when there is none left. A file nobody waits for
+   *  (`needed` false) pushes out no whole file of this build. */
   async function dropOne(cache: Cache, spec: FileSpec, needed: boolean, protect: string[]): Promise<boolean> {
     const keep = new Set([spec.url, ...protect].map(pathOf));
-    const whole = (await cache.keys()).filter((r) => !new URL(r.url).search && !keep.has(pathOf(r.url)) && !busy.has(r.url));
-    const old = (r: Request) => (mine !== null && !mine.has(pathOf(r.url)) ? 0 : 1);
-    for (const req of whole.filter((r) => needed || old(r) === 0).sort((a, b) => old(a) - old(b))) {
-      const free = await claim(req.url);
+    const worth = (path: string, e: InCache) => (!e.index ? 0 : mine !== null && !mine.has(path) ? 1 : 2);
+    const all = [...(await listing(cache))].filter(([path, e]) => !keep.has(path) && !busy.has(e.url))
+      .map(([path, e]) => ({ e, worth: worth(path, e) })).filter((f) => needed || f.worth < 2).sort((a, b) => a.worth - b.worth);
+    for (const { e } of all) {
+      const free = await claim(e.url);
       if (!free) continue;
-      await forget(cache, req.url).finally(free);
-      warn(`${pathOf(req.url).split("/").pop()} removed from the store: no space for ${spec.name}`);
+      try {
+        if (!e.index && (await cache.match(e.url))) continue;   // (it has just been finished)
+        await forget(cache, e.url);
+      } finally {
+        free();
+      }
+      warn(`${pathOf(e.url).split("/").pop()} removed from the store: no space for ${spec.name}`);
       return true;
     }
     return false;
   }
 
-  /** Stores a file as it arrives. */
-  function storing(cache: Cache, spec: FileSpec, needed: boolean, protect: string[]) {
+  /** Stores a file as it arrives, behind the parts of it that are here already. */
+  function storing(cache: Cache, spec: FileSpec, needed: boolean, protect: string[], have: Begun) {
     let release = () => {};
     let chain: Promise<void> = Promise.resolve();
     let begun = false;     // has a place in storeQueue
     let waiting = false;   // for the files before it: their downloads may take long, that is no slow store
     let part = new Uint8Array(Math.min(PART_BYTES, spec.gz || PART_BYTES));
     let fill = 0;
-    let count = 0;
-    let bytes = 0;
+    let count = have.parts;
+    let bytes = have.bytes;
     let pending = 0;
     let dead: unknown = null;
     let freed = () => {};
@@ -274,7 +329,7 @@ export function createFiles(env: Env, cacheName: string) {
         if (Date.now() < hungUntil) giveUp("Cache Storage too slow");
         freed();
       });
-      queue(() => forget(cache, spec.url));   // parts of an earlier try
+      if (have.parts === 0) queue(() => forget(cache, spec.url));   // parts of no use
     };
     const flush = () => {
       begin();
@@ -303,9 +358,11 @@ export function createFiles(env: Env, cacheName: string) {
     const end = async (): Promise<boolean> => {
       const ok = dead === null;
       if (!ok) {
-        if (dead !== CANCELLED) warn(`${spec.name} not stored: ${dead}`);
-        await Promise.race([chain, sleep(storeWait)]);
-        await Promise.race([forget(cache, spec.url).catch(() => {}), sleep(storeWait)]);
+        const good = dead === CANCELLED || dead instanceof Cut;   // the parts are: the next try goes on from them
+        if (!good && !(dead instanceof StartOver)) warn(`${spec.name} not stored: ${dead}`);
+        // (waiting for the files before it, it has written nothing and will not)
+        const still = waiting || (await Promise.race([chain.then(() => true), sleep(storeWait).then(() => false)]));
+        if (!good || !still || (await room()) < HEADROOM) await Promise.race([forget(cache, spec.url).catch(() => {}), sleep(storeWait)]);
       }
       release();
       return ok;
@@ -339,6 +396,7 @@ export function createFiles(env: Env, cacheName: string) {
         return ok;
       },
       async abandon(why: unknown): Promise<void> {
+        if (why instanceof Cut && !waiting) await settle(0);   // what has come is worth writing
         giveUp(why);
         await end();
       },
@@ -347,62 +405,131 @@ export function createFiles(env: Env, cacheName: string) {
     };
   }
 
-  async function download(spec: FileSpec, cache: Cache | null, opt: GetOptions): Promise<{ got: Got; stored: Promise<boolean> }> {
-    const abort = new AbortController();
+  /** How often a file is tried: ATTEMPTS times without getting further. (It counts from the furthest byte
+   *  so far, so a server without Range, where every try begins at 0, has its end too.) */
+  function patience(best: number) {
+    let tries = 1;
+    return {
+      last: () => tries >= ATTEMPTS,
+      /** After a try that ended at byte `at`: is there another one? */
+      again(at: number): boolean {
+        tries = at - best >= STEP ? 1 : tries + 1;
+        best = Math.max(best, at);
+        return tries <= ATTEMPTS;
+      },
+    };
+  }
+
+  /** Downloads a file behind what is here of it (`have`), going on where it was when the link breaks.
+   *  `first`: an answer that is here already. Throws StartOver when only the whole file will do. */
+  async function download(spec: FileSpec, cache: Cache | null, have: Begun, opt: GetOptions, tries: ReturnType<typeof patience>, first: Link | null): Promise<{ got: Got; stored: Promise<boolean> }> {
+    let link = first;
+    let store: ReturnType<typeof storing> | null = null;
+    let waits: AbortController | null = null;   // the request on its way
     const cancelled = new Promise<never>((_, no) => opt.signal?.addEventListener("abort", () => {
       no(new Error(`${spec.name}: ${CANCELLED}`));
-      abort.abort();
+      waits?.abort();
       store?.stop(CANCELLED);
     }, { once: true }));
     cancelled.catch(() => {});
-    let store: ReturnType<typeof storing> | null = null;
-    const alive = async <T>(p: Promise<T>): Promise<T> => {
+    /** Waits for the network, not for ever; whatever fails here is the link. */
+    const alive = async <T>(p: Promise<T>, stop: AbortController): Promise<T> => {
       let timer: ReturnType<typeof setTimeout> | undefined;
-      p.catch(() => {});   // (it may fail after the race is over)
+      waits = stop;
       try {
-        return await Promise.race([p, cancelled, new Promise<never>((_, no) => {
+        return await Promise.race([p.catch((e) => { throw new Cut(said(e)); }), cancelled, new Promise<never>((_, no) => {
           timer = setTimeout(() => {
-            no(new Error(`${spec.name}: no data for ${Math.round(stallMs / 1000)} s`));
-            abort.abort();
+            no(new Cut(`${spec.name}: no data for ${Math.round(stallMs / 1000)} s`));
+            stop.abort();
           }, stallMs);
         })]);
       } finally {
         clearTimeout(timer);
       }
     };
-    const res = await alive(env.fetch(spec.url, { cache: "no-cache", credentials: "same-origin", signal: abort.signal }));
-    if (!res.ok || !res.body) throw new Error(`${spec.name}: HTTP ${res.status}`);
-    if (cache) store = storing(cache, spec, opt.deliver, opt.protect || []);
+    /** The file from byte `at` on. */
+    const ask = async (at: number): Promise<Link> => {
+      if (opt.signal?.aborted) return cancelled;
+      const stop = new AbortController();
+      // (the rest of a file past the HTTP cache, which may hold a piece of the cut answer)
+      const res = await alive(env.fetch(spec.url, { cache: at > 0 ? "no-store" : "no-cache", credentials: "same-origin", signal: stop.signal,
+        ...(at > 0 && { headers: { Range: `bytes=${at}-` } }) }), stop);
+      const link = { res, stop };
+      if (res.status === 200 && res.body) {
+        if (at === 0) return link;
+        throw new StartOver(`${spec.name}: the server sends whole files only`, link);
+      }
+      const range = /^bytes (\d+)-\d+\/(\d+)$/.exec(res.headers.get("Content-Range") || "");
+      // (Content-Encoding: the browser would unzip a piece from the middle)
+      if (at > 0 && res.status === 206 && res.body && range && Number(range[1]) === at && Number(range[2]) === spec.gz && !res.headers.get("Content-Encoding")) return link;
+      stop.abort();
+      if (res.status === 404) throw new Error(`${spec.name}: HTTP 404`);
+      if (at > 0 && (res.status === 206 || res.status === 416)) throw new StartOver(`${spec.name}: HTTP ${res.status} does not go on from byte ${at}`);
+      throw new Cut(`${spec.name}: HTTP ${res.status}`);
+    };
+    /** The last try to go on: where Range requests always fail (some proxy) the player would be shut out for
+     *  good. When the server does send the file, one more request for the rest decides. */
+    const askAgain = async (at: number): Promise<Link> => {
+      const whole = await ask(0);
+      try {
+        const rest = await ask(at);
+        whole.stop.abort();
+        return rest;
+      } catch (e) {
+        if (e instanceof Cut) throw new StartOver(e.message, whole);
+        whole.stop.abort();
+        throw e;
+      }
+    };
+    if (cache) store = storing(cache, spec, opt.deliver, opt.protect || [], have);
     let net = 0;
-    let total = spec.gz;
-    const body = res.body;
+    let at = have.bytes;
+    const head: number[] = at > 0 ? [0x1f, 0x8b] : [];   // the first two bytes
     async function* chunks(): AsyncGenerator<Uint8Array> {
-      const reader = body.getReader();
-      for (;;) {
-        const r = await alive(reader.read());
-        if (r.done) return;
-        // the host undid the gzip itself: what arrives is the raw file
-        if (net === 0 && r.value.length >= 2 && !isGzip(r.value)) total = spec.size;
-        net += r.value.length;
-        opt.onProgress?.(Math.min(net, total), total);
-        if (store) {
-          await store.add(r.value);
-          if (!opt.deliver && store.failed() !== null) throw new Error(`${spec.name} not stored: ${store.failed()}`);
+      if (at > 0) {
+        opt.onProgress?.(at, spec.gz);
+        if (opt.deliver) yield* storedChunks(cache!, spec, have.parts);
+      }
+      // the host undid the gzip itself: what arrives is the raw file
+      const raw = () => head.length === 2 && !isGzip(Uint8Array.from(head));
+      const total = () => (raw() ? spec.size : spec.gz);
+      while (at !== total()) {
+        try {
+          link = link || (await (at > 0 && tries.last() ? askAgain(at) : ask(at)));
+          const { res, stop } = link;
+          const reader = res.body!.getReader();
+          for (;;) {
+            const r = await alive(reader.read(), stop);
+            if (r.done) break;
+            head.push(...r.value.subarray(0, 2 - head.length));
+            at += r.value.length;
+            net += r.value.length;
+            opt.onProgress?.(Math.min(at, total()), total());
+            if (store) {
+              await store.add(r.value);
+              if (!opt.deliver && store.failed() !== null) throw new Error(`${spec.name} not stored: ${store.failed()}`);
+            }
+            yield r.value;
+          }
+          if (at > total()) throw new Error(`${spec.name}: ${at} of ${total()} bytes`);
+          if (at < total()) throw new Cut(`${spec.name}: ${at} of ${total()} bytes`);
+        } catch (e) {
+          if (!(e instanceof Cut)) throw e;
+          const more = tries.again(at);
+          if (at > 0 && (raw() || head.length < 2)) throw more ? new StartOver(e.message) : new Error(e.message);
+          if (!more) throw e;
+          link = null;
+          await Promise.race([sleep(env.retryMs ?? 1000), cancelled]);
         }
-        yield r.value;
       }
     }
     try {
       let buffer: ArrayBuffer | null = null;
-      if (opt.deliver) {
-        buffer = await collect(chunks(), spec);
-      } else {
-        for await (const _ of chunks()) { /* stored on the way */ }
-        if (net !== spec.gz && net !== spec.size) throw new Error(`${spec.name}: ${net} of ${spec.gz} bytes`);
-      }
-      return { got: { buffer, source: "network", net }, stored: store ? store.finish() : Promise.resolve(false) };
+      if (opt.deliver) buffer = await collect(chunks(), spec);
+      else for await (const _ of chunks()) { /* stored on the way */ }
+      return { got: { buffer, source: net > 0 ? "network" : "cache", net }, stored: store ? store.finish() : Promise.resolve(false) };
     } catch (e) {
-      abort.abort();
+      link?.stop.abort();
       await store?.abandon(e);
       throw e;
     }
@@ -429,14 +556,7 @@ export function createFiles(env: Env, cacheName: string) {
     const cache = await openCache();
     const kept = cache && await fromStore(cache, spec, opt);
     if (kept) return kept;
-    if (!opt.deliver) {
-      if (!cache) throw new Error(`${spec.name} not stored: no Cache Storage`);
-      for (;;) {
-        const e = await env.estimate?.().catch(() => null);
-        if (!e || !e.quota || e.quota - (e.usage || 0) >= spec.gz + HEADROOM) break;
-        if (!(await dropOne(cache, spec, false, opt.protect || []))) throw new Error(`${spec.name} not stored: not enough space`);
-      }
-    }
+    if (!opt.deliver && !cache) throw new Error(`${spec.name} not stored: no Cache Storage`);
     // while another tab stores this file, the player's download goes past the store
     const free = cache ? await claim(spec.url) : null;
     if (!free && !opt.deliver) throw new Error(`${spec.name}: another tab is fetching it`);
@@ -444,17 +564,26 @@ export function createFiles(env: Env, cacheName: string) {
     try {
       const late = free && await fromStore(cache!, spec, opt);   // (that tab may just have finished)
       if (late) return late;
-      for (let attempt = 1; ; attempt++) {
+      let have = free ? await begun(cache!, spec).catch(() => NOTHING) : NOTHING;
+      while (!opt.deliver && (await room()) < spec.gz - have.bytes + HEADROOM) {
+        if (!(await dropOne(cache!, spec, false, opt.protect || []))) throw new Error(`${spec.name} not stored: not enough space`);
+      }
+      const tries = patience(have.bytes);
+      for (let link: Link | null = null; ; ) {
         go();
         try {
-          const { got, stored } = await download(spec, free ? cache : null, opt);
+          const { got, stored } = await download(spec, free ? cache : null, have, opt, tries, link);
           if (!opt.deliver && !(await stored)) throw new Error(`${spec.name} not stored`);
           keeping = stored;   // the file goes to the page now, the last parts to the store behind it
           return got;
         } catch (e) {
           // a missing file is not a bad link: this page is older than the server; one that does not fit
           // does not fit better the second time
-          if (attempt >= ATTEMPTS || isMissing(e) || opt.signal?.aborted || / not stored/.test(String(e))) throw e;
+          if (e instanceof Cut || isMissing(e) || opt.signal?.aborted || / not stored/.test(String(e))) throw e;
+          have = NOTHING;
+          link = e instanceof StartOver ? e.link : null;
+          if (link) continue;
+          if (!(e instanceof StartOver) && !tries.again(0)) throw e;   // (a StartOver follows a try that has been counted)
           await sleep(env.retryMs ?? 1000);
         }
       }
@@ -506,7 +635,8 @@ export function createFiles(env: Env, cacheName: string) {
     },
 
     /** Removes every big file this build does not name (an older engine, v4.7's one big pack, the other
-     *  kind of pack) from every exolens-* cache, and parts of files that never got their index entry. */
+     *  kind of pack) from every exolens-* cache. Parts of this build's files that never got their index
+     *  entry stay: the next download goes on from them. */
     async prune(keepUrls: string[]): Promise<number> {
       const keep = (mine = new Set(keepUrls.map(pathOf)));
       if (!env.caches) return 0;
@@ -514,14 +644,11 @@ export function createFiles(env: Env, cacheName: string) {
       for (const name of await env.caches.keys()) {
         if (!name.startsWith("exolens-")) continue;
         const cache = await env.caches.open(name);
-        const stays = (path: string, whole: boolean) => name === cacheName && keep.has(path) && whole;
         for (const [path, e] of await listing(cache)) {
-          if (!BIG.test(path) || stays(path, e.index)) continue;   // the shell's own small files are the service worker's
-          if ([...busy.keys()].some((u) => pathOf(u) === path)) continue;
-          const free = await claim(e.url);   // (parts without an index entry may be another tab's download)
+          if (!BIG.test(path) || (name === cacheName && keep.has(path))) continue;   // the shell's own small files are the service worker's
+          const free = await claim(e.url);   // (an older build may still run in another tab)
           if (!free) continue;
           try {
-            if (stays(path, !!(await cache.match(e.url)))) continue;   // (it has just been finished)
             for (const req of await cache.keys()) if (pathOf(req.url) === path && (await cache.delete(req))) gone++;
           } finally {
             free();
