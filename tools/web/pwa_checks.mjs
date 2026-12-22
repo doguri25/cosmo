@@ -557,10 +557,11 @@ export async function pwaChecks(browser, { base, outDir, failures, overlay, beni
     const h3 = helpers(p3);
     try {
       const cdp = await ctx3.newCDPSession(p3);
-      await cdp.send("Storage.overrideQuotaForOrigin", { origin, quotaSize: 80 * 1024 * 1024 });
+      await cdp.send("Storage.overrideQuotaForOrigin", { origin, quotaSize: 60 * 1024 * 1024 });
       await p3.goto(`${base}?sw=0&planet=novaterra&skip_intro=1&quality=low`);
       await waitScene(p3, "world");
-      // the engine (10 MB) fits, the 81 MB core pack cannot: its parts must be gone again
+      // the engine (10 MB) fits, the 81 MB core pack cannot (80 MiB held it when it came first, and then the
+      // engine did not fit): its parts must be gone again
       await h3.until("the stored engine", () => p3.evaluate(async (f) => {
         for (const k of await caches.keys()) if (await (await caches.open(k)).match(f)) return true;
         return false;
@@ -578,7 +579,7 @@ export async function pwaChecks(browser, { base, outDir, failures, overlay, beni
       await h3.until("no half-stored parts", async () => (await leftovers()).length === 0, 30000);
       const saved = (files) => Object.keys(files).filter((k) => /\/(save|settings)[^/]*\.json$/.test(k));
       await h3.until("the landing save in IndexedDB", async () => saved(await h3.userFiles()).length > 0, 60000);
-      ok(`full storage: game runs, no half-stored parts, save written (${((await p3.evaluate(() => navigator.storage.estimate())).usage / 1e6).toFixed(0)} MB used of 80)`, t0);
+      ok(`full storage: game runs, no half-stored parts, save written (${((await p3.evaluate(() => navigator.storage.estimate())).usage / 1e6).toFixed(0)} MB used of 63)`, t0);
     } catch (e) {
       fail("full storage", e);
     }
