@@ -1,0 +1,72 @@
+extends "res://tests/test_case.gd"
+## v4.8.1 bug hunt, one test per bug a player could see. Each says what the player saw before the fix.
+
+const HUDScript = preload("res://scripts/ui/hud.gd")
+const TerminalScript = preload("res://scripts/ui/terminal.gd")
+const StubWorld = preload("res://tests/stub_ui_world.gd")
+
+func before_each(_t) -> void:
+	GameState.reset()
+
+func after_each(_t) -> void:
+	Engine.time_scale = 1.0
+	GameState.reset()
+
+func _free(w: Node) -> void:
+	w.queue_free()
+	await tree.process_frame
+
+## Lets the scene tree's own clock run `sec` seconds, twenty times as fast.
+func _pass(sec: float) -> void:
+	Engine.time_scale = 20.0
+	var left := sec
+	while left > 0.0:
+		await tree.process_frame
+		left -= tree.root.get_process_delta_time()
+	Engine.time_scale = 1.0
+
+func _hud_world() -> Node:
+	var w := StubWorld.new()
+	tree.root.add_child(w)
+	w.hud = HUDScript.new()
+	w.add_child(w.hud)
+	await tree.process_frame
+	w.hud.bind(w)
+	return w
+
+# ------------------------------------------------------------------ notices
+## A capture that finished a role mission opened Io's words at once; "포획 완료" then stayed on the screen
+## until the next capture: its five seconds ran out under the dialogue, which put the card back as it was.
+func test_the_capture_card_goes_after_a_story_dialogue() -> void:
+	var w = await _hud_world()
+	var hud = w.hud
+	Events.captured.emit("volt_mantis")
+	assert_true(hud.capture_card.visible, "the card says what was caught")
+	w.process_mode = Node.PROCESS_MODE_DISABLED   # the story director stops the world…
+	hud.dialogue_mode(true)                       # …and the dialogue tucks the notices away
+	await _pass(7.0)
+	hud.dialogue_mode(false)
+	w.process_mode = Node.PROCESS_MODE_INHERIT
+	assert_true(hud.capture_card.visible, "it was not read yet: shown again")
+	await _pass(6.0)
+	assert_false(hud.capture_card.visible, "and it goes by itself")
+	await _free(w)
+
+## "지금 풀기 (Y)" opened the academy on the question answered last time, with its answer, instead of the
+## waiting one — when the terminal had been closed without "다음 문제".
+func test_the_quiz_notice_opens_the_waiting_question() -> void:
+	var w = await _hud_world()
+	var term = TerminalScript.new()
+	term.world = w
+	w.add_child(term)
+	await tree.process_frame
+	term.open("academy:quiz")
+	var first: Dictionary = term.current_quiz()
+	term.answer(first["id"], int(first["answer"]))
+	assert_eq(term.current_quiz()["id"], first["id"], "the answer is explained")
+	term.close_terminal()
+	GameState.queue_quiz("disaster:quake")
+	assert_eq(GameState.pending_quiz.size(), 1, "a quiz of the quake waits")
+	term.open("academy:quiz")   # the notice's button
+	assert_eq(term.current_quiz()["id"], GameState.pending_quiz[0], "the notice opens the question it is about")
+	await _free(w)

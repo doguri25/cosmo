@@ -292,6 +292,7 @@ func open(t: String = "") -> void:
 		t = "puzzle"
 	if t.begins_with("academy:"):   # e.g. "academy:quiz" from the lens-quiz notice
 		academy_view = t.substr(8)
+		_feedback = {}   # v4.8.1: the waiting question, not the last one's answer
 		t = "academy"
 	tab = t if t != "" else opening_tab()
 	if not visible:
