@@ -515,22 +515,6 @@ static func card_code(m: Material) -> Color:
 		return Color(alb.r, alb.g, alb.b, 1.0)
 	return Color(1, 1, 1, 0.4)
 
-## A surface's indices moved up by `base` (null: a mesh without them, `n` vertices in order). These loops
-## run over every vertex of every model as the city is built, so they stay on typed arrays.
-static func shifted(indices, base: int, n: int) -> PackedInt32Array:
-	var out := PackedInt32Array()
-	if indices == null:
-		out.resize(n)
-		for i in n:
-			out[i] = base + i
-		return out
-	if base == 0:
-		return indices
-	out = (indices as PackedInt32Array).duplicate()
-	for i in out.size():
-		out[i] += base
-	return out
-
 ## Tangents (1, 0, 0, 1) for a surface that came without any.
 static func plain_tangents(n: int) -> PackedFloat32Array:
 	var out := PackedFloat32Array([1.0, 0.0, 0.0, 1.0])
@@ -573,7 +557,7 @@ static func merge_film(mesh: Mesh, skin_ref: Color) -> ArrayMesh:
 			acc[Mesh.ARRAY_COLOR].append_array(seg)
 			acc[Mesh.ARRAY_BONES].append_array(a[Mesh.ARRAY_BONES])
 			acc[Mesh.ARRAY_WEIGHTS].append_array(a[Mesh.ARRAY_WEIGHTS])
-			acc[Mesh.ARRAY_INDEX].append_array(shifted(a[Mesh.ARRAY_INDEX], base, sv.size()))
+			acc[Mesh.ARRAY_INDEX].append_array(FlatBatch.shifted(a[Mesh.ARRAY_INDEX], base, sv.size()))
 		if (acc[Mesh.ARRAY_VERTEX] as PackedVector3Array).is_empty():
 			continue
 		var arr := []
@@ -1002,7 +986,7 @@ static func merge_surfaces(mesh: Mesh, skin_ref: Color) -> ArrayMesh:
 		else:
 			seg.fill(code)
 		cols.append_array(seg)
-		idx.append_array(shifted(a[Mesh.ARRAY_INDEX], base, sv.size()))
+		idx.append_array(FlatBatch.shifted(a[Mesh.ARRAY_INDEX], base, sv.size()))
 	var arr := []
 	arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = verts
