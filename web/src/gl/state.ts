@@ -313,6 +313,6 @@ export function filterState(gl: WebGL2RenderingContext): GlStats {
   g.drawElementsInstanced = (m: number, n: number, t: number, o: number, k: number) => { ready(); rDEI(m, n, t, o, k); };
   g.drawRangeElements = (m: number, s: number, e: number, n: number, t: number, o: number) => { ready(); rDRE(m, s, e, n, t, o); };
   // (WebGL refuses an output buffer that is bound for vertices as well: what was unbound must be so by now)
-  g.beginTransformFeedback = (m: number) => { flushArr(); flushProg(); rTF(m); };
+  g.beginTransformFeedback = (m: number) => { flushVao(); flushArr(); flushProg(); rTF(m); };
   return stats;
 }

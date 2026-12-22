@@ -79,6 +79,7 @@ func setup(p: Dictionary, base: Vector3) -> void:
 	_label = ModelLib.label3d("중력 실험기\n높이 10 m", 32, Color("#fde68a"))
 	_label.position = Vector3(0, HEIGHT + 1.6, 0)
 	_label.visibility_range_end = 70.0
+	Legible.read_from(_label, 35.0)   # (over the tower)
 	add_child(_label)
 	_reset_ball()
 

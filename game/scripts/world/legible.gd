@@ -3,13 +3,17 @@ extends RefCounted
 ## v4.9: words in the world (ModelLib.label3d) can be read wherever they show.
 ## Far away: a phone draws its 3D at a part of the screen's resolution, so a sign 40 m away had three pixels
 ## a letter and was a smear over the picture. A label ends where one of its letters would be lower than
-## MIN_PX of the 3D's own pixels, or at the distance it was given, whichever is nearer (`fit`: the renderer's
-## visibility range, worked out when a label enters the world and when RenderBudget changes the 3D scale).
+## MIN_PX of the 3D's own pixels, or at the distance it was given, whichever is nearer. On a small picture (a
+## phone held sideways) that would be too near for some: from READ_FROM at least, or as far as its maker says
+## (`read_from`: what hangs high, what warns), its letters are made large enough. `fit` works both out when a
+## label enters the world and when RenderBudget changes the 3D scale.
 ## Close by: from 3 m a name was wider than a phone held upright ("...na, mis..."). Nearer than where it
 ## would fill NEAR_WIDE of the screen's width, or its letters NEAR_HIGH of the height, a label keeps its size
 ## on the screen (`follow`, every frame, for the few labels that are close).
 
 const MIN_PX := 11.0         # of a letter's height (Hangul below this is a smear)
+const READ_FROM := 14.0      # m: every label can be read from here (or from its own end, if that is nearer)
+const SMALLEST := 240.0      # pixels: in a lower picture nothing is made larger
 const FOV := 74.0            # degrees, the player's camera from top to bottom
 const GROUP := &"world_text"
 const NEAR_WIDE := 0.62      # of the screen's width: the HUD's corners stay beside it
@@ -53,9 +57,13 @@ static func size_of(l: Label3D) -> Vector2:
 	var line := l.width if l.autowrap_mode != TextServer.AUTOWRAP_OFF else -1.0
 	var had: Array = l.get_meta("size", ["", 0.0, Vector2.ZERO])
 	if had[0] != l.text or had[1] != line:
-		had = [l.text, line, l.font.get_multiline_string_size(l.text, HORIZONTAL_ALIGNMENT_CENTER, line, l.font_size) * l.pixel_size]
+		had = [l.text, line, l.font.get_multiline_string_size(l.text, HORIZONTAL_ALIGNMENT_CENTER, line, l.font_size)]
 		l.set_meta("size", had)
-	return had[2]
+	return had[2] * l.pixel_size
+
+## This label must be readable from `m` metres on any screen.
+static func read_from(l: Label3D, m: float) -> void:
+	l.set_meta("from", m)
 
 ## From now on this label keeps within its reach (what its maker sets after this counts: it waits a frame).
 static func watch(l: Label3D) -> void:
@@ -78,10 +86,18 @@ static func fit(l: Label3D) -> void:
 	if not l.has_meta("told"):
 		l.set_meta("told", l.visibility_range_end)   # (0: no end)
 		l.set_meta("line", l.width)
+		l.set_meta("made", l.pixel_size)
 	var told: float = l.get_meta("told")
 	var vp := l.get_viewport()
 	var high: int = (vp as Window).size.y if vp is Window else (vp as SubViewport).size.y
-	var far := reach(_em(l), high * vp.scaling_3d_scale)
+	var px := high * vp.scaling_3d_scale
+	l.pixel_size = l.get_meta("made")
+	if px >= SMALLEST:
+		var from: float = l.get_meta("from", READ_FROM)
+		if told > 0.0:
+			from = minf(from, told)
+		l.pixel_size *= maxf(1.0, from * 1.001 / reach(_em(l), px))
+	var far := reach(_em(l), px)
 	l.visibility_range_end = minf(told, far) if told > 0.0 else far
 	if l.autowrap_mode != TextServer.AUTOWRAP_OFF:
 		l.width = float(l.get_meta("line")) * (UPRIGHT if _wide(vp) < 1.0 else 1.0)

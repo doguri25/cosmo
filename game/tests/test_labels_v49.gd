@@ -61,6 +61,19 @@ func test_who_stands_behind_another_has_no_plate_over_theirs() -> void:
 	assert_eq(j.shown.map(func(s): return s["who"]), [1], "but clearly farther gives way")
 	j.free()
 
+## What is behind the camera was "nowhere": an empty rectangle in the middle of the screen. A vendor close
+## behind the explorer hid the word of whoever they looked at.
+func test_who_stands_behind_the_explorer_hides_nobody() -> void:
+	var j := CrowdJobs.new()
+	j.setup(Rect2(-10, -10, 20, 20), 0.0)
+	var eye := Transform3D(Basis(), Vector3(0, 1.6, 0))
+	j.fix(Vector3(0, 2.2, 3), "로봇 정비사")
+	j.fix(Vector3(1, 2.2, 4), "로봇 정비사")
+	for up in [1.2, 1.4, 1.6, 1.8]:   # (the word lies over the middle of the screen in one of them)
+		j.choose(_people([Vector3(0, up - 2.0, -8)]), eye.origin, {"colonist": {"top": 1.8}}, eye)
+		assert_true(j.shown.any(func(s): return s["who"] == 0), "who is looked at is named (%.1f m)" % up)
+	j.free()
+
 func test_a_vendors_words_give_way_to_a_nearer_plate_and_come_back() -> void:
 	var j := CrowdJobs.new()
 	var root := Node3D.new()
@@ -245,3 +258,28 @@ func test_a_label_gone_in_the_frame_it_came_is_no_error() -> void:
 	l.free()
 	await tree.process_frame
 	assert_true(not is_instance_valid(l), "gone (an engine error fails this test)")
+
+## A sign that hangs high is never close: the cave's, 21 m up, could not be read from anywhere on a phone held
+## sideways, so it never showed. It says from where it has to be read, and its letters are large enough there.
+func test_a_high_sign_is_readable_from_where_it_is_needed() -> void:
+	var vp := SubViewport.new()
+	tree.root.add_child(vp)
+	var l := ModelLib.label3d("수정 동굴 · 입구", 44)
+	l.visibility_range_end = 220.0
+	Legible.read_from(l, 60.0)
+	vp.add_child(l)
+	for of: Vector2 in [Vector2(1664, 838), Vector2(880, 1720), Vector2(1920, 950)]:
+		for k in [0.4367, 0.75, 1.0]:
+			vp.size = Vector2i(of)
+			vp.scaling_3d_scale = k
+			Legible.fit_all(tree)
+			assert_true(l.visibility_range_end > 59.9, "%s at %.2f: it shows from 60 m (%.1f)" % [of, k, l.visibility_range_end])
+			assert_true(Legible.reach(l.font_size * l.pixel_size, of.y * k) > 59.9, "and can be read there")
+			assert_true(l.pixel_size >= 0.01, "never smaller than it was made")
+	vp.free()
+
+func test_the_high_signs_of_the_worlds_say_from_where_they_are_read() -> void:
+	for at in [["world/planet_world.gd", "· 입구"], ["world/gravity_lab.gd", "중력 실험기"], ["hazards/hazard_director.gd", "크레바스 (깊이"], ["world/ruins.gd", "label3d(tag, 40"], ["river/river_system.gd", "label3d(\"자연 아치\""]]:
+		var src := FileAccess.get_file_as_string("res://scripts/" + at[0])
+		var i := src.find(at[1])
+		assert_true(i > 0 and src.substr(i, 500).contains("Legible.read_from("), "%s: %s" % at)

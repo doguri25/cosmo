@@ -145,6 +145,7 @@ func _npc(model: String, p: Vector3, title: String, tab: String, s: float, hover
 	var tag := ModelLib.label3d(title, 40, Color("#fef3c7"))
 	tag.position = Vector3(p.x, y + 2.8 + hover, p.z)
 	tag.visibility_range_end = 60.0
+	Legible.read_from(tag, 25.0)
 	add_child(tag)
 	world.interactables.append({"pos": Vector3(p.x, y, p.z), "r": 5.0, "prompt": "E · " + title, "action": func(): Events.open_terminal.emit(tab)})
 	world.extra_shelters.append({"pos": Vector3(p.x, y, p.z), "r": 20.0})

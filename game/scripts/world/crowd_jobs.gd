@@ -180,11 +180,13 @@ func _make_room(people: Array, eye: Vector3, view: Transform3D, had: Dictionary)
 			shown.append(all[k][1])
 
 ## Where something of this size that faces the camera is on the screen (tangents of the angles). What is
-## behind the camera is nowhere.
+## behind the camera is nowhere (v4.9: far off, not an empty rectangle in the middle of the screen, which
+## hid what the explorer looked at).
+const NOWHERE := Rect2(1e6, 1e6, 0.0, 0.0)
 static func _place(view: Transform3D, at: Vector3, size: Vector2) -> Rect2:
 	var v := view.affine_inverse() * at
 	if v.z > -0.1:
-		return Rect2()
+		return NOWHERE
 	var s := size / -v.z
 	return Rect2(Vector2(v.x, v.y) / -v.z - s * 0.5, s).grow(s.y * GAP)
 

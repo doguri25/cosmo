@@ -53,6 +53,7 @@ func _build_marker(title: String) -> void:
 	var tag := ModelLib.label3d("%s · 지역 특산물" % title, 36, glow.lightened(0.35))
 	tag.position = site + Vector3(0, 4.5, 0)
 	tag.visibility_range_end = 70.0
+	Legible.read_from(tag, 30.0)
 	add_child(tag)
 
 ## Scanning the speciality: SP once, a journal line, then the log may be complete.

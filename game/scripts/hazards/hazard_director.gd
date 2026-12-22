@@ -616,6 +616,7 @@ func _build_zone_visuals() -> void:
 				var tag := ModelLib.label3d("간헐천", 34, Color("#bfe9ff"))
 				tag.position = Vector3(c.x, y + 6.0, c.y)
 				tag.visibility_range_end = 60.0
+				Legible.read_from(tag, 30.0)
 				add_child(tag)
 			"crystal_discharge":
 				var l := OmniLight3D.new()
@@ -665,6 +666,7 @@ func _build_zone_visuals() -> void:
 				var mk := ModelLib.label3d("▼ 크레바스 (깊이 10m)", 40, Color("#fb7185"))
 				mk.position = Vector3(c.x, y + 4.0, c.y)
 				mk.visibility_range_end = 120.0
+				Legible.read_from(mk, 60.0)   # (its false bridges are up to 24 m away)
 				mk.visible = false
 				add_child(mk)
 				crevasse_markers.append(mk)
@@ -693,6 +695,7 @@ func _build_zone_visuals() -> void:
 				var tag := ModelLib.label3d("CO₂ 고임", 30, Color("#d9f99d"))
 				tag.position = Vector3(c.x, y + 3.0, c.y)
 				tag.visibility_range_end = 25.0
+				Legible.read_from(tag, 25.0)
 				add_child(tag)
 			"cave_flood":
 				var pool := MeshInstance3D.new()
@@ -745,6 +748,7 @@ func _build_zone_visuals() -> void:
 				var gtag := ModelLib.label3d("H₂S 가스", 30, Color("#fde68a"))
 				gtag.position = Vector3(c.x, y + 3.0, c.y)
 				gtag.visibility_range_end = 25.0
+				Legible.read_from(gtag, 25.0)
 				add_child(gtag)
 			"gravity_anomaly":
 				var motes := _steam(Vector3(c.x, y + 1.0, c.y), Color(0.75, 0.55, 1.0, 0.7), float(z["r"]) * 0.7, true)

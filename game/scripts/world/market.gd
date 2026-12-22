@@ -239,6 +239,7 @@ func _vendor(i: int, pos: Vector3, side: int) -> void:
 	bubble.width = 520.0
 	bubble.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	bubble.visibility_range_end = 16.0
+	Legible.read_from(bubble, 9.0)   # (many words: from closer than the name)
 	add_child(bubble)
 	var tail: Node3D = body.find_child("Tail*", true, false) if body else null
 	if body:   # v4.8 P6: a draw per part that moves, not one per part and colour (40 a vendor at low quality)

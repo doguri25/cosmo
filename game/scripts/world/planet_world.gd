@@ -463,6 +463,7 @@ func _build_pod() -> void:
 	tag.outline_modulate = Color(0.02, 0.07, 0.12, 0.9)
 	tag.position = _pod_pos + Vector3(0, 9.0, 0)
 	tag.visibility_range_end = 120.0
+	Legible.read_from(tag, 50.0)
 	tag.visibility_range_begin = POD_TAG_FROM   # (nearer, it hangs behind the HUD's top row, cut off)
 	tag.visibility_range_begin_margin = 1.0
 	add_child(tag)
@@ -520,6 +521,7 @@ func _build_cave_mouth() -> void:
 	var tag := ModelLib.label3d("%s · 입구" % planet["cave_name"], 44, Color(style["glow"]).lightened(0.3))
 	tag.position = Vector3(0, 21, 2)
 	tag.visibility_range_end = 220.0
+	Legible.read_from(tag, 60.0)   # (it hangs 20 m over the eyes: never closer than that)
 	root.add_child(tag)
 	_static_box(_cave_pos - fdir * 8.0 + Vector3(0, 10, 0), Vector3(24, 20, 3), face)
 	extra_shelters.append({"pos": _cave_pos, "r": 10.0})

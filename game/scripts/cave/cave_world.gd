@@ -363,6 +363,7 @@ func _build_core() -> void:
 	add_child(shaft)
 	var tag := ModelLib.label3d("봉인 코어", 40, Color("#fde68a"))
 	tag.position = _core_pos + Vector3(0, 2.5, 0)
+	Legible.read_from(tag, 25.0)
 	add_child(tag)
 	_core_sign = tag
 	if GameState.cores.has(planet_id):
@@ -386,6 +387,7 @@ func _build_exit() -> void:
 	add_child(shaft)
 	var tag := ModelLib.label3d("지표로 나가기", 36, Color("#bfe9ff"))
 	tag.position = _exit_pos + Vector3(0, 4, 0)
+	Legible.read_from(tag, 30.0)
 	add_child(tag)
 	interactables.append({"pos": _exit_pos, "r": 5.0, "prompt": "E · 지표로 나가기", "action": func(): exit_cave()})
 

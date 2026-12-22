@@ -203,6 +203,7 @@ func _prop(model: String, pos: Vector3, rot: float, s: float, box: Vector3, tag:
 		var l := ModelLib.label3d(tag, 40, Color(style["glow"]).lightened(0.3))
 		l.position = pos + Vector3(0, box.y * s + 2.0, 0)
 		l.visibility_range_end = 90.0
+		Legible.read_from(l, 45.0)   # (over the building)
 		add_child(l)
 	return n
 

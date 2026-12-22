@@ -531,6 +531,7 @@ func _build_crossing(c: Vector2, kind: String) -> void:
 		var tag := ModelLib.label3d("설계자 다리", 34, Color(style["glow"]))
 		tag.position = b.position + Vector3(0, 4, 0)
 		tag.visibility_range_end = 90.0
+		Legible.read_from(tag, 35.0)
 		add_child(tag)
 	elif kind == "arch":
 		_build_arch(centre, nrm, t, style)
@@ -867,6 +868,7 @@ func _build_arch(centre: Vector3, nrm: Vector3, t: Vector3, style: Dictionary) -
 	var tag := ModelLib.label3d("자연 아치", 34, Color(style["glow"]))
 	tag.position = Vector3(centre.x, top + 3.5, centre.z)
 	tag.visibility_range_end = 90.0
+	Legible.read_from(tag, 45.0)
 	add_child(tag)
 	arches.append({"centre": centre, "nrm": nrm, "half": half, "top": top})
 
@@ -1004,6 +1006,7 @@ func _build_ford(centre: Vector3, nrm: Vector3, t: Vector3, style: Dictionary) -
 	var tag := ModelLib.label3d("얕은 여울 · 걸어서 건널 수 있음", 30, Color(style["glow"]))
 	tag.position = centre + Vector3(0, 3.0, 0)
 	tag.visibility_range_end = 70.0
+	Legible.read_from(tag, 30.0)
 	add_child(tag)
 
 # ------------------------------------------------------------------ bank dressing (v4.1 §4.4)

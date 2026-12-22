@@ -26,6 +26,10 @@ test("a browser's own bars are not the app's to cover", () => {
   assert.deepEqual(fitBox({ innerW: 440, innerH: 520, largeH: 956, insets: NONE, standalone: true }), { left: 0, top: 0, w: 440, h: 520 });
 });
 
+test("a rounded height is not a status bar", () => {
+  assert.deepEqual(fitBox({ innerW: 1536, innerH: 805, largeH: 806, insets: NONE, standalone: true }), { left: 0, top: 0, w: 1536, h: 805 });
+});
+
 test("a canvas is never empty, and a phone's never finer than 2 pixels a point", () => {
   assert.deepEqual(fitBox({ innerW: 0, innerH: 0, largeH: 0, insets: PHONE, standalone: true }), { left: 0, top: 62, w: 1, h: 1 });
   assert.equal(canvasScale(3, true), 2);
