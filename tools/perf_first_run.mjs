@@ -12,7 +12,7 @@
 // desktop pack, the game's default quality there (high). mobile: an iPhone 14 landscape context
 // (844×390 CSS, DPR 3, touch, iOS user agent: the shell picks the phone pack and the game low quality),
 // with &pack=mobile. The page is opened without debug shortcuts (no skip_intro, no planet): shell →
-// intro (watched to the end, never skipped) → title → Start (Enter: a new free game, or continue) →
+// intro (watched to the end, never skipped) → title → Start (Enter: a new free game, through its steps, or continue) →
 // the first landing → PLAY_S of scripted play (walk, turn, stand and look around, walk).
 //
 // Every requestAnimationFrame time is recorded in the page and tagged with a phase:
@@ -261,8 +261,14 @@ async function visit(name) {
     await sleep(3000);
   }
   await page.evaluate(() => { const c = document.getElementById("canvas"); if (c) c.focus(); });
-  await markNow(page, "press");
-  await page.keyboard.press("Enter");   // a new free game (no save), or continue it
+  // a new free game (no save), or continue it. Since v4.8 a new game goes through steps (how, who, where):
+  // Enter goes on from each; the last press is the start (before v4.8 the first one is)
+  const leaving = () => page.evaluate(() => (window.__exolens || {}).scene !== "title" || !!(window.__exolens_cover && window.__exolens_cover.on));
+  for (let k = 0; k < 8 && !(await leaving()); k++) {
+    await markNow(page, "press");
+    await page.keyboard.press("Enter");
+    for (let w = 0; w < 20 && !(await leaving()); w++) await sleep(100);
+  }
   await waitScene(page, ["world"], 1800000);
   await shot("landed");
   await play(page, cdp);
@@ -286,7 +292,7 @@ async function visit(name) {
   const sceneAt = markAt((m) => /^(intro|title):/.test(m[1]));
   const introAt = markAt((m) => m[1].startsWith("intro:"));
   const titleAt = markAt((m) => m[1].startsWith("title:"));
-  const pressAt = markAt((m) => m[1] === "press");
+  const pressAt = markAt((m) => m === res.marks.filter((x) => x[1] === "press").pop());
   const worldAt = markAt((m) => m[1].startsWith("world:"));
   const playEnd = Math.min(end, worldAt + PLAY_S * 1000);
   // (the engine can show its first scene before the shell's start promise settles: then no boot)
