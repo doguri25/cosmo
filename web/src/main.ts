@@ -151,15 +151,17 @@ function fail(err: unknown) {
 $<HTMLButtonElement>("shell-retry").addEventListener("click", () => window.location.reload());
 
 // v4.9 P1: how long the start waits for shader programs once everything has come down. What is not done by
-// then is made as the game wants it.
-const PREPARE_WAIT_MS = 12000;
+// then is made behind the intro and the title. A device that has the game already is kept waiting less: there
+// was no download to hide the work behind, and its first screen is the title, where nothing moves.
+const PREPARE_WAIT_MS = 12000, PREPARE_WAIT_STORED_MS = 4000;
 const memory = (() => { try { return window.localStorage; } catch { return null; } })();
 
-/** Whether a program may be made now that the game runs: never while somebody plays. `soon`: it is one of
-    the first landing's, which the intro may be held up for (the landing would be otherwise). */
-function atRest(soon: boolean): boolean {
+/** How many programs may be made at a time now that the game runs: none while somebody plays. `soon`: they
+    are the first landing's, which the intro may be held up for (the landing would be otherwise). */
+function atRest(soon: boolean): number {
   const scene = window.__exolens?.scene;
-  return scene === "title" || scene === "warp" || (soon && scene === "intro");
+  if (scene === "title" || scene === "warp") return soon ? 2 : 1;
+  return soon && scene === "intro" ? 1 : 0;
 }
 
 /** Makes the build's recorded shader programs; done when those of a first visit are (the others, of the
@@ -185,7 +187,7 @@ function prepareShaders(front: GlFront, file: Promise<Got>): Promise<void> {
         await prepareAll(front.programs, recipes, {
           stopped: () => lost,
           inFlight: () => {
-            const n = st.state === "loading" ? 4 : atRest(made < recorded.first) ? 1 : 0;
+            const n = st.state === "loading" ? 4 : atRest(made < recorded.first);
             mark.busy(n > 0 && document.visibilityState === "visible");
             return n;
           },
@@ -318,7 +320,7 @@ async function boot() {
   const [, packData] = await Promise.all([engine.init(exe).then(() => engineIsUp(engine)), pck, wasm]);
   engine.preloadFile(packData.buffer, packPath);
   packData.buffer = null;
-  await Promise.race([shaders, new Promise((r) => window.setTimeout(r, PREPARE_WAIT_MS))]);
+  await Promise.race([shaders, new Promise((r) => window.setTimeout(r, packData.source === "network" ? PREPARE_WAIT_MS : PREPARE_WAIT_STORED_MS))]);
   const args = Array.isArray(cfg["args"]) ? (cfg["args"] as string[]) : [];
   await engine.start({ args: ["--main-pack", packPath, ...args], onExit });
   finish();
