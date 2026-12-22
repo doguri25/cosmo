@@ -237,3 +237,11 @@ func test_words_close_by_keep_their_size_on_the_screen() -> void:
 	assert_near(talk.width, 520.0, 0.001, "turned on its side: the lines as written")
 	vp.free()
 
+
+## An animal that is taken away in the frame it came in took its name with it before the name was fitted.
+func test_a_label_gone_in_the_frame_it_came_is_no_error() -> void:
+	var l := ModelLib.label3d("잠깐", 40)
+	tree.root.add_child(l)
+	l.free()
+	await tree.process_frame
+	assert_true(not is_instance_valid(l), "gone (an engine error fails this test)")

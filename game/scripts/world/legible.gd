@@ -60,7 +60,13 @@ static func size_of(l: Label3D) -> Vector2:
 ## From now on this label keeps within its reach (what its maker sets after this counts: it waits a frame).
 static func watch(l: Label3D) -> void:
 	l.add_to_group(GROUP)
-	l.ready.connect(func(): fit.call_deferred(l), CONNECT_ONE_SHOT)
+	var id := l.get_instance_id()   # (it may be gone again by then)
+	l.ready.connect(func(): _fit_id.call_deferred(id), CONNECT_ONE_SHOT)
+
+static func _fit_id(id: int) -> void:
+	var l := instance_from_id(id) as Label3D
+	if l != null:
+		fit(l)
 
 ## For a label that grows with the distance: it stays readable by itself.
 static func leave(l: Label3D) -> void:
