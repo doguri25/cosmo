@@ -10,6 +10,8 @@ extends "res://tests/test_case.gd"
 ##    takes the view all round in its other light states too (the tool lights: scanner and laser) (P2/F6).
 ## Counters and frame orders only (no absolute times: the machine running the tests may be busy).
 
+## A planet whose first look leaves draws behind the explorer (v4.8.1: Nova Terra's first landing shows the whole town).
+const AWAY := "aether"
 const PW = preload("res://scripts/world/planet_world.gd")
 var _pw: Script = load("res://scripts/world/planet_world.gd")
 
@@ -144,10 +146,10 @@ func test_low_landing_leaves_the_recorded_view_all_round_to_the_idle_frames() ->
 	Warmup.release()
 	var rec_n := 0
 	for r in Warmup.recorded("low"):
-		if not r.get("around", {}).get("novaterra", []).is_empty():
+		if not r.get("around", {}).get(AWAY, []).is_empty():
 			rec_n += 1
-	assert_true(rec_n > 10, "the low record knows the view all round novaterra's landing (%d)" % rec_n)
-	var w = await _world("novaterra", "low")
+	assert_true(rec_n > 10, "the low record knows the view all round the landing (%d)" % rec_n)
+	var w = await _world(AWAY, "low")
 	assert_false(w.warms_around(), "(low: not the whole view all round)")
 	_assert_around_before_the_warp(w, "low")
 	await _free(w)
@@ -159,8 +161,8 @@ func test_low_landing_after_the_intro_leaves_the_view_all_round() -> void:
 	expect_error("Parameter \"material\" is null")
 	WarmupIdle.start_delay_ms = 1000000
 	Warmup.release()
-	Warmup.cut_planet = "novaterra"
-	var w = await _world("novaterra", "low")
+	Warmup.cut_planet = AWAY
+	var w = await _world(AWAY, "low")
 	assert_false(w.warms_around(), "(low: not the whole view all round)")
 	_assert_around_before_the_warp(w, "low after the intro")
 	await _free(w)
@@ -174,8 +176,8 @@ func test_high_landing_after_the_intro_leaves_what_the_cuts_left_to_the_idle_fra
 	expect_error("Parameter \"material\" is null")
 	WarmupIdle.start_delay_ms = 1000000
 	Warmup.release()
-	Warmup.cut_planet = "novaterra"
-	var w = await _world("novaterra", "high")
+	Warmup.cut_planet = AWAY
+	var w = await _world(AWAY, "high")
 	assert_false(w.warms_around(), "(after the intro: not the whole view all round)")
 	_assert_around_before_the_warp(w, "high after the intro")
 	await _free(w)
@@ -258,7 +260,7 @@ func test_high_landing_after_the_title_warmed_part_of_the_view_all_round() -> vo
 	var marked := {}
 	var k := 0
 	for r in Warmup.recorded("high"):
-		var sts: Array = r.get("around", {}).get("novaterra", [])
+		var sts: Array = r.get("around", {}).get(AWAY, [])
 		if sts.is_empty():
 			continue
 		k += 1
@@ -267,8 +269,8 @@ func test_high_landing_after_the_title_warmed_part_of_the_view_all_round() -> vo
 		for st in sts:
 			Warmup.mark_drawn(r["sig"], st)
 		marked[r["sig"]] = true
-	assert_true(marked.size() > 5, "the title warmed part of the recorded view all round (%d)" % marked.size())
-	var w = await _world("novaterra", "high")
+	assert_true(marked.size() > 4, "the title warmed part of the recorded view all round (%d)" % marked.size())
+	var w = await _world(AWAY, "high")
 	assert_true(w.warms_around(), "(no intro: the view all round at the landing)")
 	var draws := Warmup.draws(w, w.warm_context())
 	var view := {}   # what turning on the spot sees (the loading screen's eight looks)

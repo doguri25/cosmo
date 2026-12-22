@@ -175,8 +175,9 @@ func load_planet(id: String, region: String = "main") -> void:
 	player.speed_mult = float(GameState.role()["speed_mult"])   # (the jet boots: Player.speed_factor)
 	add_child(player)
 	player.global_position = spawn
-	# v4.8.1: at the town one looks at the ship and the market behind it, elsewhere out over the land
-	player.set_look(0.0 if planet_id == "novaterra" and region_id == "main" else PI, -0.05)
+	# v4.8.1: whoever comes to the town for the first time looks at the ship and the market behind it (the
+	# intro has their shaders ready); elsewhere, and coming back, one looks out over the land
+	player.set_look(0.0 if planet_id == "novaterra" and region_id == Regions.MAIN and first_landing else PI, -0.05)
 	player.camera.far = sky.draw_distance   # shorter at 'low' (v1 §4.11), hidden in the denser fog
 	player.landed_hard.connect(_on_landed_hard)
 	sky.follow = player

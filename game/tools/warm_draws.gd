@@ -23,6 +23,7 @@ func _initialize() -> void:
 			gs.reset()
 			gs.quality = q
 			gs.run_seed = 1234
+			gs.visited[id] = true   # (as a returning player sees it: the title's warm-up is for them)
 			var w = load("res://scripts/world/planet_world.gd").new()
 			w.headless_fast = true
 			root.add_child(w)

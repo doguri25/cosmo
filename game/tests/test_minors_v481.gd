@@ -40,10 +40,12 @@ func _director(w: Node) -> HazardDirector:
 	hd.set_process(false)
 	return hd
 
-func _world(planet: String, region: String = "main", seed_value: int = 1234) -> Node:
+func _world(planet: String, region: String = "main", seed_value: int = 1234, been: bool = false) -> Node:
 	expect_error("material_get_instance_shader_parameters")
 	GameState.reset()
 	GameState.run_seed = seed_value
+	if been:
+		GameState.visited[planet] = true
 	var w = load("res://scripts/world/planet_world.gd").new()
 	w.headless_fast = true
 	tree.root.add_child(w)
@@ -177,20 +179,25 @@ func test_the_dark_planets_get_more_light_in_the_shade() -> void:
 	assert_near(SkyWeather.fill_least("aether", true), SkyWeather.FILL_NIGHT, 0.0001, "a night elsewhere is as before")
 
 # ------------------------------------------------------------------ F9: the first look at the town
-## A new explorer looked north over an empty meadow, with the ship and the whole town behind them.
-func test_the_town_is_in_sight_on_arrival() -> void:
+## A new explorer looked north over an empty meadow, with the ship and the whole town behind them. Only the
+## first time: the intro has the town's shaders ready then, while on a phone that comes back they made the
+## loading screen 5.8 -> 9.5 s (docs/perf/v4.8.1.md), and whoever comes back knows where the town is.
+func test_the_town_is_in_sight_on_the_first_arrival() -> void:
 	var w = await _world("novaterra")
-	var pl: Player = w.player
-	var look := -pl.camera.global_transform.basis.z
-	var to_pod: Vector3 = w.pod_position() - pl.global_position
-	assert_true(Vector2(look.x, look.z).normalized().dot(Vector2(to_pod.x, to_pod.z).normalized()) > 0.9, "the ship and the town behind it are ahead")
+	assert_true(_ahead(w) > 0.9, "the ship and the town behind it are ahead")
+	await _free(w)
+	w = await _world("novaterra", "main", 1234, true)
+	assert_true(_ahead(w) < 0.0, "coming back: out over the land, as before")
 	await _free(w)
 	w = await _world("aether")
-	pl = w.player
-	look = -pl.camera.global_transform.basis.z
-	to_pod = w.pod_position() - pl.global_position
-	assert_true(Vector2(look.x, look.z).normalized().dot(Vector2(to_pod.x, to_pod.z).normalized()) < 0.0, "elsewhere still out over the land")
+	assert_true(_ahead(w) < 0.0, "elsewhere too")
 	await _free(w)
+
+## How much of the explorer's look goes toward the ship (1: right at it, -1: away from it).
+func _ahead(w) -> float:
+	var look: Vector3 = -w.player.camera.global_transform.basis.z
+	var to_pod: Vector3 = w.pod_position() - w.player.global_position
+	return Vector2(look.x, look.z).normalized().dot(Vector2(to_pod.x, to_pod.z).normalized())
 
 # ------------------------------------------------------------------ P2: a stall on first seeing the town
 ## The loading screen lists what to compile before anything runs: the townspeople stood nowhere yet, so the
