@@ -122,12 +122,13 @@ export async function packChecks(browser, { base, port, outDir, failures, benign
       const gl = await page.evaluate(() => window.__exolens_gl && window.__exolens_gl());
       if (!gl || gl.mode !== "on") throw new Error(`no layer: ${JSON.stringify(gl)}`);
       if (gl.attributes) throw new Error(`the context differs from the engine's: ${gl.attributes}`);
-      if (!gl.fps) throw new Error("the engine does not ask the shell for its frames (web/src/gl/pace.ts)");
+      // (not `fps`: rounded, it is 0 where a frame takes more than two seconds)
+      if (!gl.calls) throw new Error("the engine does not ask the shell for its frames (web/src/gl/pace.ts)");
       const p = gl.programs;
       if (p.failed) throw new Error(`${p.failed} recorded programs do not link`);
       if (p.used + p.made < 80 || p.used < 0.75 * (p.used + p.made)) throw new Error(`${p.used} made ahead, ${p.made} not (of ${p.recipes} recorded): record again (tools/web/record_shaders.mjs)`);
       if (gl.dropped < gl.calls) throw new Error(`the layer drops ${gl.dropped} and sends ${gl.calls} calls a frame`);
-      console.log(`     ${p.used} of ${p.used + p.made} programs made ahead; ${gl.calls} calls a frame, ${gl.dropped} dropped`);
+      console.log(`     ${p.used} of ${p.used + p.made} programs made ahead; ${gl.calls} calls a frame, ${gl.dropped} dropped; ${gl.fps} frames in the last second`);
     });
   }
 
