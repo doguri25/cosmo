@@ -537,6 +537,9 @@ void sky() {
 			cc = mix(horizon_color, cc, 0.3 + 0.7 * smoothstep(0.02, 0.4, dir.y));
 			float cir = smoothstep(1.0 - cirrus, 1.0 - cirrus + 0.6, bank.g) * 0.2 * (1.0 - dens);
 			float a = max(dens, cir) * smoothstep(0.0, 0.14, dir.y);
+			if (black_hole.w > 0.0) {   // its light burns the clouds in front of its disk away
+				a *= smoothstep(5.0, 9.0, acos(clamp(dot(dir, normalize(black_hole.xyz)), -1.0, 1.0)) / black_hole.w);
+			}
 			col = mix(col, cc, a * (0.55 + 0.4 * sun_disc));
 		}
 	}
