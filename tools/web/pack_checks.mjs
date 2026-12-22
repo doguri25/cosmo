@@ -3,13 +3,16 @@
 //   - the intro and the title run on the core pack alone
 //   - a planet whose pack fails is never started: a card, a retry that works, a way back; another planet
 //     while the first one is still on its way
+//   - a loader worker that dies without a word is replaced; a pack that cannot be mounted is fetched anew
 //   - a host that sends *.gz with Content-Encoding (the page gets the decoded files)
 //   - v4.7.1's big pack leaves the device, the save of a planet that is an add-on now goes on; with the
 //     browser's data saver nothing is fetched ahead
+//   - v4.7.1's files stay as long as its shell is what an offline start shows
 //   - offline: a warp to a stored planet lands; one that is not on the device says so, and goes on
 //     once the connection is back
 import { spawn } from "node:child_process";
 import path from "node:path";
+import { gzipSync } from "node:zlib";
 import { DEVICES, HIDE_S3TC, buildInfo } from "./pwa_checks.mjs";
 
 const FILES = "exolens-files";
@@ -51,6 +54,28 @@ export async function packChecks(browser, { base, port, outDir, failures, benign
   const gate = (page, text) => until(page, `gate "${text}"`, (t) => window.__exolens_packs && window.__exolens_packs.gate === t, text);
   const states = (page) => page.evaluate(() => Object.fromEntries(Object.entries(window.__exolens_packs.state).map(([k, e]) => [k, { state: e.state, stored: e.stored, net: e.net }])));
   const press = async (page, key) => { await page.evaluate(() => document.getElementById("canvas").focus()); await page.keyboard.press(key); };
+  const where = (page) => page.evaluate(() => [window.__exolens?.scene, window.__exolens?.detail, window.__exolens_packs?.gate]);
+  /** The title without a save: a click on its big button (nothing lies over the title: a cover would take
+   *  it), then Enter from step to step until the game starts. */
+  const newGame = async (page) => {
+    await until(page, "the title's first page", () => window.__exolens.scene === "title" && window.__exolens.detail === "home");
+    await page.waitForTimeout(1500);   // (its entrance)
+    const { width, height } = page.viewportSize();
+    const spots = [0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75].flatMap((y) => [0.25, 0.5].map((x) => [x * width, y * height]));
+    for (const [x, y] of spots) {
+      await page.mouse.click(x, y);
+      await page.waitForTimeout(400);
+      if ((await where(page))[1] !== "home") break;
+    }
+    if ((await where(page))[1] !== "mode") throw new Error(`no click reaches the title's button (${await where(page)})`);
+    for (let last = "mode", i = 0; i < 6; i++) {
+      await press(page, "Enter");
+      const moved = await page.waitForFunction((d) => window.__exolens.scene !== "title" || window.__exolens.detail !== d, last, { timeout: 5000, polling: 100 }).then(() => true, () => false);
+      const [scene, detail] = await where(page);
+      if (!moved || scene !== "title") return;   // the last step: the game is on its way
+      last = detail;
+    }
+  };
   const stored = (page, names) => until(page, `stored: ${names.join(", ")}`, (ns) => ns.every((n) => window.__exolens_packs.state[n].stored), names);
   const mountedOnly = async (page, planets) => {
     const st = await states(page);
@@ -100,9 +125,7 @@ export async function packChecks(browser, { base, port, outDir, failures, benign
     await page.waitForTimeout(4600);   // (the way back shows after 4 s)
     await page.screenshot({ path: path.join(outDir, "packs-waiting.png") });
     await press(page, "Escape");
-    await scene(page, "title");
-    await page.waitForTimeout(1500);
-    await press(page, "Enter");
+    await newGame(page);
     await scene(page, "world", "novaterra");
     await mountedOnly(page, ["novaterra"]);
     // a server in trouble, then well again: the retry (its button has the focus) goes on
@@ -115,6 +138,36 @@ export async function packChecks(browser, { base, port, outDir, failures, benign
     await press(page, "Enter");
     await scene(page, "world", "pyro");
     await mountedOnly(page, ["pyro"]);
+  });
+
+  await check("a loader worker that dies, a pack that cannot be mounted: both come through", { benign: NET }, async (page) => {
+    await page.addInitScript(() => {
+      const Real = window.Worker;
+      window.__workers = [];
+      window.Worker = class extends Real { constructor(...a) { super(...a); window.__workers.push(this); } };
+    });
+    const pack = need("aether").find((n) => n.startsWith("planet."));
+    const entry = Object.values(info.packs).map((p) => p.addons[pack]);
+    let answer = "hold";
+    let asked = 0;
+    await page.route(urlOf(pack), (r) => {
+      asked++;
+      if (answer === "hold") return;
+      if (answer === "good") return r.continue();
+      const { size } = entry.find((e) => r.request().url().endsWith(e.file));
+      return r.fulfill({ status: 200, body: gzipSync(Buffer.alloc(size, 7)) });   // the right size, and no pack
+    });
+    await page.goto(`${base}?sw=0&skip_intro=1&planet=aether&quality=low`);
+    await gate(page, "aether waits");
+    answer = "bad";
+    await page.evaluate(() => window.__workers.at(-1).terminate());   // (what iOS does to a page's worker)
+    await gate(page, "aether network");
+    if (asked !== 2 || (await page.evaluate(() => window.__workers.length)) !== 2) throw new Error(`asked ${asked} times`);
+    answer = "good";
+    await page.waitForTimeout(500);
+    await press(page, "Enter");   // 다시 시도
+    await scene(page, "world", "aether");
+    await mountedOnly(page, ["aether"]);
   });
 
   await check("a host that sends *.gz with Content-Encoding", {}, async (page) => {
@@ -159,6 +212,32 @@ export async function packChecks(browser, { base, port, outDir, failures, benign
     if (more.length) throw new Error(`fetched ahead with the data saver on: ${more.join(", ")}`);
     const why = await page.evaluate(() => window.__exolens_packs.resting());
     if (why !== "data saver") throw new Error(`resting: "${why}"`);
+  });
+
+  await check("v4.7.1's files stay until the new shell is stored", { context: DEVICES.iphone }, async (page, ctx) => {
+    await ctx.addInitScript(HIDE_S3TC);
+    // a page closed before its service worker is installed
+    await ctx.addInitScript(() => { if (localStorage.getItem("no-worker")) navigator.serviceWorker.register = () => new Promise(() => {}); });
+    await page.goto(new URL("manifest.webmanifest", base).href);
+    await page.evaluate(async ([files, shell]) => {
+      localStorage.setItem("no-worker", "1");
+      const c = await caches.open(files);
+      for (const f of ["index.mobile.040bf006cd.pck", "index.fc74679e3b.wasm"]) {
+        await c.put(`${f}?part=0`, new Response(new Uint8Array(200000)));
+        await c.put(f, new Response(JSON.stringify({ parts: 1 }), { headers: { "Content-Type": "application/x-exolens-parts+json" } }));
+      }
+      await (await caches.open(shell)).put("index.html", new Response("v4.7.1"));
+    }, [FILES, "exolens-4.7.1-7b1c5c4657"]);
+    const old = () => page.evaluate(async ([files, shell]) => [(await (await caches.open(files)).keys()).filter((r) => /\.(pck|wasm)(\?|$)/.test(r.url)).length, await caches.has(shell)],
+      [FILES, "exolens-4.7.1-7b1c5c4657"]);
+    await page.goto(`${base}?title=1`);
+    await scene(page, "title");
+    if (String(await old()) !== "4,true") throw new Error(`before the new shell is stored: ${await old()}`);
+    await page.evaluate(() => localStorage.removeItem("no-worker"));
+    await page.goto(`${base}?title=1`);
+    await scene(page, "title");
+    for (let i = 0; i < 60 && String(await old()) !== "0,false"; i++) await page.waitForTimeout(500);
+    if (String(await old()) !== "0,false") throw new Error(`after it: ${await old()}`);
   });
 
   await check("offline: a warp to a stored planet, a card for one that is not here", { benign: NET }, async (page, ctx) => {

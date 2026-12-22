@@ -27,6 +27,8 @@ class FakePage extends RefCounted:
 		asked.append(packs.duplicate())
 		for p in packs:
 			errors.erase(p)
+			if bad.has(p):
+				here[p] = true   # (it is fetched again, no better)
 	func want(packs: Array) -> void:
 		wanted = packs.duplicate()
 	func start(planet: String) -> void:
@@ -36,7 +38,13 @@ class FakePage extends RefCounted:
 	var kept := []
 	func let_go(keep: Array) -> void:
 		kept = keep
+	var looks := 0            # how often the game asked how they stand
+	var unmountable_ := []
+	func unmountable(pack: String) -> void:
+		unmountable_.append(pack)
+		here.erase(pack)
 	func status(packs: Array) -> Dictionary:
+		looks += 1
 		var err := ""
 		for p in packs:
 			err = errors.get(p, err)
@@ -136,7 +144,9 @@ func test_a_pack_that_does_not_mount_is_a_failure() -> void:
 	assert_false(await PlanetPacks.ensure("pyro"))
 	assert_eq(PlanetPacks.failure("pyro"), "network")
 	assert_false(PlanetPacks.ready_for("pyro"), "never half a planet")
+	assert_eq(page.unmountable_, ["sky.boreas", "sky.boreas"], "the page takes it back each time and fetches it anew")
 	page.bad.clear()
+	page.arrive("pyro")
 	assert_true(await PlanetPacks.ensure("pyro"), "a second try mounts it")
 
 func test_the_order_of_what_is_fetched_ahead() -> void:
@@ -269,6 +279,77 @@ func test_turning_round_at_the_end_of_a_warp_goes_home() -> void:
 	tree.current_scene = old
 	warp.free()
 
+## Leaves by `leave`, waits for the gate, turns round; true when the cover went.
+func _leave_and_turn_round(w: Node, leave: Callable) -> bool:
+	leave.call()
+	var c := SceneCover.of(tree)
+	assert_true(c != null and w.ui_open and GameState.menu_open, "nothing hurts behind the cover")
+	w._sync_mouse_lock(0.0)   # (what its frames do while the cover comes up)
+	if not await _until(func(): return _gate(c) != null):
+		return false
+	_gate(c).back.emit()
+	return await _until(func(): return SceneCover.of(tree) == null)
+
+## v4.8 review: every way out of a world raises the menu shield (ui_open) first. Turning round gives the
+## explorer the controls back: before, nothing could be pressed any more and nothing hurt.
+func test_turning_round_gives_the_controls_back() -> void:
+	GameState.reset()
+	GameState.mode = "free"
+	GameState.quality = "low"
+	var old := tree.current_scene
+	for scene in ["world", "cave"]:
+		PlanetPacks.reset()
+		var w = load("res://scripts/world/planet_world.gd" if scene == "world" else "res://scripts/cave/cave_world.gd").new()
+		w.headless_fast = true
+		if scene == "world":
+			w.auto_load = false
+			tree.root.add_child(w)
+			await w.load_planet("aether")
+		else:
+			w.auto_build = false
+			tree.root.add_child(w)
+			w.build("aether")
+		tree.current_scene = w
+		PlanetPacks.bridge = page
+		var ways := {"exit_cave": func(): w.exit_cave()}
+		if scene == "world":
+			ways = {"request_warp": func(): w.request_warp("pyro"), "request_region": func(): w.request_region("tidal"), "enter_cave": func(): w.enter_cave()}
+		for way in ways:
+			w.mouse_lock.set_locked(way != "request_region")
+			w.mouse_lock.sync(0.0, false, Input.MOUSE_MODE_CAPTURED)
+			assert_true(await _leave_and_turn_round(w, ways[way]), "%s: the cover goes" % way)
+			assert_false(w.ui_open, "%s: the menu shield is down" % way)
+			assert_false(GameState.menu_open, way)
+			assert_false(tree.paused, way)
+			var want: int = w.mouse_lock.sync(0.0, w.ui_open, Input.MOUSE_MODE_VISIBLE)
+			assert_eq(want, Input.MOUSE_MODE_CAPTURED if way != "request_region" else -1, "%s: the mouse looks again if it did (never on touch)" % way)
+		tree.current_scene = old
+		w.queue_free()
+		await _frames(2)
+	GameState.reset()
+
+## The title does not know of the cover, so nothing took it away: "돌아가기" from a page's first planet
+## left the player in front of "착륙 준비 중…".
+func test_the_cover_goes_once_the_title_is_there() -> void:
+	PlanetPacks.bridge = page
+	tree.set_meta("next_planet", "pyro")
+	tree.set_meta("no_prewarm", true)
+	var old := tree.current_scene
+	var boot := Node.new()
+	boot.scene_file_path = "res://scenes/boot.tscn"
+	tree.root.add_child(boot)
+	tree.current_scene = boot
+	assert_true(PackGate.hold(tree, PackGate.WORLD))
+	var c := SceneCover.of(tree)
+	assert_true(await _until(func(): return _gate(c) != null))
+	_gate(c).back.emit()
+	assert_true(await _until(func(): return tree.current_scene != null and tree.current_scene.scene_file_path == PackGate.TITLE), "the title")
+	assert_true(await _until(func(): return SceneCover.of(tree) == null), "the cover is gone")
+	tree.current_scene.queue_free()
+	tree.current_scene = old
+	tree.remove_meta("no_prewarm")
+	await _frames(2)
+
 ## "새로 고침" at the end of a warp (the server has a newer game): the save it goes on from is one in which
 ## the warp did not happen.
 func test_a_reload_from_the_card_saves_as_before_the_warp() -> void:
@@ -357,6 +438,7 @@ func test_the_title_warm_up_ends_without_the_ship_and_takes_it_up_when_it_comes(
 	pre._process(0.016)
 	assert_true(pre.is_processing(), "but it looks out for the ship")
 	page.arrive("ship")
+	PlanetPacks.look_again()
 	pre.gate = func(): return WarmupPre.NONE
 	pre._process(0.016)
 	assert_eq(pre.queue, [{"warp": "warp:low"}], "its turn again")
@@ -371,8 +453,38 @@ func test_the_warm_up_in_play_takes_the_rest_first_while_the_ship_is_missing() -
 	idle.queue.pop_back()
 	assert_eq(idle._next_index(), -1, "nothing it could do")
 	page.arrive("ship")
+	PlanetPacks.look_again()
 	assert_eq(idle._next_index(), 0, "the warp")
 	idle.free()
+
+## With the data saver on the ship does not come before the first warp: whoever waits for it every frame
+## asks the page (JavaScript, JSON) about once a second.
+func test_waiting_every_frame_asks_the_page_once_a_second() -> void:
+	PlanetPacks.bridge = page
+	page.looks = 0
+	var idle := WarmupIdle.new()
+	idle.queue = [{"warp": "warp:test"}]
+	for i in 60:
+		idle._next_index()
+	assert_eq(page.looks, 1, "the warm-up in play")
+	idle.free()
+	Warmup.release()
+	var pre := WarmupPre.new()
+	tree.root.add_child(pre)
+	pre.set_process(false)
+	pre._begin()
+	pre.queue = []
+	pre._warp_waits = "warp:low"
+	PlanetPacks.look_again()
+	page.looks = 0
+	for i in 60:
+		pre._process(0.016)
+	assert_eq(page.looks, 1, "the title's")
+	page.arrive("ship")
+	assert_true(await _until(func(): return PlanetPacks.glance(PlanetPacks.SHIP)), "it is seen a second later")
+	assert_true(PlanetPacks.ready_for(PlanetPacks.SHIP))
+	pre.queue_free()
+	Warmup.release()
 
 func test_a_scene_started_without_its_data_goes_back_behind_the_cover() -> void:
 	assert_false(PackGate.hold(tree, PackGate.WORLD), "no parts: it starts")

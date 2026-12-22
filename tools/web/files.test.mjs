@@ -41,7 +41,7 @@ const chunked = (bytes, step = 137) => new ReadableStream({
   start(c) { for (let i = 0; i < bytes.length; i += step) c.enqueue(bytes.slice(i, i + step)); c.close(); },
 });
 function setup(files, { quota, ...env } = {}) {
-  const store = new FakeStore(quota);
+  const store = env.caches instanceof FakeStore ? env.caches : new FakeStore(quota);
   const asked = [];
   const answers = new Map(files.map((f) => [f.spec.url, () => new Response(chunked(f.bytes))]));
   const warnings = [];
@@ -254,4 +254,140 @@ test("prune leaves this build's files and the shell's, and nothing of v4.7's one
   assert.ok(store.names().length > 0 && store.names().every((n) => n.startsWith("core.2")), String(store.names()));
   assert.deepEqual(store.names("exolens-4.8.0-abc"), ["index.html"]);
   assert.deepEqual(store.names("another-app"), ["x.pck"]);
+});
+
+// ------------------------------------------------------------------ v4.8 review: two tabs, a stop, an older build
+class FakeLocks {
+  constructor() { this.held = new Set(); }
+  async request(name, opt, work) {
+    if (this.held.has(name)) { assert.ok(opt.ifAvailable, "no tab may wait for another"); return work(null); }
+    this.held.add(name);
+    try { return await work({ name }); } finally { this.held.delete(name); }
+  }
+}
+/** A download that stops half way until go() (its second half) is called. */
+function halfway(f, at = 5000) {
+  let go = () => {};
+  let reached = () => {};
+  const gate = new Promise((r) => (go = r));
+  const half = new Promise((r) => (reached = r));
+  return { go, half, answer: () => new Response(new ReadableStream({
+    async start(c) { c.enqueue(f.bytes.slice(0, at)); setTimeout(reached, 20); await gate; try { c.enqueue(f.bytes.slice(at)); c.close(); } catch { /* let go of */ } },
+  })) };
+}
+function twoTabs(f, locks) {
+  const a = setup([f], { stallMs: 5000, locks });
+  const b = setup([f], { caches: a.store, stallMs: 5000, locks });
+  const slow = halfway(f);
+  a.answers.set(f.spec.url, slow.answer);
+  return { a, b, slow };
+}
+
+test("a second tab leaves alone what the first is storing", async () => {
+  const f = file("planet.1.pck.gz", 9000);
+  const { a, b, slow } = twoTabs(f, new FakeLocks());
+  const first = a.net.get(f.spec, { deliver: false });
+  await slow.half;
+  assert.equal(await b.net.prune([f.spec.url]), 0, "its parts have no index entry yet");
+  await assert.rejects(b.net.get(f.spec, { deliver: false }), (e) => /another tab/.test(e.message) && !/not stored/.test(e.message));
+  same((await b.net.get(f.spec, { deliver: true })).buffer, f.data);   // the player does not wait for the other tab
+  slow.go();
+  await first;
+  assert.deepEqual(await a.net.stored([f.spec.url]), [f.spec.url]);
+  b.answers.set(f.spec.url, () => { throw new TypeError("offline"); });
+  same((await b.net.get(f.spec, { deliver: true })).buffer, f.data);
+});
+
+test("without locks a file whose parts another tab removed does not count as stored", async () => {
+  const f = file("planet.1.pck.gz", 9000);
+  const { a, b, slow } = twoTabs(f, undefined);
+  const first = a.net.get(f.spec, { deliver: false });
+  await slow.half;
+  assert.ok(await b.net.prune([f.spec.url]) > 0);
+  slow.go();
+  await assert.rejects(first, /not stored/);
+  assert.deepEqual(a.store.names(), [], "no index entry over missing parts");
+  assert.deepEqual(await a.net.stored([f.spec.url]), []);
+});
+
+test("a stored file with a part missing is not called stored, and is fetched ahead again", async () => {
+  const f = file("a.1.pck.gz", 9000);
+  const { net, store, asked } = setup([f]);
+  await net.get(f.spec, { deliver: false });
+  await (await store.open(CACHE)).delete(f.spec.url + "?part=2");
+  assert.deepEqual(await net.stored([f.spec.url]), []);
+  await net.get(f.spec, { deliver: false });
+  assert.equal(asked.length, 2);
+  assert.deepEqual(await net.stored([f.spec.url]), [f.spec.url]);
+});
+
+test("a file fetched ahead can be stopped; asked for by the player it starts over at once", async () => {
+  const f = file("planet.1.pck.gz", 9000);
+  const { net, store, answers, asked, warnings } = setup([f], { stallMs: 5000 });
+  const slow = halfway(f);
+  const good = answers.get(f.spec.url);
+  answers.set(f.spec.url, slow.answer);
+  const stop = new AbortController();
+  const ahead = net.get(f.spec, { deliver: false, signal: stop.signal });
+  await slow.half;
+  answers.set(f.spec.url, good);
+  const t0 = Date.now();
+  stop.abort();
+  const needed = net.get(f.spec, { deliver: true });
+  await assert.rejects(ahead, /cancelled/);
+  same((await needed).buffer, f.data);
+  assert.ok(Date.now() - t0 < 1000, `${Date.now() - t0} ms`);
+  assert.equal(asked.length, 2, "stopped is not tried again");
+  assert.deepEqual(warnings, []);
+  await settled(() => store.names().includes("planet.1.pck.gz"));
+  const late = new AbortController();
+  late.abort();
+  await assert.rejects(net.get({ ...f.spec, url: f.spec.url + "x" }, { deliver: false, signal: late.signal }), /cancelled/);
+});
+
+test("a stored file can be dropped, once its last parts are in", async () => {
+  const f = file("a.1.pck.gz", 9000);
+  const { net, store, asked } = setup([f]);
+  await net.get(f.spec, { deliver: true });
+  await net.drop([f.spec.url]);
+  assert.deepEqual(store.names(), []);
+  await net.get(f.spec, { deliver: true });
+  assert.equal(asked.length, 2);
+});
+
+test("an older build's files make room before this build's", async () => {
+  const [core, planet] = [file("core.2.pck.gz", 6000), file("planet.2.pck.gz", 6000, 2)];
+  const { net, store } = setup([core, planet], { quota: 10010 + planet.spec.gz + 200 + core.spec.gz / 2 });
+  const files = await store.open(CACHE);
+  for (const n of ["core.1.pck.gz", "core.1.pck.gz?part=0", "core.1.pck.gz?part=1"]) await files.put(BASE + n, new Response(new Uint8Array(n.includes("?") ? 5000 : 10)));
+  await net.keep([core.spec.url, planet.spec.url]);
+  await net.get(planet.spec, { deliver: false });
+  assert.ok(store.names().includes("core.1.pck.gz"), "there is room for both");
+  await net.get(core.spec, { deliver: true, protect: [core.spec.url] });
+  await settled(() => store.names().includes("core.2.pck.gz"));
+  assert.ok(store.names().includes("planet.2.pck.gz") && !store.names().includes("core.1.pck.gz"), String(store.names()));
+});
+
+test("what is fetched ahead makes room among an older build's files, never among this build's", async () => {
+  const [a, b] = [file("a.2.pck.gz", 3000), file("b.2.pck.gz", 3000, 2)];
+  const old = ["core.1.pck.gz", "core.1.pck.gz?part=0"];
+  const put = async (store) => { const c = await store.open(CACHE); for (const n of old) await c.put(BASE + n, new Response(new Uint8Array(5000))); };
+  // the browser says how much room there is
+  const MB = 1024 * 1024;
+  let store = null;
+  const one = setup([a, b], { estimate: async () => ({ quota: 100 * MB, usage: store.names().includes("core.1.pck.gz") ? 99 * MB : 0 }) });
+  store = one.store;
+  await put(store);
+  await assert.rejects(one.net.get(a.spec, { deliver: false }), /not enough space/, "whose files these are nobody has said");
+  await one.net.keep([a.spec.url, b.spec.url]);
+  await one.net.get(a.spec, { deliver: false });
+  assert.ok(store.names().every((n) => n.startsWith("a.2")), String(store.names()));
+  // it says nothing: the store is full
+  const two = setup([a, b], { quota: 10000 + a.spec.gz / 2 });
+  await put(two.store);
+  await two.net.keep([a.spec.url, b.spec.url]);
+  await two.net.get(a.spec, { deliver: false });
+  two.store.quota = two.store.used() + 100;
+  await assert.rejects(two.net.get(b.spec, { deliver: false }), /not stored/);
+  assert.deepEqual(await two.net.stored([a.spec.url]), [a.spec.url]);
 });

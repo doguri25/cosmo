@@ -20,12 +20,14 @@ extends RefCounted
 ## file is missing, so a planet started without a part would run without its animals and say nothing.
 
 const SHIP := "ship"         # the warp scene's packs, asked for like a planet's
+const GLANCE_MS := 1000      # glance()
 
 static var bridge: Object = null      # tests: stands in for the page (Page's methods)
 static var _page_cache: Object = null
 static var _looked := false
 static var _mounted := {}             # pack -> true
 static var _broken := {}              # pack -> why it could not be mounted
+static var _glanced := {}             # planet or SHIP -> when the page was last asked by glance()
 
 ## The page's side, one call each (JavaScript objects and strings stay in here).
 class Page extends RefCounted:
@@ -62,6 +64,10 @@ class Page extends RefCounted:
 			return false
 		_js.mounted(pack)
 		return true
+
+	func unmountable(pack: String) -> void:
+		DirAccess.remove_absolute(str(_js.path(pack)))
+		_js.unmountable(pack)
 
 	func note(planet: String) -> void:
 		_js.note(planet)
@@ -117,10 +123,26 @@ static func try_mount(id: String) -> bool:
 			return false
 		if not _page().mount(n):
 			_broken[n] = "mount"
+			_page().unmountable(n)   # (a retry fetches it anew)
 			push_warning("pack %s could not be mounted" % n)
 			return false
 		_mounted[n] = true
 	return true
+
+## try_mount() for those who wait in every frame, for minutes perhaps (the warm-ups for the ship, which the
+## data saver leaves to the first warp): the page is asked once a second.
+static func glance(id: String) -> bool:
+	if missing(id).is_empty():
+		return true
+	var now := Time.get_ticks_msec()
+	if now - int(_glanced.get(id, -GLANCE_MS)) < GLANCE_MS:
+		return false
+	_glanced[id] = now
+	return try_mount(id)
+
+## The next glance() asks the page (tests).
+static func look_again() -> void:
+	_glanced.clear()
 
 ## Why the last request for this planet failed ("" when it did not): "offline", "gone" (the server has a
 ## newer game than this page) or "network".
@@ -210,3 +232,4 @@ static func reset() -> void:
 	bridge = null
 	_mounted.clear()
 	_broken.clear()
+	_glanced.clear()

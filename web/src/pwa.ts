@@ -3,6 +3,7 @@
 // (store.ts), so the engine never waits for a worker and never gets files of another build from one.
 
 import type { PackFile } from "./addons";
+import { FILES_CACHE } from "./store";
 
 export interface BuildInfo {
   version: string;
@@ -25,12 +26,29 @@ export function readBuildInfo(): BuildInfo | null {
   return null;
 }
 
+/** False while an offline start would still show an older build's shell: its engine and packs are worth
+ *  keeping until this build's service worker has stored the new one (v4.8 opened once and closed at once
+ *  left the old shell without its pack). */
+export async function shellIsCurrent(version: string): Promise<boolean> {
+  try {
+    const mine = `exolens-${version}`;
+    const older = (await caches.keys()).some((n) => n.startsWith("exolens-") && n !== FILES_CACHE && n !== mine);
+    return !older || (await caches.match(new URL("index.html", window.location.href).href, { cacheName: mine })) !== undefined;
+  } catch {
+    return true;   // no Cache Storage: nothing to keep
+  }
+}
+
 export type WorkerState = "registered" | "unsupported" | "disabled" | "error";
+
+const supported = () => "serviceWorker" in navigator && window.isSecureContext;
+const disabled = () => new URLSearchParams(window.location.search).get("sw") === "0";
+export const usesServiceWorker = () => supported() && !disabled();
 
 /** Registers sw.js?v=<build> (a new release is a new script URL, so it installs on the next visit). */
 export async function startServiceWorker(version: string): Promise<WorkerState> {
-  if (!("serviceWorker" in navigator) || !window.isSecureContext) return "unsupported";
-  if (new URLSearchParams(window.location.search).get("sw") === "0") return "disabled";
+  if (!supported()) return "unsupported";
+  if (disabled()) return "disabled";
   try {
     const url = `sw.js?v=${encodeURIComponent(version)}`;
     await navigator.serviceWorker.register(url, { scope: "./", updateViaCache: "none" });

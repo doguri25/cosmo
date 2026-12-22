@@ -33,6 +33,7 @@ export interface GetOptions {
   deliver: boolean;             // hand over the raw bytes (false: only see to it that the file is stored)
   protect?: string[];           // URLs that must stay when space runs out
   onProgress?: (loaded: number, total: number) => void;
+  signal?: AbortSignal;         // stops it: the promise rejects ("cancelled") and nothing of it stays
 }
 export interface Env {
   caches: CacheStorage | null;
@@ -40,10 +41,18 @@ export interface Env {
   estimate?: () => Promise<{ quota?: number; usage?: number }>;
   warn?: (message: string) => void;
   onStored?: (url: string) => void;
+  /** navigator.locks: only one tab at a time writes or removes a file (without it, parts are counted) */
+  locks?: Pick<LockManager, "request">;
   part?: number;
   storeWaitMs?: number;
   stallMs?: number;
   retryMs?: number;
+}
+
+interface InCache {
+  url: string;
+  index: boolean;
+  parts: Set<string>;   // "?part=0" ...
 }
 
 const PART = 8 * 1024 * 1024;
@@ -52,6 +61,7 @@ const ATTEMPTS = 4;
 const STORE_WAIT_MS = 15000;    // Cache Storage gets this long to take a part, then the file is not stored
 const STALL_MS = 30000;         // a connection that sends nothing for this long is dropped and tried again
 const HEADROOM = 40 * 1024 * 1024;   // left free by what is fetched ahead: the saves share the quota
+const CANCELLED = "cancelled";
 const INDEX_TYPE = "application/x-exolens-parts+json";
 const BIG = /\.(wasm|pck)(\.gz)?$/;
 
@@ -84,6 +94,19 @@ export function createFiles(env: Env, cacheName: string) {
     }
   }
 
+  /** The right to write or remove a file, among all tabs of the game: a function that gives it back, null
+   *  while another tab has it (nobody waits: a frozen tab would hold the player up). */
+  function claim(url: string): Promise<(() => void) | null> {
+    const locks = env.locks;
+    if (!locks) return Promise.resolve(() => {});
+    return new Promise((resolve) => {
+      Promise.resolve(locks.request(`exolens-file:${pathOf(url)}`, { ifAvailable: true }, (lock) => {
+        if (!lock) return resolve(null);
+        return new Promise<void>((free) => resolve(free));
+      })).catch(() => resolve(() => {}));   // (not allowed here: as without locks)
+    });
+  }
+
   /** Removes a file (its index entry first, then every part). */
   async function forget(cache: Cache, url: string): Promise<void> {
     await cache.delete(url);
@@ -96,6 +119,21 @@ export function createFiles(env: Env, cacheName: string) {
     if (!hit || hit.headers.get("Content-Type") !== INDEX_TYPE) return null;
     return (await hit.json()) as { parts: number; size: number };
   }
+
+  /** What of each file is in the cache: its index entry, its parts. */
+  async function listing(cache: Cache): Promise<Map<string, InCache>> {
+    const all = new Map<string, InCache>();
+    for (const req of await cache.keys()) {
+      const url = new URL(req.url);
+      const e = all.get(url.pathname) || { url: url.origin + url.pathname, index: false, parts: new Set<string>() };
+      all.set(url.pathname, e);
+      if (url.search) e.parts.add(url.search);
+      else e.index = true;
+    }
+    return all;
+  }
+  const allThere = (e: InCache | undefined, parts: number) =>
+    parts === 0 || (e !== undefined && Array.from({ length: parts }, (_, i) => e.parts.has(`?part=${i}`)).every(Boolean));
 
   async function* storedChunks(cache: Cache, spec: FileSpec, parts: number): AsyncGenerator<Uint8Array> {
     for (let i = 0; i < parts; i++) {
@@ -171,16 +209,20 @@ export function createFiles(env: Env, cacheName: string) {
     return out.buffer;
   }
 
-  /** Makes room by dropping one stored add-on that is not protected; false when there is none left. */
-  async function dropOne(cache: Cache, spec: FileSpec, protect: string[]): Promise<boolean> {
+  let mine: Set<string> | null = null;   // this build's files, once the page has said (keep, prune)
+
+  /** Makes room by dropping one stored file that is not protected, an older build's first; false when
+   *  there is none left. For a file nobody waits for (`needed` false) only an older build's goes. */
+  async function dropOne(cache: Cache, spec: FileSpec, needed: boolean, protect: string[]): Promise<boolean> {
     const keep = new Set([spec.url, ...protect].map(pathOf));
-    for (const req of await cache.keys()) {
-      const url = new URL(req.url);
-      if (!url.search && !keep.has(url.pathname) && !busy.has(req.url)) {
-        await forget(cache, req.url);
-        warn(`${url.pathname.split("/").pop()} removed from the store: no space for ${spec.name}`);
-        return true;
-      }
+    const whole = (await cache.keys()).filter((r) => !new URL(r.url).search && !keep.has(pathOf(r.url)) && !busy.has(r.url));
+    const old = (r: Request) => (mine !== null && !mine.has(pathOf(r.url)) ? 0 : 1);
+    for (const req of whole.filter((r) => needed || old(r) === 0).sort((a, b) => old(a) - old(b))) {
+      const free = await claim(req.url);
+      if (!free) continue;
+      await forget(cache, req.url).finally(free);
+      warn(`${pathOf(req.url).split("/").pop()} removed from the store: no space for ${spec.name}`);
+      return true;
     }
     return false;
   }
@@ -208,7 +250,7 @@ export function createFiles(env: Env, cacheName: string) {
         try {
           return await cache.put(url, make());
         } catch (e) {
-          if (!needed || !(await dropOne(cache, spec, protect))) throw e;
+          if (!(await dropOne(cache, spec, needed, protect))) throw e;
         }
       }
     };
@@ -261,7 +303,7 @@ export function createFiles(env: Env, cacheName: string) {
     const end = async (): Promise<boolean> => {
       const ok = dead === null;
       if (!ok) {
-        warn(`${spec.name} not stored: ${dead}`);
+        if (dead !== CANCELLED) warn(`${spec.name} not stored: ${dead}`);
         await Promise.race([chain, sleep(storeWait)]);
         await Promise.race([forget(cache, spec.url).catch(() => {}), sleep(storeWait)]);
       }
@@ -286,7 +328,11 @@ export function createFiles(env: Env, cacheName: string) {
         begin();
         if (fill > 0) flush();
         const parts = count;
-        queue(() => put(spec.url, () => new Response(JSON.stringify({ parts, size: bytes }), { headers: { "Content-Type": INDEX_TYPE } })));
+        queue(async () => {
+          // (another tab, one without locks, may have cleared them away as leftovers)
+          if (!allThere((await listing(cache)).get(pathOf(spec.url)), parts)) throw new Error("parts of it are gone");
+          await put(spec.url, () => new Response(JSON.stringify({ parts, size: bytes }), { headers: { "Content-Type": INDEX_TYPE } }));
+        });
         await settle(0);
         const ok = await end();
         if (ok) env.onStored?.(spec.url);
@@ -296,16 +342,25 @@ export function createFiles(env: Env, cacheName: string) {
         giveUp(why);
         await end();
       },
+      stop: giveUp,
       failed: () => dead,
     };
   }
 
   async function download(spec: FileSpec, cache: Cache | null, opt: GetOptions): Promise<{ got: Got; stored: Promise<boolean> }> {
     const abort = new AbortController();
+    const cancelled = new Promise<never>((_, no) => opt.signal?.addEventListener("abort", () => {
+      no(new Error(`${spec.name}: ${CANCELLED}`));
+      abort.abort();
+      store?.stop(CANCELLED);
+    }, { once: true }));
+    cancelled.catch(() => {});
+    let store: ReturnType<typeof storing> | null = null;
     const alive = async <T>(p: Promise<T>): Promise<T> => {
       let timer: ReturnType<typeof setTimeout> | undefined;
+      p.catch(() => {});   // (it may fail after the race is over)
       try {
-        return await Promise.race([p, new Promise<never>((_, no) => {
+        return await Promise.race([p, cancelled, new Promise<never>((_, no) => {
           timer = setTimeout(() => {
             no(new Error(`${spec.name}: no data for ${Math.round(stallMs / 1000)} s`));
             abort.abort();
@@ -317,7 +372,7 @@ export function createFiles(env: Env, cacheName: string) {
     };
     const res = await alive(env.fetch(spec.url, { cache: "no-cache", credentials: "same-origin", signal: abort.signal }));
     if (!res.ok || !res.body) throw new Error(`${spec.name}: HTTP ${res.status}`);
-    const store = cache ? storing(cache, spec, opt.deliver, opt.protect || []) : null;
+    if (cache) store = storing(cache, spec, opt.deliver, opt.protect || []);
     let net = 0;
     let total = spec.gz;
     const body = res.body;
@@ -353,35 +408,58 @@ export function createFiles(env: Env, cacheName: string) {
     }
   }
 
-  async function fetchOne(spec: FileSpec, opt: GetOptions, hold: (p: Promise<unknown>) => void): Promise<Got> {
-    const cache = await openCache();
-    if (cache) {
-      try {
-        const index = await indexOf(cache, spec.url);
-        if (index && !opt.deliver) return { buffer: null, source: "cache", net: 0 };
-        if (index) return { buffer: await collect(storedChunks(cache, spec, index.parts), spec), source: "cache", net: 0 };
-      } catch (e) {
-        warn(`${spec.name}: the stored copy is broken (${e})`);
-        await forget(cache, spec.url).catch(() => {});
-      }
+  /** The file from Cache Storage; null when it is not there, or not whole. */
+  async function fromStore(cache: Cache, spec: FileSpec, opt: GetOptions): Promise<Got | null> {
+    try {
+      const index = await indexOf(cache, spec.url);
+      if (!index) return null;
+      if (opt.deliver) return { buffer: await collect(storedChunks(cache, spec, index.parts), spec), source: "cache", net: 0 };
+      if (!allThere((await listing(cache)).get(pathOf(spec.url)), index.parts)) throw new Error("parts of it are gone");
+      return { buffer: null, source: "cache", net: 0 };
+    } catch (e) {
+      warn(`${spec.name}: the stored copy is broken (${e})`);
+      await forget(cache, spec.url).catch(() => {});
+      return null;
     }
+  }
+
+  async function fetchOne(spec: FileSpec, opt: GetOptions, hold: (p: Promise<unknown>) => void): Promise<Got> {
+    const go = () => { if (opt.signal?.aborted) throw new Error(`${spec.name}: ${CANCELLED}`); };
+    go();
+    const cache = await openCache();
+    const kept = cache && await fromStore(cache, spec, opt);
+    if (kept) return kept;
     if (!opt.deliver) {
       if (!cache) throw new Error(`${spec.name} not stored: no Cache Storage`);
-      const e = await env.estimate?.().catch(() => null);
-      if (e && e.quota && e.quota - (e.usage || 0) < spec.gz + HEADROOM) throw new Error(`${spec.name} not stored: not enough space`);
-    }
-    for (let attempt = 1; ; attempt++) {
-      try {
-        const { got, stored } = await download(spec, cache, opt);
-        if (!opt.deliver && !(await stored)) throw new Error(`${spec.name} not stored`);
-        hold(stored);   // the file goes to the page now, the last parts to the store behind it
-        return got;
-      } catch (e) {
-        // a missing file is not a bad link: this page is older than the server; one that does not fit
-        // does not fit better the second time
-        if (attempt >= ATTEMPTS || isMissing(e) || / not stored/.test(String(e))) throw e;
-        await sleep(env.retryMs ?? 1000);
+      for (;;) {
+        const e = await env.estimate?.().catch(() => null);
+        if (!e || !e.quota || e.quota - (e.usage || 0) >= spec.gz + HEADROOM) break;
+        if (!(await dropOne(cache, spec, false, opt.protect || []))) throw new Error(`${spec.name} not stored: not enough space`);
       }
+    }
+    // while another tab stores this file, the player's download goes past the store
+    const free = cache ? await claim(spec.url) : null;
+    if (!free && !opt.deliver) throw new Error(`${spec.name}: another tab is fetching it`);
+    let keeping: Promise<unknown> = Promise.resolve();
+    try {
+      const late = free && await fromStore(cache!, spec, opt);   // (that tab may just have finished)
+      if (late) return late;
+      for (let attempt = 1; ; attempt++) {
+        go();
+        try {
+          const { got, stored } = await download(spec, free ? cache : null, opt);
+          if (!opt.deliver && !(await stored)) throw new Error(`${spec.name} not stored`);
+          keeping = stored;   // the file goes to the page now, the last parts to the store behind it
+          return got;
+        } catch (e) {
+          // a missing file is not a bad link: this page is older than the server; one that does not fit
+          // does not fit better the second time
+          if (attempt >= ATTEMPTS || isMissing(e) || opt.signal?.aborted || / not stored/.test(String(e))) throw e;
+          await sleep(env.retryMs ?? 1000);
+        }
+      }
+    } finally {
+      hold(keeping.catch(() => {}).then(() => free?.()));
     }
   }
 
@@ -402,27 +480,51 @@ export function createFiles(env: Env, cacheName: string) {
     async stored(urls: string[]): Promise<string[]> {
       const cache = await openCache();
       if (!cache) return [];
-      const have = new Set((await cache.keys()).filter((r) => !new URL(r.url).search).map((r) => pathOf(r.url)));
-      return urls.filter((u) => have.has(pathOf(u)));
+      const have = await listing(cache);
+      const whole = await Promise.all(urls.map(async (u) => {
+        const e = have.get(pathOf(u));
+        if (!e?.index) return false;
+        const index = await indexOf(cache, u).catch(() => null);
+        return index !== null && allThere(e, index.parts);
+      }));
+      return urls.filter((_, i) => whole[i]);
+    },
+
+    /** Names this build's files: the others are the first to go when room is needed. */
+    async keep(urls: string[]): Promise<void> {
+      mine = new Set(urls.map(pathOf));
+    },
+
+    /** Removes stored files (a pack the engine cannot read). */
+    async drop(urls: string[]): Promise<void> {
+      const cache = await openCache();
+      for (const url of cache ? urls : []) {
+        while (busy.has(url)) await busy.get(url);   // (its last parts may still be on their way in)
+        const free = await claim(url);
+        if (free) await forget(cache!, url).finally(free);
+      }
     },
 
     /** Removes every big file this build does not name (an older engine, v4.7's one big pack, the other
      *  kind of pack) from every exolens-* cache, and parts of files that never got their index entry. */
     async prune(keepUrls: string[]): Promise<number> {
+      const keep = (mine = new Set(keepUrls.map(pathOf)));
       if (!env.caches) return 0;
-      const keep = new Set(keepUrls.map(pathOf));
       let gone = 0;
       for (const name of await env.caches.keys()) {
         if (!name.startsWith("exolens-")) continue;
         const cache = await env.caches.open(name);
-        const reqs = await cache.keys();
-        const whole = new Set(reqs.filter((r) => !new URL(r.url).search).map((r) => pathOf(r.url)));
-        for (const req of reqs) {
-          const url = new URL(req.url);
-          if (!BIG.test(url.pathname)) continue;   // the shell's own small files are the service worker's
-          const being = [...busy.keys()].some((u) => pathOf(u) === url.pathname);
-          if (!being && (!keep.has(url.pathname) || !whole.has(url.pathname) || name !== cacheName)) {
-            if (await cache.delete(req)) gone++;
+        const stays = (path: string, whole: boolean) => name === cacheName && keep.has(path) && whole;
+        for (const [path, e] of await listing(cache)) {
+          if (!BIG.test(path) || stays(path, e.index)) continue;   // the shell's own small files are the service worker's
+          if ([...busy.keys()].some((u) => pathOf(u) === path)) continue;
+          const free = await claim(e.url);   // (parts without an index entry may be another tab's download)
+          if (!free) continue;
+          try {
+            if (stays(path, !!(await cache.match(e.url)))) continue;   // (it has just been finished)
+            for (const req of await cache.keys()) if (pathOf(req.url) === path && (await cache.delete(req))) gone++;
+          } finally {
+            free();
           }
         }
       }
