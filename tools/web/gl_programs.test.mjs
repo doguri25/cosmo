@@ -86,7 +86,21 @@ test("few are under way at a time, and the engine can start before all are made"
   assert.equal(done, 20);
   assert.ok(most <= 4, `${most} at once`);
   assert.equal(halfway.ok, true);
-  assert.ok(raw && f.calls.linkProgram >= 20);
+  assert.equal(raw && f.calls.linkProgram, 20, "what the engine has made itself meanwhile is not made again");
+});
+
+test("while the game is played none is started; it goes on afterwards", async () => {
+  const { gl, fr } = front();
+  let most = 0, turns = 0;
+  const paused = [];
+  const run = prepareAll(fr, Array.from({ length: 6 }, (_, i) => recipe(VS, `${FS}\n// ${i}`)), {
+    inFlight: () => most,
+    wait: async (idle) => { paused.push(idle); if (++turns === 5) { assert.equal(fr.stats.ready + fr.underWay(), 0); most = 2; } },
+  });
+  await run;
+  assert.equal(fr.stats.ready, 6);
+  assert.deepEqual(paused.slice(0, 6), [true, true, true, true, true, false], "a slow turn while there is nothing to do");
+  assert.equal(build(gl, VS, `${FS}\n// 3`).ok, true);
 });
 
 test("recipes: many long sources that are nearly the same pack small and come back letter for letter", () => {

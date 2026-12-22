@@ -26,8 +26,12 @@ _TARGET = re.compile(r'^path(?:\.\w+)?="res://([^"]+)"', re.M)
 MARKER = ".godot/exolens_mobile_pack.json"     # written into the pack; Godot never reads it
 
 
+WORDS = ("jobs.png",)     # v4.9: sheets of small words keep their size (jobs.png: 57 KB)
+
+
 def eligible(path: str) -> bool:
-    return path.startswith(".godot/imported/") and path.endswith((".ctex", ".ctexarray"))
+    name = path.removeprefix(".godot/imported/")
+    return name != path and name.endswith((".ctex", ".ctexarray")) and not name.startswith(tuple(w + "-" for w in WORDS))
 
 
 def _imported(src: pck.Pack, source: str, by_path: dict) -> tuple | None:

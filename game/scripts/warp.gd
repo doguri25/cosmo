@@ -163,6 +163,7 @@ func _ready() -> void:
 	origin_region = GameState.current_region
 	short = Travel.is_short(target)
 	low = GameState.quality == "low"
+	WebHooks.mark("warp", target)
 	RenderBudget.apply_base(get_viewport(), GameState.quality)   # v4.3: the device's 3D scale and MSAA
 	_p = Regions.planet_view(target, target_region)
 	_dur = Travel.trip_time(get_tree(), short)   # v4.7 B3: as the drive gave it before this warp wore it

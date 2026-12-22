@@ -192,7 +192,7 @@ def _check(web_dir, imported_dir, work, mobile_budget_mb, site_limit_mb, core_bu
             want = data
             if kind == "mobile":
                 meta = ctex.info(data)
-                if meta.mipmaps and max(meta.width, meta.height) >= mobile_pack.MIN_SIDE:
+                if mobile_pack.eligible(e.path) and meta.mipmaps and max(meta.width, meta.height) >= mobile_pack.MIN_SIDE:
                     want = ctex.drop_top_mip(data) or data
                     reduced += want is not data
                 if meta.mipmaps:

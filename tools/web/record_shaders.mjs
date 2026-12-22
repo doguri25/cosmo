@@ -11,6 +11,7 @@ import { createRequire } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
+import { createHash } from "node:crypto";
 import { DEVICES, HIDE_S3TC } from "./pwa_checks.mjs";
 import { packRecipes } from "./shader_recipes.mjs";
 
@@ -20,6 +21,14 @@ const [kind, part] = process.argv.slice(2);
 const dir = path.join(root, "build/shaders");
 if (!["mobile", "desktop"].includes(kind)) { console.error("usage: node tools/web/record_shaders.mjs <mobile|desktop> [part]"); process.exit(2); }
 fs.mkdirSync(dir, { recursive: true });
+
+/** What the game's own shaders were when this was recorded (test_finish_web.py: a change asks for a new recording). */
+function gameShaders() {
+  const h = createHash("sha256");
+  const all = fs.readdirSync(path.join(root, "game"), { recursive: true }).map((f) => f.split(path.sep).join("/")).filter((f) => /\.gdshader(inc)?$/.test(f) && !f.startsWith("tests/"));
+  for (const f of all.sort()) h.update(`${f}\0${fs.readFileSync(path.join(root, "game", f), "utf8")}\0`);
+  return h.digest("hex").slice(0, 16);
+}
 
 if (!part) {
   // the visit's programs in their order, then what the other parts link beyond them (each as often as one part does)
@@ -38,7 +47,7 @@ if (!part) {
   }
   const out = path.join(root, `web/shaders/${kind}.json.gz`);
   fs.mkdirSync(path.dirname(out), { recursive: true });
-  const text = JSON.stringify(packRecipes(list, first));
+  const text = JSON.stringify({ ...packRecipes(list, first), sources: gameShaders() });
   fs.writeFileSync(out, zlib.gzipSync(text, { level: 9 }));
   console.log(`${path.relative(root, out)}: ${list.length} programs, ${(text.length / 1e6).toFixed(2)} MB, ${(fs.statSync(out).size / 1e3).toFixed(0)} KB zipped`);
   process.exit(0);
@@ -53,11 +62,12 @@ await new Promise((r) => setTimeout(r, 1500));
 const browser = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--autoplay-policy=no-user-gesture-required"] });
 const ctx = await browser.newContext(kind === "mobile" ? DEVICES.iphone : DEVICES.desktop);
 if (kind === "mobile") await ctx.addInitScript(HIDE_S3TC);
+// only what is linked counts: nothing is drawn, so a planet takes seconds instead of minutes in software
+await ctx.addInitScript(() => { for (const k of ["drawArrays", "drawElements", "drawArraysInstanced", "drawElementsInstanced", "drawRangeElements"]) WebGL2RenderingContext.prototype[k] = () => {}; });
 const page = await ctx.newPage();
 const scene = (s) => page.waitForFunction((s) => window.__exolens && window.__exolens.scene === s, s, { timeout: 420000, polling: 200 });
 const visit = part === "visit", [planet, extra] = part.split("+");
-// (the drawing itself is not needed, only what is linked: a tiny 3D picture is much faster)
-await page.goto(`http://localhost:${port}/index.html?sw=0&gl=record&seed=1234&scale=0.1${visit ? "" : `&planet=${planet}&skip_intro=1${extra ? `&${extra}` : ""}`}`);
+await page.goto(`http://localhost:${port}/index.html?sw=0&gl=record&seed=1234${visit ? "" : `&planet=${planet}&skip_intro=1${extra ? `&${extra}` : ""}`}`);
 if (visit) {
   await scene("title");
   await page.waitForTimeout(10000);

@@ -71,6 +71,8 @@ export interface ProgramFront {
   settle(r: string, m: Made): void;
   key(r: Recipe): string;
   underWay(): number;
+  /** Whether the engine has made this one itself, before its turn came (each is told once). */
+  had(k: string): boolean;
   /** &gl=record: the sources of everything the engine links, in order */
   recorded: Recipe[] | null;
 }
@@ -97,6 +99,7 @@ export function frontPrograms(gl: WebGL2RenderingContext, _state: GlStats | null
     "getProgramParameter", "getProgramInfoLog", "getActiveUniform", "getActiveUniforms", "getUniformLocation", "getActiveUniformBlockName", "useProgram", "deleteProgram", "getParameter"].map((k) => [k, raw(k)])) as Record<string, Any>;
   const stock = new Map<string, Made[]>();
   const pending = new Map<string, Made[]>();
+  const own = new Map<string, number>();   // what the engine made itself, by key
   let under = 0;
 
   const keyOf = (vs: string, fs: string, tf: string[] | null, mode: number) => `${digest(vs)}/${digest(fs)}/${tf ? `${mode}:${tf.join()}` : ""}`;
@@ -166,6 +169,11 @@ export function frontPrograms(gl: WebGL2RenderingContext, _state: GlStats | null
       stock.get(k)!.push(m);
     },
     underWay: () => under,
+    had(k) {
+      const n = own.get(k) || 0;
+      if (n) own.set(k, n - 1);
+      return n > 0;
+    },
   };
   const drop = (m: Made) => { for (const x of m.shaders) r.deleteShader(x); r.deleteProgram(m.real); };
   const take = (from: Map<string, Made[]>, k: string): Made | null => {
@@ -198,7 +206,7 @@ export function frontPrograms(gl: WebGL2RenderingContext, _state: GlStats | null
     const k = keyOf(vs, fs, p.tf, p.mode);
     let m = take(stock, k);
     if (m) stats.used++;
-    else if ((m = take(pending, k))) { under--; stats.used++; stats.late++; } else { m = make(vs, fs, p.tf, p.mode); stats.made++; }
+    else if ((m = take(pending, k))) { under--; stats.used++; stats.late++; } else { m = make(vs, fs, p.tf, p.mode); stats.made++; own.set(k, (own.get(k) || 0) + 1); }
     p.made = m;
     for (const x of p.shaders) x.src = "";
   };
@@ -243,10 +251,10 @@ export function frontPrograms(gl: WebGL2RenderingContext, _state: GlStats | null
 }
 
 export interface PrepareOptions {
-  /** programs the browser works on at a time: asked before each */
+  /** programs the browser works on at a time: asked before each. 0: none is started for now */
   inFlight?: () => number;
-  /** resolves when it may go on: a turn of the event loop in the page */
-  wait?: () => Promise<void>;
+  /** resolves when it may go on: a turn of the event loop in the page, a second when there is nothing to do */
+  wait?: (idle: boolean) => Promise<void>;
   onProgress?: (done: number, all: number) => void;
   /** true: no more are started */
   stopped?: () => boolean;
@@ -254,17 +262,19 @@ export interface PrepareOptions {
 
 /** Makes the programs of `list` one after another, a few at a time, without holding the page up. */
 export async function prepareAll(front: ProgramFront, list: (Recipe | (() => Recipe))[], o: PrepareOptions = {}): Promise<void> {
-  const most = o.inFlight ?? (() => 4), wait = o.wait ?? (() => new Promise<void>((done) => setTimeout(done, 8)));
+  const most = o.inFlight ?? (() => 4), wait = o.wait ?? ((idle: boolean) => new Promise<void>((done) => setTimeout(done, idle ? 1000 : 8)));
   const under: { key: string; made: Made }[] = [];
   let next = 0, done = 0;
   while (next < list.length || under.length) {
     while (under.length < most() && next < list.length && !o.stopped?.()) {
       const x = list[next++];
       const recipe = typeof x === "function" ? x() : x;
-      under.push({ key: front.key(recipe), made: front.prepare(recipe) });
+      const key = front.key(recipe);
+      if (front.had(key)) o.onProgress?.(++done, list.length);
+      else under.push({ key, made: front.prepare(recipe) });
     }
     if (o.stopped?.()) next = list.length;
-    await wait();
+    await wait(!under.length && next < list.length);
     while (under.length && front.finished(under[0].made)) {
       const u = under.shift()!;
       front.settle(u.key, u.made);

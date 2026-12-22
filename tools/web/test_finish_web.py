@@ -1,9 +1,12 @@
 """python3 -m pytest tools/web/test_finish_web.py"""
 import gzip
+import hashlib
 import json
 import pathlib
 import re
 import sys
+
+import pytest
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import finish_web  # noqa: E402
@@ -313,3 +316,17 @@ def test_recorded_shaders_ship_under_content_names(tmp_path):
     # a build without a recording says nothing about one
     finish_web.finish(web, pwa, cache, GROUPS, base_version="4.9.0", mobile_budget_mb=50.0, shaders=tmp_path / "none")
     assert "shaders" not in build_info(web) and not list((web / "shaders").iterdir())
+
+
+@pytest.mark.parametrize("kind", ["mobile", "desktop"])
+def test_the_recorded_shaders_are_those_of_this_game(kind):
+    """v4.9: a shader that changed after the recording is made while somebody plays (a pause of 0.1-1 s)."""
+    root = pathlib.Path(__file__).resolve().parents[2]
+    game = root / "game"
+    h = hashlib.sha256()
+    names = sorted(p.relative_to(game).as_posix() for p in game.rglob("*.gdshader*") if p.suffix in (".gdshader", ".gdshaderinc") and not p.relative_to(game).as_posix().startswith("tests/"))
+    for n in names:
+        h.update(f"{n}\0{(game / n).read_text(encoding='utf-8')}\0".encode())
+    d = json.loads(gzip.decompress((root / "web/shaders" / f"{kind}.json.gz").read_bytes()))
+    assert d.get("sources") == h.hexdigest()[:16], f"record again: node tools/web/record_shaders.mjs {kind} visit (and the other parts), then without a part"
+    assert 150 <= d["first"] <= len(d["programs"])

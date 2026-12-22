@@ -154,8 +154,15 @@ $<HTMLButtonElement>("shell-retry").addEventListener("click", () => window.locat
 const PREPARE_WAIT_MS = 12000;
 const memory = (() => { try { return window.localStorage; } catch { return null; } })();
 
+/** Whether a program may be made now that the game runs: never while somebody plays. `soon`: it is one of
+    the first landing's, which the intro may be held up for (the landing would be otherwise). */
+function atRest(soon: boolean): boolean {
+  const scene = window.__exolens?.scene;
+  return scene === "title" || scene === "warp" || (soon && scene === "intro");
+}
+
 /** Makes the build's recorded shader programs; done when those of a first visit are (the others, of the
-    other planets, follow while the game runs, one at a time). Whatever goes wrong here costs nothing but
+    other planets, follow on the title and while the ship warps, one at a time). Whatever goes wrong here costs nothing but
     the time saved: the engine makes its own. */
 function prepareShaders(front: GlFront, file: Promise<Got>): Promise<void> {
   if (!mayPrepare(memory)) return Promise.resolve();
@@ -171,10 +178,12 @@ function prepareShaders(front: GlFront, file: Promise<Got>): Promise<void> {
         const recipes = openRecipes(recorded, front.gl.getParameter(front.gl.MAX_UNIFORM_BLOCK_SIZE) as number);
         got.buffer = null;
         front.recipes = recipes.length;
+        let made = 0;
         await prepareAll(front.programs, recipes, {
           stopped: () => lost,
-          inFlight: () => (st.state === "loading" ? 4 : 1),
+          inFlight: () => (st.state === "loading" ? 4 : atRest(made < recorded.first) ? 1 : 0),
           onProgress: (n) => {
+            made = n;
             if (n >= recorded.first) ready();
             else if (st.progress >= 1 && st.state === "loading") setStatus(`화면을 준비하는 중… ${Math.floor((n / recorded.first) * 10) * 10}%`);
           },

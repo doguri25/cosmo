@@ -111,6 +111,25 @@ export async function packChecks(browser, { base, port, outDir, failures, benign
     if (late.length) throw new Error(`not asked for behind the intro: ${late.join(", ")}`);
   });
 
+  // v4.9: the shader programs recorded in web/shaders/ are those the game asks for (made while it was
+  // downloading), and the page's own context is like the one the engine would have made
+  for (const [name, opts, phone] of [["phone", { context: DEVICES.iphone, benign: NET }, true], ["desktop", { benign: NET }, false]]) {
+    await check(`programs made ahead are the ones the game uses (${name})`, opts, async (page) => {
+      if (phone) await page.addInitScript(HIDE_S3TC);
+      await page.goto(`${base}?sw=0&planet=novaterra&skip_intro=1`);
+      await scene(page, "world");
+      await page.waitForTimeout(4000);
+      const gl = await page.evaluate(() => window.__exolens_gl && window.__exolens_gl());
+      if (!gl || gl.mode !== "on") throw new Error(`no layer: ${JSON.stringify(gl)}`);
+      if (gl.attributes) throw new Error(`the context differs from the engine's: ${gl.attributes}`);
+      const p = gl.programs;
+      if (p.failed) throw new Error(`${p.failed} recorded programs do not link`);
+      if (p.used + p.made < 80 || p.used < 0.75 * (p.used + p.made)) throw new Error(`${p.used} made ahead, ${p.made} not (of ${p.recipes} recorded): record again (tools/web/record_shaders.mjs)`);
+      if (gl.dropped < gl.calls) throw new Error(`the layer drops ${gl.dropped} and sends ${gl.calls} calls a frame`);
+      console.log(`     ${p.used} of ${p.used + p.made} programs made ahead; ${gl.calls} calls a frame, ${gl.dropped} dropped`);
+    });
+  }
+
   await check("a planet whose pack fails: card, way back, another planet, a retry that works", { benign: NET }, async (page) => {
     const pack = need("pyro").find((n) => n.startsWith("planet."));
     let answer = 404;

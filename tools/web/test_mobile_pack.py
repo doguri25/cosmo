@@ -84,6 +84,15 @@ def test_default_limit_is_1024(tmp_path):
     assert [ctex.info(out.read(e))[1:3] for e in out.entries if e.path.endswith(".ctex")] == [(512, 256), (512, 512)]
 
 
+def test_a_sheet_of_words_keeps_its_size(tmp_path):
+    """v4.9: the market's job names are read on a phone's screen."""
+    names = [".godot/imported/jobs.png-1.etc2.ctex", ".godot/imported/newjobs.png-2.etc2.ctex"]
+    src = pck.create_pack(tmp_path / "in.pck", [(n, vram(128, 64)) for n in names])
+    mobile_pack.shrink(src.path, tmp_path / "out.pck", min_side=64)
+    out = pck.read_pack(tmp_path / "out.pck")
+    assert [ctex.info(out.read(e))[1:3] for e in out.entries if e.path.endswith(".ctex")] == [(128, 64), (64, 32)]
+
+
 def test_shrinking_twice_is_refused(tmp_path):
     files, out, report = make(tmp_path)
     try:
