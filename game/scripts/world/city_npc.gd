@@ -118,7 +118,7 @@ func _process(dt: float) -> void:
 	var to := Vector3.ZERO
 	var head_w: Vector3 = global_transform * ((_rest.get("Body", Vector3(0, 0.9, 0)) as Vector3) + (_rest.get("Head", Vector3(0, 0.6, 0)) as Vector3) + Vector3(0, 0.1, 0))
 	if _player and is_instance_valid(_player):
-		to = _player.global_position + Vector3(0, 1.5, 0) - head_w
+		to = _player.global_position + Vector3(0, Player.EYE_HEIGHT, 0) - head_w   # (its origin is the middle of the body)
 		near = to.length() < LOOK_RANGE and to.normalized().dot(global_transform.basis.z) > -0.2
 	if _gt <= 0.0:
 		var pool: Array = GESTURES.get(id, ["rest"])

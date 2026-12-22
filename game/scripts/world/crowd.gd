@@ -2278,7 +2278,7 @@ func _gaze(i: int, p: Dictionary, body_g: Transform3D, r: Dictionary, dt: float)
 	var head := body_g * (r["neck"] as Vector3) + Vector3(0, 0.1, 0)
 	var pl := Vector3(_player2d.x, 0.0, _player2d.y)
 	if player and is_instance_valid(player):
-		pl = player.global_position + Vector3(0, 1.5, 0)
+		pl = player.global_position + Vector3(0, Player.EYE_HEIGHT, 0)   # (its origin is the middle of the body)
 	var to_pl := pl - head
 	if to_pl.length() < 5.0 and to_pl.normalized().dot(body_g.basis.z) > -0.1:
 		target = pl

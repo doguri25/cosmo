@@ -525,3 +525,99 @@ func test_every_animal_of_a_region_log_lives_in_the_region() -> void:
 				if not ok:
 					nowhere.append("%s/%s %s" % [pid, rid, sp["id"]])
 	assert_eq(nowhere, [], "every swimmer of a region has water to swim in")
+
+## The name over an animal sat 2.6 × its scale above its feet: in the cap of a giant mushroom, in the
+## crown of a cactus, on a crab's back — half of the letters were hidden by the animal's own body.
+func test_a_name_floats_clear_of_the_animals_own_body() -> void:
+	var w = await _fake("aether")
+	var hidden := []
+	for sp in load("res://data/species.gd").all():
+		if sp.get("colossal", false):
+			continue
+		var c: Creature = SwimSchool.new() if sp.get("swim", "") == "school" else CreatureSpawner.new_creature(sp)
+		w.add_child(c)
+		c.setup(sp, Vector3(0, w.hf.height_at(0, 0), 0), w.hf, w.hf.water_level, 0.0)
+		c.set_process(false)
+		if c is SwimSchool:
+			c.queue_free()
+			continue
+		var top := -INF
+		for mi in c._model.find_children("*", "MeshInstance3D", true, false):
+			if mi.mesh != null and (c._far == null or not c._far.is_ancestor_of(mi)):
+				top = maxf(top, (c.global_transform.affine_inverse() * mi.global_transform * mi.mesh.get_aabb()).end.y)
+		var under: float = c._label.position.y - 0.01 * c._label.font_size * 0.5   # the letters' lower edge
+		if under < top:
+			hidden.append("%s %.1f m" % [sp["id"], top - under])
+		c.queue_free()
+	assert_eq(hidden, [], "no name inside a body (how deep)")
+	await _free(w)
+
+## "미확인 생체 신호" over a far animal: letters 5 px high whose strokes dropped out and came back with
+## every step. From 14 m on the name keeps its size on the screen, and its letters have mipmaps.
+func test_the_name_of_a_far_animal_stays_readable() -> void:
+	var w = await _fake("aether")
+	for id in ["aether_drifter", "lumina_mycelia"]:
+		var pl := Node3D.new()
+		w.add_child(pl)
+		var c := Creature.new()
+		c.player = pl
+		w.add_child(c)
+		c.setup(load("res://data/species.gd").by_id(id), Vector3(0, w.hf.height_at(0, 0), 0), w.hf, w.hf.water_level, 0.0)
+		c.set_process(false)
+		var size := {}
+		for d in [5.0, 14.0, 30.0]:
+			pl.global_position = c.global_position + Vector3(0, 0, d)
+			c._process(0.001)
+			size[d] = c._label.scale.y * c._label.font_size * c._label.pixel_size / c.global_position.distance_to(pl.global_position)
+		assert_near(size[30.0], size[14.0], size[14.0] * 0.1, id + ": as big on the screen at 30 m as at 14 m")
+		assert_true(size[5.0] > size[14.0] * 2.0, id + ": and bigger close by")
+		assert_true((c._label.font as FontFile).generate_mipmaps, id + ": letters with mipmaps")
+		c.queue_free()
+		pl.queue_free()
+	await _free(w)
+
+## Everyone in the city looked over the explorer's head: the point they looked at was 1.5 m above the
+## middle of the explorer, not above the feet.
+func test_people_look_the_explorer_in_the_eyes() -> void:
+	expect_error("material_get_instance_shader_parameters")   # dummy renderer noise
+	expect_error("instance_set_shader_parameter")
+	var w = load("res://scripts/world/planet_world.gd").new()
+	w.headless_fast = true
+	tree.root.add_child(w)
+	await tree.process_frame
+	await w.load_planet("novaterra")
+	var victor: CityNpc = w.find_child("Victor", true, false)
+	w.player.global_position = Vector3(14, w.hf.height_at(14, 38) + Player.CAPSULE_HALF_HEIGHT, 38)
+	var eyes: Vector3 = w.player.global_position + Vector3(0, Player.EYE_HEIGHT, 0)
+	for k in 240:
+		victor._process(1.0 / 30.0)
+	var head: Vector3 = victor.skel.global_transform * victor.skel.get_bone_global_pose(victor.skel.find_bone("Head")).origin + Vector3(0, 0.1, 0)
+	var pitch := atan2(eyes.y - head.y, Vector2(eyes.x - head.x, eyes.z - head.z).length())
+	assert_near(-victor._gz.y, pitch, 0.06, "Victor looks into the explorer's eyes, 2 m away (up, rad)")
+	var c: Crowd = w.find_child("Crowd", true, false)
+	c.set_process(false)
+	w.player.global_position = Vector3(0, w.hf.height_at(0, 58) + Player.CAPSULE_HALF_HEIGHT, 58)
+	for k in 30:
+		c._process(1.0 / 30.0)
+	var met := 0
+	for i in c.people.size():
+		var p: Dictionary = c.people[i]
+		if int(p["skin"]) < 0 or not p["type"] in ["colonist", "trader", "porter"] or p["state"] != "act" or p["pose"] != "stand":
+			continue
+		p["timer"] = 60.0   # it stays, the explorer comes to 2 m in front
+		var at: Vector3 = p["pos"] + Vector3(sin(p["yaw"]), 0, cos(p["yaw"])) * 2.0
+		w.player.global_position = Vector3(at.x, w.hf.height_at(at.x, at.z) + Player.CAPSULE_HALF_HEIGHT, at.z)
+		for k in 60:
+			c._process(1.0 / 30.0)
+		if int(p["skin"]) >= 0 and float(p["gw"]) > 0.5:
+			met += 1
+			assert_true(absf(p["gz"].y) < 0.2, "a %s of about the explorer's height looks straight ahead (%.2f rad)" % [p["type"], p["gz"].y])
+	assert_true(met > 0, "met %d people" % met)
+	await _free(w)
+
+## In the volcano picture "분화구" (마그마가 나오는 구멍) pointed deep under the ground, at the foot of the
+## conduit beside the magma chamber.
+func test_the_crater_label_points_at_the_top_of_the_volcano() -> void:
+	var a: Dictionary = load("res://data/illustrations.gd").anchors("volcanoes")
+	assert_true(a["vent"].y < a["lava"].y, "the crater is above the lava running down (%.2f, %.2f)" % [a["vent"].y, a["lava"].y])
+	assert_true(a["vent"].y > a["ash"].y, "and under the ash cloud")

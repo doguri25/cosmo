@@ -1279,7 +1279,7 @@ def volcanoes():
     for x, h in ((-6.0, 1.0), (-5.0, 0.8), (5.9, 0.9), (6.8, 1.1)):
         tree((x, 1.6, f(x, 1.6)), h, seed=int(x * 7))
     anchor("magma", (0.95, -0.05, -2.05))
-    anchor("vent", (0, -0.05, -0.9))
+    anchor("vent", (0, -0.05, 2.5))   # the crater (v4.8: it was at the foot of the conduit)
     anchor("lava", (2.3, 0.35, f(2.3, 0.35) + 0.05))
     anchor("ash", (-0.65, 0.4, 3.55))
     anchor("crust", (-5.4, -0.05, -1.15))
