@@ -8,10 +8,14 @@
                decoded file, which the loader must take as it is
 A file "<name>.stall" in the overlay (its text: seconds) makes <name> answer at once and then hold the
 rest of its body that long (a link that stalls mid-download; the smoke test's worker time limit).
+A file "<name>.cut" (its text: a byte offset) breaks the connection there: no byte of <name> from that one
+on comes through, whatever is asked for (a download that is cut off, and stays so until the file is gone).
+Range requests (one range) are answered as GitHub Pages does: 206, or 416 past the end.
 """
 import http.server
 import os
 import pathlib
+import re
 import sys
 import time
 
@@ -39,39 +43,81 @@ def make_handler(root, overlay=None, max_age=None, gz_encoding=False):
                         return str(candidate)
             return served
 
-        def _stall_seconds(self):
+        def _marker(self, kind):
+            """The number in <name>.<kind> in the overlay; None without one."""
             if overlay is None:
-                return 0.0
-            rel = os.path.relpath(super().translate_path(self.path), str(root))
-            marker = overlay / (rel + ".stall")
+                return None
+            marker = overlay / (os.path.relpath(super().translate_path(self.path), str(root)) + "." + kind)
             try:
-                return float(marker.read_text().strip() or 0) if marker.is_file() else 0.0
+                return float(marker.read_text().strip() or 0)
             except (OSError, ValueError):
-                return 0.0
+                return None
+
+        def _range(self, size, modified):
+            """What a Range header asks for: (first, last), () past the end; None: the whole file (several
+            ranges, something that is no range, a piece of another version)."""
+            m = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range") or "")
+            if not m or not any(m.groups()) or self.headers.get("If-Range", modified) != modified:
+                return None
+            if not m[1]:
+                return (max(0, size - int(m[2])), size - 1) if int(m[2]) and size else ()
+            first, last = int(m[1]), min(int(m[2] or size - 1), size - 1)
+            if m[2] and int(m[2]) < first:
+                return None
+            return (first, last) if first < size else ()
 
         def send_head(self):
-            if self._stall_seconds() > 0:
+            self._span = None
+            if self._marker("stall"):
                 # always a full answer (never 304), or a revalidating client would skip the stall
                 for k in ("If-Modified-Since", "If-None-Match"):
                     del self.headers[k]
-            return super().send_head()
+            path = self.translate_path(self.path)
+            if "Range" not in self.headers or not os.path.isfile(path):
+                return super().send_head()
+            stat = os.stat(path)
+            modified = self.date_time_string(stat.st_mtime)
+            span = self._range(stat.st_size, modified)
+            if span is None:
+                return super().send_head()
+            if span == ():
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{stat.st_size}")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return None
+            self._span = span
+            self.send_response(206)
+            self.send_header("Content-Type", self.guess_type(path))
+            self.send_header("Content-Range", f"bytes {span[0]}-{span[1]}/{stat.st_size}")
+            self.send_header("Content-Length", str(span[1] - span[0] + 1))
+            self.send_header("Last-Modified", modified)
+            self.end_headers()
+            return open(path, "rb")
 
         def copyfile(self, source, outputfile):
-            stall = self._stall_seconds()
-            if stall <= 0:
-                return super().copyfile(source, outputfile)
-            outputfile.write(source.read(64))
-            outputfile.flush()
-            time.sleep(stall)
-            return super().copyfile(source, outputfile)
+            cut, stall = self._marker("cut"), self._marker("stall")
+            if self._span is None and cut is None and not stall:
+                return super().copyfile(source, outputfile)   # (a folder's listing is no file)
+            first, last = self._span or (0, os.fstat(source.fileno()).st_size - 1)
+            end = last + 1 if cut is None else min(last + 1, int(cut))
+            source.seek(first)
+            if stall:
+                outputfile.write(source.read(min(64, max(0, end - first))))
+                outputfile.flush()
+                time.sleep(stall)
+            while source.tell() < end:
+                outputfile.write(source.read(min(1 << 16, end - source.tell())))
 
         def send_response(self, code, message=None):
             self._code = code
             super().send_response(code, message)
 
         def end_headers(self):
-            if gz_encoding and self._code == 200 and self.path.split("?")[0].endswith(".gz"):
+            if gz_encoding and self._code in (200, 206) and self.path.split("?")[0].endswith(".gz"):
                 self.send_header("Content-Encoding", "gzip")
+            if self._code in (200, 206):
+                self.send_header("Accept-Ranges", "bytes")
             if max_age is not None:
                 self.send_header("Cache-Control", f"max-age={max_age}")
             super().end_headers()

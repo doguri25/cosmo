@@ -5,11 +5,12 @@
 // (measured: Cache Storage never finished while the engine ran); a file fetched ahead while the player
 // walks around costs the game no frame here.
 /// <reference lib="webworker" />
-import { createFiles, type FileSpec } from "./files.ts";
+import { createFiles, FILES_CACHE, type FileSpec } from "./files.ts";
 
 export type Ask =
   | { id: number; type: "get"; file: FileSpec; deliver: boolean; protect: string[] }
-  | { id: number; type: "stored" | "prune" | "keep" | "drop"; urls: string[] }
+  | { id: number; type: "stored" | "keep" | "drop"; urls: string[] }
+  | { id: number; type: "prune"; urls: string[]; older: string[] }
   | { type: "cancel"; target: number }
   | { type: "ping" };
 
@@ -21,7 +22,7 @@ const files = createFiles({
   locks: self.navigator.locks,
   warn: (message) => post({ type: "warn", message }),
   onStored: (url) => post({ type: "stored", url }),
-}, "exolens-files");
+}, FILES_CACHE);
 const stops = new Map<number, AbortController>();   // by question, while it is being answered
 
 self.onmessage = async (e: MessageEvent<Ask>) => {
@@ -46,7 +47,7 @@ self.onmessage = async (e: MessageEvent<Ask>) => {
       });
       post({ id: ask.id, type: "done", value: got }, got.buffer ? [got.buffer] : []);
     } else {
-      post({ id: ask.id, type: "done", value: await files[ask.type](ask.urls) });
+      post({ id: ask.id, type: "done", value: await (ask.type === "prune" ? files.prune(ask.urls, ask.older) : files[ask.type](ask.urls)) });
     }
   } catch (err) {
     post({ id: ask.id, type: "error", message: err instanceof Error ? err.message : String(err) });

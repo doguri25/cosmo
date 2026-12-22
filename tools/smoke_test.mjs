@@ -141,7 +141,7 @@ try {
     await shellChecks(browser);
     await pwaChecks(browser, { base: BASE, outDir, failures, overlay, benign: BENIGN, webDir });
   }
-  if (!UI_ONLY) await packChecks(browser, { base: BASE, port: PORT, outDir, failures, benign: BENIGN, webDir, root });
+  if (!UI_ONLY) await packChecks(browser, { base: BASE, port: PORT, outDir, failures, benign: BENIGN, webDir, root, overlay });
   if (!SHELL_ONLY && !PACKS_ONLY && !UI_ONLY) await mainChecks(browser);
   if (!SHELL_ONLY && !PACKS_ONLY) await uiChecks(browser, { run, game: GAME, outDir, waitScene });
 } finally {

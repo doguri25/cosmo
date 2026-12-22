@@ -43,14 +43,20 @@ const chunked = (bytes, step = 137) => new ReadableStream({
 function setup(files, { quota, ...env } = {}) {
   const store = env.caches instanceof FakeStore ? env.caches : new FakeStore(quota);
   const asked = [];
+  const from = [];   // the Range header of each request ("" without one)
   const answers = new Map(files.map((f) => [f.spec.url, () => new Response(chunked(f.bytes))]));
   const warnings = [];
   const net = createFiles({
     caches: store, part: PART, retryMs: 1, stallMs: 200, storeWaitMs: 100, warn: (m) => warnings.push(m),
-    fetch: async (url) => { asked.push(url.slice(BASE.length)); const a = answers.get(url); return a ? a() : new Response("no", { status: 404 }); },
+    fetch: async (url, init) => {
+      asked.push(url.slice(BASE.length));
+      from.push(new Headers(init?.headers).get("Range") || "");
+      const a = answers.get(url);
+      return a ? a(from.at(-1)) : new Response("no", { status: 404 });
+    },
     ...env,
   }, CACHE);
-  return { store, asked, answers, warnings, net };
+  return { store, asked, from, answers, warnings, net };
 }
 const same = (buffer, data) => assert.deepEqual(Buffer.compare(Buffer.from(buffer), Buffer.from(data)), 0);
 const settled = async (cond) => { for (let i = 0; i < 200 && !cond(); i++) await new Promise((r) => setTimeout(r, 2)); assert.ok(cond(), "settled"); };
@@ -245,12 +251,12 @@ test("prune leaves this build's files and the shell's, and nothing of v4.7's one
   await net.get(f.spec, { deliver: false });
   const files = await store.open(CACHE);
   const v47 = "index.mobile.040bf006cd.pck";
-  for (const n of [v47, v47 + "?part=0", v47 + "?part=1", "old.1.pck.gz", "old.1.pck.gz?part=0", "half.2.pck.gz?part=0"]) await files.put(BASE + n, new Response("x"));
+  for (const n of [v47, v47 + "?part=0", v47 + "?part=1", "old.1.pck.gz", "old.1.pck.gz?part=0", "half.1.pck.gz?part=0"]) await files.put(BASE + n, new Response("x"));
   const shell = await store.open("exolens-4.8.0-abc");
   await shell.put(BASE + "index.html", new Response("page"));
   await shell.put(BASE + "index.0123456789.wasm", new Response("engine an old release kept with its shell"));
   await (await store.open("another-app")).put(BASE + "x.pck", new Response("theirs"));
-  await net.prune([f.spec.url, BASE + "half.2.pck.gz"]);
+  await net.prune([f.spec.url]);
   assert.ok(store.names().length > 0 && store.names().every((n) => n.startsWith("core.2")), String(store.names()));
   assert.deepEqual(store.names("exolens-4.8.0-abc"), ["index.html"]);
   assert.deepEqual(store.names("another-app"), ["x.pck"]);
@@ -303,7 +309,8 @@ test("without locks a file whose parts another tab removed does not count as sto
   const { a, b, slow } = twoTabs(f, undefined);
   const first = a.net.get(f.spec, { deliver: false });
   await slow.half;
-  assert.ok(await b.net.prune([f.spec.url]) > 0);
+  assert.equal(await b.net.prune([f.spec.url]), 0);   // (v4.8 took them for leftovers here)
+  await b.net.drop([f.spec.url]);
   slow.go();
   await assert.rejects(first, /not stored/);
   assert.deepEqual(a.store.names(), [], "no index entry over missing parts");
@@ -390,4 +397,336 @@ test("what is fetched ahead makes room among an older build's files, never among
   two.store.quota = two.store.used() + 100;
   await assert.rejects(two.net.get(b.spec, { deliver: false }), /not stored/);
   assert.deepEqual(await two.net.stored([a.spec.url]), [a.spec.url]);
+});
+
+// ------------------------------------------------------------------ v4.8.1: a cut download goes on where it was
+/** Sends `bytes` and breaks off after `n` of them, as a lost connection does. */
+const broken = (bytes, n, step = 137) => new ReadableStream({
+  start(c) {
+    for (let i = 0; i < Math.min(n, bytes.length); i += step) c.enqueue(bytes.slice(i, Math.min(i + step, n)));
+    if (n < bytes.length) setTimeout(() => c.error(new TypeError("network error")), 5);
+    else c.close();
+  },
+});
+/** A server that answers Range requests, as GitHub Pages does. `link.cut`: nothing after that byte of the file comes through. */
+const ranged = (f, link = {}) => (range) => {
+  const at = Number(/^bytes=(\d+)-$/.exec(range)?.[1] || 0);
+  const size = f.bytes.length;
+  if (at >= size) return new Response("", { status: 416, headers: { "Content-Range": `bytes */${size}` } });
+  const body = broken(f.bytes.slice(at), (link.cut ?? Infinity) - at);
+  return range ? new Response(body, { status: 206, headers: { "Content-Range": `bytes ${at}-${size - 1}/${size}` } }) : new Response(body);
+};
+const partsOf = (store, name) => store.names().filter((n) => n.startsWith(`${name}?part=`)).length;
+/** A device on which an earlier visit got `f` as far as byte `cut`, and a new page on it. */
+async function cutBefore(f, cut, others = [], env = {}) {
+  const first = setup([f]);
+  first.answers.set(f.spec.url, ranged(f, { cut }));
+  await assert.rejects(first.net.get(f.spec, { deliver: true }));
+  const again = setup([f, ...others], { caches: first.store, ...env });
+  again.answers.set(f.spec.url, ranged(f));
+  return again;
+}
+const finished = async (t, f) => {   // stored, and what is stored is the file
+  await settled(() => t.store.names().includes(f.spec.name));
+  const n = t.asked.length;
+  same((await t.net.get(f.spec, { deliver: true })).buffer, f.data);
+  assert.equal(t.asked.length, n, "from the store");
+};
+
+test("a cut download goes on from the byte it had reached", async () => {
+  const f = file("a.1.pck.gz", 9000);
+  const t = setup([f]);
+  const link = { cut: 4321 };
+  t.answers.set(f.spec.url, (range) => { const a = ranged(f, link)(range); link.cut = undefined; return a; });
+  const seen = [];
+  const got = await t.net.get(f.spec, { deliver: true, onProgress: (n) => seen.push(n) });
+  same(got.buffer, f.data);
+  assert.deepEqual(t.from, ["", "bytes=4321-"]);
+  assert.equal(got.net, f.spec.gz, "no byte came twice");
+  assert.deepEqual(seen, [...seen].sort((a, b) => a - b), "the bar never goes back");
+  await finished(t, f);
+});
+
+for (const deliver of [true, false]) {
+  test(`the next visit goes on from the last whole part (${deliver ? "for the player" : "fetched ahead"})`, async () => {
+    const f = file("a.1.pck.gz", 9000);
+    const t = await cutBefore(f, 4321);
+    assert.equal(partsOf(t.store, "a.1.pck.gz"), 4);
+    assert.deepEqual(await t.net.stored([f.spec.url]), [], "a part of a file is no stored file");
+    assert.equal(await t.net.prune([f.spec.url]), 0, "this build's: it stays");
+    const seen = [];
+    const got = await t.net.get(f.spec, { deliver, onProgress: (...p) => seen.push(p) });
+    if (deliver) same(got.buffer, f.data);
+    assert.deepEqual(t.from, ["bytes=4000-"]);
+    assert.deepEqual(seen[0], [4000, f.spec.gz], "the bar starts at what is here");
+    assert.equal(got.net, f.spec.gz - 4000);
+    await finished(t, f);
+  });
+}
+
+test("a whole answer zipped otherwise than the page was told: what it decodes to decides", async () => {
+  const f = file("a.1.pck.gz", 9000);
+  for (const off of [-7, 7]) {
+    const t = setup([f]);
+    t.answers.set(f.spec.url, () => new Response(chunked(f.bytes), { headers: { "Content-Length": String(f.bytes.length) } }));
+    same((await t.net.get({ ...f.spec, gz: f.spec.gz + off }, { deliver: true })).buffer, f.data);
+    assert.equal(t.asked.length, 1);
+    await finished(t, f);
+  }
+});
+
+test("an answer that ends early without an error is a cut one", async () => {
+  const f = file("a.1.pck.gz", 9000);
+  const t = setup([f]);
+  t.answers.set(f.spec.url, (range) => (range ? ranged(f)(range) : new Response(chunked(f.bytes.slice(0, 4321)), { headers: { "Content-Length": String(f.spec.gz) } })));
+  same((await t.net.get(f.spec, { deliver: true })).buffer, f.data);
+  assert.deepEqual(t.from, ["", "bytes=4321-"]);
+  await finished(t, f);
+});
+
+test("a file called off keeps its parts, and the player's request goes on from them", async () => {
+  const f = file("planet.1.pck.gz", 9000);
+  const t = setup([f], { stallMs: 5000 });
+  const slow = halfway(f);
+  t.answers.set(f.spec.url, slow.answer);
+  const stop = new AbortController();
+  const ahead = t.net.get(f.spec, { deliver: false, signal: stop.signal });
+  await slow.half;
+  t.answers.set(f.spec.url, ranged(f));
+  stop.abort();
+  const needed = t.net.get(f.spec, { deliver: true });
+  await assert.rejects(ahead, /cancelled/);
+  same((await needed).buffer, f.data);
+  assert.deepEqual(t.from, ["", "bytes=5000-"]);
+  assert.deepEqual(t.warnings, []);
+  await finished(t, f);
+});
+
+test("called off while its parts are being read, a file asks for nothing and keeps them", async () => {
+  const f = file("a.1.pck.gz", 9000);
+  const t = await cutBefore(f, 4321);
+  const c = await t.store.open(CACHE);
+  const stop = new AbortController();
+  const match = c.match.bind(c);
+  let read = 0;   // (once to see what is there, once for the decoder)
+  c.match = async (r) => { if (String(r).endsWith("part=3") && ++read === 2) stop.abort(); return match(r); };
+  await assert.rejects(t.net.get(f.spec, { deliver: true, signal: stop.signal }), /cancelled/);
+  assert.deepEqual(t.asked, []);
+  assert.equal(partsOf(t.store, "a.1.pck.gz"), 4);
+});
+
+test("a page that went away with every part here, but no index entry, needs no request", async () => {
+  const f = file("a.1.pck.gz", 9000);
+  const t = setup([f]);
+  await t.net.get(f.spec, { deliver: false });
+  await (await t.store.open(CACHE)).delete(f.spec.url);
+  same((await t.net.get(f.spec, { deliver: true })).buffer, f.data);
+  assert.equal(t.asked.length, 1);
+  await finished(t, f);
+});
+
+test("a server without Range sends the whole file: it starts over with that answer", async () => {
+  const f = file("a.1.pck.gz", 9000);
+  const t = await cutBefore(f, 4321);
+  t.answers.set(f.spec.url, () => new Response(chunked(f.bytes)));
+  const got = await t.net.get(f.spec, { deliver: true });
+  same(got.buffer, f.data);
+  assert.deepEqual(t.from, ["bytes=4000-"], "its answer is used, not asked for again");
+  await finished(t, f);
+});
+
+const misfit = {
+  "from another byte": (f) => new Response(chunked(f.bytes.slice(4001)), { status: 206, headers: { "Content-Range": `bytes 4001-${f.spec.gz - 1}/${f.spec.gz}` } }),
+  "of another size": (f) => new Response(chunked(f.bytes.slice(4000)), { status: 206, headers: { "Content-Range": `bytes 4000-${f.spec.gz}/${f.spec.gz + 1}` } }),
+  "without a Content-Range": (f) => new Response(chunked(f.bytes.slice(4000)), { status: 206 }),
+  "that the browser would unzip": (f) => new Response(chunked(f.bytes.slice(4000)), { status: 206, headers: { "Content-Range": `bytes 4000-${f.spec.gz - 1}/${f.spec.gz}`, "Content-Encoding": "gzip" } }),
+  "416": (f) => new Response("", { status: 416, headers: { "Content-Range": `bytes */${f.spec.gz}` } }),
+};
+for (const [what, answer] of Object.entries(misfit)) {
+  test(`an answer that does not fit (${what}): the parts go, the file starts over`, async () => {
+    const f = file("a.1.pck.gz", 9000);
+    const t = await cutBefore(f, 4321);
+    let left = -1;
+    t.answers.set(f.spec.url, (range) => {
+      if (range) return answer(f);
+      left = partsOf(t.store, "a.1.pck.gz");
+      return new Response(chunked(f.bytes));
+    });
+    same((await t.net.get(f.spec, { deliver: true })).buffer, f.data);
+    assert.deepEqual(t.from, ["bytes=4000-", ""]);
+    assert.equal(left, 0, "nothing to mix with");
+    await finished(t, f);
+  });
+}
+
+test("parts a host had unzipped are no part of the shipped file", async () => {
+  const f = file("a.1.pck.gz", 9000);
+  const t = setup([f]);
+  t.answers.set(f.spec.url, () => new Response(broken(f.data, 4321)));
+  await assert.rejects(t.net.get(f.spec, { deliver: true }));
+  assert.deepEqual(t.from, ["", "", "", "", ""], "the first got further than any before, then four that did not");
+  assert.deepEqual(t.store.names(), [], "cut: nothing to go on from");
+  // left by a page that went away in the middle
+  for (const n of [2, 9]) {
+    const c = await t.store.open(CACHE);
+    for (let i = 0; i < n; i++) await c.put(`${f.spec.url}?part=${i}`, new Response(f.data.slice(i * PART, (i + 1) * PART)));
+    t.answers.set(f.spec.url, ranged(f));
+    t.from.length = 0;
+    await t.net.get(f.spec, { deliver: false });
+    assert.deepEqual(t.from, [""]);
+    await finished(t, f);
+    assert.equal(partsOf(t.store, "a.1.pck.gz"), Math.ceil(f.spec.gz / PART), "none of the old ones is left behind");
+    await t.net.drop([f.spec.url]);
+  }
+});
+
+test("a damaged part: the file starts over instead of failing for good", async () => {
+  const f = file("a.1.pck.gz", 9000);
+  const t = await cutBefore(f, 4321);
+  await (await t.store.open(CACHE)).put(`${f.spec.url}?part=2`, new Response(new Uint8Array(PART)));
+  same((await t.net.get(f.spec, { deliver: true })).buffer, f.data);
+  assert.deepEqual(t.from, ["bytes=4000-", ""]);
+  await finished(t, f);
+});
+
+test("a gap in the parts: only what lies before it counts", async () => {
+  const f = file("a.1.pck.gz", 9000);
+  const t = await cutBefore(f, 4321);
+  await (await t.store.open(CACHE)).delete(`${f.spec.url}?part=1`);
+  same((await t.net.get(f.spec, { deliver: true })).buffer, f.data);
+  assert.deepEqual(t.from, ["bytes=1000-"]);
+  await finished(t, f);
+});
+
+test("a link that breaks every few parts still brings the file", async () => {
+  const f = file("a.1.pck.gz", 12000);
+  const t = setup([f]);
+  t.answers.set(f.spec.url, (range) => ranged(f, { cut: Number(/\d+/.exec(range)?.[0] || 0) + 1500 })(range));
+  same((await t.net.get(f.spec, { deliver: true })).buffer, f.data);
+  assert.ok(t.asked.length > 4, `${t.asked.length} pieces`);
+  await finished(t, f);
+});
+
+test("one that breaks as often on a server without Range is given up after four tries", async () => {
+  const f = file("a.1.pck.gz", 12000);
+  const t = setup([f]);
+  t.answers.set(f.spec.url, () => { if (t.asked.length > 50) throw new Error("no end"); return new Response(broken(f.bytes, t.asked.length % 2 ? 1500 : 300)); });
+  await assert.rejects(t.net.get(f.spec, { deliver: true }));
+  assert.ok(t.asked.length <= 9, `${t.asked.length} requests`);
+});
+
+test("a server in trouble (503) leaves the parts alone", async () => {
+  const f = file("a.1.pck.gz", 9000);
+  const t = await cutBefore(f, 4321);
+  t.answers.set(f.spec.url, () => new Response("busy", { status: 503 }));
+  await assert.rejects(t.net.get(f.spec, { deliver: true }), /HTTP 503/);
+  assert.equal(partsOf(t.store, "a.1.pck.gz"), 4);
+  t.answers.set(f.spec.url, ranged(f));
+  same((await t.net.get(f.spec, { deliver: true })).buffer, f.data);
+  assert.equal(t.from.at(-1), "bytes=4000-");
+});
+
+test("a way to the server that fails every Range request does not shut the player out", async () => {
+  const f = file("a.1.pck.gz", 9000);
+  const t = await cutBefore(f, 4321);
+  t.answers.set(f.spec.url, (range) => { if (range) throw new TypeError("Failed to fetch"); return new Response(chunked(f.bytes)); });
+  same((await t.net.get(f.spec, { deliver: true })).buffer, f.data);
+  await finished(t, f);
+});
+
+test("offline the parts stay", async () => {
+  const f = file("a.1.pck.gz", 9000);
+  const t = await cutBefore(f, 4321);
+  t.answers.set(f.spec.url, () => { throw new TypeError("Failed to fetch"); });
+  await assert.rejects(t.net.get(f.spec, { deliver: true }), /Failed to fetch/);
+  assert.equal(partsOf(t.store, "a.1.pck.gz"), 4);
+});
+
+test("a file the store has refused leaves nothing behind when its link breaks too", async () => {
+  const f = file("a.1.pck.gz", 9000);
+  const t = setup([f], { quota: 2500 });
+  t.answers.set(f.spec.url, ranged(f, { cut: 6000 }));
+  await assert.rejects(t.net.get(f.spec, { deliver: true }));
+  assert.deepEqual(t.store.names(), [], "the saves need the room");
+});
+
+test("parts that leave the saves too little room do not stay", async () => {
+  const f = file("a.1.pck.gz", 9000);
+  const t = setup([f], { estimate: async () => ({ quota: 50e6, usage: 20e6 }) });
+  t.answers.set(f.spec.url, ranged(f, { cut: 4321 }));
+  await assert.rejects(t.net.get(f.spec, { deliver: true }));
+  assert.deepEqual(t.store.names(), []);
+});
+
+test("fetching ahead counts what is here already as room it does not need", async () => {
+  const f = file("a.1.pck.gz", 9000);
+  const head = 40 * 1024 * 1024;
+  const t = await cutBefore(f, 4321, [], { estimate: async () => ({ quota: head + f.spec.gz - 4000, usage: 0 }) });
+  await t.net.get(f.spec, { deliver: false });
+  assert.deepEqual(t.from, ["bytes=4000-"]);
+});
+
+test("parts of a file make room before any whole file", async () => {
+  const [f, whole, next] = [file("half.2.pck.gz", 6000), file("whole.2.pck.gz", 5000, 2), file("next.2.pck.gz", 5000, 3)];
+  const t = await cutBefore(f, 4321, [whole, next]);
+  await t.net.keep([f, whole, next].map((x) => x.spec.url));
+  await t.net.get(whole.spec, { deliver: false });
+  t.store.quota = t.store.used() + 1500;
+  await t.net.get(next.spec, { deliver: false });
+  assert.equal(partsOf(t.store, "half.2.pck.gz"), 0);
+  assert.deepEqual((await t.net.stored([whole.spec.url, next.spec.url])).length, 2, String(t.store.names()));
+});
+
+test("prune keeps this build's parts and drops an older build's", async () => {
+  const f = file("a.2.pck.gz", 9000);
+  const t = await cutBefore(f, 4321);
+  const c = await t.store.open(CACHE);
+  await c.put(`${BASE}a.1.pck.gz?part=0`, new Response("x"));
+  assert.equal(await t.net.prune([f.spec.url]), 1);
+  assert.ok(t.store.names().every((n) => n.startsWith("a.2.pck.gz?part=")) && partsOf(t.store, "a.2.pck.gz") === 4, String(t.store.names()));
+});
+
+test("the parts of a tab that is still storing are not another's to go on from; those of one that is gone are", async () => {
+  const f = file("planet.1.pck.gz", 9000);
+  const locks = new FakeLocks();
+  const { a, b, slow } = twoTabs(f, locks);
+  b.answers.set(f.spec.url, ranged(f));
+  const stop = new AbortController();
+  const first = a.net.get(f.spec, { deliver: false, signal: stop.signal });
+  await slow.half;
+  same((await b.net.get(f.spec, { deliver: true })).buffer, f.data);
+  assert.deepEqual(b.from, [""]);
+  stop.abort();
+  await assert.rejects(first, /cancelled/);
+  await settled(() => locks.held.size === 0);
+  same((await b.net.get(f.spec, { deliver: true })).buffer, f.data);
+  assert.deepEqual(b.from, ["", "bytes=5000-"]);
+});
+
+test("while an older shell starts offline its files stay, and those of builds before it go", async () => {
+  const f = file("core.4.pck.gz", 3000);
+  const { net, store } = setup([f]);
+  await net.get(f.spec, { deliver: false });
+  const c = await store.open(CACHE);
+  const put = async (n) => { for (const u of [`${n}?part=0`, n]) await c.put(BASE + u, new Response(new Uint8Array(700))); };
+  for (const n of ["core.1.pck.gz", "core.2.pck.gz", "packs/sky.2.pck.gz", "core.3.pck.gz", "index.3.wasm.gz"]) await put(n);
+  await c.put(`${BASE}packs/ship.2.pck.gz?part=0`, new Response("half of it: of no use offline"));
+  const own = await store.open("exolens-4.3.0-abc");   // v4.3 kept them with its shell
+  await own.put(`${BASE}core.2.pck.gz`, new Response("x"));
+  await own.put(`${BASE}core.1.pck.gz`, new Response("x"));
+  const old = ["core.2.pck.gz", "packs/sky.2.pck.gz", "packs/ship.2.pck.gz"].map((n) => BASE + n);
+  await net.prune([f.spec.url], old);
+  const left = [...new Set(store.names().map((n) => n.split("?")[0]))];
+  assert.deepEqual(left, ["core.2.pck.gz", "core.4.pck.gz", "packs/sky.2.pck.gz"]);
+  assert.deepEqual(store.names("exolens-4.3.0-abc"), ["core.2.pck.gz"]);
+  // they are still the first whole files to make room
+  const next = file("next.4.pck.gz", 1500, 2);
+  const t = setup([next], { caches: store });
+  await t.net.prune([f.spec.url, next.spec.url], old);
+  store.quota = store.used() + 500;
+  await t.net.get(next.spec, { deliver: false });
+  assert.deepEqual(await t.net.stored([f.spec.url, next.spec.url]), [f.spec.url, next.spec.url]);
+  assert.ok(!store.names().includes("core.2.pck.gz"), String(store.names()));
+  await net.prune([f.spec.url]);
+  assert.ok(store.names().every((n) => n.startsWith("core.4")), String(store.names()));
 });
