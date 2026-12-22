@@ -155,6 +155,8 @@ func test_no_script_or_scene_preloads_a_file_of_an_add_on() -> void:
 ## core or in its packs (a file the data does not name would be missing on the web without a word: the
 ## game asks exists() and shows less). PACK_WORLDS=all looks at every planet (minutes).
 func test_a_built_world_holds_only_files_of_core_and_its_packs() -> void:
+	# (the headless renderer, on leaving Mnemosyne and Lumen: a material goes before its mesh)
+	expect_error("Parameter \"material\" is null")
 	var groups := _groups()
 	var ids: Array = Planets.ORDER if OS.get_environment("PACK_WORLDS") == "all" else ["novaterra", "nyx", "architect"]
 	for id in ids:

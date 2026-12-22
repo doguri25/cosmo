@@ -155,6 +155,7 @@ func retry() -> void:
 	_refresh()
 
 func _reload() -> void:
+	Travel.turn_back(get_tree())   # (a warp under way starts over from where it left)
 	GameState.save_game()
 	JavaScriptBridge.eval("window.location.reload()")
 
