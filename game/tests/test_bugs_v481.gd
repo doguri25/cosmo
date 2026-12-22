@@ -93,3 +93,44 @@ func test_signs_and_notes_name_no_keys() -> void:
 			var t: String = Notes.text(id, level)
 			assert_true(keys.search(t) == null, "the note '%s' (%s): %s" % [id, level, t])
 	await _free(cw)
+
+# ------------------------------------------------------------------ looking with the mouse (C)
+func _world(cave: bool) -> Node:
+	var w = load("res://scripts/cave/cave_world.gd" if cave else "res://scripts/world/planet_world.gd").new()
+	w.headless_fast = true
+	w.set("auto_build" if cave else "auto_load", false)
+	tree.root.add_child(w)
+	if cave:
+		w.build("aether")
+	else:
+		await w.load_planet("aether")
+	return w
+
+## The death screen frees the pointer for its button. The world took that for the browser dropping the
+## lock, so after "다시 시작" the mouse no longer looked round until C was pressed again.
+func test_the_mouse_looks_again_after_a_death() -> void:
+	for cave in [false, true]:
+		GameState.reset()
+		var w = await _world(cave)
+		w.mouse_lock.set_locked(true)
+		w.mouse_lock.sync(0.0, false, Input.MOUSE_MODE_CAPTURED)   # held
+		GameState.apply_damage(1000.0, 0.0, "test")
+		assert_true(GameState.dead)
+		w._sync_mouse_lock(0.016)   # the death screen freed the pointer
+		w._sync_mouse_lock(0.016)
+		GameState.respawn()
+		assert_true(w.mouse_locked, "%s: still wanted while dead" % ("cave" if cave else "planet"))
+		assert_eq(w.mouse_lock.sync(0.016, w.ui_open or GameState.dead, Input.MOUSE_MODE_VISIBLE), Input.MOUSE_MODE_CAPTURED, "and asked for again")
+		await _free(w)
+
+## A cave entered while the mouse looked round: the pointer stayed held, but the cave did not know. The
+## first C did nothing there, and after a menu the mouse no longer looked round.
+func test_a_cave_knows_that_the_mouse_is_looking() -> void:
+	var real := MouseLock.pointer
+	MouseLock.pointer = func() -> int: return Input.MOUSE_MODE_CAPTURED
+	for cave in [true, false]:   # in, and out again
+		var w = await _world(cave)
+		assert_true(w.mouse_locked, "it goes on looking")
+		assert_eq(w.mouse_lock.toggle(), Input.MOUSE_MODE_VISIBLE, "C frees the pointer")
+		await _free(w)
+	MouseLock.pointer = real

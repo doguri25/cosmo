@@ -701,7 +701,7 @@ func open_picture_card(concept_id: String) -> Control:
 
 ## Asks the helper whether to change the pointer (a menu opened or closed, the browser lock).
 func _sync_mouse_lock(dt: float) -> void:
-	var want := mouse_lock.sync(dt, ui_open, Input.mouse_mode)
+	var want := mouse_lock.sync(dt, ui_open or GameState.dead, Input.mouse_mode)
 	if want >= 0:
 		Input.mouse_mode = want as Input.MouseMode
 
