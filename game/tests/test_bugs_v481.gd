@@ -95,15 +95,15 @@ func test_signs_and_notes_name_no_keys() -> void:
 	await _free(cw)
 
 # ------------------------------------------------------------------ looking with the mouse (C)
-func _world(cave: bool) -> Node:
+func _world(cave: bool, pid := "aether") -> Node:
 	var w = load("res://scripts/cave/cave_world.gd" if cave else "res://scripts/world/planet_world.gd").new()
 	w.headless_fast = true
 	w.set("auto_build" if cave else "auto_load", false)
 	tree.root.add_child(w)
 	if cave:
-		w.build("aether")
+		w.build(pid)
 	else:
-		await w.load_planet("aether")
+		await w.load_planet(pid)
 	return w
 
 ## The death screen frees the pointer for its button. The world took that for the browser dropping the
@@ -134,3 +134,47 @@ func test_a_cave_knows_that_the_mouse_is_looking() -> void:
 		assert_eq(w.mouse_lock.toggle(), Input.MOUSE_MODE_VISIBLE, "C frees the pointer")
 		await _free(w)
 	MouseLock.pointer = real
+
+# ------------------------------------------------------------------ words that fit where you are
+## Falling into Pyro's lava taught how to dive in it — and, said once only, never again at a real sea.
+func test_the_lava_sea_gives_no_diving_lesson() -> void:
+	var w = await _world(false, "pyro")
+	var under = w.find_child("Underwater", true, false)
+	var said := []
+	var hear := func(t: String): said.append(t)
+	Events.toast.connect(hear)
+	w.player.swimming = true
+	for kind in ["lava", "water"]:
+		w.player.liquid_kind = kind
+		under.update(0.016)
+		assert_eq(said.filter(func(t): return t.begins_with("잠수")).size(), 0 if kind == "lava" else 1, "the lesson on %s" % kind)
+	Events.toast.disconnect(hear)
+	await _free(w)
+
+## Off the lava's path the status panel said "용암에서는 안전" and, under it, "경로 밖 높은 곳으로".
+func test_the_eruption_panel_does_not_contradict_itself() -> void:
+	var er := Eruption.new()
+	er.phase = HazardEvent.ACTIVE
+	er.flow = LavaFlow.new()
+	er.lava_dist = 52.0
+	for safe in [true, false]:
+		er.safe_now = safe
+		var text := "\n".join(er.status_lines())
+		assert_true(text.contains("52 m"), "how far the lava is")
+		assert_eq(text.contains("용암에서는 안전"), safe, text)
+		assert_eq(text.contains("높은 곳으로"), not safe, text)
+	er.flow.free()
+	er.free()
+
+# ------------------------------------------------------------------ tools
+## The laser fired with the nose against a rock far from the pod: an engine error each frame (the beam is
+## a centimetre long there, less than look_at can tell apart at 600 m).
+func test_the_laser_beam_against_a_rock_far_out() -> void:
+	var beam := Node3D.new()
+	tree.root.add_child(beam)
+	for d in [Vector3.ZERO, Vector3(0, 0, -0.011), Vector3(0.011, 0, 0), Vector3(0, -0.02, 0), Vector3(3, 1, -7)]:
+		var from := Vector3(-232.4, 48.7, 610.9)
+		ToolFX.span(beam, from, from + d)
+		var along := -beam.global_transform.basis.y.normalized()   # the cylinder's top is at the emitter
+		assert_true(d == Vector3.ZERO or along.dot(d.normalized()) > 0.99, "the beam points along %s" % d)
+	await _free(beam)

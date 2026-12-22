@@ -158,8 +158,8 @@ func update(_dt: float) -> void:
 	var d := float(lq.get("depth", 0.0))
 	var under := k != "" and d > 0.0 and FOG.has(k)
 	var pl = world.get("player")
-	if not under and pl != null and pl.get("swimming") and not GameState.seen_notes.has("dive_hint"):
-		GameState.seen_notes["dive_hint"] = true   # how to see the swimmers: dive
+	if not under and pl != null and pl.get("swimming") and FOG.has(pl.get("liquid_kind")) and not GameState.seen_notes.has("dive_hint"):
+		GameState.seen_notes["dive_hint"] = true   # how to see the swimmers: dive (no lesson on lava: it burns)
 		Events.notify("잠수: 아래를 보며 앞으로 헤엄치면 물속으로 들어가요 · 위를 보며 헤엄치거나 %s 올라와요 · 숨이 모자라면 슈트가 더 내려가지 않아요" % ("점프 버튼으로" if InputMode.by_touch() else "Space로"))
 	if under != active or (under and k != kind):
 		_set_active(under, lq)
