@@ -23,8 +23,9 @@ const FRAMEBUFFER = 36160, READ_FB = 36008;
 const TEX0 = 33984, UNITS = 32;
 const TARGETS: Record<number, number> = { 3553: 0, 34067: 1, 32879: 2, 35866: 3 };   // 2D, cube, 3D, 2D array
 const SCISSOR_TEST = 3089, SIGNALED = 37145, UNSIGNALED = 37144, SYNC_STATUS = 37140;
-/** Frames a fence counts as not passed: a browser keeps at most three in flight. */
-export const FENCE_FRAMES = 3;
+/** Frames a fence counts as not passed. The engine keeps a set of 2D buffers (2 MB) for each: it would take
+    up a set again after three frames whatever the answer is, and two is what a phone keeps in flight. */
+export const FENCE_FRAMES = 2;
 
 type Loc = WebGLUniformLocation & { v?: number; a?: Float64Array; e?: number };
 type Prog = WebGLProgram & { epoch?: number };
@@ -311,6 +312,7 @@ export function filterState(gl: WebGL2RenderingContext): GlStats {
   g.drawArraysInstanced = (m: number, f: number, n: number, k: number) => { ready(); rDAI(m, f, n, k); };
   g.drawElementsInstanced = (m: number, n: number, t: number, o: number, k: number) => { ready(); rDEI(m, n, t, o, k); };
   g.drawRangeElements = (m: number, s: number, e: number, n: number, t: number, o: number) => { ready(); rDRE(m, s, e, n, t, o); };
-  g.beginTransformFeedback = (m: number) => { flushProg(); rTF(m); };
+  // (WebGL refuses an output buffer that is bound for vertices as well: what was unbound must be so by now)
+  g.beginTransformFeedback = (m: number) => { flushArr(); flushProg(); rTF(m); };
   return stats;
 }

@@ -14,7 +14,7 @@ import "./style.css";
 import { frontCanvas, glMode, type GlFront } from "./gl/front";
 import { trying } from "./gl/trying";
 import { prepareAll } from "./gl/programs";
-import { openRecipes, type RecipeFile } from "./gl/recipes";
+import { firstOf, openRecipes, type RecipeFile } from "./gl/recipes";
 import { startNebula } from "./nebula";
 import { choosePack, deviceHints, isHandheld, probeTextures } from "./packs";
 import { offlineNeeds, readBuildInfo, startServiceWorker, usesServiceWorker } from "./pwa";
@@ -173,8 +173,7 @@ function prepareShaders(front: GlFront, file: Promise<Got>): Promise<void> {
   const kept = () => mark.busy(false);   // (a page that is closed, reloaded or put away has not died of it)
   window.addEventListener("pagehide", kept);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") kept(); });
-  let lost = false;
-  front.gl.canvas.addEventListener("webglcontextlost", () => { lost = true; });
+  front.gl.canvas.addEventListener("webglcontextlost", () => mark.lost());
   return new Promise((ready) => {
     void (async () => {
       try {
@@ -183,18 +182,19 @@ function prepareShaders(front: GlFront, file: Promise<Got>): Promise<void> {
         const recipes = openRecipes(recorded, front.gl.getParameter(front.gl.MAX_UNIFORM_BLOCK_SIZE) as number);
         got.buffer = null;
         front.recipes = recipes.length;
+        const first = firstOf(recorded);
         let made = 0;
         await prepareAll(front.programs, recipes, {
-          stopped: () => lost,
+          stopped: () => front.gl.isContextLost(),
           inFlight: () => {
-            const n = st.state === "loading" ? 4 : atRest(made < recorded.first);
+            const n = st.state === "loading" ? 4 : atRest(made < first);
             mark.busy(n > 0 && document.visibilityState === "visible");
             return n;
           },
           onProgress: (n) => {
             made = n;
-            if (n >= recorded.first) ready();
-            else if (st.progress >= 1 && st.state === "loading") setStatus(`화면을 준비하는 중… ${Math.floor((n / recorded.first) * 10) * 10}%`);
+            if (n >= first) ready();
+            else if (st.progress >= 1 && st.state === "loading") setStatus(`화면을 준비하는 중… ${Math.floor((n / first) * 10) * 10}%`);
           },
         });
       } catch (e) {
@@ -202,7 +202,6 @@ function prepareShaders(front: GlFront, file: Promise<Got>): Promise<void> {
       }
       kept();
       ready();
-      if (lost && st.state === "loading") reloadOnce();   // (the engine cannot start on a lost context)
     })();
   });
 }
@@ -321,6 +320,12 @@ async function boot() {
   engine.preloadFile(packData.buffer, packPath);
   packData.buffer = null;
   await Promise.race([shaders, new Promise((r) => window.setTimeout(r, packData.source === "network" ? PREPARE_WAIT_MS : PREPARE_WAIT_STORED_MS))]);
+  // The canvas had its context during the whole download: a phone may have taken it back since (another app in
+  // front, too little memory). The engine cannot start on a lost one, and a page gets a new one by loading again.
+  if (front?.gl.isContextLost()) {
+    if (reloadOnce()) return;
+    throw new Error("그래픽 장치와의 연결이 끊겼습니다. 다른 앱을 닫고 다시 시도해 주세요.");
+  }
   const args = Array.isArray(cfg["args"]) ? (cfg["args"] as string[]) : [];
   await engine.start({ args: ["--main-pack", packPath, ...args], onExit });
   finish();

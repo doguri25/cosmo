@@ -56,6 +56,16 @@ test("random calls: every draw, clear, upload and answer is the same as without 
   assert.ok(with_ < without * 0.85, `${with_} of ${without} calls are left`);
 });
 
+test("a skinned body's output buffer is let go before the next body is skinned", () => {
+  const f = fakeGl(), gl = f.gl;
+  filterState(gl);
+  const out = gl.createBuffer();
+  gl.bindBuffer(T.ARRAY, out); gl.bufferData(T.ARRAY, 64); gl.bindBuffer(T.ARRAY, null);
+  gl.bindBufferBase(T.FEEDBACK, 0, out);
+  gl.beginTransformFeedback(0);
+  assert.match(f.log.at(-1), / ok$/);
+});
+
 test("what the engine does for a run of instanced draws sends the draws and little more", () => {
   const f = fakeGl(), gl = f.gl;
   filterState(gl);
@@ -91,8 +101,8 @@ test("no question waits for the graphics process: scissor test, framebuffer, fen
   assert.equal(gl.getSyncParameter(s, 37140), 37144, "just made: the buffers behind it are in use");
   stats.frame += 1;
   assert.equal(gl.getSyncParameter(s, 37140), 37144);
-  stats.frame += 2;
-  assert.equal(gl.getSyncParameter(s, 37140), 37145, "three frames later they are free");
+  stats.frame += 1;
+  assert.equal(gl.getSyncParameter(s, 37140), 37145, "two frames later they are free");
   gl.deleteSync(s);
   assert.equal(f.calls.fenceSync || 0, 0);
   assert.equal(f.calls.getSyncParameter || 0, 0);

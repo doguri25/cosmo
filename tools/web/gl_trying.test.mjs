@@ -22,6 +22,18 @@ test("an app closed while nothing is made has not died of it", () => {
   assert.equal(trying(s).may, true);
 });
 
+test("a page put away or reloaded after its graphics context was lost keeps the mark", () => {
+  const s = store();
+  const t = trying(s);
+  t.busy(true);
+  t.lost();
+  t.busy(false);   // (the reload that follows says so)
+  assert.equal(trying(s).may, false, "making them cost the context: not this time");
+  const quiet = trying(s);
+  quiet.lost();
+  assert.equal(s.size(), 0, "a context lost while nothing is made is not their doing");
+});
+
 test("no storage, or one that throws: programs are made", () => {
   assert.equal(trying(null).may, true);
   const bad = trying({ getItem() { throw new Error("no"); }, setItem() { throw new Error("no"); }, removeItem() { throw new Error("no"); } });

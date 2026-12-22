@@ -1,8 +1,8 @@
 // Records the shader programs a first visit links, for web/shaders/<kind>.json.gz (finish_web.py ships it,
 // web/src/gl/ makes the programs while the game downloads).
-// Usage: node tools/web/record_shaders.mjs <mobile|desktop> [part] [out.json]
-//   part: visit (the intro, the title, the first landing and a minute there) or a planet's id (a landing
-//   there), with more of the page's query after a + (verdant+cave=1, novaterra+perf=warp)
+// Usage: node tools/web/record_shaders.mjs <mobile|desktop> [part]
+//   part: visit (the intro, the title, the first landing and a minute there), intro (the intro and the title
+//   without what they warm up behind their pictures), or a planet's id (a landing there), with more of the page's query after a + (verdant+cave=1, novaterra+perf=warp)
 //   without parts: puts the parts recorded before (build/shaders/<kind>.*.json) together and writes the file
 // A phone's sources differ from a desktop's (quality, texture formats), not from one phone to the next: a
 // source that differs after all is made as before v4.9.
@@ -31,8 +31,9 @@ function gameShaders() {
 }
 
 if (!part) {
-  // first what a first visit cannot do without: the intro's, the first landing's, what is seen there. Then
-  // what the title warms up, and what the other parts link beyond that (each as often as one part does)
+  // first what a first visit cannot do without: the intro's own, the first landing's, what is seen there. Then
+  // what the intro and the title warm up behind their pictures (with nothing drawn they get to all of it), and
+  // what the other parts link beyond that (each as often as one part does)
   const have = new Map(), list = [];
   const add = (name, all) => {
     const seen = new Map();
@@ -45,11 +46,11 @@ if (!part) {
   };
   const read = (name) => JSON.parse(fs.readFileSync(path.join(dir, `${kind}.${name}.json`), "utf8"));
   const visited = read("visit");
-  add("intro", visited.filter((r) => r.scene === "" || r.scene === "intro"));
+  add("intro", read("intro"));
   add("novaterra", read("novaterra"));
   add("world", visited.filter((r) => r.scene === "world"));
   const first = list.length;
-  add("title", visited);
+  add("warmed", visited);
   for (const f of fs.readdirSync(dir).filter((f) => f.startsWith(`${kind}.`)).sort()) add(f, read(f.split(".")[1]));
   const out = path.join(root, `web/shaders/${kind}.json.gz`);
   fs.mkdirSync(path.dirname(out), { recursive: true });
@@ -72,16 +73,18 @@ if (kind === "mobile") await ctx.addInitScript(HIDE_S3TC);
 await ctx.addInitScript(() => { for (const k of ["drawArrays", "drawElements", "drawArraysInstanced", "drawElementsInstanced", "drawRangeElements"]) WebGL2RenderingContext.prototype[k] = () => {}; });
 const page = await ctx.newPage();
 const scene = (s) => page.waitForFunction((s) => window.__exolens && window.__exolens.scene === s, s, { timeout: 420000, polling: 200 });
-const visit = part === "visit", [planet, extra] = part.split("+");
-await page.goto(`http://localhost:${port}/index.html?sw=0&gl=record&seed=1234${visit ? "" : `&planet=${planet}&skip_intro=1${extra ? `&${extra}` : ""}`}`);
-if (visit) {
+const visit = part === "visit", intro = part === "intro", [planet, extra] = part.split("+");
+await page.goto(`http://localhost:${port}/index.html?sw=0&gl=record&seed=1234${visit ? "" : intro ? "&prewarm=0" : `&planet=${planet}&skip_intro=1${extra ? `&${extra}` : ""}`}`);
+if (visit || intro) {
   await scene("title");
-  await page.waitForTimeout(10000);
-  for (let i = 0; i < 60 && (await page.evaluate(() => window.__exolens.scene)) === "title"; i++) { await page.keyboard.press("Enter"); await page.waitForTimeout(1000); }
+  await page.waitForTimeout(intro ? 3000 : 10000);
+  for (let i = 0; visit && i < 60 && (await page.evaluate(() => window.__exolens.scene)) === "title"; i++) { await page.keyboard.press("Enter"); await page.waitForTimeout(1000); }
 }
-await scene(/cave=1/.test(extra || "") ? "cave" : "world");
-await page.waitForTimeout(extra ? 25000 : 8000);
-for (const key of ["w", "d", "w", "a"]) { await page.keyboard.down(key); await page.waitForTimeout(4000); await page.keyboard.up(key); await page.waitForTimeout(1000); }
+if (!intro) {
+  await scene(/cave=1/.test(extra || "") ? "cave" : "world");
+  await page.waitForTimeout(extra ? 25000 : 8000);
+}
+for (const key of intro ? [] : ["w", "d", "w", "a"]) { await page.keyboard.down(key); await page.waitForTimeout(4000); await page.keyboard.up(key); await page.waitForTimeout(1000); }
 const list = await page.evaluate(() => window.__exolens_gl_recorded());
 fs.writeFileSync(path.join(dir, `${kind}.${part.replace(/[^a-z0-9]+/g, "-")}.json`), JSON.stringify(list));
 console.log(`${kind} ${part}: ${list.length} programs; ${JSON.stringify(await page.evaluate(() => window.__exolens_gl()))}`);

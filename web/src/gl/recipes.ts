@@ -17,6 +17,9 @@ export interface RecipeFile {
     lights fit a uniform block. Recorded where 256 do. */
 const LIGHTS = "#define MAX_LIGHTS 256", FEWER_LIGHTS = "#define MAX_LIGHTS 64";
 
+/** How many are the first visit's (a file that does not say: all). */
+export const firstOf = (file: RecipeFile): number => file.first ?? file.programs?.length ?? 0;
+
 /** Each source is put together when it is wanted: all of them at once would be 60 MB of text.
     `block`: the device's MAX_UNIFORM_BLOCK_SIZE. */
 export function openRecipes(file: RecipeFile, block = 65536): (() => Recipe)[] {

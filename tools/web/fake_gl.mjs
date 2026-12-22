@@ -101,7 +101,7 @@ export function fakeGl() {
     pixelStorei: (p, v) => { s.misc[`store${p}`] = [v]; },
     getParameter: (p) => ({ 36006: s.draw, 36010: s.read, 35725: s.prog, 34964: s.buf[T.ARRAY] || null, 34016: s.unit, 34229: s.vao === vao0 ? null : s.vao, 3089: !!s.caps[3089] })[p] ?? null,
     fenceSync: () => obj("sync"), getSyncParameter: () => 37145, deleteSync: () => {}, isSync: () => true,
-    beginTransformFeedback: () => { log.push(`feedback ${id(s.prog)}`); }, endTransformFeedback: () => {}, bindTransformFeedback: () => {},
+    beginTransformFeedback: () => { const out = s.base[`${T.FEEDBACK}/0`]?.buffer; log.push(`feedback ${id(s.prog)} ${out && s.buf[T.ARRAY] === out ? "INVALID_OPERATION: the output is bound for vertices too" : "ok"}`); }, endTransformFeedback: () => {}, bindTransformFeedback: () => {},
     clear: (m) => { log.push(`clear ${m} ${id(s.draw)} ${JSON.stringify([s.misc.clearColor, s.misc.clearDepth, s.misc.colorMask, s.misc.depthMask, s.misc.scissor, s.caps[3089]])}`); },
     blitFramebuffer: () => { log.push(`blit ${id(s.read)} ${id(s.draw)}`); },
     drawArrays: (...a) => { log.push(`draw ${a} ${pic()}`); }, drawElements: (...a) => { log.push(`elements ${a} ${pic()}`); },
