@@ -116,6 +116,8 @@ var menu_drawer: PanelContainer
 var _menu_grid: GridContainer
 var _menu_items := {}             # id -> Button (map, terminal, flashlight, help, settings)
 var _warn_time := 0.0
+var _warn_text := ""
+var _warn_left := 0.0       # s until the hazard starts (the band stays at least 4 s)
 var _band_on_top := false   # portrait: the band at the top between the columns (no room under the panels)
 var _glitch := false
 var _note_queue: Array = []       # waiting banners: [title, body, concept, note id]
@@ -566,8 +568,13 @@ func _place_edu_card(sz: Vector2) -> float:
 	if card != science_card or _banner_lines <= 1:
 		_card_fold_h = ch
 	if _mode == "portrait":
-		var under := maxf(top, _vitals_bottom() + 8.0)
-		if under + _card_fold_h <= sz.y * 0.25:
+		# (v4.8: and above a hazard band under the panels — with the rocket suit's fuel row the card ran into
+		# it on an iPhone SE; the gap to the vitals gives a little before the card goes up over them)
+		var last := sz.y * 0.25
+		if warn_band.visible and not _band_on_top:
+			last = minf(last, warn_band.position.y - 2.0)
+		var under := minf(maxf(top, _vitals_bottom() + 8.0), last - _card_fold_h)
+		if under >= maxf(top, _vitals_bottom() - 2.0):
 			top = under
 	if card == science_card and _banner_lines > 1:
 		ch = _fit_banner_lines(top, sz)
@@ -1528,6 +1535,8 @@ func _process(dt: float) -> void:
 	alert_panel.visible = hazard_icons.text != ""
 	if _warn_time > 0.0:
 		_warn_time -= dt
+		_warn_left -= dt
+		_show_warning()
 		warn_band.modulate.a = 0.8 + 0.2 * sin(Time.get_ticks_msec() * 0.012)
 		if _warn_time <= 0.0:
 			warn_band.visible = false
@@ -1965,11 +1974,19 @@ func _on_toast(text: String, icon_path: String = "") -> void:
 		old.queue_free()
 
 func _on_warning(_id: String, seconds: float, text: String) -> void:
-	warn_banner.text = "경보 · %s  (%d초)" % [text, int(ceil(seconds))]
-	warn_band.visible = true
+	_warn_text = text
+	_warn_left = seconds
 	_warn_time = maxf(4.0, seconds)
+	_show_warning()
+	warn_band.visible = true
 	_mission_left = 0.0   # the band says it: the mission and the lens line fold
 	_show_mission(false)
+
+func _show_warning() -> void:
+	var n := int(ceil(_warn_left))
+	var t := "경보 · %s  (%d초)" % [_warn_text, n] if n > 0 else "경보 · " + _warn_text
+	if warn_banner.text != t:
+		warn_banner.text = t
 
 ## Reticle mode = the world's tool; heat, hits and resistance come from its ExplorerTools.
 func _update_reticle(cur: String, dt: float) -> void:

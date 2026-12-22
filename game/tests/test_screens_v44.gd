@@ -162,6 +162,27 @@ func test_hud_panels_do_not_overlap_with_touch() -> void:
 		got[0].queue_free()
 		await tree.process_frame
 
+## v4.8: the rocket suit's fuel row makes the vitals one row taller: on an iPhone SE the science card under
+## them ran 6 px into the hazard band.
+func test_the_card_keeps_off_the_band_with_a_rocket_suit() -> void:
+	GameState.reset()
+	GameState.set_item("rocket_suit", 4)
+	for s in SCREENS:
+		var sz := logical(s[1], s[2])
+		var got: Array = await _hud_on(sz, minf(s[1], s[2]) / 720.0)
+		var hud = got[1]
+		_busy(hud)
+		for i in 4:
+			await tree.process_frame
+		await tree.create_timer(0.3).timeout
+		assert_true(hud.rocket_box.visible, "%s: the fuel row" % s[0])
+		var band: Rect2 = hud.warn_band.get_global_rect()
+		var card: Rect2 = hud.science_card.get_global_rect()
+		assert_false(band.intersects(card), "%s: the card %s keeps off the band %s" % [s[0], card, band])
+		got[0].queue_free()
+		await tree.process_frame
+	GameState.reset()
+
 # ------------------------------------------------------------------ fingers
 class StubPlayer extends RefCounted:
 	var yaw := 0.0

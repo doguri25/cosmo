@@ -39,7 +39,7 @@ const REGIONS := {
 	],
 	"aether": [
 		{"id": "main", "name": "수정 협곡", "desc": "발광 바다와 수정 협곡 사이로 조석 역류강이 흐르는 첫 착륙지."},
-		{"id": "tidal", "name": "조석 평원", "desc": "두 달이 끌어당기는 바다가 하루 두 번 드나드는 넓은 갯벌 평원.",
+		{"id": "tidal", "name": "조석 평원", "desc": "거대한 행성이 끌어당기는 바다가 하루 두 번 드나드는 넓은 갯벌 평원.",
 			"hazards": ["tidal_surge"], "disasters": ["tsunami"],
 			"species": ["lumina_mycelia", "helio_lotus", "aether_drifter", "tide_mycelia"],
 			"weather_weights": {"clear": 0.4, "rain": 0.25, "dust": 0.3, "spore": 0.05},

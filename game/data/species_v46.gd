@@ -141,7 +141,7 @@ const VARIANTS := [
 	{"id": "plume_lotus", "base": "frost_lotus", "planet": "glacies", "zone": "ocean", "scale_mult": 0.8, "color": "#a5b4fc", "wavelength": "445nm",
 		"name": "서리깃 수정화", "latin": "Glacioflora plumosa", "biome": "액체 메탄 만",
 		"desc": "꽃잎 가장자리에 깃털 같은 서리가 자라는 작은 수정화.",
-		"deep_note": "차가운 공기 속 기체가 액체를 거치지 않고 곧바로 얼음 결정이 되어 꽃잎에 쌓인다(승화). 겨울 유리창의 성에도 이렇게 생긴다."},
+		"deep_note": "차가운 공기 속 기체가 액체를 거치지 않고 곧바로 얼음 결정이 되어 꽃잎에 쌓인다(증착). 겨울 유리창의 성에도 이렇게 생긴다."},
 	{"id": "ember_lantern", "base": "spore_lantern", "planet": "glacies", "zone": "plains", "scale_mult": 0.8, "color": "#fb923c", "wavelength": "610nm",
 		"name": "숯불 랜턴초", "latin": "Luciferis carbonaria", "biome": "빙하 평원 바람그늘",
 		"desc": "주황빛 씨앗 주머니로 둘레의 눈을 동그랗게 녹여 놓는 작은 랜턴초.",
