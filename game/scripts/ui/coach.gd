@@ -90,6 +90,10 @@ func _show_step(i: int) -> void:
 func watch(world: Node, dt: float) -> void:
 	if not active():
 		return
+	if not on_touch and InputMode.by_touch():   # a finger plays on a touch laptop: its words from here on
+		on_touch = true
+		if _wait <= 0.0:
+			text_label.text = STEPS[step]["touch"]
 	if _wait > 0.0:
 		_wait -= dt
 		if _wait <= 0.0:

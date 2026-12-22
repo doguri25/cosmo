@@ -326,6 +326,7 @@ func _size_for_touch(sz: Vector2) -> void:
 	minimap.custom_minimum_size = Vector2(_map_px, _map_px)
 	_radar.offset_left = -(16.0 + _map_px + 16.0)
 	_radar.offset_right = -16.0
+	_radar.offset_bottom = _radar.offset_top   # (as tall as its map again when that shrinks: the counters stand right under it)
 	_hot_px = _fp(HOT_PX) if on else maxf(HOT_PX, UIStyle.finger)
 	_show_tool_tags()
 	var any: Label = _tool_tags["scanner"]
@@ -1909,7 +1910,7 @@ func tick_coach(dt: float) -> void:
 		_coach_due = false
 		GameState.coach_pending = false
 		_shelve_cards()
-		coach.start(touch != null)
+		coach.start(touch != null or InputMode.by_touch())
 		return
 	coach.visible = not busy and not warn_band.visible
 	if coach.visible:

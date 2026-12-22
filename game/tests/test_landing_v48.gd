@@ -215,6 +215,17 @@ func test_the_guide_speaks_of_fingers_or_of_keys() -> void:
 	got = await _land(P.DEVICES[1], true)
 	assert_true(got[0].coach.text_label.text.contains("손가락"), "a phone its fingers")
 
+## A finger that plays on a touch laptop turns the guide's words at once.
+func test_the_guide_changes_its_words_for_a_finger() -> void:
+	var got: Array = await _land(P.DEVICES[9], true)
+	var c: Coach = got[0].coach
+	assert_true(c.text_label.text.contains("화살표"), "keys at first: %s" % c.text_label.text)
+	load("res://scripts/player/input_mode.gd").fingers = true   # (TouchControls.show_controls)
+	_run(got[0], 0.1)
+	assert_true(c.text_label.text.contains("손가락"), "then the finger: %s" % c.text_label.text)
+	assert_eq(c.step, 0, "the same step")
+	load("res://scripts/player/input_mode.gd").reset()
+
 func test_nothing_else_talks_while_the_guide_does() -> void:
 	var got: Array = await _land(P.DEVICES[1], true)
 	var hud = got[0]
