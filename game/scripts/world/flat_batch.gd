@@ -14,6 +14,28 @@ const SHADERS := {false: "res://shaders/flat.gdshader", true: "res://shaders/fla
 const NAME := "Flat"
 enum Slot {NONE, CLOTH, GLOW}
 
+static var reads := 0          # surfaces read back so far (tests)
+static var _kept = null        # Mesh -> {surface: its arrays} while keep(true)
+
+## A mesh is read back from the graphics card, which the browser waits for (0.6 ms a surface: 0.4 s for the
+## town's twelve vendors), and the town's vendors and citizens share their models: between keep(true) and
+## keep(false) each surface is read once.
+static func keep(on: bool) -> void:
+	_kept = {} if on else null
+
+static func keeping() -> bool:
+	return _kept != null
+
+## surface_get_arrays(). Others may get the same arrays: change a duplicate.
+static func arrays(mesh: Mesh, s: int) -> Array:
+	if _kept != null and _kept.has(mesh) and _kept[mesh].has(s):
+		return _kept[mesh][s]
+	reads += 1
+	var a := mesh.surface_get_arrays(s)
+	if _kept != null:
+		_kept.get_or_add(mesh, {})[s] = a
+	return a
+
 ## Whether a material is one colour all over: nothing the vertices could not carry.
 static func is_flat(m: Material) -> bool:
 	var b := m as StandardMaterial3D
@@ -72,7 +94,7 @@ static func shifted(indices, base: int, n: int) -> PackedInt32Array:
 			out[i] = base + i
 		return out
 	if base == 0:
-		return indices
+		return (indices as PackedInt32Array).duplicate()
 	out = (indices as PackedInt32Array).duplicate()
 	for i in out.size():
 		out[i] += base
@@ -130,7 +152,7 @@ static func merge(root: Node3D, moving: Array = [], slots: Dictionary = {}, cell
 
 static func _add(batches: Dictionary, mi: MeshInstance3D, s: int, x: Transform3D, slots: Dictionary) -> void:
 	var m := mi.get_active_material(s)
-	var a: Array = mi.mesh.surface_get_arrays(s)
+	var a := arrays(mi.mesh, s)
 	var verts: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
 	var flat := is_flat(m)
 	var two_sided := flat and (m as BaseMaterial3D).cull_mode == BaseMaterial3D.CULL_DISABLED
@@ -160,6 +182,7 @@ static func _add(batches: Dictionary, mi: MeshInstance3D, s: int, x: Transform3D
 		if a[Mesh.ARRAY_TANGENT] != null:
 			var t: PackedFloat32Array = a[Mesh.ARRAY_TANGENT]
 			if not basis.is_equal_approx(Basis.IDENTITY):
+				t = t.duplicate()
 				for i in verts.size():
 					var d := (basis * Vector3(t[i * 4], t[i * 4 + 1], t[i * 4 + 2])).normalized()
 					t[i * 4] = d.x

@@ -207,3 +207,52 @@ func test_the_worlds_part_of_step_two() -> void:
 		await tree.process_frame
 	GameState.perf_step = old
 	RenderBudget.mobile_override = -1
+
+## The title of a second visit warms about five draws before Start is pressed, the loading screen the rest:
+## the dear ones first — each lit shader, then their other light states — and the unshaded ones (contact
+## shadows, jobs, the horizon: a third of the time each) last. In the order of distance the new unshaded
+## ones, at 0 m, pushed the water and the rocks into the loading screen (a phone's second visit: +1.3 s).
+func test_the_title_warms_the_dear_shaders_first() -> void:
+	for q in ["low", "high"]:
+		for start in ["novaterra", "verdant", "glacies"]:
+			Warmup.release()
+			var ranks := []
+			var seen := {}
+			var plain := 0
+			for it in WarmupPre.build_queue(start, q):
+				if it.has("warp") or it["state"] == "shadow":
+					continue
+				var r: Dictionary = it["r"]
+				if not r.get("first", {}).get(start, []).has(it["state"]):
+					break   # (the first frame's draws are over)
+				var path: String = r.get("shader", "")
+				if path == "":
+					continue
+				if _unshaded(path):
+					ranks.append(2)
+					plain += 1
+				else:
+					ranks.append(1 if seen.has(path) else 0)
+					seen[path] = true
+			var sorted := ranks.duplicate()
+			sorted.sort()
+			assert_true(seen.size() >= 3, "%s %s: lit shaders in the first frame (%d)" % [start, q, seen.size()])
+			assert_true(plain >= 2, "%s %s: unshaded ones too (%d)" % [start, q, plain])
+			assert_eq(ranks, sorted, "%s %s: a lit shader, a second draw of one, an unshaded one" % [start, q])
+	Warmup.release()
+
+func _unshaded(path: String) -> bool:
+	return RegEx.create_from_string("render_mode[^;]*\\bunshaded\\b").search((load(path) as Shader).code) != null
+
+## WarmupPre.PLAIN names every unshaded shader of a first frame, on any planet, and no lit one.
+func test_the_list_of_unshaded_shaders_is_complete() -> void:
+	var found := {}
+	for q in ["low", "high"]:
+		for r in Warmup.recorded(q):
+			if not r.get("first", {}).is_empty() and r.has("shader") and _unshaded(r["shader"]):
+				found[r["shader"]] = true
+	var a := found.keys()
+	var b := WarmupPre.PLAIN.duplicate()
+	a.sort()
+	b.sort()
+	assert_eq(b, a)

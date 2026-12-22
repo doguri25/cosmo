@@ -70,6 +70,7 @@ func build(w: Node) -> void:
 	world = w
 	name = "Market"
 	var hf: HeightField = w.hf
+	FlatBatch.keep(true)   # (vendors and citizens share their models: each is read back once)
 	var k := 0
 	for side in [-1, 1]:
 		for z in STALL_Z:
@@ -121,6 +122,7 @@ func build(w: Node) -> void:
 		GameState.seed_for("novaterra:crowd"), {"spots": activity_spots(), "benches": BENCHES, "world": w, "area": NAV_AREA})
 	for i in vendors.size():
 		crowd.jobs.fix(vendors[i]["at"] + Vector3(0, JOB_Y, 0), VENDOR_JOBS[i])
+	FlatBatch.keep(false)
 
 ## Walking loops, kept clear of the stalls, baskets, holo signs, NPCs and the landing pod
 ## (test_crowd_clears_obstacles_and_walks_smoothly): two street loops between the stall

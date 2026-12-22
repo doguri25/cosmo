@@ -159,6 +159,10 @@ func _begin() -> void:
 ## on a phone, the view all round put first pushed what is at hand out of the intro's cuts and into a
 ## longer loading screen, and a first visit compiled nothing turning round.
 const AROUND_EARLY := ["high"]
+## v4.8: the unshaded shaders of a first frame (a third of a lit one's time to compile, less in a batch):
+## last of its draws. A title warms about five on a phone's second visit before Start is pressed.
+const PLAIN := ["res://shaders/contact_shadow.gdshader", "res://shaders/crowd_jobs.gdshader", "res://shaders/horizon.gdshader",
+	"res://shaders/rim.gdshader", "res://shaders/godray.gdshader"]
 static func build_queue(start: String, q: String) -> Array:
 	var rec: Array = Warmup.recorded(q)
 	var mine := []
@@ -176,10 +180,23 @@ static func build_queue(start: String, q: String) -> Array:
 			queued[r["sig"] + "#shadow"] = true
 		out.append({"r": r, "state": st})
 		queued[r["sig"] + "#" + st] = true
-	for r in mine:   # the first frame's draws first
+	var again := []   # the first frame's draws first: each lit shader once, their other draws and light states,
+	var plain := []   # then the unshaded ones
+	var shaders := {}
+	for r in mine:
 		for st in r.get("first", {}).get(start, []):
-			if not Warmup.drawn_in(r["sig"], st):
+			if Warmup.drawn_in(r["sig"], st):
+				continue
+			var key: String = r.get("shader", r["sig"])
+			if PLAIN.has(key):
+				plain.append([r, st])
+			elif shaders.has(key):
+				again.append([r, st])
+			else:
+				shaders[key] = true
 				add.call(r, st)
+	for it in again + plain:
+		add.call(it[0], it[1])
 	for r in mine:   # v4.7 P: then the view all round the landing spot (high: AROUND_EARLY)
 		if AROUND_EARLY.has(q) and float(r["planets"][start]) > 0.0:
 			for st in r.get("around", {}).get(start, []):

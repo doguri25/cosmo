@@ -541,7 +541,7 @@ static func merge_film(mesh: Mesh, skin_ref: Color) -> ArrayMesh:
 			if is_card(m.resource_name if m else "") != pass_cards:
 				continue
 			flags = mesh.surface_get_format(s) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS
-			var a: Array = mesh.surface_get_arrays(s)
+			var a := FlatBatch.arrays(mesh, s)
 			var sv: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
 			var base: int = (acc[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
 			acc[Mesh.ARRAY_VERTEX].append_array(sv)
@@ -912,7 +912,7 @@ static func foot_points(mesh: Mesh) -> Array:
 	var lo := INF
 	var verts := []
 	for s in mesh.get_surface_count():
-		for v in mesh.surface_get_arrays(s)[Mesh.ARRAY_VERTEX]:
+		for v in FlatBatch.arrays(mesh, s)[Mesh.ARRAY_VERTEX]:
 			verts.append(v)
 			lo = minf(lo, v.y)
 	var heel := Vector3(0, lo, INF)
@@ -965,7 +965,7 @@ static func merge_surfaces(mesh: Mesh, skin_ref: Color) -> ArrayMesh:
 	var tans := PackedFloat32Array()
 	var keep_uv := true
 	for s in mesh.get_surface_count():
-		var a: Array = mesh.surface_get_arrays(s)
+		var a := FlatBatch.arrays(mesh, s)
 		var sv: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
 		if a[Mesh.ARRAY_TEX_UV] == null or (a[Mesh.ARRAY_TEX_UV] as PackedVector2Array).size() != sv.size():
 			keep_uv = false

@@ -135,3 +135,67 @@ func test_stalls_keep_their_cloths() -> void:
 			assert_eq(Color(mat.get_shader_parameter("cloth")).to_html(false), Market.CLOTH[k % Market.CLOTH.size()].substr(1), "stall %d's cloth" % k)
 	w.queue_free()
 	await tree.process_frame
+
+## A turned, a mirrored and a plain part: one colour, and one with a texture (it keeps its tangents).
+func _parts(meshes: Array) -> Node3D:
+	var root := Node3D.new()
+	for i in meshes.size():
+		for x in [Transform3D.IDENTITY, Transform3D(Basis(Vector3(1, 1, 0).normalized(), 1.1), Vector3(2, 0, i)), Transform3D(Basis.from_scale(Vector3(-1, 1, 1)), Vector3(-2, 0, i))]:
+			var mi := MeshInstance3D.new()
+			mi.mesh = meshes[i]
+			mi.transform = x
+			root.add_child(mi)
+	return root
+
+func _merged_arrays(root: Node3D) -> Array:
+	FlatBatch.merge(root)
+	var out := []
+	for mi in _meshes(root):
+		for s in mi.mesh.get_surface_count():
+			out.append(mi.mesh.surface_get_arrays(s))
+	root.free()
+	return out
+
+## Reading a mesh back waits for the graphics card (0.6 ms a surface in a browser, 0.4 s for the town's
+## twelve vendors): while the town is built each surface is read once, and what is kept stays as it was.
+func test_a_shared_model_is_read_once_while_the_town_is_built() -> void:
+	var textured := StandardMaterial3D.new()
+	textured.albedo_texture = PlaceholderTexture2D.new()
+	var meshes := []
+	for m in [StandardMaterial3D.new(), textured]:
+		var box := ArrayMesh.new()
+		box.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, BoxMesh.new().get_mesh_arrays())
+		box.surface_set_material(0, m)
+		meshes.append(box)
+	var alone := _merged_arrays(_parts(meshes))
+	FlatBatch.keep(true)
+	var before := FlatBatch.reads
+	var first := _merged_arrays(_parts(meshes))
+	var second := _merged_arrays(_parts(meshes))
+	assert_eq(FlatBatch.reads - before, 2, "each mesh read once")
+	FlatBatch.keep(false)
+	assert_true(first == alone, "the same mesh from what is kept")
+	assert_true(second == alone, "... and again: nothing changed what is kept")
+	before = FlatBatch.reads
+	_merged_arrays(_parts(meshes))
+	assert_eq(FlatBatch.reads - before, 6, "nothing is kept afterwards")
+
+func test_the_town_reads_its_people_once() -> void:
+	var before := FlatBatch.reads
+	var w: Node = await _city("low")
+	var read := FlatBatch.reads - before
+	assert_false(FlatBatch.keeping(), "nothing kept once the town is built")
+	w.queue_free()
+	await tree.process_frame
+	var models := {"res://assets/models/characters/city_elena.glb": true, "res://assets/models/characters/city_victor.glb": true}
+	for d in Market.VENDORS:
+		models[Market.C % d[2]] = true
+		models[Market.C % (d[2] + "_lod")] = true
+	var there := 0
+	for path in models:
+		if ResourceLoader.exists(path):
+			var body: Node3D = load(path).instantiate()
+			there += _surfaces(body)
+			body.free()
+	assert_true(there > 200, "the people's models are there")
+	assert_true(read <= there + 20, "%d surfaces read, the people's models have %d" % [read, there])
