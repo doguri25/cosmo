@@ -98,20 +98,3 @@ export function frontCanvas(canvas: HTMLCanvasElement, mode: GlMode): GlFront | 
   if (programs.recorded) window.__exolens_gl_recorded = () => programs.recorded!;
   return front;
 }
-
-// --- programs made ahead: not after a visit in which making them ended the page -------------------------
-const TRYING = "exolens-gl-trying";
-
-/** Whether to make programs ahead in this visit. A page that dies while it does so (a phone short of
-    memory) leaves its mark: the next visit goes without, the one after tries again. */
-export function mayPrepare(store: Pick<Storage, "getItem" | "setItem" | "removeItem"> | null): boolean {
-  if (!store) return true;
-  try {
-    if (store.getItem(TRYING)) { store.removeItem(TRYING); return false; }
-    store.setItem(TRYING, "1");
-  } catch { /* (no storage: no memory of it either) */ }
-  return true;
-}
-export function prepared(store: Pick<Storage, "removeItem"> | null): void {
-  try { store?.removeItem(TRYING); } catch { /* as above */ }
-}

@@ -73,8 +73,8 @@ export interface ProgramFront {
   underWay(): number;
   /** Whether the engine has made this one itself, before its turn came (each is told once). */
   had(k: string): boolean;
-  /** &gl=record: the sources of everything the engine links, in order */
-  recorded: Recipe[] | null;
+  /** &gl=record: the sources of everything the engine links, in order, and the scene it was in */
+  recorded: (Recipe & { scene: string })[] | null;
 }
 
 /** 53 bits of a text (cyrb53): with the length, two sources never share it by chance. */
@@ -202,7 +202,7 @@ export function frontPrograms(gl: WebGL2RenderingContext, _state: GlStats | null
   g.transformFeedbackVaryings = (p: StandInProgram, names: string[], mode: number) => { p.tf = Array.from(names); p.mode = mode; };
   g.linkProgram = (p: StandInProgram) => {
     const vs = p.shaders.find((x) => x.type === VERTEX)?.src || "", fs = p.shaders.find((x) => x.type !== VERTEX)?.src || "";
-    front.recorded?.push({ vs, fs, tf: p.tf, mode: p.mode });
+    front.recorded?.push({ vs, fs, tf: p.tf, mode: p.mode, scene: (globalThis as Any).__exolens?.scene ?? "" });
     const k = keyOf(vs, fs, p.tf, p.mode);
     let m = take(stock, k);
     if (m) stats.used++;

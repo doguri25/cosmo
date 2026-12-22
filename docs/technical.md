@@ -495,6 +495,7 @@ v4.2 최종 검토에서 미룬 것. 테스트는 `test_minors_v43.gd`.
 - **직업표**(`crowd_jobs.gd`, v4.8 M2): 시민과 상인의 머리 위에 직업이 뜬다. 시민의 직업은 종류별 목록(`OF`)에서 실행 시드로 고른다.
   - 글자는 구운 그림 한 장(`textures/city/jobs.png`)이고 표 전체가 MultiMesh 하나라 그리기 호출은 한 번이다. 목록(`ALL`)을 고치면 `python3 tools/make_job_tags.py`로 그림을 다시 굽는다(`test_town_v48`이 어긋난 그림을 잡는다).
   - 카메라에서 13 m 안의 사람만, 많아야 20명까지 고르고(`choose`, 군중의 거리 계산과 함께 몇 프레임마다) 매 프레임 따라간다(`follow`). 가까운 표가 먼 표 위에 그려진다. 크기는 5~9 m에서 화면 기준으로 유지된다.
+  - 표끼리, 그리고 상인의 이름·말풍선과 화면에서 겹치면 가까운 것만 남긴다(`keep_apart`, v4.9). 보이고 있는 표는 1 m 더 가까운 것으로 쳐서(`HOLD`) 둘이 번갈아 깜박이지 않는다. 간판(`signs`)은 `Market`이 넣는다.
   - 상인은 차양 뒤에 서 있으므로 깊이만 3.5 m 앞으로 당겨 자기 노점의 간판에 가리지 않게 한다. 이름과 말풍선은 차양 앞 모서리 위에 둔다(전에는 차양이 가렸다).
 
 ### 4.1 실행마다 무작위 (v3.1)
@@ -825,6 +826,21 @@ v4.2 최종 검토에서 미룬 것. 테스트는 `test_minors_v43.gd`.
 - **데스크톱 첫 방문의 1.7초 프레임**: 로딩 화면은 데울 그리기의 목록을 월드가 돌기 전에 만든다. 그때 마을 사람들은 아직 아무 데도 서 있지 않아(`Crowd`는 첫 프레임에 자리와 가까운·먼 몸을 정한다) 먼 몸과 발밑 그림자가 "없는 것"으로 빠졌고, 마을이 처음 화면에 들어온 프레임에서 컴파일됐다. 이제 `planet_world.settle_view()`가 목록을 만들기 전에 풀·자갈과 사람들을 첫 프레임의 자리에 놓는다. 높음에서는 가까운 몸이 다른 그리기이므로 `warm_roots()`가 손에 든 도구와 함께 데운다. 기록 도구(`tools/warm_draws.gd`)도 같은 함수를 부른다.
 - **첫 착륙의 시선**: 노바 테라의 마을은 **처음 내릴 때만**(`first_landing`) 우주선과 시장을 바라본다. 인트로가 그 셰이더를 다른 것보다 먼저 데운다(`WarmupPre.build_queue`의 `town`: 기록의 `around`가 마을이다). 다시 올 때도 마을을 보게 했더니 휴대폰의 두 번째 방문 로딩이 5.8초에서 9.5초로 늘어(셰이더 80 → 128개) 되돌렸다. `warm_draws.json`은 다시 오는 사람의 시선으로 기록한다(타이틀의 데우기가 그 사람을 위한 것이다).
 - **돌아온 사람의 타이틀**(`WarmupPre.QUICK`): 첫 화면에 `이어하기`가 있고 설정이 닫혀 있으면, 걸린 시간에 비례해 쉬지 않고 두 프레임과 60 ms만 띄운다. 이어서 할 행성의 그리기가 남아 있는 동안만이고(`hurries()`), 다른 행성과 워프의 것은 전처럼 쉰다. 측정은 `docs/perf/v4.8.1.md`. 움직이는 것이 없는 화면이고, 여기서 못 데운 것은 로딩 화면이 데운다. 다른 쪽(새 게임의 단계들)은 전과 같다.
+
+### 5.v49 GL 앞단과 미리 만드는 셰이더 (v4.9 P)
+계기는 아이폰 홈 화면 앱의 화면 사진이다. v4.3~v4.8의 최적화는 GPU가 없는 기계에서 픽셀과 그리기 수를 줄인 것이고, 사파리가 GL 명령을 GPU 프로세스로 하나씩 보내는 값은 보지 못했다. 세어 보니 노바 테라의 한 프레임에 GL 호출이 약 10,900번이고 그 대부분은 이미 그 값인 상태를 다시 정하는 것이었다. 측정은 `docs/perf/v4.9.md`.
+- **누가 무엇을 하나**: 셸이 엔진보다 먼저 게임 캔버스의 문맥을 만들고(`web/src/gl/front.ts`의 `frontCanvas`) 그 위에 두 층을 얹는다. 엔진이 `getContext`를 부르면 이 문맥을 받는다. 엔진과 게임 코드는 그대로다. 문맥의 속성(`ENGINE_CONTEXT`)은 엔진이 달라고 하는 것과 같아야 하고, 다르면 `__exolens_gl().attributes`에 적히고 스모크가 실패한다.
+- **상태 거르기**(`gl/state.ts`): 정점 배열·버퍼·텍스처·프로그램·유니폼·프레임버퍼·블렌드·깊이·뷰포트의 지금 값을 기억한다. 같은 값은 보내지 않고, 묶기만 한 것은 그것을 쓰는 호출(그리기, 버퍼 쓰기)이 올 때 보낸다. 값이 바뀌는 순서가 섞이면 화면이 달라지므로 `gl_state.test.mjs`가 무작위 호출열을 가짜 GL 둘에 넣고 그리기마다 상태가 같은지 견준다. **새로 쓰는 GL 호출이 여기서 기억하는 상태를 바꾸면 이 파일에도 넣는다.**
+  - 펜스(`fenceSync`·`getSyncParameter`)는 GPU에 묻지 않고 프레임 수로 답한다. 엔진은 앞 프레임의 버퍼를 다시 쓸지 정할 때만 보고, WebGL에서는 쓰는 중인 버퍼를 덮어써도 결과가 같다.
+- **셰이더 미리 만들기**(`gl/programs.ts`, `gl/recipes.ts`): 엔진이 링크하는 셰이더의 소스를 빌드 때 기록해 `web/shaders/<휴대폰|데스크톱>.json.gz`로 싣는다. 엔진과 팩을 받는 동안 네 개씩 만들고, 엔진이 같은 소스를 링크하면 만들어 둔 것을 준다. 유니폼의 자리도 미리 물어 두므로 그때 GPU에 묻는 것이 없다. 엔진은 가짜 셰이더·프로그램 객체를 들고 있고 진짜는 이 층이 들고 있다.
+  - 첫 방문에 쓰는 것(`first`)이 다 되면 게임을 시작한다. 12초(`PREPARE_WAIT_MS`)가 지나면 다 되지 않아도 시작하고 인트로와 타이틀에서 마저 만든다. 다른 행성의 것은 타이틀과 워프에서만 하나씩 만든다. **플레이 중에는 만들지 않는다**(`atRest`).
+  - 소스가 한 글자라도 다르면 전처럼 그 자리에서 만든다. 기기에 따라 달라지는 줄은 하나다: 유니폼 블록이 작은 기기(아이폰)에서 고도는 `MAX_LIGHTS`를 64로 적는다(`openRecipes`가 바꾼다).
+  - 만드는 중에 페이지가 죽으면(메모리가 모자란 휴대폰) 다음 방문은 미리 만들지 않는다(`gl/trying.ts`).
+  - **셰이더(`.gdshader`)나 재질을 고치면 다시 기록한다.** 고치지 않으면 게임은 돌지만 그 셰이더를 플레이 중에 만든다. `test_finish_web.py`가 기록의 `sources`와 지금 셰이더 파일을 견줘 알려 준다. 방법은 §11.v49.
+- **화면 복사 없애기**(`finish_web.py`의 `direct_canvas`): Emscripten 접착 코드는 숨은 버퍼에 그린 뒤 캔버스로 옮겼다. 고도가 프레임마다 화면 전체를 그리므로 필요 없어 뺐다. 접착 코드에서 그 문장을 찾지 못하면 빌드가 멈춘다(엔진을 올릴 때 다시 본다).
+- **휴대폰의 해상도 조절기**(`render_budget.gd`): 착륙 뒤 8초는 내리지 않는다(`PHONE_SETTLE_MS`). 처음 몇 초가 느린 것은 픽셀 때문이 아닌데 그때 바닥까지 내려가 흐릿한 화면으로 굳었다. 바닥은 20만에서 30만 픽셀로 올렸다.
+- **기기 상태**(`ui/device_report.gd`): 설정 화면의 '기기 상태'가 초당 화면 수, GL 호출, 미리 만든 셰이더, 긴 멈춤, 화면과 창의 크기를 몇 줄로 보여 준다. 아이폰에서 잰 값을 화면 사진으로 받기 위한 것이고 어디로도 보내지 않는다.
+- 견주기: `?gl=plain`은 이 층을 모두 끄고, `?gl=nopre`는 미리 만들기만 끈다.
 
 ### 5.v48g 그래픽 (v4.8 G)
 원칙(설계 §G): 높음과 낮음 둘 다 나아져야 하고, 재질의 종류(= 데울 셰이더)는 거의 늘리지 않는다. 데우기 기록(`data/warm_draws.json`)은 품질마다 2개만 늘었다. 화면은 `game/tools/gfx_shots.gd`로 같은 자리·같은 하늘에서 찍어 전후를 견준다.
@@ -1171,8 +1187,18 @@ v4.7.1까지는 팩 하나(휴대폰 176 MB, 데스크톱 254 MB)와 엔진을 �
   - 알려진 오류 하나: 엔진의 마지막 단계(Emscripten `blitOffscreenFramebuffer`)가 세 번째 프레임부터 `glBlitFramebuffer: Read and write color attachments cannot be the same image`를 낸다. 캔버스를 읽어 비교하면 그림은 맞다(42프레임 모두). 까닭은 모르고 Chromium에는 없다. 검사는 이 문장만 넘기고 결과에 적는다.
   - **아이폰·아이패드에 대해 알 수 없는 것**: 페이지가 쓸 수 있는 메모리(iOS가 페이지를 끝내는 한도), GPU 속도와 Metal 셰이더 컴파일러, 터치·노치·홈 화면 앱, 탭이 있어야 나는 소리, 사파리가 저장한 파일을 언제 지우는지, iOS의 네트워크. 이것은 실제 기기에서만 확인된다.
 
+### 11.v49 셰이더 기록과 화면 자리 (v4.9)
+- **셰이더 기록**(`tools/web/record_shaders.mjs`): 빌드한 게임을 `?gl=record`로 열어 엔진이 링크하는 소스를 순서대로 적는다. 그리기는 건너뛰므로 행성 하나에 40초쯤 걸린다.
+  1. `cd web && npm run build`, `tools/build_web.sh`로 지금 게임을 빌드한다.
+  2. `node tools/web/record_shaders.mjs mobile visit`(인트로 → 타이틀 → 첫 착륙), 이어서 행성마다 `… mobile <행성>`, 동굴·도구·워프는 `… mobile verdant+cave=1`, `… mobile novaterra+perf=laser`처럼 적는다. `desktop`도 같다. `PORT`를 달리하면 셋까지 함께 돌려도 된다. 조각은 `build/shaders/`에 남는다.
+  3. 조각 이름 없이 `… mobile`, `… desktop`을 부르면 합쳐 `web/shaders/`에 쓴다. `visit`의 것이 `first`다.
+  4. 다시 빌드한다(`finish_web.py`가 `build/web/shaders/<종류>.<해시>.json.gz`로 싣고 `index.html`에 적는다).
+  - 소스 253개가 30 MB쯤이지만 줄 단위로 겹치는 것을 한 번만 적어(`shader_recipes.mjs`) 압축 뒤 100 KB 남짓이다.
+- **화면 자리**(`web/src/viewport.ts`): 아이폰 홈 화면 앱은 처음에 안전 영역을 0으로, 창 높이를 상태 표시줄만큼 짧게 말한다. 그때 한 번만 재서 HUD가 상태 표시줄 밑에 깔리고 아래에 검은 띠가 남았다. 이제 `#safe-probe`와 그 안의 `100lvh` 줄을 `ResizeObserver`로 지켜보고, 시작 뒤 6초까지와 화면으로 돌아올 때 다시 잰다. 자리를 정하는 계산은 `fitBox`(순수 함수, `viewport.test.mjs`)다.
+- **휴대폰 팩의 글자 그림**(`mobile_pack.py`의 `WORDS`): 작은 글자를 모아 둔 그림은 절반으로 줄이지 않는다. 셰이더에서 `textureSize`로 칸을 나누면 휴대폰 팩에서 칸이 어긋난다(v4.8의 직업표 버그). 칸 수나 원래 크기로 나눈다.
+
 ## 12. URL 디버그 파라미터
-`?planet=<id>` `&skip_intro=1` `&cave=1` `&quality=low|high` `&role=<id>` `&terminal=<탭>` `&seed=<정수>` `&time=<dawn|morning|noon|afternoon|dusk|night>` `&pose=x,z,yaw,pitch` `&region=<id>` `&hud=0`(HUD 숨김, 스크린샷용) `&perf=<laser|capture|scanner|terminal|warp>`(v4.2: 착륙 뒤 그것을 처음 쓰고 프레임 시간을 `window.__exolens_perf_use`에 남김, `tools/perf_web.mjs`) `&pack=desktop|mobile`(v4.3: pck 강제) `&sw=0`(v4.3: 서비스 워커 없이, 셸이 읽음) `&store=0`(v4.3: 엔진·pck를 저장하지 않고 Godot가 직접 받음) `&warm_trace=1`(v4.6: 워밍업의 단계마다 콘솔에 `WARM_P`·`PROBE_T` 줄, `TRACE=1 node tools/perf_first_run.mjs`)
+`?planet=<id>` `&skip_intro=1` `&cave=1` `&quality=low|high` `&role=<id>` `&terminal=<탭>` `&seed=<정수>` `&time=<dawn|morning|noon|afternoon|dusk|night>` `&pose=x,z,yaw,pitch` `&region=<id>` `&hud=0`(HUD 숨김, 스크린샷용) `&perf=<laser|capture|scanner|terminal|warp>`(v4.2: 착륙 뒤 그것을 처음 쓰고 프레임 시간을 `window.__exolens_perf_use`에 남김, `tools/perf_web.mjs`) `&pack=desktop|mobile`(v4.3: pck 강제) `&gl=plain|nopre|record`(v4.9: GL 앞단 끔, 미리 만들기만 끔, 셰이더 소스 기록) `&sw=0`(v4.3: 서비스 워커 없이, 셸이 읽음) `&store=0`(v4.3: 엔진·pck를 저장하지 않고 Godot가 직접 받음) `&warm_trace=1`(v4.6: 워밍업의 단계마다 콘솔에 `WARM_P`·`PROBE_T` 줄, `TRACE=1 node tools/perf_first_run.mjs`)
 
 ## 13. 확장 방법
 - **행성**: `planets.gd`(`ALL`·`ORDER`) → `make_layout.py`의 `PLANETS` → 베이킹 → 생물·재해(선택). 시간을 고정하려면 `"times": ["fixed"]`.

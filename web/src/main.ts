@@ -11,7 +11,8 @@ import { fileOf, startAddons } from "./addons";
 import { loadFonts } from "./fonts";
 import "./fonts/shell-ko.css";
 import "./style.css";
-import { frontCanvas, glMode, mayPrepare, prepared, type GlFront } from "./gl/front";
+import { frontCanvas, glMode, type GlFront } from "./gl/front";
+import { trying } from "./gl/trying";
 import { prepareAll } from "./gl/programs";
 import { openRecipes, type RecipeFile } from "./gl/recipes";
 import { startNebula } from "./nebula";
@@ -165,9 +166,11 @@ function atRest(soon: boolean): boolean {
     other planets, follow on the title and while the ship warps, one at a time). Whatever goes wrong here costs nothing but
     the time saved: the engine makes its own. */
 function prepareShaders(front: GlFront, file: Promise<Got>): Promise<void> {
-  if (!mayPrepare(memory)) return Promise.resolve();
-  const kept = () => prepared(memory);   // (a page that is closed or reloaded has not died of it)
+  const mark = trying(memory);
+  if (!mark.may) return Promise.resolve();
+  const kept = () => mark.busy(false);   // (a page that is closed, reloaded or put away has not died of it)
   window.addEventListener("pagehide", kept);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") kept(); });
   let lost = false;
   front.gl.canvas.addEventListener("webglcontextlost", () => { lost = true; });
   return new Promise((ready) => {
@@ -181,7 +184,11 @@ function prepareShaders(front: GlFront, file: Promise<Got>): Promise<void> {
         let made = 0;
         await prepareAll(front.programs, recipes, {
           stopped: () => lost,
-          inFlight: () => (st.state === "loading" ? 4 : atRest(made < recorded.first) ? 1 : 0),
+          inFlight: () => {
+            const n = st.state === "loading" ? 4 : atRest(made < recorded.first) ? 1 : 0;
+            mark.busy(n > 0 && document.visibilityState === "visible");
+            return n;
+          },
           onProgress: (n) => {
             made = n;
             if (n >= recorded.first) ready();

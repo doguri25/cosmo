@@ -31,20 +31,26 @@ function gameShaders() {
 }
 
 if (!part) {
-  // the visit's programs in their order, then what the other parts link beyond them (each as often as one part does)
-  const files = fs.readdirSync(dir).filter((f) => f.startsWith(`${kind}.`)).sort((a, b) => Number(b.includes(".visit.")) - Number(a.includes(".visit.")));
+  // first what a first visit cannot do without: the intro's, the first landing's, what is seen there. Then
+  // what the title warms up, and what the other parts link beyond that (each as often as one part does)
   const have = new Map(), list = [];
-  let first = 0;
-  for (const f of files) {
+  const add = (name, all) => {
     const seen = new Map();
-    for (const r of JSON.parse(fs.readFileSync(path.join(dir, f), "utf8"))) {
-      const k = JSON.stringify([r.vs, r.fs, r.tf, r.mode]);
+    for (const { vs, fs, tf, mode } of all) {
+      const k = JSON.stringify([vs, fs, tf, mode]);
       seen.set(k, (seen.get(k) || 0) + 1);
-      if (seen.get(k) > (have.get(k) || 0)) { have.set(k, seen.get(k)); list.push(r); }
+      if (seen.get(k) > (have.get(k) || 0)) { have.set(k, seen.get(k)); list.push({ vs, fs, tf, mode }); }
     }
-    if (f.includes(".visit.")) first = list.length;
-    console.log(`${f}: ${list.length} programs so far`);
-  }
+    console.log(`${name}: ${list.length} programs so far`);
+  };
+  const read = (name) => JSON.parse(fs.readFileSync(path.join(dir, `${kind}.${name}.json`), "utf8"));
+  const visited = read("visit");
+  add("intro", visited.filter((r) => r.scene === "" || r.scene === "intro"));
+  add("novaterra", read("novaterra"));
+  add("world", visited.filter((r) => r.scene === "world"));
+  const first = list.length;
+  add("title", visited);
+  for (const f of fs.readdirSync(dir).filter((f) => f.startsWith(`${kind}.`)).sort()) add(f, read(f.split(".")[1]));
   const out = path.join(root, `web/shaders/${kind}.json.gz`);
   fs.mkdirSync(path.dirname(out), { recursive: true });
   const text = JSON.stringify({ ...packRecipes(list, first), sources: gameShaders() });

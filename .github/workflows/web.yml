@@ -54,6 +54,14 @@ jobs:
           python3 -m pip install --quiet numpy scipy pillow pytest
           python3 -m pytest -q tools/terrain tools/web tools/blender tools/test_serve_web.py
 
+      # (Node runs the shell's TypeScript as it is from 22.18 on)
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Web shell tests (canvas place, GL layer, downloads)
+        run: node --test tools/web/*.test.mjs
+
       # two kinds of packs, desktop textures and phone textures (large ones one mip level smaller), each
       # split into a core pack and add-ons (packs/), everything big gzipped; finish_web.py checks the
       # split, formats, sizes and the Pages limit
