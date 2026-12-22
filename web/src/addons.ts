@@ -146,8 +146,8 @@ export function startAddons(manifest: AddonManifest, kind: string, loader: Loade
   }
 
   /** The next one to fetch ahead. A pack that is in the game but not in the store comes first, and once
-   *  more after all the others: the player's download goes past the store while a file is locked, and the
-   *  page before this one, reloaded while it fetched ahead, keeps its lock for some seconds. */
+   *  more after all the others: the player's download goes past the store while another tab of the game
+   *  has the file's lock (files.ts claim), and that tab may take a while. */
   function nextAhead(): string | undefined {
     const unkept = (tries: number) => Object.keys(entries).find((n) => {
       const e = entries[n];
