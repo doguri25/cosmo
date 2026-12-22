@@ -269,6 +269,19 @@ func test_turning_round_at_the_end_of_a_warp_goes_home() -> void:
 	tree.current_scene = old
 	warp.free()
 
+## "새로 고침" at the end of a warp (the server has a newer game): the save it goes on from is one in which
+## the warp did not happen.
+func test_a_reload_from_the_card_saves_as_before_the_warp() -> void:
+	GameState.current_planet = "aether"
+	GameState.set_item("warp_mk2", 1, 80.0)
+	tree.set_meta("warp_worn", 85.0)
+	var g := PackGate.new()
+	tree.root.add_child(g)
+	g.reload_button.pressed.emit()
+	assert_near(GameState.items["warp_mk2"]["dur"], 85.0, 0.001)
+	assert_false(tree.has_meta("warp_worn"))
+	g.free()
+
 func test_the_warp_waits_for_its_ship_and_the_cave_for_its_planet() -> void:
 	PlanetPacks.bridge = page
 	tree.set_meta("cave_planet", "pyro")
