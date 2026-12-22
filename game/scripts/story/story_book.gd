@@ -164,7 +164,7 @@ static func fresh(role: String) -> Dictionary:
 ## types and a story of another role are dropped.
 static func parse(v, role: String) -> Dictionary:
 	var out := fresh(role)
-	if not (v is Dictionary) or v.get("role") != role:
+	if not (v is Dictionary) or str(v.get("role")) != role:
 		return out
 	var known := {}
 	for n in graph(role):

@@ -404,11 +404,15 @@ func _close_dialogue() -> void:
 	panel = null
 	_current = {}
 	_resume_world()
+	_tell()
+	_calm = 0.0
+	GameState.save_game()
+
+## What the talk paid, told when the world runs again.
+func _tell() -> void:
 	for t in _toasts:
 		Events.notify(t)
 	_toasts.clear()
-	_calm = 0.0
-	GameState.save_game()
 
 func _pause_world(w: Node) -> void:
 	_world = w
@@ -504,6 +508,7 @@ func _on_ending_closed(to_title: bool) -> void:
 	ending_screen = null
 	_current = {}
 	_resume_world()
+	_tell()   # a mission that ended in the same talk
 	GameState.save_game()
 	if to_title and is_inside_tree():
 		reset_runtime()

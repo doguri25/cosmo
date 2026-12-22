@@ -178,3 +178,95 @@ func test_the_laser_beam_against_a_rock_far_out() -> void:
 		var along := -beam.global_transform.basis.y.normalized()   # the cylinder's top is at the emitter
 		assert_true(d == Vector3.ZERO or along.dot(d.normalized()) > 0.99, "the beam points along %s" % d)
 	await _free(beam)
+
+# ------------------------------------------------------------------ saves
+## One odd value in a damaged or hand-edited save ("intro_seen": 1) stopped the loading half way: the
+## story, the learning level and the quizzes of the save were gone at the next saving.
+func test_an_odd_value_in_a_save_does_not_stop_the_loading() -> void:
+	GameState.mode = "story"
+	GameState.start_story("researcher")
+	GameState.add_journal("제목", "글")
+	var good: Dictionary = JSON.parse_string(JSON.stringify(GameState.to_dict()))
+	for odd in [1, "x", null, [], {}]:
+		var d := good.duplicate(true)
+		d["intro_seen"] = odd
+		GameState.from_dict(d)
+		assert_false(GameState.intro_seen, "%s is not yes" % [odd])
+		assert_eq(GameState.mode, "story", "what comes after it is loaded too")
+	good["intro_seen"] = true
+	GameState.from_dict(good)
+	assert_true(GameState.intro_seen)
+	for odd in [1, true, [], {}]:
+		good["mode"] = odd
+		GameState.from_dict(good)
+		assert_eq(GameState.mode, "free", "%s is no story" % [odd])
+
+## The same odd values on the title: its card could not be built, and with it every button of the first
+## screen was missing, `새로 시작` too — the game could not be started at all.
+func test_the_title_opens_over_an_odd_save() -> void:
+	GameState.visited["aether"] = true
+	GameState.current_planet = "aether"
+	var good: Dictionary = JSON.parse_string(JSON.stringify(GameState.to_dict()))
+	for key in ["saved_at", "current_planet", "current_region", "role_id"]:
+		for odd in [null, -1, true, [], {}]:
+			var d := good.duplicate(true)
+			d[key] = odd
+			var f := FileAccess.open(GameState.slot_path("free"), FileAccess.WRITE)
+			f.store_string(JSON.stringify(d))
+			f.close()
+			var t = load("res://scenes/title.tscn").instantiate()
+			t.standalone = true
+			tree.root.add_child(t)
+			await tree.process_frame
+			var what := "%s = %s" % [key, odd]
+			assert_true(t.new_button != null and t.settings_button != null, "a new game can be started: " + what)
+			assert_true(t.continue_button != null and t.continue_button.visible, "the game is offered: " + what)
+			await _free(t)
+	DirAccess.remove_absolute(GameState.slot_path("free"))
+
+## A story save whose "role" is no name is a new story, as one of another role is.
+func test_a_story_of_no_role_is_a_new_one() -> void:
+	for odd in [null, 1, true, [], {}]:
+		assert_eq(StoryBook.parse({"role": odd, "done": ["main_p_arrival"]}, "engineer")["done"], {}, "%s" % [odd])
+
+# ------------------------------------------------------------------ the story's end
+## The last mission's "임무 완료", its reward (or the 2,000 CR paid back) were never told when the ending
+## followed in the same talk: the notices wait for the dialogue to close, and the ending took its place.
+func test_the_last_mission_is_told_after_the_ending() -> void:
+	const StoryWorld = preload("res://tests/test_story_v4.gd").FakeWorld
+	Story.director.reset_runtime()
+	GameState.start_story("commercial")
+	for n in StoryBook.nodes("commercial"):
+		if n["kind"] != "ending" and n["id"] != "c_3m2":
+			GameState.story["done"][n["id"]] = true
+	GameState.credits = 5000
+	GameState.current_planet = "novaterra"
+	var w := StoryWorld.new()
+	w.player = Node.new()
+	w.add_child(w.player)
+	tree.root.add_child(w)
+	var d: StoryDirector = Story.director
+	d.world_override = w
+	var said := []
+	var hear := func(t: String): said.append(t)
+	Events.toast.connect(hear)
+	d.evaluate()
+	var guard := 0
+	while not GameState.story["done"].has("c_end") and guard < 200:
+		guard += 1
+		d.tick(1.0)
+		if d.panel != null:
+			d.panel.handle_key(KEY_1 if d.panel.waiting_choice() else KEY_ENTER)
+		await tree.process_frame
+	assert_true(GameState.story["done"].has("c_3m2") and d.ending_screen != null, "the mission is done and the ending follows")
+	assert_eq(GameState.credits, 3000, "2,000 CR paid back")
+	while d.ending_screen != null and guard < 300:
+		guard += 1
+		d.ending_screen.handle_key(KEY_ENTER)
+		await tree.process_frame
+	Events.toast.disconnect(hear)
+	assert_true(said.any(func(t): return t.begins_with("임무 완료")), "the mission: %s" % [said])
+	assert_true(said.any(func(t): return t.begins_with("상환")), "the money: %s" % [said])
+	d.world_override = null
+	d.reset_runtime()
+	await _free(w)
