@@ -1024,7 +1024,7 @@ func apply_perf_step(n: int) -> void:
 		return
 	if sky != null and sky.sun != null:
 		sky.sun.directional_shadow_max_distance = minf(sky.sun.directional_shadow_max_distance, STEP_SHADOW_M)
-	if ground_cover != null and ground_cover.has_method("set_share"):
+	if ground_cover != null:
 		ground_cover.set_share(STEP_COVER)
 ## v4.7.1 P: what the last landing's loading screen drew (tests): frames, and proxies per light state.
 var warm_frames := 0

@@ -197,9 +197,11 @@ func test_the_worlds_part_of_step_two() -> void:
 		await w.load_planet("aether")
 		if saved == 0:
 			assert_eq(w.sky.sun.directional_shadow_max_distance, 120.0, "step 0: the full distance")
+			assert_eq(w.ground_cover.share(), 1.0, "step 0: all of the ground cover")
 			w.apply_perf_step(2)
 		assert_eq(w.sky.sun.directional_shadow_max_distance, w.STEP_SHADOW_M, "saved %d: shorter shadows" % saved)
 		assert_true(w.sky.sun.shadow_enabled, "still shadows")
+		assert_eq(w.ground_cover.share(), w.STEP_COVER, "saved %d: half the ground cover" % saved)
 		w.queue_free()
 		await tree.process_frame
 		await tree.process_frame
