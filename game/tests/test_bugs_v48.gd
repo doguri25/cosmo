@@ -1,0 +1,128 @@
+extends "res://tests/test_case.gd"
+## v4.8 bug hunt (spec v4.8 §B), one test per bug a player could see: hazards, tools, rewards, caves.
+## Each says what the player saw before the fix.
+
+const CaveWorld = preload("res://scripts/cave/cave_world.gd")
+const Hazards = preload("res://data/hazards.gd")
+
+var _notes: Array = []
+
+func before_each(_t) -> void:
+	GameState.reset()
+	_notes = []
+	if not Events.toast.is_connected(_hear):
+		Events.toast.connect(_hear)
+
+func after_each(_t) -> void:
+	if Events.toast.is_connected(_hear):
+		Events.toast.disconnect(_hear)
+	GameState.reset()
+
+func _hear(text: String) -> void:
+	_notes.append(text)
+
+func _fake(id: String) -> Node:
+	var w = load("res://tests/fake_world.gd").new()
+	tree.root.add_child(w)
+	await tree.process_frame
+	w.setup(id)
+	await tree.physics_frame
+	return w
+
+func _director(w: Node) -> HazardDirector:
+	var hd := HazardDirector.new()
+	w.add_child(hd)
+	hd.setup(w)
+	return hd
+
+func _cave(id: String) -> Node:
+	var cw = CaveWorld.new()
+	cw.headless_fast = true
+	tree.root.add_child(cw)
+	await tree.process_frame
+	cw.build(id)
+	return cw
+
+func _free(w: Node) -> void:
+	w.queue_free()
+	await tree.process_frame
+
+# ------------------------------------------------------------------ hazard forces and the frame rate
+## The frames as the engine runs them at `fps`: physics steps at 60 Hz between process frames. Returns what
+## the explorer's own physics step got on average: the push (m/s) and the slow factor.
+func _drive(hd: HazardDirector, pl: Player, fps: float, sec: float) -> Dictionary:
+	var push := Vector3.ZERO
+	var slow := 0.0
+	var steps := 0
+	var acc := 0.0
+	for f in int(sec * fps):
+		acc += 1.0 / fps
+		while acc >= 1.0 / 60.0 - 0.0001:
+			acc -= 1.0 / 60.0
+			if hd.has_method("_physics_process"):
+				hd.call("_physics_process", 1.0 / 60.0)
+			push += pl._push
+			slow += pl.slow_factor
+			steps += 1
+			pl._push = Vector3.ZERO   # what Player._physics_process does after its move
+			pl.slow_factor = 1.0
+		hd._process(1.0 / fps)
+	return {"push": push / maxf(steps, 1), "slow": slow / maxf(steps, 1)}
+
+## The terminator wind (8 m/s) blew 19 m/s on a 144 Hz screen and 4 m/s at 30 fps: the push was given once a
+## drawn frame, but the explorer uses it up once a physics step.
+func test_wind_blows_the_same_at_any_frame_rate() -> void:
+	var w = await _fake("terminus")
+	w.player.set_physics_process(false)
+	var hd := _director(w)
+	hd.set_process(false)
+	hd.set_physics_process(false)
+	for fps in [20.0, 60.0, 144.0]:
+		hd.events["terminator_wind"].force_active()
+		for i in 40:   # past the event's soft start
+			hd._process(0.1)
+		w.player._push = Vector3.ZERO
+		var got := _drive(hd, w.player, fps, 3.0)
+		assert_near((got["push"] as Vector3).length(), 8.0, 1.0, "the 8 m/s wind at %d fps" % int(fps))
+	await _free(w)
+
+## Quicksand hardly slowed anyone on a slow school tablet: one physics step in three.
+func test_quicksand_slows_the_same_at_any_frame_rate() -> void:
+	var w = await _fake("solaris")
+	w.player.set_physics_process(false)
+	var hd := _director(w)
+	hd.set_process(false)
+	hd.set_physics_process(false)
+	var z: Dictionary = w.layout["hazard_zones"].filter(func(q): return q["type"] == "quicksand")[0]
+	w.place_player(z["c"][0], z["c"][1])
+	for fps in [20.0, 60.0, 144.0]:
+		w.player.slow_factor = 1.0
+		hd._process(0.01)
+		var got := _drive(hd, w.player, fps, 2.0)
+		assert_near(got["slow"], 0.35, 0.05, "quicksand's slowing at %d fps" % int(fps))
+	await _free(w)
+
+## The tsunami's current and backwash carried the explorer 2.4 times as far at 144 fps, half as far at 30.
+func test_tsunami_current_is_the_same_at_any_frame_rate() -> void:
+	var w = await _fake("aether")
+	w.player.set_physics_process(false)
+	var hd := _director(w)
+	hd.set_process(false)
+	hd.set_physics_process(false)
+	var ts: Disaster = hd.disaster("aether_tsunami")
+	var got := {}
+	for fps in [20.0, 60.0, 144.0]:
+		hd.events["aether_tsunami"].force_active()
+		w.player.global_position = Vector3(0, w.base_water_level - 6.0, 0)
+		w.player._push = Vector3.ZERO
+		for i in 400:
+			hd._process(0.1)
+			w.player._push = Vector3.ZERO
+			if ts.arrived:
+				break
+		assert_true(ts.arrived, "the wave arrived")
+		got[fps] = (_drive(hd, w.player, fps, 1.0)["push"] as Vector3).length()
+	assert_true(got[60.0] > 1.0, "the current carries a swimmer (%.1f m/s)" % got[60.0])
+	assert_near(got[20.0], got[60.0], got[60.0] * 0.15, "current at 20 fps")
+	assert_near(got[144.0], got[60.0], got[60.0] * 0.15, "current at 144 fps")
+	await _free(w)

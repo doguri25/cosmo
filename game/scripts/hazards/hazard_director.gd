@@ -33,6 +33,7 @@ var zones: Array = []                 # [{type, c: Vector2, r, len, angle}]
 var events := {}                      # id -> HazardEvent
 var _strikes: Array = []              # pending impacts
 var _wind := Vector3.ZERO
+var _slow := 1.0                      # the zones' slow going (v4.8: given with the wind, _physics_process)
 var _strike_timer := {}
 var _zone_inside := {}
 var _glitch := false
@@ -442,7 +443,7 @@ func _process(dt: float) -> void:
 	var res := exposure(feet, sheltered, _shaded)
 	if res["suit"] > 0.0 or res["o2"] > 0.0:
 		GameState.apply_damage(res["suit"] * dt, res["o2"] * dt, ", ".join(res["causes"]))
-	pl.slow_factor = minf(pl.slow_factor, res["slow"])
+	_slow = res["slow"]
 	pl.external_gravity_scale = res["gravity"]
 	# winds push the player outside shelter; quakes and infrasound shake the view
 	_wind = Vector3.ZERO
@@ -456,8 +457,6 @@ func _process(dt: float) -> void:
 		if d.has("wind") and not sheltered:
 			var wd: Array = d.get("wind_dir", [1.0, 0.0, 0.0])
 			_wind += Vector3(float(wd[0]), float(wd[1]), float(wd[2])).normalized() * float(d["wind"]) * events[d["id"]].intensity()
-	if _wind.length() > 0.0:
-		pl.push(_wind)
 	for id in disasters:
 		shake = maxf(shake, disasters[id].shake())
 	pl.shake = maxf(pl.shake, shake)
@@ -484,6 +483,22 @@ func _process(dt: float) -> void:
 	for mk in crevasse_markers:
 		mk.visible = scanning
 	world.hazard_status = status_text()
+
+## The winds, currents and slow going of the hazards reach the explorer once a physics step, like the
+## river's: Player uses up a push and its slow factor in one step, so what a drawn frame gave came more
+## often than that on a fast screen (a 144 Hz wind blew 2.4 times as hard) and less often on a slow one.
+func _physics_process(_dt: float) -> void:
+	if world == null or world.player == null:
+		return
+	var pl: Player = world.player
+	var push := _wind
+	var slow := _slow
+	for id in disasters:
+		push += disasters[id].push_now
+		slow = minf(slow, disasters[id].slow_now)
+	if push != Vector3.ZERO:
+		pl.push(push)
+	pl.slow_factor = minf(pl.slow_factor, slow)
 
 ## The hazard panel. Countdowns come first (the quake's P–S gap: the most urgent line is always on
 ## top), then each event — an early warning (archaeologist, AI radar) stays listed as such beside

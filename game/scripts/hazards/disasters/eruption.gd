@@ -185,7 +185,7 @@ func tick(dt: float, pl: Player, sheltered: bool) -> void:
 			var dps := flow.dps_at(feet)
 			if dps > 0.0:
 				GameState.apply_damage(dps * director.resist("heat") * dt, 0.0, "용암류")
-				pl.slow_factor = minf(pl.slow_factor, 0.5)
+				slow_now = 0.5
 				director.note_once("river_lava")
 		if flow.heat > 0.5:
 			Audio.spot("lava_flow", "lava_loop", Vector3(vent.x, ground(vent), vent.y), 2.0, 160.0, 40.0)
