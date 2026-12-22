@@ -122,7 +122,7 @@ async function measure(build, port) {
 
 const all = [];
 for (let i = 0; i < runs; i++) {
-  for (const b of builds) all.push(...(await measure(b, 8780 + all.length)));
+  for (const b of builds) all.push(...(await measure(b, (Number(process.env.PORT) || 8780) + all.length)));
 }
 const median = (xs) => { const s = [...xs].sort((a, b) => a - b); return s[Math.floor((s.length - 1) / 2)]; };
 for (const b of builds) {

@@ -157,3 +157,44 @@ func test_no_map_data_stays_in_the_core_pack() -> void:
 	for f in DirAccess.get_files_at("res://assets/terrain"):
 		if f.ends_with(".bin") or f.ends_with("_meta.json"):
 			assert_eq(_pack_of("assets/terrain/" + f), "planet." + f.get_slice("_", 0), f)
+
+## The same from the other side: what a planet's real world holds once it is built, in every region, is in
+## core or in its packs (a file the data does not name would be missing on the web without a word: the
+## game asks exists() and shows less). PACK_WORLDS=all looks at every planet (minutes).
+func test_a_built_world_holds_only_files_of_core_and_its_packs() -> void:
+	# (the headless renderer, on leaving Mnemosyne and Lumen: a material goes before its mesh)
+	expect_error("Parameter \"material\" is null")
+	var groups := _groups()
+	var ids: Array = Planets.ORDER if OS.get_environment("PACK_WORLDS") == "all" else ["novaterra", "nyx", "architect"]
+	for id in ids:
+		for region in Regions.ids(id):
+			GameState.reset()
+			GameState.quality = "high"
+			# (static caches keep some of an earlier world's models: only what this one brought counts)
+			var before := {}
+			for f in groups["files"]:
+				if ResourceLoader.has_cached("res://" + f):
+					before[f] = true
+			var w = load("res://scripts/world/planet_world.gd").new()
+			w.headless_fast = true
+			tree.root.add_child(w)
+			await tree.process_frame
+			await w.load_planet(id, region)
+			for _i in 5:
+				await tree.process_frame
+			var mine := {}
+			for p in groups["planets"][id]:
+				mine[p] = true
+			var held := 0
+			var bad := []
+			for f in groups["files"]:
+				if ResourceLoader.has_cached("res://" + f):
+					held += 1
+					if not before.has(f) and not mine.has(groups["files"][f]):
+						bad.append("%s (%s)" % [f, groups["files"][f]])
+			assert_true(held > 2, "%s:%s holds %d files of its packs" % [id, region, held])
+			assert_eq(bad, [], "%s:%s" % [id, region])
+			w.queue_free()
+			for _i in 3:
+				await tree.process_frame
+			Warmup.release()
