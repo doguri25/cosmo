@@ -68,10 +68,11 @@ export function createFiles(env: Env, cacheName: string) {
   const warn = env.warn || (() => {});
   const busy = new Map<string, Promise<unknown>>();   // url -> what is being done with that file now
 
-  // Files are stored one after another, in the order their responses arrive (the downloads still run
-  // together). Interleaved parts of two files shared a nearly full phone's quota (v4.4), so the engine,
+  // Files are stored one after another, in the order their first part is full or they are here (the
+  // downloads still run together, and a small file does not wait behind one that has only begun). Interleaved parts of two files shared a nearly full phone's quota (v4.4), so the engine,
   // which fits, could be refused for the pack's parts and downloaded again on every visit.
-  let storeQueue: Promise<void> = Promise.resolve();
+  let storeQueue: Promise<unknown> = Promise.resolve();
+  let hungUntil = 0;   // Cache Storage has just not answered for one file: the files behind it give up too
 
   async function openCache(): Promise<Cache | null> {
     if (!env.caches) return null;
@@ -187,8 +188,9 @@ export function createFiles(env: Env, cacheName: string) {
   /** Stores a file as it arrives. */
   function storing(cache: Cache, spec: FileSpec, needed: boolean, protect: string[]) {
     let release = () => {};
-    let chain: Promise<void> = storeQueue;
-    storeQueue = new Promise<void>((r) => (release = r));
+    let chain: Promise<void> = Promise.resolve();
+    let begun = false;     // has a place in storeQueue
+    let waiting = false;   // for the files before it: their downloads may take long, that is no slow store
     let part = new Uint8Array(Math.min(PART_BYTES, spec.gz || PART_BYTES));
     let fill = 0;
     let count = 0;
@@ -219,8 +221,21 @@ export function createFiles(env: Env, cacheName: string) {
         freed();
       });
     };
-    queue(() => forget(cache, spec.url));   // parts of an earlier try
+    const begin = () => {
+      if (begun) return;
+      begun = waiting = true;
+      const before = storeQueue;
+      // (one that gives up before its turn does not let the next past the ones before it)
+      storeQueue = Promise.all([before, new Promise<void>((r) => (release = r))]);
+      chain = before.then(() => {
+        waiting = false;
+        if (Date.now() < hungUntil) giveUp("Cache Storage too slow");
+        freed();
+      });
+      queue(() => forget(cache, spec.url));   // parts of an earlier try
+    };
     const flush = () => {
+      begin();
       const i = count++;
       const data = fill === part.length ? part : part.slice(0, fill);
       part = new Uint8Array(0);
@@ -230,9 +245,17 @@ export function createFiles(env: Env, cacheName: string) {
     /** Waits until fewer than `most` parts are on their way (or gives the storing up). */
     const settle = async (most: number) => {
       while (dead === null && pending > most) {
+        if (waiting) {
+          await new Promise<void>((r) => (freed = r));
+          continue;
+        }
         const before = pending;
         const moved = await Promise.race([new Promise<boolean>((r) => (freed = () => r(true))), sleep(storeWait).then(() => false)]);
-        if (!moved && pending >= before) giveUp("Cache Storage too slow");
+        if (!moved && pending >= before) {
+          hungUntil = Date.now() + storeWait;
+          giveUp("Cache Storage too slow");
+          release();
+        }
       }
     };
     const end = async (): Promise<boolean> => {
@@ -260,6 +283,7 @@ export function createFiles(env: Env, cacheName: string) {
       },
       /** The last part and the index entry; true once the file counts as stored. */
       async finish(): Promise<boolean> {
+        begin();
         if (fill > 0) flush();
         const parts = count;
         queue(() => put(spec.url, () => new Response(JSON.stringify({ parts, size: bytes }), { headers: { "Content-Type": INDEX_TYPE } })));
