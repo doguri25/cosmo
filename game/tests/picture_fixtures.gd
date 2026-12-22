@@ -27,7 +27,7 @@ const ANCHORS := {
 	"gravity": ["scale_light", "scale_heavy", "small_planet", "big_planet"],
 	"atmosphere": ["air_layer", "planet", "space", "gas"],
 	"radiation": ["star", "shield_rock", "explorer", "rays"],
-	"states_of_matter": ["ice", "water", "vapor", "heat"],
+	"states_of_matter": ["ice", "water", "vapor", "steam", "heat"],
 	"tides": ["moon", "bulge", "low_tide", "high_tide"],
 	"photosynthesis": ["sun", "leaf", "co2", "water", "oxygen", "sugar"],
 	"classification": ["group_legs", "group_wings", "group_plants", "tree"],

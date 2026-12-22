@@ -1,0 +1,193 @@
+extends "res://tests/test_case.gd"
+## v4.8.1: the small problems v4.8.0 left open (plan 2026-12-22-exolens-v4.8.1 §F), one test each.
+## Each says what the player saw before the fix.
+
+const Hazards = preload("res://data/hazards.gd")
+const Notes = preload("res://data/science_notes.gd")
+const Illustrations = preload("res://data/illustrations.gd")
+const Planets = preload("res://data/planets.gd")
+const Items = preload("res://data/items.gd")
+const P = preload("res://tests/ui_probe.gd")
+
+var _notes: Array = []
+
+func before_each(_t) -> void:
+	GameState.reset()
+	_notes = []
+	if not Events.toast.is_connected(_hear):
+		Events.toast.connect(_hear)
+
+func after_each(_t) -> void:
+	if Events.toast.is_connected(_hear):
+		Events.toast.disconnect(_hear)
+	GameState.reset()
+
+func _hear(text: String) -> void:
+	_notes.append(text)
+
+func _fake(id: String) -> Node:
+	var w = load("res://tests/fake_world.gd").new()
+	tree.root.add_child(w)
+	await tree.process_frame
+	w.setup(id)
+	await tree.physics_frame
+	return w
+
+func _director(w: Node) -> HazardDirector:
+	var hd := HazardDirector.new()
+	w.add_child(hd)
+	hd.setup(w)
+	hd.set_process(false)
+	return hd
+
+func _world(planet: String, region: String = "main", seed_value: int = 1234) -> Node:
+	expect_error("material_get_instance_shader_parameters")
+	GameState.reset()
+	GameState.run_seed = seed_value
+	var w = load("res://scripts/world/planet_world.gd").new()
+	w.headless_fast = true
+	tree.root.add_child(w)
+	await tree.process_frame
+	await w.load_planet(planet, region)
+	return w
+
+func _free(w: Node) -> void:
+	w.queue_free()
+	await tree.process_frame
+
+# ------------------------------------------------------------------ F1/F2: the thin ice of Glacies
+## Solid methane is heavier than the liquid and would sink: ice that floats on it needs its bubbles named.
+func test_the_note_says_why_methane_ice_floats() -> void:
+	var n: Dictionary = Notes.ALL["thin_ice"]
+	for t in [n["body"], n["levels"]["elementary"], n["levels"]["high"]]:
+		assert_true(String(t).contains("거품") or String(t).contains("기포"), "the bubbles: " + t)
+		assert_true(String(t).contains("가라앉"), "what ice without them does: " + t)
+
+## The notice "얼음에 금이 갑니다" and the panel's "구역 얇은 얼음" also came on the shore, up to 10 m above the
+## ice, where nothing can break.
+func test_the_thin_ice_notice_comes_on_the_ice_only() -> void:
+	var w = await _fake("glacies")
+	var hd := _director(w)
+	var z: Dictionary = w.layout["hazard_zones"].filter(func(q): return q["type"] == "thin_ice")[0]
+	var warn: String = Hazards.by_id("thin_ice")["warn_text"]
+	var dry := Vector2.INF
+	for i in 72 * 9:
+		var p := Vector2(z["c"][0], z["c"][1]) + Vector2.from_angle(i * TAU / 72.0) * float(z["r"]) * (0.95 - 0.1 * (i / 72))
+		if w.hf.height_at(p.x, p.y) > w.hf.water_level + 2.0:
+			dry = p
+			break
+	assert_true(dry != Vector2.INF, "there is land inside the circle")
+	w.place_player(dry.x, dry.y)
+	hd._process(0.1)
+	assert_false(_notes.any(func(t): return t.contains(warn)), "no notice on dry land")
+	assert_false(hd.status_text().contains("얇은 얼음"), "no zone line on dry land")
+	w.player.global_position = Vector3(z["c"][0], w.hf.water_level + 0.35 + Player.CAPSULE_HALF_HEIGHT, z["c"][1])
+	hd._process(0.1)
+	assert_true(_notes.any(func(t): return t.contains(warn)), "the notice on the ice")
+	assert_true(hd.status_text().contains("얇은 얼음"), "the zone line on the ice")
+	await _free(w)
+
+# ------------------------------------------------------------------ F3/F4: two pictures that contradicted their labels
+## The label "보이지 않는 수증기" pointed at white steam one can see.
+func test_steam_and_vapour_are_two_labels() -> void:
+	var a: Dictionary = Illustrations.anchors("states_of_matter")
+	assert_true(a.has("vapor") and a.has("steam"), "both have their place in the picture")
+	if not a.has("steam"):
+		return
+	assert_true(a["steam"].y < a["vapor"].y - 0.05, "the steam above the vapour it comes from")
+	for lv in ["elementary", "middle", "high"]:
+		assert_true(Illustrations.label("states_of_matter", "steam", lv).contains("물방울"), "steam is droplets again (%s)" % lv)
+
+## The jellyfish labelled "스스로 파란빛을 내요" was violet.
+func test_the_glowing_jellyfish_is_blue() -> void:
+	var im: Image = (load(Illustrations.DIR + "ocean_life.jpg") as Texture2D).get_image()
+	if im.is_compressed():
+		im.decompress()
+	var a: Vector2 = Illustrations.anchors("ocean_life")["deep_glow"]
+	var best := Color.BLACK   # the most colourful pixel around the label's point
+	for y in range(-60, 10, 3):
+		for x in range(-45, 46, 3):
+			var c := im.get_pixel(clampi(int(a.x * im.get_width()) + x, 0, im.get_width() - 1), clampi(int(a.y * im.get_height()) + y, 0, im.get_height() - 1))
+			if c.s * c.v > best.s * best.v:
+				best = c
+	assert_true(best.h > 0.54 and best.h < 0.64, "blue, not violet (hue %.2f)" % best.h)
+
+# ------------------------------------------------------------------ F5: a quake at the landing
+## Boulders shaken loose above Thalassia's landing rolled into the pod's shield and to the spot where the
+## explorer wakes up again, and carried them metres away (9.6 m once).
+func test_boulders_stop_at_the_landing() -> void:
+	var w = await _world("thalassia")
+	var hd: HazardDirector = w.find_children("*", "HazardDirector", true, false)[0]
+	hd.set_process(false)
+	var q: Quake = hd.disasters.values().filter(func(d): return d is Quake)[0]
+	w.respawn_player()
+	for i in 40:
+		await tree.physics_frame
+	var p0: Vector3 = w.player.global_position
+	var suit := GameState.suit
+	var rocks := 0
+	for k in 8:   # aimed at the explorer from every side, as the slopes above would send them
+		var dir := Vector2.from_angle(TAU * k / 8.0)
+		var at := Vector2(p0.x, p0.z) + dir * 11.0
+		var b := Boulder.spawn(hd, w, Vector3(at.x, w.hf.height_at(at.x, at.y) + 1.4, at.y), Vector3(-dir.x, 0.0, -dir.y) * 9.0, 1.0)
+		rocks += int(b != null)
+	assert_true(rocks >= 6, "boulders on their way (%d)" % rocks)
+	var far := 0.0
+	for i in 60 * 6:
+		await tree.physics_frame
+		far = maxf(far, w.player.global_position.distance_to(p0))
+	assert_true(far < 0.5, "the explorer stays where they woke up (moved %.1f m)" % far)
+	assert_near(GameState.suit, suit, 0.5, "and is not hurt there")
+	await _free(w)
+
+# ------------------------------------------------------------------ F6: the shop's cards
+## "어디서나 쓸 수 있어요" took two lines beside its button on half of the screens.
+func test_the_bag_cards_text_is_one_line() -> void:
+	for d in P.DEVICES:
+		GameState.reset()
+		GameState.current_planet = "novaterra"
+		for c in Items.CONSUMABLES:
+			GameState.consumables[c["id"]] = 2
+		var vp := P.screen(tree, d)
+		var t = load("res://scripts/ui/terminal.gd").new()
+		vp.add_child(t)
+		await P.frames(tree)
+		t.open("shop")
+		await P.frames(tree, 6)
+		var seen := 0
+		for l in t.find_children("*", "Label", true, false):
+			if l.is_visible_in_tree() and l.text.begins_with("어디서나"):
+				seen += 1
+				assert_eq(l.get_line_count(), 1, "%s: %s" % [d[0], l.text])
+		assert_true(seen > 0, d[0] + ": the cards are there")
+		vp.queue_free()
+		P.off()
+		await tree.process_frame
+
+# ------------------------------------------------------------------ F7: the ground on the two darkest planets
+## Nyx and Abyssia have near-black ground: in their dusk what lay at one's feet was 4 to 8 of 255.
+func test_the_dark_planets_get_more_light_in_the_shade() -> void:
+	for id in Planets.ORDER:
+		var g: Dictionary = Planets.get_planet(id)["ground"]
+		var lit: float = Color(g["mid"]).srgb_to_linear().get_luminance() * SkyWeather.fill_least(id, false)
+		assert_true(lit >= 0.0025, "%s: the shaded ground %.4f" % [id, lit])
+	for id in ["nyx", "abyssia"]:
+		assert_true(SkyWeather.fill_least(id, false) >= SkyWeather.FILL_DAY * 2.0, id + ": more than the others")
+		assert_true(SkyWeather.fill_least(id, false) < 0.35, id + ": still a dusk")
+	assert_near(SkyWeather.fill_least("aether", true), SkyWeather.FILL_NIGHT, 0.0001, "a night elsewhere is as before")
+
+# ------------------------------------------------------------------ F9: the first look at the town
+## A new explorer looked north over an empty meadow, with the ship and the whole town behind them.
+func test_the_town_is_in_sight_on_arrival() -> void:
+	var w = await _world("novaterra")
+	var pl: Player = w.player
+	var look := -pl.camera.global_transform.basis.z
+	var to_pod: Vector3 = w.pod_position() - pl.global_position
+	assert_true(Vector2(look.x, look.z).normalized().dot(Vector2(to_pod.x, to_pod.z).normalized()) > 0.9, "the ship and the town behind it are ahead")
+	await _free(w)
+	w = await _world("aether")
+	pl = w.player
+	look = -pl.camera.global_transform.basis.z
+	to_pod = w.pod_position() - pl.global_position
+	assert_true(Vector2(look.x, look.z).normalized().dot(Vector2(to_pod.x, to_pod.z).normalized()) < 0.0, "elsewhere still out over the land")
+	await _free(w)

@@ -62,7 +62,7 @@ KEYS = {
     "gravity": ["scale_light", "scale_heavy", "small_planet", "big_planet"],
     "atmosphere": ["air_layer", "planet", "space", "gas"],
     "radiation": ["star", "shield_rock", "explorer", "rays"],
-    "states_of_matter": ["ice", "water", "vapor", "heat"],
+    "states_of_matter": ["ice", "water", "vapor", "steam", "heat"],
     "tides": ["moon", "bulge", "low_tide", "high_tide"],
     "photosynthesis": ["sun", "leaf", "co2", "water", "oxygen", "sugar"],
     "classification": ["group_legs", "group_wings", "group_plants", "tree"],
@@ -1091,8 +1091,9 @@ def beaker_open(loc, h, r, liquid=None, level=0.55, name="Beaker"):
 
 @picture
 def states_of_matter():
-    """The same water three ways: solid ice cubes, liquid water in a glass, and gas (steam) rising from
-    water heated on a burner. Heat turns ice into water and water into vapour."""
+    """The same water three ways: solid ice cubes, liquid water in a glass, and gas rising from water heated
+    on a burner. Heat turns ice into water and water into vapour. v4.8.1: the vapour itself cannot be seen, so
+    it is only hinted at (faint dashes); what one sees is the steam above it, droplets again."""
     camera((0, -10.6, 3.7), (0, 0, 1.55), lens=38)
     lights(elev=55, azim=-30)
     backdrop("#E6F3FF", "#FFF9EE")
@@ -1114,17 +1115,22 @@ def states_of_matter():
     pot = cyl((bx, 0.1, 1.45), 0.78, 1.0, mat("#E85D5D", rough=0.4), verts=64)
     pot.name = "Pot"
     cyl((bx, 0.1, 1.97), 0.72, 0.04, mat("#56B6F7", rough=0.15, spec=0.5), verts=64)
-    steam = mat("white", rough=0.6, alpha=0.85)
-    for i, dx in enumerate((-0.35, 0.05, 0.42)):
-        p0 = V((bx + dx, -0.1, 2.05))
-        tube(wavy(p0, p0 + V((0.1, 0, 1.25)), 0.13, 1.4, side=(1, 0, 0)), 0.07, steam, name="Steam%d" % i)
+    unseen = mat("#8FC3EA", rough=0.6, alpha=0.45, emit=0.4)
+    for i, dx in enumerate((-0.42, 0.05, 0.5)):
+        p0 = V((bx + dx, -0.1, 2.12))
+        path = wavy(p0, p0 + V((0.05, 0, 1.0)), 0.1, 1.2, side=(1, 0, 0))
+        for a in range(4, 74, 20):
+            dash = tube(path[a:a + 10], 0.045, unseen, smooth=False, name="Vapour%d_%d" % (i, a))
+            dash.visible_shadow = False
+            no_line(dash)
     cloud((bx + 0.1, 0.1, 3.55), 0.5, seed=4)
     heat = mat("#FF7A45", rough=0.5)
     arrow([(-2.35, -0.6, 1.25), (-1.65, -0.6, 1.7), (-0.95, -0.6, 1.5)], 0.07, heat, name="Melt")
     arrow([(1.0, -0.6, 1.5), (1.75, -0.6, 2.0), (2.5, -0.6, 1.8)], 0.07, heat, name="Boil")
     anchor("ice", (-3.6, -0.2, 0.65))
     anchor("water", (0, -0.75, 0.6))
-    anchor("vapor", (bx + 0.05, -0.1, 2.7))
+    anchor("vapor", (bx + 0.05, -0.1, 2.6))
+    anchor("steam", (bx + 0.1, -0.3, 3.6))
     anchor("heat", (bx, -0.65, 0.7))
 
 
@@ -1670,8 +1676,8 @@ def ocean_life():
         d = V((math.cos(t), 0, math.sin(t)))
         arrow([B + d * 1.15 + V((0, -0.3, 0)), B + d * 0.55 + V((0, -0.3, 0))], 0.045, pm, smooth=False, name="Press")
     J = V((3.6, 0.3, -1.4))
-    jellyfish(J, "#B98CFF", "#D8B8FF", s=0.75)
-    halo(J + V((0, -0.3, -0.2)), 1.4, "#B98CFF", opacity=0.45)
+    jellyfish(J, "#3F8CFF", "#9AD2FF", s=0.75)   # (blue: the light that gets farthest through water)
+    halo(J + V((0, -0.3, -0.2)), 1.4, "#4FA0FF", opacity=0.55)
     anchor("gills", world_point(g, fi["gills"]))
     anchor("buoyancy", (1.0, -0.2, 0.85))
     anchor("pressure", B + V((0.85, -0.3, 0.85)))

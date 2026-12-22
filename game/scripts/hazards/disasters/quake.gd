@@ -108,7 +108,9 @@ func tick(dt: float, pl: Player, sheltered: bool) -> void:
 		_spawn_t -= dt
 		if _spawn_t <= 0.0:
 			_spawn_t = SPAWN_EVERY
-			if safe_now or not _ctx.get("steep_above", false) or spawn_rock(pl.global_position) == null:
+			if _ctx.get("landing", false):
+				pass   # inside the landing's shields: none comes loose now, the rest once the explorer leaves
+			elif safe_now or not _ctx.get("steep_above", false) or spawn_rock(pl.global_position) == null:
 				_to_spawn = 0   # no slope above: nothing (more) to fall here
 			else:
 				_to_spawn -= 1
@@ -121,6 +123,7 @@ func shelter_ctx(pl: Node3D, at = null) -> Dictionary:
 	if pl == null:
 		return ctx
 	var cv = cave_xz()
+	ctx["landing"] = world.has_method("at_landing") and world.at_landing(pl.global_position)
 	ctx["steep_above"] = steep_above(pl.global_position)
 	ctx["near_cave_mouth"] = cv != null and Vector2(pl.global_position.x, pl.global_position.z).distance_to(cv) < MOUTH_R
 	return ctx
@@ -221,7 +224,7 @@ func countdown_lines() -> Array:
 func status_lines() -> Array:
 	match phase:
 		HazardEvent.ACTIVE:
-			var out := ["■ S파 — 탁 트인 평지, 안전" if safe_now else "● S파 — 절벽 아래를 피해 평지로"]
+			var out := ["■ S파 — 착륙지 보호막 안, 안전" if _ctx.get("landing", false) else ("■ S파 — 탁 트인 평지, 안전" if safe_now else "● S파 — 절벽 아래를 피해 평지로")]
 			if cave_xz() != null:
 				out.append("■ 동굴 입구 붕괴 위험 — 멎은 뒤 진입")
 			return out

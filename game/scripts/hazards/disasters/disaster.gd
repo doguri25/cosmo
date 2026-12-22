@@ -51,7 +51,7 @@ static func safe(k: String, ctx: Dictionary) -> bool:
 		"eruption":
 			return not ctx.get("in_lava_path", false) and (shelter or ctx.get("high", false))
 		"quake":
-			return not ctx.get("steep_above", false) and not ctx.get("near_cave_mouth", false)
+			return ctx.get("landing", false) or (not ctx.get("steep_above", false) and not ctx.get("near_cave_mouth", false))
 		"tsunami":
 			return float(ctx.get("h", 0.0)) > float(ctx.get("flood_h", 0.0))
 		"meteor":

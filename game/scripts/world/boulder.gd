@@ -88,6 +88,23 @@ func _ready() -> void:
 		look.position = -aabb.get_center() * s
 		add_child(look)
 
+## The landing's shields turn a boulder back (v4.8.1: they rolled over the spot where the explorer wakes up
+## again and carried them off, or killed them once more).
+func _stop_at_landing() -> void:
+	if world == null or not world.has_method("landing_shields"):
+		return
+	for s in world.landing_shields():
+		var out: Vector2 = Vector2(global_position.x, global_position.z) - s[0]
+		var d := out.length()
+		if d >= float(s[1]) + radius or d < 0.01:
+			continue
+		var n := out / d
+		var inward := -Vector2(linear_velocity.x, linear_velocity.z).dot(n)
+		if inward > -0.5:   # (one that is inside already is eased out)
+			var v := (inward + maxf(inward * 0.25, 0.5)) * n
+			linear_velocity += Vector3(v.x, 0.0, v.y)
+			angular_velocity *= 0.5
+
 ## How fast the boulder itself comes at the explorer (m/s along the line to them): a resting or
 ## receding boulder hits with 0, however the explorer walks into it (a rock is not a weapon).
 static func impact_speed(v: Vector3, to_pl: Vector3) -> float:
@@ -104,6 +121,7 @@ func _physics_process(dt: float) -> void:
 		if age > LIFE + 2.0:
 			queue_free()
 		return
+	_stop_at_landing()
 	var pl = world.get("player") if world else null
 	if pl == null:
 		return

@@ -768,7 +768,7 @@ func _bag_card(g: GridContainer, c: Dictionary, hub: bool) -> void:
 				Events.notify_icon("구입: %s (%d/%d)" % [c["name"], int(GameState.consumables.get(id, 0)), Items.CONSUMABLE_MAX], Items.icon_path(id))
 			show_tab("shop"), UIStyle.GREEN)
 	var cannot: String = "" if Shop.can_use(id) else ("가방에 없음" if n <= 0 else {"repair_kit": "고칠 장비 없음", "o2_capsule": "산소가 가득 참", "suit_patch": "슈트가 멀쩡함"}.get(id, "지금은 필요 없음"))
-	_action(v, "use", "어디서나 쓸 수 있어요", "사용", cannot, func():
+	_action(v, "use", "어디서나 사용", "사용", cannot, func():
 		var mend := Shop.most_worn() if id == "repair_kit" else ""   # (the item a kit mends, named)
 		var amount := Items.kit_amount(GameState.item_level(mend)) if mend != "" else 0.0
 		if Shop.use_consumable(id):

@@ -175,7 +175,8 @@ func load_planet(id: String, region: String = "main") -> void:
 	player.speed_mult = float(GameState.role()["speed_mult"])   # (the jet boots: Player.speed_factor)
 	add_child(player)
 	player.global_position = spawn
-	player.set_look(PI, -0.05)
+	# v4.8.1: at the town one looks at the ship and the market behind it, elsewhere out over the land
+	player.set_look(0.0 if planet_id == "novaterra" and region_id == "main" else PI, -0.05)
 	player.camera.far = sky.draw_distance   # shorter at 'low' (v1 §4.11), hidden in the denser fog
 	player.landed_hard.connect(_on_landed_hard)
 	sky.follow = player
@@ -318,6 +319,17 @@ func in_pod_shelter(pos: Vector3) -> bool:
 ## In the ring only the shield extension covers: inside it, beyond the pod's own POD_SHELTER_R.
 func in_pod_ring(pos: Vector3) -> bool:
 	return in_pod_shelter(pos) and Vector2(pos.x - _pod_pos.x, pos.z - _pod_pos.z).length() >= POD_SHELTER_R
+
+## v4.8.1: where nothing rolls in: the landing's two shields as [middle, radius], the pod's (with its
+## extension) and the one around the spot where the explorer wakes up again.
+func landing_shields() -> Array:
+	if hf == null or not layout.has("landing"):
+		return []
+	var sp := spawn_point()
+	return [[Vector2(_pod_pos.x, _pod_pos.z), maxf(POD_SHELTER_R, maxf(GameState.gear("pod_shield"), pod_cover_r))], [Vector2(sp.x, sp.z), POD_SHELTER_R]]
+
+func at_landing(pos: Vector3) -> bool:
+	return landing_shields().any(func(s): return s[0].distance_to(Vector2(pos.x, pos.z)) < s[1])
 
 func in_cave() -> bool:
 	return false

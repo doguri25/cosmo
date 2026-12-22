@@ -26,6 +26,8 @@ const FAR_LOW := 1000.0             # v1 §4.11 'low': shorter draw distance…
 const SKY_SHARE := 0.72
 const FILL_DAY := 0.11
 const FILL_NIGHT := 0.032
+## v4.8.1: near-black ground under a black sky swallows that much too: these get this many times the fill
+const FILL_DARK := {"nyx": 2.6, "abyssia": 2.8}
 const SUN_SCATTER := 0.07           # the haze toward the sun takes its colour (high only: worked out for every pixel, 6 % of a phone's frame)
 const FOG_LOW_MULT := 1.8           # …hidden by denser fog (shorter fog distance)
 
@@ -425,9 +427,12 @@ func _apply(t: float) -> void:
 	sun.light_energy = lerpf(sun.light_energy, float(w["sun"]) * boost, t)
 	env.ambient_light_energy = lerpf(env.ambient_light_energy, float(w["ambient"]), t)
 	if is_equal_approx(env.ambient_light_sky_contribution, SKY_SHARE):   # (Nova Terra's city sets its own film light)
-		env.ambient_light_color = shade_fill(_mid, _hor, env.ambient_light_energy, FILL_NIGHT if TimeOfDay.is_night(time_slot) else FILL_DAY)
+		env.ambient_light_color = shade_fill(_mid, _hor, env.ambient_light_energy, fill_least(planet["id"], TimeOfDay.is_night(time_slot)))
 	env.fog_light_color = env.fog_light_color.lerp(Color(w["fog"]), t)
 	env.fog_density = lerpf(env.fog_density, _fog_base * visibility_mult * fog_quality, t)
+
+static func fill_least(id: String, night: bool) -> float:
+	return (FILL_NIGHT if night else FILL_DAY) * float(FILL_DARK.get(id, 1.0))
 
 ## The fill's colour: the middle of the sky, less saturated, and at least `least` (linear luminance) after
 ## the ambient energy and the fill's share: dark red Pyro and black Nyx get the most of it.

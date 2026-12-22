@@ -479,7 +479,7 @@ func _process(dt: float) -> void:
 	for d in defs:
 		if d["kind"] != "zone" and d.get("scope", "") != "zones":
 			continue
-		var inside := zone_intensity(d["id"], feet) > 0.0
+		var inside := on_thin_ice(feet) if d["id"] == "thin_ice" else zone_intensity(d["id"], feet) > 0.0
 		if inside and not _zone_inside.get(d["id"], false):
 			Events.notify("주의 · " + d["warn_text"])
 			note_once(d["note_id"], d["id"])
@@ -641,9 +641,9 @@ func _build_zone_visuals() -> void:
 				im.bottom_radius = float(z["r"])
 				im.height = 0.4
 				var m := StandardMaterial3D.new()
-				m.albedo_color = Color(0.85, 0.93, 1.0, 0.78)
+				m.albedo_color = Color(0.9, 0.95, 1.0, 0.86)   # v4.8.1: milky with bubbles (without them it would sink)
 				m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-				m.roughness = 0.1
+				m.roughness = 0.3
 				im.material = m
 				ice.mesh = im
 				var ice_y: float = hf.water_level + 0.15

@@ -137,6 +137,7 @@ const ALL := {
 		"ice": {"elementary": "단단한 얼음(고체)", "middle": "고체", "high": "고체(분자 고정)"},
 		"water": {"elementary": "흐르는 물(액체)", "middle": "액체", "high": "액체(분자 이동)"},
 		"vapor": {"elementary": "보이지 않는 수증기", "middle": "기체(수증기)", "high": "기체(분자 자유)"},
+		"steam": {"elementary": "하얀 김(작은 물방울)", "middle": "김(식어서 생긴 물방울)", "high": "김(응결한 물방울)"},   # v4.8.1: what one sees is no gas
 		"heat": {"elementary": "열을 받아요", "middle": "가열(열에너지)", "high": "잠열 흡수"},
 	}},
 	"tides": {"title": "밀물과 썰물", "labels": {

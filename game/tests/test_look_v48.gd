@@ -48,9 +48,9 @@ func test_shade_is_never_black() -> void:
 		for slot in TimeOfDay.allowed(p):
 			var w: Dictionary = TimeOfDay.grade(p["weather"]["clear"], slot)
 			var fill := SkyWeather.shade_fill(Color(w.get("sky_mid", w["sky_top"])), Color(w["sky_bot"]), float(w["ambient"]),
-				SkyWeather.FILL_NIGHT if TimeOfDay.is_night(slot) else SkyWeather.FILL_DAY)
+				SkyWeather.fill_least(id, TimeOfDay.is_night(slot)))
 			var got: float = fill.srgb_to_linear().get_luminance() * float(w["ambient"]) * (1.0 - SkyWeather.SKY_SHARE)
-			var least := SkyWeather.FILL_NIGHT if TimeOfDay.is_night(slot) else SkyWeather.FILL_DAY
+			var least := SkyWeather.fill_least(id, TimeOfDay.is_night(slot))
 			assert_true(got >= least * 0.93, "%s %s: the fill %.3f" % [id, slot, got])
 			assert_true(got < 0.35, "%s %s: a fill, not a second sun (%.3f)" % [id, slot, got])
 
