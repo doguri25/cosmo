@@ -302,3 +302,18 @@ func test_the_glossary_has_each_word_once() -> void:
 			twice.append(e["term"])
 		seen[e["term"]] = true
 	assert_eq(twice, [], "every word once")
+
+## The deep scan of the crystal jellyfish ended in a verb form that does not exist ("떠 있는다").
+func test_no_text_uses_a_verb_form_that_does_not_exist() -> void:
+	var bad := []
+	for f in DirAccess.get_files_at("res://data"):
+		if f.ends_with(".gd") and FileAccess.get_file_as_string("res://data/" + f).contains("있는다"):
+			bad.append(f)
+	assert_eq(bad, [], "있다, not 있는다")
+
+## The candle quiz told children the flame uses up all the oxygen under the glass: it goes out while
+## most of it is still there (about 16 of the 21 %).
+func test_the_candle_goes_out_before_the_oxygen_is_used_up() -> void:
+	for q in load("res://data/education.gd").QUIZ:
+		if q["concept"] == "fire_needs":
+			assert_false(String(q["why"]).contains("산소를 다 쓰"), q["id"] + ": the oxygen runs short, not out")
